@@ -144,6 +144,54 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     await page.locator('#slspEdit').evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));await shot(page,'profile-editor-mobile');
     await page.locator('[data-action=cancel-edit]').click();await page.setViewportSize({width:1440,height:1100});
   });
+  await stage('Explore saves require an account and persist through the real favorites API',async()=>{
+    const guest=await context({width:390,height:844});
+    try {
+      await guest.p.goto(origin+'/explore.html',{waitUntil:'domcontentloaded'});
+      await guest.p.locator('.sl-view-btn[data-view="list"]').click();
+      const guestSave=guest.p.locator('.sl-list-card-save').first();
+      await guestSave.waitFor({state:'visible'});
+      // The legacy duplicate-save injector ran after initial rendering. Exercise
+      // the complete shipped page after that delay, not just the first paint.
+      await delay(1700);
+      const guestRequests=requests.length;
+      await guestSave.click();
+      await guest.p.locator('.sl-auth-overlay.open').waitFor({state:'visible'});
+      assert.equal(await guest.p.locator('.sl-list-card .sl-save-btn').count(),0,'No delayed duplicate Save control');
+      assert(!requests.slice(guestRequests).some(r=>r.method!=='GET'&&r.path.startsWith('/api/favorites')),'A guest click cannot write favorites');
+      assert.equal(await guestSave.getAttribute('aria-pressed'),'false');
+    } finally { await guest.ctx.close(); }
+    await page.goto(origin+'/explore.html',{waitUntil:'domcontentloaded'});
+    await page.locator('.sl-view-btn[data-view="list"]').click();
+    const save=page.locator('.sl-list-card-save').first();
+    await save.waitFor({state:'visible'});
+    const venueID=await save.getAttribute('data-sl-venue-id');
+    assert.match(venueID,/^[0-9a-f-]{36}$/i);
+    const count=async()=>(await db('SELECT count(*)::int AS n FROM favorites WHERE user_id=$1 AND venue_id=$2',[memberID,venueID]))[0].n;
+    assert.equal(await count(),0,'The fictional account starts without this favorite');
+    const saveRequests=requests.length;
+    await save.click();
+    await waitUntil(async()=>await count()===1,'Real saved favorite row');
+    await waitUntil(async()=>(await save.getAttribute('aria-pressed'))==='true','Saved state after API readback');
+    assert(requests.slice(saveRequests).some(r=>r.method==='POST'&&r.path==='/api/favorites/'+venueID&&r.status===200));
+    await page.reload();
+    await page.locator('.sl-view-btn[data-view="list"]').click();
+    const restored=page.locator('.sl-list-card-save[data-sl-venue-id="'+venueID+'"]');
+    await restored.waitFor({state:'visible'});
+    await waitUntil(async()=>(await restored.getAttribute('aria-pressed'))==='true','Saved favorite survives full page reload');
+    assert.equal(await count(),1);
+    await page.setViewportSize({width:390,height:844});
+    await restored.scrollIntoViewIfNeeded();
+    await shot(page,'explore-real-saved-mobile');
+    await restored.click();
+    await waitUntil(async()=>await count()===0,'Real favorite removal');
+    await waitUntil(async()=>(await restored.getAttribute('aria-pressed'))==='false','Removed state after API readback');
+    const writes=requests.slice(saveRequests).filter(r=>r.path==='/api/favorites/'+venueID&&['POST','DELETE'].includes(r.method));
+    assert.deepEqual(writes.map(r=>r.method),['POST','DELETE'],'One explicit save and one removal, no duplicate writes');
+    await page.setViewportSize({width:1440,height:1100});
+    await page.goto(origin+'/profile.html');
+    await page.locator('#slSocialProfile .slsp-hero h1').waitFor();
+  });
   await stage('A single real consumer session carries across discovery, social, RSVP and business header',async()=>{
     for(const route of ['/explore.html','/events.html','/messages.html','/social-feed.html','/my-lists.html','/plan-with-friends.html','/business.html','/contact.html']){
       const verifiedSession=page.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).pathname==='/api/auth/me'&&r.status()===200);
@@ -384,6 +432,7 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
   assert.deepEqual(errors,[],'No uncaught JavaScript errors in tested real pages');
   const sourceFiles=['src/launch/identity.js','src/launch/people.js','src/launch/media.js','src/launch/messages.js','src/launch/session.js','src/routes/oauth.js','src/services/mailer.js','web/frontend/js/sl-auth-core.js','web/frontend/js/sl-auth-ui.js','web/frontend/js/sl-bundle-7d.js','web/frontend/js/sl-social-profile.js','web/frontend/js/sl-social-messages.js','web/frontend/js/sl-account-settings.js','web/frontend/js/sl-reset-password.js','web/frontend/js/sl-email-verification.js','web/frontend/js/sl-verification-banner.js','web/frontend/css/sl-social-profile.css','web/frontend/css/sl-auth-ui.css','web/frontend/css/sl-account-entry.css','web/frontend/css/sl-bundle-7d.css','web/frontend/css/sl-design-system.css'];
   sourceFiles.push('web/frontend/js/ai-concierge-v5.js','web/frontend/js/sl-connected-plans.js','web/frontend/js/sl-onboarding.js','web/frontend/js/sl-bundle-7d-ui.js','src/launch/rooms.js','qa/account-browser-native.cjs');
+  sourceFiles.push('web/frontend/js/explore-premium.js','web/frontend/js/product-evolution.js','web/frontend/js/production-pass.js','web/frontend/js/sl-connected-actions.js');
   const receipt={scope:'isolated fictional browser acceptance; no real-provider or iOS certification',native_postgres:nativeVersion,browser:await browser.version(),tested_commit:sourceCommit,workflow_run_id:process.env.GITHUB_RUN_ID||null,
     source_sha256:Object.fromEntries(sourceFiles.map(file=>[file,crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT,file))).digest('hex')])),steps,api_responses:requests,uncaught_errors:errors,
     limitations:['SMTP inbox delivery not tested','Real Apple/Google OAuth not tested','Cloudinary upload and external cleanup not tested','Physical iOS, native accessibility and signed App Store build not tested','Recovery token validation uses separate route/DOM tests; these screenshots do not certify email delivery']};

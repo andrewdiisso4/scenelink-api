@@ -249,6 +249,11 @@ function selectVenue(id){
     var typeEl = document.getElementById('slCardType');
     if(typeEl) typeEl.textContent = (v.type||'Venue') + (v.neighborhood ? ' · '+v.neighborhood : '');
 
+    // Map and list saves share the account-backed action and confirmed state.
+    var saveBtn = document.getElementById('slCardSaveBtn') || document.getElementById('slCardSave');
+    if(saveBtn){saveBtn.type='button';saveBtn.dataset.slAction='save';saveBtn.dataset.slVenueId=v.id;}
+    if(window.SLVenueActions) window.SLVenueActions.syncButtons();
+
     if(w) w.classList.add('visible');
 
     // Wire up View button to open real detail
@@ -477,7 +482,7 @@ function renderList(){
             '<div class="sl-list-card-imgwrap">' +
                 '<img class="sl-list-card-img" src="'+slEsc(img)+'" alt="'+slEsc(v.name)+'" loading="lazy">' +
                 (badgeText ? '<div class="sl-list-card-badge '+badgeCls+'">'+badgeText+'</div>' : '') +
-                '<button class="sl-list-card-save'+(saved?' saved':'')+'" data-vid="'+slEsc(v.id)+'" title="Save to List">' +
+                '<button type="button" class="sl-list-card-save'+(saved?' saved':'')+'" data-sl-action="save" data-sl-venue-id="'+slEsc(v.id)+'" aria-pressed="'+String(!!saved)+'" aria-label="Save '+slEsc(v.name)+'" title="Save to Favorites">' +
                     '<i class="'+(saved?'fas':'far')+' fa-heart"></i>' +
                 '</button>' +
                 // Energy "here" badge intentionally removed from Explore — kept only on Nightlife
@@ -520,8 +525,8 @@ function renderList(){
     });
 }
 
-// ═══════════════ SAVE TO LIST ═══════════════
-window._slSavedVenues = JSON.parse(localStorage.getItem('sl_saved_venues')||'{}');
+// ═══════════════ ACCOUNT-BACKED SAVES ═══════════════
+// SLVenueActions owns confirmed state. Browser-only legacy markers are not saves.
 
 function toggleSaveVenue(vid, btn){ return window.SLVenueActions.save(vid,btn); }
 
