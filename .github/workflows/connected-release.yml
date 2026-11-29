@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [api, ingestion, upgrade, welcome, venue-intake, concierge]
+        suite: [api, ingestion, upgrade, welcome, venue-intake, concierge, media-cleanup]
     services:
       postgres:
         image: postgres:18.3
@@ -85,6 +85,9 @@ jobs:
       - name: Native Concierge conversation acceptance
         if: matrix.suite == 'concierge'
         run: node --unhandled-rejections=strict qa/concierge-conversation-native.cjs
+      - name: Native durable media cleanup acceptance with injected provider fixtures
+        if: matrix.suite == 'media-cleanup'
+        run: node --unhandled-rejections=strict qa/media-cleanup-native.cjs
 
   acceptance_host:
     runs-on: ubuntu-latest

@@ -373,31 +373,103 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     await friend.p.goto(origin+'/profile.html');
     await friend.p.locator('#slSocialProfile .slsp-hero h1').waitFor();
   });
-  await stage('Saved itinerary copy uses the same private room and invitation flow without exposing private notes',async()=>{
-    const itineraryID=crypto.randomUUID();
-    const venueID='b532045e-1a5f-4d78-950a-4daa0c802001';
-    await db("INSERT INTO plans(id,user_id,name,description) VALUES($1,$2,'QA saved itinerary','DO NOT SHARE PRIVATE NOTES')",[itineraryID,memberID]);
-    await db('INSERT INTO plan_stops(plan_id,venue_id,sort_order) VALUES($1,$2,1)',[itineraryID,venueID]);
-    await page.goto(origin+'/plan-with-friends.html');
+  await stage('Saved itinerary preview, private copy, reopening and accepted invitation use the real room API',async()=>{
+    // Persist only fictional historical source rows in this already guarded,
+    // disposable database. Every preview/copy/reopen action below uses the
+    // shipped rendered controls and real API; no endpoint response is mocked.
+    const itineraryID=crypto.randomUUID(),name='QA saved itinerary browser fixture';
+    const venueIDs=['b532045e-1a5f-4d78-950a-4daa0c802001','b532045e-1a5f-4d78-950a-4daa0c802002'];
+    const unavailableID='b532045e-1a5f-4d78-950a-4daa0c802004';
+    await db("INSERT INTO plans(id,user_id,name,description,date) VALUES($1,$2,$3,'PRIVATE_SOURCE_NOTES',(CURRENT_TIMESTAMP AT TIME ZONE 'America/New_York')::date+14)",[itineraryID,memberID,name]);
+    await db("INSERT INTO plan_members(plan_id,user_id,role) VALUES($1,$2,'owner'),($1,$3,'member')",[itineraryID,memberID,adminID]);
+    for(const [order,id] of [venueIDs[0],venueIDs[1],venueIDs[0],unavailableID].entries()){
+      await db("INSERT INTO plan_stops(plan_id,venue_id,sort_order,notes,arrival_time) VALUES($1,$2,$3,'PRIVATE_STOP_NOTES','7:15 PM')",[itineraryID,id,order]);
+    }
+    const sourceSnapshot=async()=>({
+      plan:(await db('SELECT to_jsonb(p) AS row FROM plans p WHERE id=$1',[itineraryID]))[0].row,
+      stops:(await db('SELECT to_jsonb(s) AS row FROM plan_stops s WHERE plan_id=$1 ORDER BY sort_order,id',[itineraryID])).map(x=>x.row),
+      members:(await db('SELECT to_jsonb(m) AS row FROM plan_members m WHERE plan_id=$1 ORDER BY user_id',[itineraryID])).map(x=>x.row)
+    });
+    const sourceBefore=await sourceSnapshot();
+    const roomCount=async()=>(await db('SELECT count(*)::int AS n FROM launch_rooms WHERE owner_id=$1',[memberID]))[0].n;
+    const beforeRooms=await roomCount(),beforeRequests=requests.length;
+    const previousRoom=(await db('SELECT id FROM launch_rooms WHERE owner_id=$1 ORDER BY created_at,id LIMIT 1',[memberID]))[0].id;
+    const endpoint='/api/rooms/from-itinerary/'+itineraryID;
+    // Enter through the existing private plan link. Its canonical first-visit
+    // handling remains active; do not preseed or dismiss welcome preferences.
+    await page.goto(origin+'/plan-with-friends.html?room_id='+previousRoom);
+    await page.locator('#slRoomDetail h2').waitFor();
     await page.locator('[data-act="legacy"]').click();
-    await page.getByText('QA saved itinerary',{exact:true}).click();
-    await page.locator('[data-act="preview-copy"][data-itinerary="'+itineraryID+'"]').click();
-    const review=page.locator('[data-itinerary-preview]').filter({hasText:'Review your private copy'});
-    await review.waitFor();
-    assert.doesNotMatch(await review.textContent(),/DO NOT SHARE/);
+    await page.locator('#slLegacyPlans summary').filter({hasText:name}).click();
+    const previewButton=page.locator('[data-act="preview-copy"][data-itinerary="'+itineraryID+'"]');
+    await previewButton.click();
+    const preview=page.locator('#slLegacyPlans [data-itinerary-preview]');
+    const confirm=preview.locator('[data-act="confirm-copy"]');
+    await confirm.waitFor({state:'visible'});
+    assert.equal(await preview.locator('li').count(),2,'Repeated stops become two available voting choices');
+    assert.match(await preview.textContent(),/1 unavailable venue/);
+    assert.doesNotMatch(await preview.textContent(),/PRIVATE_|7:15|QA Pending Cafe/,'Private notes, time and unavailable venue identity do not enter the copy preview');
+    assert.equal(await roomCount(),beforeRooms,'Preview alone creates no room');
     assert.equal((await db('SELECT 1 FROM saved_itinerary_room_copies WHERE plan_id=$1',[itineraryID])).length,0);
-    await review.locator('[data-act="confirm-copy"]').click();
-    await page.getByRole('heading',{name:'QA saved itinerary',exact:true}).waitFor();
-    const copy=(await db('SELECT room_id FROM saved_itinerary_room_copies WHERE plan_id=$1',[itineraryID]))[0];
-    assert(copy?.room_id);
-    const roomID=copy.room_id;
-    assert.equal((await db('SELECT count(*)::int n FROM launch_room_members WHERE room_id=$1',[roomID]))[0].n,0);
-    assert.equal((await db('SELECT description FROM plans WHERE id=$1',[itineraryID]))[0].description,'DO NOT SHARE PRIVATE NOTES');
-    assert.equal((await db('SELECT description FROM launch_rooms WHERE id=$1',[roomID]))[0].description,'');
-    assert.deepEqual((await db('SELECT venue_id FROM launch_room_options WHERE room_id=$1',[roomID])).map(x=>x.venue_id),[venueID]);
-    const roomURL=origin+'/plan-with-friends.html?room_id='+roomID;
+    assert(!requests.slice(beforeRequests).some(r=>r.method==='POST'&&r.path===endpoint),'Preview is read-only');
+    await page.setViewportSize({width:390,height:844});
+    await confirm.scrollIntoViewIfNeeded();await shot(page,'saved-itinerary-preview-mobile');
+    const createdResponse=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname===endpoint);
+    await confirm.click();
+    const response=await createdResponse;assert.equal(response.status(),201);
+    const created=await response.json();assert.match(created.room_id,/^[0-9a-f-]{36}$/i);assert.equal(created.replayed,false);
+    const roomID=created.room_id;
+    await page.waitForFunction(name=>document.querySelector('#slRoomDetail h2')?.textContent===name,name);
+    await page.waitForFunction(()=>document.querySelector('#slPlanStatus')?.textContent.includes('Private group plan created. No invitations or bookings were sent.'));
+    assert.deepEqual(await db('SELECT room_id FROM saved_itinerary_room_copies WHERE plan_id=$1',[itineraryID]),[{room_id:roomID}]);
+    assert.equal(await roomCount(),beforeRooms+1);
+    const copied=(await db('SELECT owner_id,name,description,state,selected_venue_id FROM launch_rooms WHERE id=$1',[roomID]))[0];
+    assert.deepEqual(copied,{owner_id:memberID,name,description:'',state:'planning',selected_venue_id:null});
+    assert.deepEqual((await db('SELECT venue_id FROM launch_room_options WHERE room_id=$1 ORDER BY venue_id',[roomID])).map(x=>x.venue_id),venueIDs);
+    assert.equal((await db('SELECT 1 FROM launch_room_members WHERE room_id=$1',[roomID])).length,0,'Historical members are not invited or copied');
+    assert.equal((await db('SELECT 1 FROM launch_room_votes WHERE room_id=$1',[roomID])).length,0);
+    assert.equal((await db('SELECT 1 FROM notifications WHERE ref_id=$1',[roomID])).length,0);
+    assert.deepEqual(await sourceSnapshot(),sourceBefore,'The original plan, stops and historical membership are unchanged');
+    await page.locator('#slRoomDetail').evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
+    await shot(page,'saved-itinerary-copy-mobile');
+
+    // A full reload followed by the same visible flow opens the original copy;
+    // it must never issue another create request or leave a second room behind.
+    await page.reload();await page.locator('#slRoomDetail h2').waitFor();
+    await page.locator('[data-act="legacy"]').click();
+    await page.locator('#slLegacyPlans summary').filter({hasText:name}).click();
+    await page.locator('[data-act="preview-copy"][data-itinerary="'+itineraryID+'"]').click();
+    const reopen=page.locator('[data-act="open-copied-room"][data-room="'+roomID+'"]');
+    await reopen.waitFor({state:'visible'});
+    assert.equal(await page.locator('#slLegacyPlans [data-act="confirm-copy"]').count(),0);
+    await reopen.click();
+    await page.waitForFunction(name=>document.querySelector('#slRoomDetail h2')?.textContent===name,name);
+    assert.equal(await page.locator('#slRoomDetail [data-act="venue-detail"]').count(),2);
+    assert.equal(await roomCount(),beforeRooms+1);
+    assert.deepEqual(await db('SELECT room_id FROM saved_itinerary_room_copies WHERE plan_id=$1',[itineraryID]),[{room_id:roomID}]);
+    assert.deepEqual(requests.slice(beforeRequests).filter(r=>r.method==='POST'&&r.path===endpoint).map(r=>r.status),[201],'One explicit UI create; reopening never duplicates it');
+    assert(!requests.slice(beforeRequests).some(r=>r.method==='POST'&&r.path.endsWith('/invitations')),'Copying sends no invitation');
+
+    // The existing second browser can read its historical itinerary, but gets
+    // neither the owner-only copy control nor access to the new private room.
+    await friend.p.goto(origin+'/plan-with-friends.html?room_id='+previousRoom);
+    await friend.p.locator('#slRoomDetail h2').waitFor();
+    await friend.p.locator('[data-act="legacy"]').click();
+    await friend.p.locator('#slLegacyPlans summary').filter({hasText:name}).click();
+    assert.equal(await friend.p.locator('[data-act="preview-copy"][data-itinerary="'+itineraryID+'"]').count(),0);
+    const denied=await friend.p.evaluate(async paths=>{
+      const statuses=[];
+      for(const path of paths){const r=await fetch(path,{headers:{Authorization:'Bearer '+window.SLAuth.token()}});statuses.push(r.status);await r.text();}
+      return statuses;
+    },[endpoint,'/api/rooms/'+roomID]);
+    assert.deepEqual(denied,[404,404],'The server denies both copy preview and copied-room access to a historical member');
+    assert.deepEqual(await sourceSnapshot(),sourceBefore);
+
+    // Historical membership conveys no room access. Only this new explicit
+    // invitation and the recipient's acceptance can enable voting in the copy.
+    const venueID=venueIDs[0],roomURL=origin+'/plan-with-friends.html?room_id='+roomID;
     await page.goto(roomURL);
-    await page.locator('#slRoomDetail [data-act="venue-detail"]').waitFor();
+    await page.locator('#slRoomDetail [data-act="venue-detail"]').first().waitFor();
     await page.locator('#slRoomFriend').selectOption(adminID);
     await page.locator('#slInviteFriend [type="submit"]').click();
     await waitUntil(async()=>(await db('SELECT status FROM launch_room_members WHERE room_id=$1 AND user_id=$2',[roomID,adminID]))[0]?.status==='pending','Saved copy explicit invitation');
@@ -407,10 +479,12 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     await friend.p.locator('#slRoomDetail [data-act="accept-invite"]').click();
     await friend.p.locator('#slRoomDetail [data-act="vote"][data-choice="yes"][data-venue="'+venueID+'"]').click();
     await waitUntil(async()=>(await db('SELECT choice FROM launch_room_votes WHERE room_id=$1 AND venue_id=$2 AND user_id=$3',[roomID,venueID,adminID]))[0]?.choice==='yes','Saved copy member vote');
-    await page.goto(origin+'/profile.html');
-    await page.locator('#slSocialProfile .slsp-hero h1').waitFor();
-    await friend.p.goto(origin+'/profile.html');
-    await friend.p.locator('#slSocialProfile .slsp-hero h1').waitFor();
+    assert.equal((await db('SELECT status FROM launch_room_members WHERE room_id=$1 AND user_id=$2',[roomID,adminID]))[0]?.status,'accepted');
+    assert.deepEqual(await sourceSnapshot(),sourceBefore,'Inviting and voting in the copy preserve the historical source');
+    await page.setViewportSize({width:1440,height:1100});
+    await page.goto(origin+'/profile.html');await page.locator('#slSocialProfile .slsp-hero h1').waitFor();
+    await page.locator('#slspTabFriends').click();await page.locator('#slspFriends .slsp-person').waitFor();
+    await friend.p.goto(origin+'/profile.html');await friend.p.locator('#slSocialProfile .slsp-hero h1').waitFor();
   });
   await stage('Privacy settings remove messaging and blocks remove friendship',async()=>{
     await friend.p.locator('#slspTabSettings').click();await friend.p.locator('#slspSettingsForm [name=allow_messages]').selectOption('none');
@@ -451,6 +525,32 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     await page.locator('#slAcctSettings').evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));await shot(page,'account-settings-mobile');
     newUser=(await db("SELECT id FROM users WHERE email='qa.signup@example.invalid'"))[0];assert(newUser);
     const queued=await db('SELECT status FROM signup_welcome_emails WHERE user_id=$1',[newUser.id]);assert.deepEqual(queued,[{status:'pending'}]);
+  });
+  await stage('Newly signed-up member can sign out and sign back in with the same credentials',async()=>{
+    const logoutResponse=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/auth/logout');
+    await page.locator('#slAcctLogout').click();
+    assert.equal((await logoutResponse).status(),200);
+    await page.waitForURL(origin+'/');
+    await page.waitForFunction(()=>window.SLAuth && !window.SLAuth.token());
+    await page.goto(origin+'/profile.html',{waitUntil:'domcontentloaded'});
+    const entry=page.locator('header .sl-auth-trigger:visible').first();
+    await entry.click();
+    const signInResponse=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/auth/login');
+    await page.locator('#slLoginEmail').fill('qa.signup@example.invalid');
+    await page.locator('#slLoginPassword').fill(password);
+    await page.locator('#slLoginForm .sl-auth-submit').click();
+    const loggedIn=await signInResponse;
+    assert.equal(loggedIn.status(),200);
+    const account=(await loggedIn.json()).user;
+    assert.equal(account.id,newUser.id);
+    assert.equal(account.email_verified,false);
+    await page.locator('#slSocialProfile .slsp-hero h1').waitFor();
+    assert.equal(await page.locator('#slSocialProfile .slsp-hero h1').textContent(),'Morgan · QA signup');
+    await page.reload();
+    await page.locator('#slSocialProfile .slsp-hero h1').waitFor();
+    await page.waitForFunction(id=>window.SLAuth?.user()?.id===id,newUser.id);
+    await page.locator('#slspTabSettings').click();
+    await page.locator('#slAcctDeleteBtn').waitFor();
   });
   await stage('In-app permanent deletion clears the account, queue and current session',async()=>{
     await page.locator('#slAcctDeleteBtn').click();await page.locator('#slAcctPw').waitFor();
@@ -507,6 +607,7 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
   sourceFiles.push('web/frontend/js/ai-concierge-v5.js','web/frontend/js/sl-connected-plans.js','web/frontend/js/sl-onboarding.js','web/frontend/js/sl-bundle-7d-ui.js','src/launch/rooms.js','qa/account-browser-native.cjs');
   sourceFiles.push('web/frontend/js/explore-premium.js','web/frontend/js/product-evolution.js','web/frontend/js/production-pass.js','web/frontend/js/sl-connected-actions.js');
   sourceFiles.push('web/frontend/css/sl-recovery-layout.css','web/frontend/css/explore-premium.css','migrations/020_saved_itinerary_rooms.sql','src/launch/itinerary-copies.js','src/routes/plans.js','src/routes/business.js','web/frontend/js/sl-business-app.js','web/frontend/business.html');
+  sourceFiles.push('src/launch/profile.js','src/services/media-lifecycle.js','src/services/cloudinary-media.js','src/operations/media-cleanup.cjs','migrations/022_durable_media_cleanup.sql','qa/media-cleanup-native.cjs');
   const receipt={scope:'isolated fictional browser acceptance; no real-provider or iOS certification',native_postgres:nativeVersion,browser:await browser.version(),tested_commit:sourceCommit,workflow_run_id:process.env.GITHUB_RUN_ID||null,
     source_sha256:Object.fromEntries(sourceFiles.map(file=>[file,crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT,file))).digest('hex')])),steps,mobile_save_targets:mobileSaveTargets,api_responses:requests,uncaught_errors:errors,
     limitations:['SMTP inbox delivery not tested','Real Apple/Google OAuth not tested','Cloudinary upload and external cleanup not tested','Physical iOS, native accessibility and signed App Store build not tested','Recovery token validation uses separate route/DOM tests; these screenshots do not certify email delivery']};

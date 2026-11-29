@@ -194,7 +194,7 @@
                 if(changed()){resolve(sessionError());return;}
                 if(!result.ok){resolve(result);return;}
                 var data=result.data || {},asset=data.asset;
-                if(data.pending_review===true){resolve({ok:false,pending_review:true,error:'This photo is awaiting provider review. It has not been attached to your profile or post.'});return;}
+                if(data.pending_review===true){resolve({ok:false,pending_review:true,cleanup_pending:data.cleanup_pending===true,error:data.cleanup_pending===true?'This photo was not approved for attachment and is being removed. Choose another photo.':'This photo is awaiting provider review. It has not been attached to your profile or post.'});return;}
                 var url;
                 try {url=new URL(asset && asset.url);if(url.protocol!=='https:'||url.username||url.password)throw Error();}catch(_){resolve({ok:false,error:'The service did not confirm a saved photo.'});return;}
                 if(!asset || typeof asset.id!=='string' || !asset.id || asset.kind!==kind){resolve({ok:false,error:'The service did not confirm a saved photo.'});return;}
