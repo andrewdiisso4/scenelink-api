@@ -219,6 +219,10 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     await page.locator('#slRoomDetail [data-act="venue-detail"]').first().waitFor();
     assert.equal(await page.locator('#slRoomDetail h2').textContent(),'QA group shortlist');
     assert.equal(await page.locator('#slRoomDetail [data-act="venue-detail"]').count(),selectedIDs.length);
+    await page.waitForFunction(()=>{
+      const room=document.getElementById('slRoomDetail'),title=room?.querySelector('h2')?.getBoundingClientRect();
+      return document.activeElement===room&&title&&title.top>=0&&title.bottom<=innerHeight;
+    });
     await shot(page,'private-shortlist-persisted-mobile');
     await page.setViewportSize({width:1440,height:1100});
     await page.locator('#slRoomFriend').selectOption(adminID);
@@ -226,6 +230,7 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     await waitUntil(async()=>(await db('SELECT status FROM launch_room_members WHERE room_id=$1 AND user_id=$2',[roomID,adminID]))[0]?.status==='pending','Explicit in-app invitation');
     await friend.p.goto(origin+'/plan-with-friends.html?room_id='+roomID);
     await friend.p.locator('#slRoomDetail [data-act="accept-invite"]').waitFor();
+    await friend.p.waitForFunction(()=>document.activeElement===document.getElementById('slRoomDetail'));
     assert.equal(await friend.p.locator('#slRoomDetail [data-act="vote"]').count(),0,'Pending invite does not grant plan access');
     await friend.p.locator('#slRoomDetail [data-act="accept-invite"]').click();
     const chosenID=selectedIDs[0];

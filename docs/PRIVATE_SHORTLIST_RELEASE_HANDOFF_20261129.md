@@ -20,7 +20,11 @@ Creation retains one UUID and the exact submitted body. An ambiguous result is r
 
 Creation does not automatically copy membership, send invitations or accept them. The owner chooses friends through the existing invitation flow; normal authorization, blocking and visibility rules continue to apply. This scope requires no model activation, schema change or mutation of the source itinerary. It does not establish booking, ticketing, live availability or venue publication.
 
+A valid room link reveals its loaded plan or invitation once, including on mobile. Later refreshes do not steal focus, typing takes precedence, and stale or changed-account responses cannot move focus to old private data.
+
 Historical saved-plan reopening remains read-only: an owner can inspect saved stops and existing private plans without changing or transferring the old itinerary. The new explicit handoff must not silently turn every saved itinerary into a collaborative room. This distinction preserves the limitation documented in the [PR63 release note](https://github.com/andrewdiisso4/scenelink-api/blob/0a8080ae1fc34d15aa004870ee0eff62280739ad/docs/INTEGRATED_PILOT_RELEASE_20261128.md).
+
+The concurrent [PR65](https://github.com/andrewdiisso4/scenelink-api/pull/65), reviewed at `376d95f8dd1b97caf9877522bf9d320be9c67870`, separately adds an explicit atomic copy of an older saved itinerary and requires migration 020. It is not included here and is not a dependency of this current-result handoff. If both are composed later, preserve migration 020, reconcile the shared planner and asset changes, generate one combined revision and validate that exact combined tree. Neither branch's standalone green checks certify the combination.
 
 ## Existing QA overlay stays separate
 
@@ -30,7 +34,7 @@ At `17:32:36.9524755Z`, its filtered startup log reported the exact overlay sour
 
 ## Validation and remaining release gates
 
-Local frontend regression passed **863/863**, including **14 new focused handoff tests** for directory-only reachability, review without writes, repeated submission, ambiguous create/readback, partial option retries, withdrawn venues, panel close/reopen, interrupted preview refresh, account changes, guest denial and room identity/state/capacity checks. Syntax checks and `git diff --check` passed. The regenerated shared asset revision is `connected-20261129-private-shortlist`, built with `SOURCE_DATE_EPOCH=1795974364`; existing cache tests and the asset manifest verify that revision together.
+Local frontend regression passed **868/868**, including **14 new focused handoff tests** for directory-only reachability, review without writes, repeated submission, ambiguous create/readback, partial option retries, withdrawn venues, panel close/reopen, interrupted preview refresh, account changes, guest denial and room identity/state/capacity checks. Five additional deep-link regressions cover one-time reveal, invitations/unavailable results, editable focus, stale/account changes, guest sign-in and selecting another room. Syntax checks and `git diff --check` passed. The regenerated shared asset revision is `connected-20261129-private-shortlist`, built with `SOURCE_DATE_EPOCH=1795974364`; existing cache tests and the asset manifest verify that revision together.
 
 The existing native Chromium acceptance job now includes the complete directory → review → private room → explicit invitation → recipient acceptance → vote → owner choice journey. It asserts PostgreSQL persistence, no automatic memberships or legacy-plan writes, reload continuity and mobile screenshots. Its receipt includes the relevant source hashes. A local browser attempt stopped during browser launch because the executable was absent and its download was unavailable; no local browser pass is claimed. Require the exact pull-request commit's ten CI jobs and inspect the browser receipt and screenshots. Record that result on the pull request without substituting older PR63/64 results.
 
