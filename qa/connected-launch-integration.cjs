@@ -587,6 +587,30 @@ async function main(){
   await api('PATCH','/business/venue',{venue_id:other,name:'Unauthorized rename'},business.token,403);
   assert.equal((await pool.query('SELECT name FROM venues WHERE id=$1',[other])).rows[0].name,'Harbor & Pine Annex');
  });
+ await check('two owner sessions cannot write gallery or promotions from a stale location',async()=>{
+  const owner=(await api('GET','/business/me',undefined,business.token)).user;
+  const shown=owner.venue_id, other=crypto.randomUUID();
+  await pool.query("INSERT INTO venues(id,name,slug,type) VALUES($1,'Operator asset fixture','native-operator-asset-fixture','restaurant')",[other]);
+  await pool.query('INSERT INTO business_venues(business_user_id,venue_id) VALUES ($1,$2)',[owner.id,other]);
+  const request=(method,path,data,id=shown,status=200)=>api(method,'/business'+path+'?venue_id='+id,
+    {...data,expected_active_venue_id:id},business.token,status);
+  const photo=(await request('POST','/photos',{url:'https://example.invalid/fixture.jpg',caption:'Original'})).photo;
+  const promo=(await request('POST','/promos',{title:'Original'})).promo;
+  await api('POST','/business/venues/switch',{venue_id:other,expected_active_venue_id:shown},businessSecond.token);
+  for(const [method,path,data] of [
+    ['POST','/photos',{url:'https://example.invalid/wrong.jpg'}],['PATCH','/photos/'+photo.id,{caption:'Wrong'}],
+    ['DELETE','/photos/'+photo.id,{}],['POST','/promos',{title:'Wrong'}],['PATCH','/promos/'+promo.id,{is_active:false}],['DELETE','/promos/'+promo.id,{}]
+  ]) await request(method,path,data,shown,409);
+  assert.deepEqual((await api('GET','/business/photos?venue_id='+shown,undefined,business.token)).photos.map(x=>x.caption),['Original']);
+  assert.deepEqual((await api('GET','/business/promos?venue_id='+shown,undefined,business.token)).promos.map(x=>[x.title,x.is_active]),[['Original',true]]);
+  assert.equal((await api('GET','/business/photos',undefined,business.token)).photos.length,0);
+  assert.equal((await api('GET','/business/promos',undefined,business.token)).promos.length,0);
+  assert.equal((await request('POST','/promos',{title:'Correct location'},other)).promo.venue_id,other);
+  await api('POST','/business/venues/switch',{venue_id:shown,expected_active_venue_id:other},businessSecond.token);
+  await pool.query('DELETE FROM venues WHERE id=$1',[other]);
+  await request('DELETE','/photos/'+photo.id,{});
+  await request('DELETE','/promos/'+promo.id,{});
+ });
  await check('business logout revokes exactly one operator session',async()=>{
   await api('POST','/business/logout',{},business.token);await api('GET','/business/me',undefined,business.token,401);
   await api('GET','/business/me',undefined,businessSecond.token);

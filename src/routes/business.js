@@ -553,6 +553,21 @@ async function resolveActiveVenueId(req, db = pool) {
     return ids[0] ?? null;
 }
 
+// Lock the same owner row as a location switch, so a dashboard write based on
+// the old active location is rejected rather than retargeted in another tab.
+async function mutateVenueAsset(req, operation) {
+    const expected = expectedActiveVenueId(req);
+    return H.transaction(pool, async db => {
+        const owner = await lockBusinessOwner(db, req.user.id);
+        requireExpectedLocation(owner.venue_id, expected);
+        const venueId = await resolveActiveVenueId(req, db);
+        if (!venueId) throw new H.HttpError(404, 'No linked venue');
+        if (expected !== undefined && venueId !== expected)
+            throw new H.HttpError(409, 'The listing is not in the active location. Reload before editing.');
+        return operation(db, venueId);
+    });
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // MULTI-VENUE MANAGEMENT
 // ═══════════════════════════════════════════════════════════════════
@@ -707,25 +722,26 @@ router.get('/photos', H.noStore, requireAuth, requireBusiness, async (req, res) 
 // POST /api/business/photos — add a photo (by URL)
 router.post('/photos', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
-        const venue_id = await resolveActiveVenueId(req);
-        if (!venue_id) return res.status(404).json({ error: 'No linked venue' });
-        const { url, caption } = req.body || {};
-        if (!url || typeof url !== 'string') return res.status(400).json({ error: 'url required' });
-        if (url.length > 2000) return res.status(400).json({ error: 'url too long' });
+        const result = await mutateVenueAsset(req, async (db, venue_id) => {
+            const { url, caption } = req.body || {};
+            if (!url || typeof url !== 'string') throw new H.HttpError(400, 'url required');
+            if (url.length > 2000) throw new H.HttpError(400, 'url too long');
 
-        // Determine next sort_order
-        const s = await pool.query(
-            `SELECT COALESCE(MAX(sort_order),0)+1 AS n FROM venue_photos WHERE venue_id=$1`,
-            [venue_id]
-        );
-        const sort_order = s.rows[0].n;
+            // Determine next sort_order
+            const s = await db.query(
+                `SELECT COALESCE(MAX(sort_order),0)+1 AS n FROM venue_photos WHERE venue_id=$1`,
+                [venue_id]
+            );
+            const sort_order = s.rows[0].n;
 
-        const r = await pool.query(
-            `INSERT INTO venue_photos (venue_id, url, caption, sort_order, uploaded_by)
-             VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-            [venue_id, url, caption || null, sort_order, req.user.id]
-        );
-        res.json({ ok: true, photo: r.rows[0] });
+            const r = await db.query(
+                `INSERT INTO venue_photos (venue_id, url, caption, sort_order, uploaded_by)
+                 VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+                [venue_id, url, caption || null, sort_order, req.user.id]
+            );
+            return { ok: true, photo: r.rows[0] };
+        });
+        res.json(result);
     } catch (err) {
         if (err instanceof H.HttpError) return res.status(err.status).json({error:err.message});
         console.error('[business/photos POST]', err);
@@ -736,25 +752,23 @@ router.post('/photos', H.noStore, requireAuth, requireBusiness, async (req, res)
 // PATCH /api/business/photos/:id — update caption or sort_order
 router.patch('/photos/:id', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
-        const { id } = req.params;
-        const venue_id = await resolveActiveVenueId(req);
-        if (!venue_id) return res.status(404).json({ error: 'No linked venue' });
-        // Verify ownership
-        const own = await pool.query('SELECT 1 FROM venue_photos WHERE id=$1 AND venue_id=$2', [id, venue_id]);
-        if (!own.rows.length) return res.status(403).json({ error: 'Photo not in your venue' });
-
-        const allowed = ['caption', 'sort_order', 'url'];
-        const updates = []; const values = []; let idx = 1;
-        for (const k of allowed) {
-            if (req.body[k] !== undefined) { updates.push(`${k}=$${idx++}`); values.push(req.body[k]); }
-        }
-        if (!updates.length) return res.status(400).json({ error: 'No fields to update' });
-        values.push(id);
-        const r = await pool.query(
-            `UPDATE venue_photos SET ${updates.join(', ')} WHERE id=$${idx} RETURNING *`,
-            values
-        );
-        res.json({ ok: true, photo: r.rows[0] });
+        const id = H.id(req.params.id, 'asset_id');
+        const result = await mutateVenueAsset(req, async (db, venue_id) => {
+            const allowed = ['caption', 'sort_order', 'url'];
+            const updates = []; const values = []; let idx = 1;
+            for (const k of allowed) {
+                if (req.body[k] !== undefined) { updates.push(`${k}=$${idx++}`); values.push(req.body[k]); }
+            }
+            if (!updates.length) throw new H.HttpError(400, 'No fields to update');
+            values.push(id,venue_id);
+            const r = await db.query(
+                `UPDATE venue_photos SET ${updates.join(', ')} WHERE id=$${idx} AND venue_id=$${idx+1} RETURNING *`,
+                values
+            );
+            if (!r.rows.length) throw new H.HttpError(403, 'Asset not in your venue');
+            return { ok: true, photo: r.rows[0] };
+        });
+        res.json(result);
     } catch (err) {
         if (err instanceof H.HttpError) return res.status(err.status).json({error:err.message});
         console.error('[business/photos PATCH]', err);
@@ -765,15 +779,16 @@ router.patch('/photos/:id', H.noStore, requireAuth, requireBusiness, async (req,
 // DELETE /api/business/photos/:id
 router.delete('/photos/:id', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
-        const { id } = req.params;
-        const venue_id = await resolveActiveVenueId(req);
-        if (!venue_id) return res.status(404).json({ error: 'No linked venue' });
-        const r = await pool.query(
-            'DELETE FROM venue_photos WHERE id=$1 AND venue_id=$2 RETURNING id',
-            [id, venue_id]
-        );
-        if (!r.rows.length) return res.status(404).json({ error: 'Photo not found' });
-        res.json({ ok: true, deleted: r.rows[0].id });
+        const id = H.id(req.params.id, 'asset_id');
+        const result = await mutateVenueAsset(req, async (db, venue_id) => {
+            const r = await db.query(
+                'DELETE FROM venue_photos WHERE id=$1 AND venue_id=$2 RETURNING id',
+                [id, venue_id]
+            );
+            if (!r.rows.length) throw new H.HttpError(404, 'Photo not found');
+            return { ok: true, deleted: r.rows[0].id };
+        });
+        res.json(result);
     } catch (err) {
         if (err instanceof H.HttpError) return res.status(err.status).json({error:err.message});
         console.error('[business/photos DELETE]', err);
@@ -805,20 +820,21 @@ router.get('/promos', H.noStore, requireAuth, requireBusiness, async (req, res) 
 // POST /api/business/promos
 router.post('/promos', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
-        const venue_id = await resolveActiveVenueId(req);
-        if (!venue_id) return res.status(404).json({ error: 'No linked venue' });
-        const { title, description, image_url, starts_at, ends_at, is_active } = req.body || {};
-        if (!title) return res.status(400).json({ error: 'title required' });
-        const r = await pool.query(
-            `INSERT INTO venue_promos
-             (venue_id, title, description, image_url, starts_at, ends_at, is_active, created_by)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-            [venue_id, title, description || null, image_url || null,
-             starts_at || null, ends_at || null,
-             is_active === undefined ? true : !!is_active,
-             req.user.id]
-        );
-        res.json({ ok: true, promo: r.rows[0] });
+        const result = await mutateVenueAsset(req, async (db, venue_id) => {
+            const { title, description, image_url, starts_at, ends_at, is_active } = req.body || {};
+            if (!title) throw new H.HttpError(400, 'title required');
+            const r = await db.query(
+                `INSERT INTO venue_promos
+                 (venue_id, title, description, image_url, starts_at, ends_at, is_active, created_by)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+                [venue_id, title, description || null, image_url || null,
+                 starts_at || null, ends_at || null,
+                 is_active === undefined ? true : !!is_active,
+                 req.user.id]
+            );
+            return { ok: true, promo: r.rows[0] };
+        });
+        res.json(result);
     } catch (err) {
         if (err instanceof H.HttpError) return res.status(err.status).json({error:err.message});
         console.error('[business/promos POST]', err);
@@ -829,23 +845,23 @@ router.post('/promos', H.noStore, requireAuth, requireBusiness, async (req, res)
 // PATCH /api/business/promos/:id
 router.patch('/promos/:id', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
-        const { id } = req.params;
-        const venue_id = await resolveActiveVenueId(req);
-        if (!venue_id) return res.status(404).json({ error: 'No linked venue' });
-        const own = await pool.query('SELECT 1 FROM venue_promos WHERE id=$1 AND venue_id=$2', [id, venue_id]);
-        if (!own.rows.length) return res.status(403).json({ error: 'Promo not in your venue' });
-        const allowed = ['title', 'description', 'image_url', 'starts_at', 'ends_at', 'is_active'];
-        const updates = []; const values = []; let idx = 1;
-        for (const k of allowed) {
-            if (req.body[k] !== undefined) { updates.push(`${k}=$${idx++}`); values.push(req.body[k]); }
-        }
-        if (!updates.length) return res.status(400).json({ error: 'No fields to update' });
-        values.push(id);
-        const r = await pool.query(
-            `UPDATE venue_promos SET ${updates.join(', ')}, updated_at=NOW() WHERE id=$${idx} RETURNING *`,
-            values
-        );
-        res.json({ ok: true, promo: r.rows[0] });
+        const id = H.id(req.params.id, 'asset_id');
+        const result = await mutateVenueAsset(req, async (db, venue_id) => {
+            const allowed = ['title', 'description', 'image_url', 'starts_at', 'ends_at', 'is_active'];
+            const updates = []; const values = []; let idx = 1;
+            for (const k of allowed) {
+                if (req.body[k] !== undefined) { updates.push(`${k}=$${idx++}`); values.push(req.body[k]); }
+            }
+            if (!updates.length) throw new H.HttpError(400, 'No fields to update');
+            values.push(id,venue_id);
+            const r = await db.query(
+                `UPDATE venue_promos SET ${updates.join(', ')}, updated_at=NOW() WHERE id=$${idx} AND venue_id=$${idx+1} RETURNING *`,
+                values
+            );
+            if (!r.rows.length) throw new H.HttpError(403, 'Asset not in your venue');
+            return { ok: true, promo: r.rows[0] };
+        });
+        res.json(result);
     } catch (err) {
         if (err instanceof H.HttpError) return res.status(err.status).json({error:err.message});
         console.error('[business/promos PATCH]', err);
@@ -856,15 +872,16 @@ router.patch('/promos/:id', H.noStore, requireAuth, requireBusiness, async (req,
 // DELETE /api/business/promos/:id
 router.delete('/promos/:id', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
-        const { id } = req.params;
-        const venue_id = await resolveActiveVenueId(req);
-        if (!venue_id) return res.status(404).json({ error: 'No linked venue' });
-        const r = await pool.query(
-            'DELETE FROM venue_promos WHERE id=$1 AND venue_id=$2 RETURNING id',
-            [id, venue_id]
-        );
-        if (!r.rows.length) return res.status(404).json({ error: 'Promo not found' });
-        res.json({ ok: true, deleted: r.rows[0].id });
+        const id = H.id(req.params.id, 'asset_id');
+        const result = await mutateVenueAsset(req, async (db, venue_id) => {
+            const r = await db.query(
+                'DELETE FROM venue_promos WHERE id=$1 AND venue_id=$2 RETURNING id',
+                [id, venue_id]
+            );
+            if (!r.rows.length) throw new H.HttpError(404, 'Promo not found');
+            return { ok: true, deleted: r.rows[0].id };
+        });
+        res.json(result);
     } catch (err) {
         if (err instanceof H.HttpError) return res.status(err.status).json({error:err.message});
         console.error('[business/promos DELETE]', err);

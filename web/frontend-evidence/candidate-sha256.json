@@ -14,7 +14,7 @@
   "assets/img/placeholder-event.svg": "186838bf917d84bcaf39f44eb8b05b5ef3a4e803fa35b4ca0b5a8cc82dbb9251",
   "assets/img/placeholder-venue.svg": "23bfebc1dbce87f284da45da1cb3b085867c96a799f3b3be28de194914ffd037",
   "business-reset-password.html": "5fa4301ffd8a874ccb22cfb41519f264c3941109f863ca4e435da4aae30918f1",
-  "business.html": "b6208cfadd1f7f07c5d800c4a27639bac0bcbec392c716379c9f6a90dbf0d7e9",
+  "business.html": "5d82cf8e5460f0a2a538dbdfa03e17152bced142b71261fe05483f2d8c93e5d7",
   "careers.html": "e4e4e54df972cdd395175ef7102f393137d573bd429828b06119aab787160641",
   "components/universal-header-template.html": "12af4c9808149d91a37ad1c6d2fb9dd6e55b1df5ef9074fcd3e51e55c3c3757b",
   "components/universal-header.html": "51811921c710cb544f50399c4be2f209ffd938eb2975ac6880541cde9c022bff",
@@ -350,7 +350,7 @@
   "js/sl-bundle-7d-ui.js": "8ff963990f939d7dc4defcc7edc4ad098ebaa1c301f7ffe39229155004f63af1",
   "js/sl-bundle-7d.js": "a4487277c6900b16cd66c77fc706e210e6242c0f0a33cf30a2371c0410730d19",
   "js/sl-business-access.js": "cdd6249c2e62023500dcc83b262a6e43947f82674533ff11f0f2456fd356c0f6",
-  "js/sl-business-app.js": "c79b11119bd67d5236b66b108dbda322330c6a4d179ad5ba4ec68a07b56ecc4c",
+  "js/sl-business-app.js": "bc53474375ed860d320f122a168e4bc292e69155af7657b79aabe12811844da7",
   "js/sl-capacitor-bridge.js": "dd5ea450a0ba56fb22de3dbbdaea65d70bbee87754caea3a6673c4039a8619b7",
   "js/sl-connected-actions.js": "8af4cf2916c5ca918044769cdeeb62beb11a5c7459dac31c738c9959db2bcc61",
   "js/sl-connected-api.js": "98e2861de581eae8fc9aaefbe7c0567005dcf563b83a1f98d18dc3e132a93e98",
@@ -472,7 +472,7 @@
   "vendor/fontawesome/webfonts/fa-v4compatibility.ttf": "09663a36fc05e7190af8324b855105c5bb511ad94f94b81b34afee503279eca2",
   "vendor/fontawesome/webfonts/fa-v4compatibility.woff2": "4d4a2d7fd1c6684845cb174fdd7fc073bd64cb741286fb247f8b76c2b7b852c4",
   "verify-email.html": "b898ea85888f6d711694b695e29dd94e5cb787e334703fbc9cdc8c8f073392f5",
-  "version.json": "b6cc2ae595dadcc1a4fe3dc132e06ebe041867bf5bd94b61b255b9fb494d5bde",
+  "version.json": "409f05a3af983f125681e91f7335a0703fd214c581693461eea46b46de1096f9",
   "well-known-public/apple-app-site-association": "138006743408eaf7dc978ade07b7fce28acaaf489fe90ec40803418cab7022a1",
   "well-known-public/assetlinks.json": "3f072b8cdbd64d485f61b86b5931fe12dab74ba9d4d7aa132e8af27aa5d9b06d"
 }
