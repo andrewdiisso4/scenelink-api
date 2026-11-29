@@ -37,14 +37,14 @@ class HeaderConsistencyApplier {
     addUniversalHeaderCSS() {
         const link = document.createElement('link');
         link.rel = 'stylesheet';
-        link.href = 'css/universal-enhanced-header.css?v=connected-20261129-real-saves';
+        link.href = 'css/universal-enhanced-header.css?v=connected-20261129-core-completion';
         document.head.appendChild(link);
         console.log('Added universal header CSS');
     }
 
     addUniversalHeaderJS() {
         const script = document.createElement('script');
-        script.src = 'js/universal-header-consistency.js?v=connected-20261129-real-saves';
+        script.src = 'js/universal-header-consistency.js?v=connected-20261129-core-completion';
         document.body.appendChild(script);
         console.log('Added universal header JS');
     }
@@ -223,7 +223,7 @@ class HeaderConsistencyApplier {
         // Ensure deployment system is loaded
         if (!document.querySelector('script[src*="enhanced-deployment-system.js"]')) {
             const script = document.createElement('script');
-            script.src = 'js/enhanced-deployment-system.js?v=connected-20261129-real-saves';
+            script.src = 'js/enhanced-deployment-system.js?v=connected-20261129-core-completion';
             document.body.appendChild(script);
             console.log('Added enhanced deployment system');
         }
