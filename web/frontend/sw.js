@@ -14,23 +14,23 @@
  *     stale HTML even momentarily
  */
 
-const VERSION = 'sl-connected-20261129-real-saves';
+const VERSION = 'sl-connected-20261129-media-cleanup';
 const SHELL_CACHE = `sl-shell-${VERSION}`;
 const RUNTIME_CACHE = `sl-runtime-${VERSION}`;
 const IMG_CACHE = `sl-img-${VERSION}`;
 
 const SHELL_URLS = [
-  '/js/ai-concierge-v5.js?v=connected-20261129-real-saves',
-  '/css/sl-design-system.css?v=connected-20261129-real-saves',
+  '/js/ai-concierge-v5.js?v=connected-20261129-media-cleanup',
+  '/css/sl-design-system.css?v=connected-20261129-media-cleanup',
   '/images/brand/scenelink-wordmark.png',
   '/images/brand/scenelink-full.png',
-  '/js/sl-connected-lists.js?v=connected-20261129-real-saves',
-  '/js/sl-social-messages.js?v=connected-20261129-real-saves',
-  '/js/sl-social-profile.js?v=connected-20261129-real-saves',
-  '/js/sl-events.js?v=connected-20261129-real-saves',
-  '/js/sl-connected-plans.js?v=connected-20261129-real-saves',
-  '/js/sl-connected-actions.js?v=connected-20261129-real-saves',
-  '/js/sl-connected-api.js?v=connected-20261129-real-saves',
+  '/js/sl-connected-lists.js?v=connected-20261129-media-cleanup',
+  '/js/sl-social-messages.js?v=connected-20261129-media-cleanup',
+  '/js/sl-social-profile.js?v=connected-20261129-media-cleanup',
+  '/js/sl-events.js?v=connected-20261129-media-cleanup',
+  '/js/sl-connected-plans.js?v=connected-20261129-media-cleanup',
+  '/js/sl-connected-actions.js?v=connected-20261129-media-cleanup',
+  '/js/sl-connected-api.js?v=connected-20261129-media-cleanup',
   '/offline.html',
   '/manifest.json',
   '/icons/icon-192.png',
@@ -38,21 +38,21 @@ const SHELL_URLS = [
   '/icons/apple-touch-icon.png',
   '/icons/favicon.ico',
   // Phase 7D: precache the bundles so first-paint after install is instant
-  '/css/sl-bundle-7d.css?v=connected-20261129-real-saves',
-  '/js/sl-bundle-7d.js?v=connected-20261129-real-saves',
-  '/js/sl-nav-gate.js?v=connected-20261129-real-saves',
-  '/js/sl-fetch-guard.js?v=connected-20261129-real-saves',
-  '/js/sl-version-marker.js?v=connected-20261129-real-saves',
-  '/js/sl-bundle-7d-ui.js?v=connected-20261129-real-saves',
-  '/css/sl-phase8-launch.css?v=connected-20261129-real-saves',
-  '/js/sl-phase8-completion.js?v=connected-20261129-real-saves',
-  '/js/sl-phase8d-recovery.js?v=connected-20261129-real-saves',
-  '/css/sl-universal-search.css?v=connected-20261129-real-saves',
-  '/js/sl-universal-search.js?v=connected-20261129-real-saves',
-  '/js/sl-social-network.js?v=connected-20261129-real-saves',
-  '/js/sl-social-core.js?v=connected-20261129-real-saves',
-  '/js/sl-social-integration-9a.js?v=connected-20261129-real-saves',
-  '/js/sl-venue-activity-9a.js?v=connected-20261129-real-saves'
+  '/css/sl-bundle-7d.css?v=connected-20261129-media-cleanup',
+  '/js/sl-bundle-7d.js?v=connected-20261129-media-cleanup',
+  '/js/sl-nav-gate.js?v=connected-20261129-media-cleanup',
+  '/js/sl-fetch-guard.js?v=connected-20261129-media-cleanup',
+  '/js/sl-version-marker.js?v=connected-20261129-media-cleanup',
+  '/js/sl-bundle-7d-ui.js?v=connected-20261129-media-cleanup',
+  '/css/sl-phase8-launch.css?v=connected-20261129-media-cleanup',
+  '/js/sl-phase8-completion.js?v=connected-20261129-media-cleanup',
+  '/js/sl-phase8d-recovery.js?v=connected-20261129-media-cleanup',
+  '/css/sl-universal-search.css?v=connected-20261129-media-cleanup',
+  '/js/sl-universal-search.js?v=connected-20261129-media-cleanup',
+  '/js/sl-social-network.js?v=connected-20261129-media-cleanup',
+  '/js/sl-social-core.js?v=connected-20261129-media-cleanup',
+  '/js/sl-social-integration-9a.js?v=connected-20261129-media-cleanup',
+  '/js/sl-venue-activity-9a.js?v=connected-20261129-media-cleanup'
 ];
 
 // ── install: nuke ALL old sl-* caches, then precache shell ──────────────
