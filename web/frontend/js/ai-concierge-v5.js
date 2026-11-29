@@ -1508,7 +1508,14 @@
             fab.classList.add('slc-fab-open');
             document.body.classList.add('slc-open');
             welcome();
-            focusTimer = setTimeout(function () { if (state.open) { try { input.focus(); } catch(_){} } }, 300);
+            // A fast directory response can open a review form before this
+            // animation finishes. Respect focus already inside the dialog so
+            // typing a plan name cannot be redirected into the chat composer.
+            focusTimer = setTimeout(function () {
+                if (state.open && !panel.contains(document.activeElement)) {
+                    try { input.focus(); } catch(_){}
+                }
+            }, 300);
             try { window.dispatchEvent(new CustomEvent('sl:concierge-opened')); } catch(_){}
         }
 

@@ -25,9 +25,16 @@ async function browser(t, options = {}) {
     const dom = new JSDOM('<!doctype html><html><body></body></html>', {
         url: 'https://scenelink.test/tonight', runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole: console
     });
-    const w = dom.window, d = w.document, timeout = w.setTimeout.bind(w);
+    const w = dom.window, d = w.document, timeout = w.setTimeout.bind(w), clearTimeout = w.clearTimeout.bind(w);
+    const openingFocus = new Map();
     // Keep request deadlines real while shortening presentation animation only.
-    w.setTimeout = (fn, ms, ...args) => timeout(fn, ms >= 1000 ? ms : Math.min(ms || 0, 5), ...args);
+    w.setTimeout = (fn, ms, ...args) => {
+        if (ms === 300 && options.holdOpeningFocus) {
+            const id = timeout(() => {}, 60000); openingFocus.set(id, () => fn(...args)); return id;
+        }
+        return timeout(fn, ms >= 1000 ? ms : Math.min(ms || 0, 5), ...args);
+    };
+    w.clearTimeout = id => { openingFocus.delete(id); clearTimeout(id); };
     let token = options.guest ? '' : 'fixture-account-a', conciergeCalls = 0;
     const available = new Map((options.venues || [venue(1), venue(2), venue(3)]).map(row => [row.id, row]));
     w.SLAuth = {token: () => token};
@@ -88,6 +95,7 @@ async function browser(t, options = {}) {
     const writes = () => calls.filter(call => call.method !== 'GET' && call.path !== '/api/concierge');
     t.after(() => { assert.deepEqual(errors, []); w.close(); });
     return {w, d, calls, rooms, available, ask, preview, review, status, submit, writes,
+        finishOpeningFocus() { for (const [id, fn] of openingFocus) { w.clearTimeout(id); fn(); } },
         switchAccount(next, emit = true) { token = next; if (emit) w.dispatchEvent(new w.Event('sl-auth-changed')); }};
 }
 
@@ -133,6 +141,37 @@ test('review deduplicates UUIDs, preserves explicit dates and editable notes, es
     const room = [...h.rooms.values()][0]; assert.equal(room.options.length, 2);
     assert.equal(room.event_date, '2026-12-04'); assert.match(room.description, /Bring an umbrella/);
     assert.equal(JSON.stringify(plan), original);
+});
+
+test('delayed opening focus and same-account refresh preserve a private form; another account clears it', async t => {
+    const suggestions = deferred();
+    const h = await browser(t, {directory: true, holdOpeningFocus: true, intercept(call) {
+        if (call.path === '/api/concierge/suggestions') return suggestions.promise;
+    }}); await h.ask(); await h.preview();
+    const view = h.review(), form = view.querySelector('form'), name = form.elements.name;
+    name.focus(); name.value = 'Our edited dinner shortlist';
+    form.elements.event_date.value = '2026-12-12';
+    form.elements.description.value = 'Private group notes stay with this account.';
+    h.switchAccount('fixture-account-a');
+    suggestions.resolve(json({suggestions: ['A late public suggestion']})); await tick(); await tick();
+    h.finishOpeningFocus();
+    assert.equal(h.review(), view, 'A same-account refresh retains the existing form');
+    assert.equal(h.d.activeElement, name, 'Delayed composer focus must not steal the active form field');
+    assert.equal(name.value, 'Our edited dinner shortlist');
+    assert.equal(form.elements.event_date.value, '2026-12-12');
+    assert.equal(form.elements.description.value, 'Private group notes stay with this account.');
+    assert.equal(h.d.querySelector('.slc-input').value, '', 'Form editing does not become a chat draft');
+    assert.equal(h.writes().length, 0);
+    h.submit(); await until(() => h.review().dataset.shortlistState === 'complete');
+    const room = [...h.rooms.values()][0];
+    assert.equal(room.name, name.value); assert.equal(room.event_date, '2026-12-12');
+    assert.equal(room.description, 'Private group notes stay with this account.');
+    const writes = h.writes().length;
+    h.switchAccount('fixture-account-b'); h.finishOpeningFocus();
+    assert.equal(h.review(), null); assert(!view.isConnected);
+    assert.doesNotMatch(h.d.body.textContent, /Our edited dinner shortlist|Private group notes/);
+    form.dispatchEvent(new h.w.Event('submit', {bubbles: true, cancelable: true}));
+    assert.equal(h.writes().length, writes, 'Detached prior-account form cannot submit');
 });
 
 test('an unconfirmed create response is read back and never creates a duplicate room', async t => {
