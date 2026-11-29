@@ -3,6 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const {JSDOM}=require('jsdom');
 const profile=fs.readFileSync(path.resolve(__dirname,'../frontend/js/sl-social-profile.js'),'utf8');
 const rooms=fs.readFileSync(path.resolve(__dirname,'../frontend/js/sl-connected-plans.js'),'utf8');
+const authCore=fs.readFileSync(path.resolve(__dirname,'../frontend/js/sl-auth-core.js'),'utf8');
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const settle=async()=>{for(let i=0;i<3;i++)await tick();};
 const defer=()=>{let resolve;return{promise:new Promise(r=>{resolve=r}),resolve};};
@@ -92,7 +93,7 @@ test('a partial failure leaves the usable section available and refresh can reco
   assert.equal(h.query('#slspPlansStatus').textContent,'Saved plans loaded.');
 });
 
-async function linkedRoom(t,{session='A',query=id,intercept}={}){
+async function linkedRoom(t,{session='A',query=id,intercept,beforeStart}={}){
   const dom=new JSDOM('<main id="slConnectedPlans"></main>',{url:'https://scenelink.test/plan-with-friends?room_id='+query,runScripts:'outside-only',pretendToBeVisual:true}),w=dom.window;t.after(()=>w.close());
   const calls=[],reveals=[];
   w.HTMLElement.prototype.scrollIntoView=function(options){reveals.push({element:this,options:JSON.parse(JSON.stringify(options))});};
@@ -106,6 +107,7 @@ async function linkedRoom(t,{session='A',query=id,intercept}={}){
     if(path==='/friends/pending')return{incoming:[],outgoing:[]};
     throw Object.assign(new Error('Plan unavailable'),{status:404});
   }};
+  if(beforeStart)beforeStart(w);
   w.eval(rooms);await settle();
   return{w,calls,reveals,query:selector=>w.document.querySelector(selector),switchUser:async token=>{session=token;w.dispatchEvent(new w.CustomEvent('sl-auth-changed'));await settle();}};
 }
@@ -169,4 +171,62 @@ test('choosing another room discards the outstanding deep-link reveal',async t=>
   pending.resolve({room:myRoom});await settle();
   assert.equal(h.query('#slRoomDetail h2').textContent,'A different room');
   assert.equal(h.reveals.length,0);
+});
+
+test('actual delayed auth startup retains invitation focus through overlapping same-account reloads without scrolling again',async t=>{
+  const auth=defer(),events=[],focuses=[];let authStarted=false;
+  const h=await linkedRoom(t,{intercept:call=>call.path==='/rooms/invitations'?{invitations:[{id,name:'Pending private plan',owner_name:'Fixture owner'}]}:undefined,
+    beforeStart(w){
+      w.localStorage.setItem('sl_jwt_token','A');
+      w.fetch=async()=>{authStarted=true;return auth.promise;};
+      for(const name of ['sl-auth-changed','sl-auth-ready'])w.addEventListener(name,()=>events.push(name));
+      const focus=w.HTMLElement.prototype.focus;
+      w.HTMLElement.prototype.focus=function(options){if(this.id==='slRoomDetail')focuses.push(JSON.parse(JSON.stringify(options)));return focus.call(this,options);};
+      w.eval(authCore);
+    }});
+  for(let i=0;i<50&&!authStarted;i++)await new Promise(resolve=>setTimeout(resolve,2));
+  assert(authStarted);const original=h.query('#slRoomDetail');
+  assert.equal(h.w.document.activeElement,original);assert.equal(h.reveals.length,1);
+  auth.resolve({ok:true,status:200,json:async()=>({user:{id:user,display_name:'Fixture member'}})});await settle();
+  assert.deepEqual(events,['sl-auth-changed','sl-auth-ready']);
+  assert(!original.isConnected,'The existing refresh still replaces the container');
+  assert.equal(h.query('#slRoomDetail h2').textContent,'Private plan invitation');
+  assert.equal(h.w.document.activeElement,h.query('#slRoomDetail'));
+  assert.equal(h.reveals.length,1,'Restoring owned focus does not repeat navigation scrolling');
+  assert(focuses.length>=2);assert(focuses.every(options=>options.preventScroll===true));
+});
+
+test('moving focus to another control during a pending refresh cancels retained room focus',async t=>{
+  for(const blurAfterEditing of [false,true]){
+    const pending=defer();let refreshing=false;
+    const h=await linkedRoom(t,{intercept:call=>refreshing&&call.path==='/rooms/invitations'?pending.promise:undefined});
+    assert.equal(h.w.document.activeElement,h.query('#slRoomDetail'));
+    const input=h.w.document.createElement('input');h.w.document.body.appendChild(input);
+    refreshing=true;
+    h.w.dispatchEvent(new h.w.CustomEvent('sl-auth-changed'));
+    h.w.dispatchEvent(new h.w.CustomEvent('sl-auth-ready'));
+    input.focus();input.value='Keep this focus';if(blurAfterEditing)input.blur();
+    pending.resolve({invitations:[]});await settle();
+    assert.equal(h.w.document.activeElement,blurAfterEditing?h.w.document.body:input);
+    assert.equal(input.value,'Keep this focus');assert.equal(h.reveals.length,1);
+  }
+});
+
+test('retained room focus is cancelled when the account or selected room changes before refresh completes',async t=>{
+  for(const change of ['account','room']){
+    const pending=defer();let refreshing=false;
+    const h=await linkedRoom(t,{intercept:call=>{
+      if(call.path.startsWith('/rooms?'))return{rooms:[myRoom,{...myRoom,id:user,name:'Another room'}]};
+      if(refreshing&&call.path==='/rooms/'+id&&call.session==='A')return pending.promise;
+      if(call.path==='/rooms/'+user)return{room:{...myRoom,id:user,name:'Another room'}};
+    }});
+    assert.equal(h.w.document.activeElement,h.query('#slRoomDetail'));refreshing=true;
+    h.w.dispatchEvent(new h.w.CustomEvent('sl-auth-ready'));await settle();
+    if(change==='account')await h.switchUser('B');
+    else {h.query('[data-act="open-room"][data-room="'+user+'"]').click();await settle();}
+    pending.resolve({room:myRoom});await settle();
+    assert.equal(h.w.document.activeElement,h.w.document.body);
+    assert.equal(h.query('#slRoomDetail h2').textContent,change==='account'?'Choose a plan':'Another room');
+    assert.equal(h.reveals.length,1);
+  }
 });
