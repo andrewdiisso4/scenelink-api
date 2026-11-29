@@ -14,7 +14,7 @@ const {chromium} = require(moduleRoot ? path.join(moduleRoot, 'playwright') : 'p
 const ROOT = path.resolve(__dirname, '..');
 const OUT = path.join(ROOT, 'evidence/account-social');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-const steps = [], errors = [], requests = [];
+const steps = [], errors = [], requests = [], mobileSaveTargets = [];
 let currentStage = 'setup', app, browser, pool, origin, page;
 const sourceCommit = execFileSync('git', ['rev-parse', 'HEAD'], {cwd:ROOT, encoding:'utf8'}).trim();
 const accessSecret = crypto.randomBytes(32).toString('hex');
@@ -57,6 +57,26 @@ async function shot(p,name,fullPage=false) {
   await p.screenshot({path:path.join(OUT,name+'.png'),fullPage,animations:'disabled'});
   const dimensions=await p.evaluate(()=>({width:innerWidth,body:document.documentElement.scrollWidth}));
   assert(dimensions.body<=dimensions.width+1,'No horizontal overflow: '+name+' '+JSON.stringify(dimensions));
+}
+async function assertSaveTapTarget(p,control,label) {
+  await control.scrollIntoViewIfNeeded();
+  await p.evaluate(()=>new Promise(requestAnimationFrame));
+  const result=await control.evaluate(el=>{
+    const r=el.getBoundingClientRect();
+    const points=[[.2,.2],[.5,.2],[.8,.2],[.2,.5],[.5,.5],[.8,.5],[.2,.8],[.5,.8],[.8,.8],[.05,.5],[.95,.5],[.5,.05],[.5,.95]];
+    const hits=points.map(([x,y])=>{
+      const at={x:r.left+r.width*x,y:r.top+r.height*y},hit=document.elementFromPoint(at.x,at.y);
+      return {...at,clear:!!hit&&(hit===el||el.contains(hit)),interceptor:hit&&!el.contains(hit)?{tag:hit.tagName,id:hit.id,class:hit.className}:null};
+    });
+    const launch=document.querySelector('.sl-concierge-launcher'),l=launch?.getBoundingClientRect();
+    const launcherVisible=!!l&&l.width>0&&l.height>0&&getComputedStyle(launch).visibility!=='hidden';
+    return {viewport:{width:innerWidth,height:innerHeight},target:{x:r.x,y:r.y,width:r.width,height:r.height},hits,
+      launcherVisible,launcherOverlap:launcherVisible&&r.left<l.right&&r.right>l.left&&r.top<l.bottom&&r.bottom>l.top};
+  });
+  mobileSaveTargets.push({label,...result});
+  assert(result.target.width>=44&&result.target.height>=44,label+' has a 44px touch target');
+  assert.equal(result.launcherOverlap,false,label+' is clear of the floating Concierge');
+  assert(result.hits.every(hit=>hit.clear),label+' interior and edge hit points reach Save: '+JSON.stringify(result));
 }
 async function assertRoomWelcomeDeferred(p) {
   await p.waitForFunction(()=>!!window.SLOnboarding);
@@ -154,6 +174,29 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
       // The legacy duplicate-save injector ran after initial rendering. Exercise
       // the complete shipped page after that delay, not just the first paint.
       await delay(1700);
+      for(const width of [320,390,430]){
+        await guest.p.setViewportSize({width,height:844});
+        await guest.p.locator('.sl-concierge-launcher').waitFor({state:'hidden'});
+        await guest.p.locator('.sl-explore-header .slus-ai').waitFor({state:'visible'});
+        await assertSaveTapTarget(guest.p,guestSave,'guest Explore list '+width);
+      }
+      await guest.p.setViewportSize({width:390,height:844});
+      const conciergeRequests=requests.length;
+      await guest.p.locator('.sl-explore-header .slus-ai').click();
+      await guest.p.locator('#slConciergePanel').waitFor({state:'visible'});
+      await guest.p.keyboard.press('Escape');
+      await guest.p.locator('#slConciergePanel').waitFor({state:'hidden'});
+      await guest.p.locator('.sl-view-btn[data-view="map"]').click();
+      const floatingAsk=guest.p.locator('.sl-concierge-launcher');
+      await floatingAsk.waitFor({state:'visible'});
+      await floatingAsk.click();
+      await guest.p.locator('#slConciergePanel').waitFor({state:'visible'});
+      await guest.p.keyboard.press('Escape');
+      await guest.p.locator('#slConciergePanel').waitFor({state:'hidden'});
+      assert(!requests.slice(conciergeRequests).some(r=>r.method==='POST'&&r.path.includes('concierge')),'Opening either Concierge entry never submits a prompt');
+      await guest.p.locator('.sl-view-btn[data-view="list"]').click();
+      await floatingAsk.waitFor({state:'hidden'});
+      await assertSaveTapTarget(guest.p,guestSave,'guest Explore list after map return');
       const guestRequests=requests.length;
       await guestSave.click();
       await guest.p.locator('.sl-auth-overlay.open').waitFor({state:'visible'});
@@ -196,7 +239,7 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     await waitUntil(async()=>(await restored.getAttribute('aria-pressed'))==='true','Saved favorite survives full page reload');
     assert.equal(await count(),1);
     await page.setViewportSize({width:390,height:844});
-    await restored.scrollIntoViewIfNeeded();
+    await assertSaveTapTarget(page,restored,'signed-in saved Explore list 390');
     await shot(page,'explore-real-saved-mobile');
     await restored.click();
     await waitUntil(async()=>await count()===0,'Real favorite removal');
@@ -230,7 +273,7 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     await friend.p.locator('#slspTabFriends').click();await friend.p.locator('#slspRequests [data-action=accept]').waitFor();
     await friend.p.locator('#slspRequests [data-action=accept]').click();
     await waitUntil(async()=>!!(await db("SELECT 1 FROM friendships WHERE requester_id=$1 AND user_a_id=LEAST($1::uuid,$2::uuid) AND user_b_id=GREATEST($1::uuid,$2::uuid) AND status='accepted'",[memberID,adminID])).length,'accepted request');
-    await page.locator('[data-action=friends]').first().click();await page.locator('#slspFriends .slsp-person').waitFor();
+    await page.locator('#slspPanelFriends button[data-action=friends]').click();await page.locator('#slspFriends .slsp-person').waitFor();
     assert.equal(await page.locator('#slspFriends a[href*="/messages?to="]').count(),1);
     await waitUntil(async()=>(await page.locator('#slspSearchResults [data-action=remove]').textContent())==='Remove friend','search reflects accepted friendship');
     assert.equal(await page.locator('#slspActionStatus').textContent(),'');
@@ -373,7 +416,9 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     await friend.p.locator('#slspTabSettings').click();await friend.p.locator('#slspSettingsForm [name=allow_messages]').selectOption('none');
     await friend.p.locator('#slspSettingsForm [name=is_private]').check();await friend.p.locator('#slspSettingsForm [type=submit]').click();
     await friend.p.waitForFunction(()=>document.querySelector('#slspActionStatus')?.textContent.includes('Privacy settings saved and read back'));
-    await page.locator('[data-action=friends]').first().click();await waitUntil(async()=>(await page.locator('#slspFriends a[href*="/messages?to="]').count())===0,'message control removed');
+    await page.locator('#slspTabFriends').click();
+    await page.locator('#slspPanelFriends').waitFor({state:'visible'});
+    await page.locator('#slspPanelFriends button[data-action=friends]').click();await waitUntil(async()=>(await page.locator('#slspFriends a[href*="/messages?to="]').count())===0,'message control removed');
     await page.goto(origin+'/profile?u='+adminID);await page.locator('#slSocialProfile [data-action=block]').waitFor();
     page.on('dialog',dialog=>dialog.accept());await page.locator('#slSocialProfile [data-action=block]').click();
     await waitUntil(async()=>!!(await db('SELECT 1 FROM user_blocks WHERE blocker_id=$1 AND blocked_id=$2',[memberID,adminID])).length,'block persisted');
@@ -461,9 +506,9 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
   const sourceFiles=['src/launch/identity.js','src/launch/people.js','src/launch/media.js','src/launch/messages.js','src/launch/session.js','src/routes/oauth.js','src/services/mailer.js','web/frontend/js/sl-auth-core.js','web/frontend/js/sl-auth-ui.js','web/frontend/js/sl-bundle-7d.js','web/frontend/js/sl-social-profile.js','web/frontend/js/sl-social-messages.js','web/frontend/js/sl-account-settings.js','web/frontend/js/sl-reset-password.js','web/frontend/js/sl-email-verification.js','web/frontend/js/sl-verification-banner.js','web/frontend/css/sl-social-profile.css','web/frontend/css/sl-auth-ui.css','web/frontend/css/sl-account-entry.css','web/frontend/css/sl-bundle-7d.css','web/frontend/css/sl-design-system.css'];
   sourceFiles.push('web/frontend/js/ai-concierge-v5.js','web/frontend/js/sl-connected-plans.js','web/frontend/js/sl-onboarding.js','web/frontend/js/sl-bundle-7d-ui.js','src/launch/rooms.js','qa/account-browser-native.cjs');
   sourceFiles.push('web/frontend/js/explore-premium.js','web/frontend/js/product-evolution.js','web/frontend/js/production-pass.js','web/frontend/js/sl-connected-actions.js');
-  sourceFiles.push('web/frontend/css/sl-recovery-layout.css','migrations/020_saved_itinerary_rooms.sql','src/launch/itinerary-copies.js','src/routes/plans.js','src/routes/business.js','web/frontend/js/sl-business-app.js','web/frontend/business.html');
+  sourceFiles.push('web/frontend/css/sl-recovery-layout.css','web/frontend/css/explore-premium.css','migrations/020_saved_itinerary_rooms.sql','src/launch/itinerary-copies.js','src/routes/plans.js','src/routes/business.js','web/frontend/js/sl-business-app.js','web/frontend/business.html');
   const receipt={scope:'isolated fictional browser acceptance; no real-provider or iOS certification',native_postgres:nativeVersion,browser:await browser.version(),tested_commit:sourceCommit,workflow_run_id:process.env.GITHUB_RUN_ID||null,
-    source_sha256:Object.fromEntries(sourceFiles.map(file=>[file,crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT,file))).digest('hex')])),steps,api_responses:requests,uncaught_errors:errors,
+    source_sha256:Object.fromEntries(sourceFiles.map(file=>[file,crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT,file))).digest('hex')])),steps,mobile_save_targets:mobileSaveTargets,api_responses:requests,uncaught_errors:errors,
     limitations:['SMTP inbox delivery not tested','Real Apple/Google OAuth not tested','Cloudinary upload and external cleanup not tested','Physical iOS, native accessibility and signed App Store build not tested','Recovery token validation uses separate route/DOM tests; these screenshots do not certify email delivery']};
   fs.writeFileSync(path.join(OUT,'browser-receipt.json'),JSON.stringify(receipt,null,2)+'\n');
   console.log('[account-browser] '+steps.length+' stages passed; artifacts: evidence/account-social');
