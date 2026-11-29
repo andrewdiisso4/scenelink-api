@@ -6679,6 +6679,9 @@ if (typeof module !== 'undefined' && module.exports) {
         if (!ownsSession()) return;
         if(!result || result.deleted !== true) throw new Error('Deletion was not confirmed. Please try again.');
         var manualAppleRevocation = result.apple_revocation_required === true;
+        var cleanup = result.provider_cleanup && result.provider_cleanup.status;
+        var pendingMedia = cleanup === 'pending' || cleanup === 'pending_and_manual_review';
+        var manualMedia = cleanup === 'manual_review_required' || cleanup === 'pending_and_manual_review';
         close();
         // Preserve native push cleanup while this is still the deleted session.
         if (window.Capacitor && window.SLPush && window.SLPush.unregister) {
@@ -6699,6 +6702,8 @@ if (typeof module !== 'undefined' && module.exports) {
               '<p style="color:rgba(255,255,255,0.7);font-size:14px;line-height:1.5;margin:0 0 24px;">' +
                 'Your SceneLink account has been deleted. A deletion receipt retains your account ID and deletion time.' +
               '</p>' +
+              (pendingMedia ? '<p id="slAcctMediaCleanupPending" style="color:var(--sl-ui-muted,#b9c1ca);font-size:14px;line-height:1.5;">Removal of hosted photos is pending. Account deletion does not confirm that the photo provider, cached copies or backups have finished removing them.</p>' : '') +
+              (manualMedia ? '<p id="slAcctMediaCleanupReview" style="color:var(--sl-ui-muted,#b9c1ca);font-size:14px;line-height:1.5;">Some older photo records require an ownership review before provider removal. Contact SceneLink support for the remaining photo cleanup.</p>' : '') +
               (manualAppleRevocation ?
                 '<p style="color:var(--sl-ui-muted,#b9c1ca);font-size:14px;line-height:1.5;">Apple access has not been revoked automatically. On your iPhone, open Settings, choose your Apple Account, then Sign in with Apple. Select SceneLink and follow Apple&#39;s steps to remove access.</p>' +
                 '<p><a id="slAcctAppleRevokeHelp" href="https://support.apple.com/102571" target="_blank" rel="noopener noreferrer" style="color:var(--sl-ui-gold,#e3bc54);">Open Apple&#39;s instructions</a></p>' : '') +
@@ -6706,8 +6711,8 @@ if (typeof module !== 'undefined' && module.exports) {
               'padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:600;">Return home</a>' +
             '</div>' +
           '</div>';
-        // Keep the remaining Apple instructions available until the person leaves.
-        if(!manualAppleRevocation) setTimeout(function () { if (!sessionKey()) location.href = '/'; }, 3000);
+        // Keep remaining provider-cleanup instructions available until the person leaves.
+        if(!manualAppleRevocation && !pendingMedia && !manualMedia) setTimeout(function () { if (!sessionKey()) location.href = '/'; }, 3000);
       }).catch(function (e) {
         if (!ownsSession()) return;
         var outcomeUnknown = e && e.code === 'ACCOUNT_DELETION_OUTCOME_UNKNOWN';

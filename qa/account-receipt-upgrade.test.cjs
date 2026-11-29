@@ -67,7 +67,7 @@ test('historical required-hash receipts upgrade without changing old rows or blo
  });
 });
 
-test('normal startup admits receipt migration018 without enabling unrelated venue migration017',async()=>{
+test('normal startup admits receipt migration018 without enabling optional venue017 or media022 migrations',async()=>{
  // Execute the actual selection function with a recording pool. Full startup
  // also asserts this marker in connected-launch-integration.cjs.
  const source=fs.readFileSync(path.join(root,'src/server.js'),'utf8');
@@ -77,6 +77,7 @@ test('normal startup admits receipt migration018 without enabling unrelated venu
  vm.runInNewContext(source.slice(start,end)+'\nthis.run=applySqlMigrations;',context);
  await context.run();assert(submitted.includes(migration));
  assert(!submitted.includes(fs.readFileSync(path.join(root,'migrations/017_venue_fact_reviews.sql'),'utf8')));
+ assert(!submitted.includes(fs.readFileSync(path.join(root,'migrations/022_durable_media_cleanup.sql'),'utf8')));
 });
 
 test('startup refuses missing receipt migration before accepting traffic',async()=>{

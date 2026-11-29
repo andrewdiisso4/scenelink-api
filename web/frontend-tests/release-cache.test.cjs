@@ -10,7 +10,7 @@ const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '../frontend');
-const tag = 'connected-20261129-real-saves';
+const tag = 'connected-20261129-media-cleanup';
 const version = 'sl-' + tag;
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 
@@ -27,6 +27,8 @@ test('release marker, service-worker shell and every published asset hash agree'
   assert.equal(metadata.status, 'versioned_build');
   assert.equal(metadata.requires_paired_backend, true);
   assert.equal(metadata.required_migration, '019_newsletter_opt_in.sql');
+  assert.equal(metadata.optional_media_migration, '022_durable_media_cleanup.sql');
+  assert.equal(metadata.media_uploads_enabled_by_default, false);
   assert.equal(metadata.rollout_order, 'paired_backend_then_frontend');
   assert.equal(metadata.phase, 'release-acceptance');
   assert(read('js/sl-version-marker.js').includes("backend_change: 'paired-release-candidate'"));
