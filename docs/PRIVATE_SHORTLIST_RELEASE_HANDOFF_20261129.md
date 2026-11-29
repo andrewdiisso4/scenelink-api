@@ -1,0 +1,39 @@
+# Private shortlist release handoff — November 29, 2026
+
+This focused follow-up starts from exact PR63, `0a8080ae1fc34d15aa004870ee0eff62280739ad`. It connects a current Concierge itinerary to a private room where an existing friend group can decide. The pull request records the final source commit, tree and exact-head CI receipt; those identifiers must match any subsequent release. This document does not report a deployment.
+
+## Source and deployed baseline
+
+The coordinator's fresh Render and Netlify checks place paired production at `13b27539764f42736e4cdd5f40bdf9d9d3026302`. Netlify deployment `6b0a485514836baa8584383c` is ready and locked, published November 28 at `03:22:04.535Z`. Production has not adopted PR63 or the QA overlay. References: [production source](https://github.com/andrewdiisso4/scenelink-api/commit/13b27539764f42736e4cdd5f40bdf9d9d3026302), [Netlify deployment record](https://api.netlify.com/api/v1/deploys/6b0a485514836baa8584383c).
+
+The product candidate follows PR60 → PR61 → PR63. PR60 composes member, profile, friend, search and welcome work; PR61 adds saved-plan reopening, public-post links and Search-to-Concierge draft handoff; PR63 selectively integrates the four PR62 reliability repairs. These cover review transaction integrity, own-comment withdrawal after visibility changes, OAuth/profile username compatibility and Concierge outage recovery. PR63 does not import PR55's later QA diagnostic. Do not merge PR55 or PR62 independently as another release step. [PR60](https://github.com/andrewdiisso4/scenelink-api/pull/60), [PR61](https://github.com/andrewdiisso4/scenelink-api/pull/61), [PR63](https://github.com/andrewdiisso4/scenelink-api/pull/63).
+
+PR63's ten successful checks in [run 46123895925](https://github.com/andrewdiisso4/scenelink-api/actions/runs/46123895925) tested a merge checkout whose tree equals its exact head. That evidence covers PR63 only. It cannot certify this follow-up or a future combined artifact.
+
+## Implemented handoff and limits
+
+The journey starts from the current directory-based Build My Night or Dinner then drinks result, or a structured Concierge itinerary. The organizer chooses Plan with friends, reviews the venue choices, name, optional date and notes, and explicitly creates a private shortlist. The client reads the saved room back and provides its canonical link. The existing room controls handle invitations, acceptance, voting and the owner's venue choice. The directory path makes no extra model request and works with the model disabled.
+
+The review checks each deduplicated canonical venue and discloses unavailable choices. No room is created for an empty or wholly unavailable shortlist. The existing room contract allows up to 30 options, a 100-character name, a 1,000-character note and an optional calendar date. This is a set of choices for a group decision; itinerary order and suggested arrival times are not a schedule.
+
+Creation retains one UUID and the exact submitted body. An ambiguous result is recovered by reading that room before another create attempt. Option writes are idempotent; final readback reports saved, missing and withdrawn choices. Closing Concierge pauses further work and retains the same attempt for explicit retry after reopening. Account changes discard private drafts. Resume data is kept in memory, not browser storage: after a full page reload, use Your plans or the canonical room link. No automatic replacement is made for a previously observed room that becomes inaccessible or is deleted.
+
+Creation does not automatically copy membership, send invitations or accept them. The owner chooses friends through the existing invitation flow; normal authorization, blocking and visibility rules continue to apply. This scope requires no model activation, schema change or mutation of the source itinerary. It does not establish booking, ticketing, live availability or venue publication.
+
+Historical saved-plan reopening remains read-only: an owner can inspect saved stops and existing private plans without changing or transferring the old itinerary. The new explicit handoff must not silently turn every saved itinerary into a collaborative room. This distinction preserves the limitation documented in the [PR63 release note](https://github.com/andrewdiisso4/scenelink-api/blob/0a8080ae1fc34d15aa004870ee0eff62280739ad/docs/INTEGRATED_PILOT_RELEASE_20261128.md).
+
+## Existing QA overlay stays separate
+
+[PR64](https://github.com/andrewdiisso4/scenelink-api/pull/64), exact `f4ca3a842b507befca38f13bead7609f7b4495c0`, is already live on the isolated [Render QA service](https://dashboard.render.com/web/srv-dc554oc9v7es7397jsu0), deployment `dep-dc64tfajnfac73dm7eug`, finished November 29 at `16:12:09.586009Z`. It layers QA-only verification infrastructure onto exact PR63. It is not this new candidate. Preserve it and never merge or deploy it to production.
+
+At `17:32:36.9524755Z`, its filtered startup log reported the exact overlay source, fictional data only, other providers disabled and verification mail off. Unauthenticated checks at `17:38:11–12Z` returned health 200 with `{"status":"ok"}`, private status and version 401, and the token-free verification landing 200. Responses were private/no-store and marked synthetic-only. No login, secret, account mutation or mail send was used. Health alone does not expose the source revision or mail state; those conclusions also rely on deployment metadata and the startup log.
+
+## Validation and remaining release gates
+
+Local frontend regression passed **863/863**, including **14 new focused handoff tests** for directory-only reachability, review without writes, repeated submission, ambiguous create/readback, partial option retries, withdrawn venues, panel close/reopen, interrupted preview refresh, account changes, guest denial and room identity/state/capacity checks. Syntax checks and `git diff --check` passed. The regenerated shared asset revision is `connected-20261129-private-shortlist`, built with `SOURCE_DATE_EPOCH=1795974364`; existing cache tests and the asset manifest verify that revision together.
+
+The existing native Chromium acceptance job now includes the complete directory → review → private room → explicit invitation → recipient acceptance → vote → owner choice journey. It asserts PostgreSQL persistence, no automatic memberships or legacy-plan writes, reload continuity and mobile screenshots. Its receipt includes the relevant source hashes. A local browser attempt stopped during browser launch because the executable was absent and its download was unavailable; no local browser pass is claimed. Require the exact pull-request commit's ten CI jobs and inspect the browser receipt and screenshots. Record that result on the pull request without substituting older PR63/64 results.
+
+Before inviting a cohort, the frozen release artifact still needs hosted signup, real inbox verification, sign-out/sign-in, two-account collaboration and session isolation. Local and CI checks do not establish these outcomes. The [PR64 canary runbook](https://github.com/andrewdiisso4/scenelink-api/blob/f4ca3a842b507befca38f13bead7609f7b4495c0/qa/acceptance/VERIFICATION_CANARY.md) separately requires a single nominated mailbox, fresh scoped credentials, one durable attempt, confirmation/replay checks and verified disarming. Staging is complete; sending and account acceptance are not claimed here.
+
+Keep broader venue intake/publication and social/business expansion separate. The pilot needs freshly checked local venues, with unavailable facts left unknown. The documented two-copy production-export restore rehearsal supports recovery and inactive-intake evidence, not hosted acceptance or public listing approval. A limited manually assisted December web pilot remains the relevant scope; this handoff does not establish general launch readiness.
