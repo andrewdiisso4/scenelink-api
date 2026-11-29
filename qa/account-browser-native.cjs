@@ -246,6 +246,8 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     await page.setViewportSize({width:1440,height:1100});
     await page.goto(origin+'/profile.html');
     await page.locator('#slSocialProfile .slsp-hero h1').waitFor();
+    await page.locator('#slspTabFriends').click();
+    await page.locator('#slspFriends .slsp-person').waitFor();
     await friend.p.goto(origin+'/profile.html');
     await friend.p.locator('#slSocialProfile .slsp-hero h1').waitFor();
   });
