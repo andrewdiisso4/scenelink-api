@@ -170,6 +170,8 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     const beforeRequests=requests.length;
     const beforeRooms=(await db('SELECT count(*)::int AS n FROM launch_rooms WHERE owner_id=$1',[memberID]))[0].n;
     const beforeLegacy=(await db('SELECT count(*)::int AS n FROM plans WHERE user_id=$1',[memberID]))[0].n;
+    // Concierge is available on discovery pages; profiles keep their own tools.
+    await page.goto(origin+'/explore.html',{waitUntil:'domcontentloaded'});
     await page.locator('.sl-concierge-fab-v5').click();
     await page.locator('.slc-input').fill('Dinner then drinks');
     await page.locator('.slc-input').press('Enter');
