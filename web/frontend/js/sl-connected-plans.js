@@ -9,9 +9,11 @@
   const params=new URL(location.href).searchParams, initialVenue=params.get('venue_id');
   let requestedRoom=params.get('room_id');
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedRoom||''))requestedRoom=null;else requestedRoom=requestedRoom.toLowerCase();
+  let pendingRoomReveal=null,pendingRoomFocus=null;
   function auth() { if(C.token())return true; if(window.SLAuthUI)window.SLAuthUI.open('login'); return false; }
   const button=(act,text,attrs,secondary)=>'<button type="button" data-act="'+act+'" '+(attrs||'')+' class="'+(secondary?'sl-secondary':'')+'">'+E(text)+'</button>';
-  function savedItineraryMarkup(plan) {
+  const uuid=value=>typeof value==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
+  function savedItineraryMarkup(plan,canCopy) {
     const stops = Array.isArray(plan.stops) ? plan.stops : [];
     const olderVenues = Array.isArray(plan.legacy_venues) ? plan.legacy_venues : [];
     function venueRow(venue) {
@@ -26,7 +28,74 @@
     const empty = Array.isArray(plan.stops) ? 'No stops saved yet.' : 'Stop details unavailable.';
     return '<details class="sl-item"><summary>' + E(plan.name || plan.title || 'Untitled itinerary') +
       '</summary>' + savedDate + (ordered + unordered || '<p>' + empty + '</p>') +
-      '<p>Saving an itinerary does not reserve a table.</p></details>';
+      '<p>Saving an itinerary does not reserve a table.</p>'+
+      (canCopy&&plan.is_owner===true&&uuid(plan.id)?
+        button('preview-copy','Use in a private group plan','data-itinerary="'+E(plan.id)+'"',true)+
+        '<div data-itinerary-preview aria-live="polite"></div>':'')+'</details>';
+  }
+  function copyPreviewMarkup(data,id) {
+    if(data?.state==='exists'&&uuid(data.room_id))return '<p>This itinerary already has a private copy.</p>'+
+      button('open-copied-room','Open private plan','data-room="'+E(data.room_id)+'"',true);
+    if(data?.state==='deleted'||data?.state==='unavailable')return '<p>The prior copy can’t be reopened here. Your original itinerary is unchanged.</p>';
+    if(data?.state!=='preview'||typeof data.name!=='string'||!/^[0-9a-f]{64}$/.test(data.confirmation)||
+        !Array.isArray(data.options)||data.options.length>30||data.options.some(o=>!o||!uuid(o.id)||typeof o.name!=='string')||
+        !Number.isInteger(data.unavailable_count)||data.unavailable_count<0||!Number.isInteger(data.over_limit_count)||data.over_limit_count<0)
+      throw new Error('The itinerary preview could not be read. Try again.');
+    return '<h4>Review your private copy</h4><p><strong>'+E(data.name)+'</strong>'+
+      (data.event_date?' · '+E(data.event_date):'')+'</p>'+
+      (data.name_shortened?'<p>The group plan name is shortened to fit.</p>':'')+
+      (data.date_omitted?'<p>The original date will not be copied. You can choose a new date.</p>':'')+
+      (data.options.length?'<ul>'+data.options.map(o=>'<li>'+E(o.name)+'</li>').join('')+'</ul>':'<p>No venues are currently available to copy.</p>')+
+      (data.unavailable_count?'<p>'+E(data.unavailable_count)+' unavailable venue(s) won’t be copied.</p>':'')+
+      (data.over_limit_count?'<p>'+E(data.over_limit_count)+' additional venue(s) won’t fit. A group plan supports up to 30 options.</p>':'')+
+      '<p>Stops become voting options, not a timed route. Notes, times and people won’t be copied. No one is invited and nothing is booked.</p>'+
+      (data.options.length?button('confirm-copy','Create private group plan','data-itinerary="'+E(id)+'" data-confirmation="'+E(data.confirmation)+'"'):'')+
+      '<p data-copy-status role="status" tabindex="-1"></p>';
+  }
+  async function copyItinerary(b,mode,session) {
+    const id=b.dataset.itinerary,wrapper=b.closest('details'),target=wrapper?.querySelector('[data-itinerary-preview]');
+    if(!currentAccount(session)||!session||!uuid(id)||!target?.isConnected||busy)return;
+    const url='/rooms/from-itinerary/'+enc(id);
+    const confirm=mode==='confirm-copy',confirmation=b.dataset.confirmation;
+    if(confirm&&!/^[0-9a-f]{64}$/.test(confirmation))return;
+    let op;
+    if(confirm){busy=true;op=++operationSerial;}
+    b.disabled=true;
+    const current=()=>currentAccount(session)&&target.isConnected;
+    let created=false;
+    try {
+      if(!confirm) {
+        target.textContent='Loading private copy preview…';
+        const data=await C.request(url);
+        if(!current())return;
+        target.innerHTML=copyPreviewMarkup(data,id);
+        target.querySelector('button')?.focus();
+        return;
+      }
+      const readout=target.querySelector('[data-copy-status]');
+      if(readout)readout.textContent='Creating the private plan…';
+      const data=await C.request(url,{method:'POST',body:{confirmation}});
+      if(!currentAccount(session))return;
+      if(!uuid(data?.room_id)||typeof data.replayed!=='boolean')throw new Error('The copy could not be confirmed. Retry safely or reload the preview.');
+      created=true;selected=data.room_id;await load();
+      if(!currentAccount(session))return;
+      if(detail?.id===data.room_id&&detail.is_owner===true){
+        status(data.replayed?'Opened the existing private copy.':'Private group plan created. No invitations or bookings were sent.');
+        document.getElementById('slPlanStatus')?.focus();
+      }else status('The private copy was saved, but could not be opened. Reload Your plans to try again.');
+    } catch(error) {
+      if(!current())return;
+      if(confirm&&error.status===409){
+        target.textContent=error.message+' Use “Use in a private group plan” to review again.';
+        wrapper.querySelector('[data-act="preview-copy"]')?.focus();
+      }else if(confirm){
+        const readout=target.querySelector('[data-copy-status]');
+        if(readout){readout.textContent=error.message||'Could not confirm the copy. Try again.';readout.focus();}
+      }else target.textContent=error.message||'Could not load the preview. Try again.';
+    } finally {
+      if(confirm&&op===operationSerial&&currentAccount(session))busy=false;
+      if(b.isConnected&&!created)b.disabled=false;
+    }
   }
   function skeleton() {
     host.innerHTML='<h1>Plan with friends</h1><p class="sl-muted">Private plans, real invitations and shared venue votes.</p><div class="sl-notice">A group decision or SceneLink RSVP is <strong>not a reservation</strong>. In-site reservations are not connected yet. Choosing a venue does not submit a booking request.</div><p id="slPlanStatus" role="status" tabindex="-1"></p><div id="slPlanContent"></div>';
@@ -43,6 +112,31 @@
   }
   const currentAccount=session=>session===C.token();
   const currentView=(seq,session)=>seq===generation&&currentAccount(session);
+  function retainRoomFocus(session) {
+    const box=document.getElementById('slRoomDetail'),focused=document.activeElement;
+    if(selected&&session===accountSession&&box&&focused===box)pendingRoomFocus={id:selected,session};
+    else if(pendingRoomFocus&&(pendingRoomFocus.id!==selected||pendingRoomFocus.session!==session||
+      (focused!==document.body&&focused!==document.documentElement)))pendingRoomFocus=null;
+  }
+  document.addEventListener('focusin',event=>{
+    if(pendingRoomFocus&&event.target!==document.getElementById('slRoomDetail')&&event.target!==document.body&&event.target!==document.documentElement)pendingRoomFocus=null;
+  });
+  function revealLinkedRoom(id,seq,session) {
+    if(!currentView(seq,session))return;
+    const reveal=pendingRoomReveal?.id===id&&pendingRoomReveal.session===session;
+    const restore=pendingRoomFocus?.id===id&&pendingRoomFocus.session===session;
+    if(!reveal&&!restore)return;
+    if(reveal)pendingRoomReveal=null;
+    if(restore)pendingRoomFocus=null;
+    const box=document.getElementById('slRoomDetail'),focused=document.activeElement;
+    // Navigation gets one reveal. Never interrupt typing or defer a focus jump
+    // until a later refresh. A same-account redraw may retain container focus,
+    // but must never repeat the reveal scroll or reclaim another control's focus.
+    if(!box||!box.isConnected||focused?.closest('input,textarea,select,[contenteditable="true"],[contenteditable=""],[role="textbox"]'))return;
+    if(!reveal&&focused!==document.body&&focused!==document.documentElement&&focused!==box)return;
+    box.setAttribute('tabindex','-1');box.focus({preventScroll:true});
+    if(reveal&&typeof box.scrollIntoView==='function')box.scrollIntoView({behavior:'instant',block:'start'});
+  }
   const draftValues=d=>({name:d.name.trim(),description:d.description.trim(),event_date:d.event_date||null});
   function newDraft(r) {
     const d={id:r.id,revision:r.revision,name:r.name||'',description:r.description||'',event_date:dateValue(r),saving:false,needsReview:false,message:''};
@@ -133,36 +227,39 @@
   }
   async function load(append) {
     const create=document.getElementById('slCreateRoom');if(create&&accountSession===C.token())createDraft={name:create.querySelector('#slRoomName').value,description:create.querySelector('#slRoomDescription').value,date:create.querySelector('#slRoomDate').value};
-    const seq=++generation; detail=null;managed=null;
+    const seq=++generation,session=C.token();retainRoomFocus(session);detail=null;managed=null;
     if(!C.token()){rooms=[];friends=[];selected=null;skeleton();document.getElementById('slPlanContent').innerHTML='<section class="sl-panel"><h2>Make plans together</h2><p>Sign in to create a plan, find friends and respond to invitations. You can keep browsing without signing in.</p>'+button('login','Sign in / Sign up')+' <a href="/explore">Browse venues</a></section>';return;}
-    if(requestedRoom){selected=requestedRoom;requestedRoom=null;}
+    if(requestedRoom){selected=requestedRoom;pendingRoomReveal={id:requestedRoom,session};requestedRoom=null;}
     if(!append){rooms=[];skeleton();document.getElementById('slPlanStatus').textContent='Loading your account plans…';}
     try {
       const [r,f,inv,requests] = await Promise.all([C.request('/rooms?limit=30&offset='+(append?rooms.length:0)),C.request('/friends?limit=100'),C.request('/rooms/invitations'),C.request('/friends/pending')]);
-      if(seq!==generation)return;
+      if(!currentView(seq,session))return;
       if(!Array.isArray(r.rooms)||!Array.isArray(f.friends)||!Array.isArray(inv.invitations))throw new Error('The planning service returned an incomplete response.');
       rooms=append?rooms.concat(r.rooms.filter(x=>!rooms.some(old=>old.id===x.id))):r.rooms; friends=f.friends;friendsOffset=f.friends.length;friendsMore=f.has_more===true; loadMore=!!r.has_more;
       const content=document.getElementById('slPlanContent');
-      content.innerHTML='<div class="sl-columns"><div><section class="sl-panel"><h2>Your plans</h2>'+rooms.map(x=>'<p>'+button('open-room',x.name,'data-room="'+E(x.id)+'"',x.id!==selected)+' <small>'+E(x.state==='confirmed'?'Venue selected':x.state)+'</small></p>').join('')+(!rooms.length?'<p>No private plans yet.</p>':'')+(loadMore?button('more-rooms','Load more plans','',true):'')+'</section><section class="sl-panel"><h2>Create a private plan</h2><form id="slCreateRoom"><label for="slRoomName">Plan name</label><input id="slRoomName" required maxlength="100" placeholder="Friday dinner"><label for="slRoomDate">Date (optional)</label><input id="slRoomDate" type="date"><label for="slRoomDescription">Notes (optional)</label><textarea id="slRoomDescription" maxlength="1000"></textarea><p><button type="submit">Create plan</button></p></form></section><section class="sl-panel"><h2>Plan invitations</h2>'+(inv.invitations.length?inv.invitations.map(x=>'<article class="sl-item"><strong>'+E(x.name)+'</strong><p>From '+E(x.owner_name)+'</p><div class="sl-row">'+button('accept-invite','Accept','data-room="'+E(x.id)+'"')+button('decline-invite','Decline','data-room="'+E(x.id)+'"',true)+'</div></article>').join(''):'<p>No pending invitations.</p>')+'</section></div><div><div id="slRoomDetail"><section class="sl-panel"><h2>Choose a plan</h2><p>Create or open a plan to invite friends, shortlist venues and vote together.</p></section></div><section class="sl-panel"><h2>Friends</h2><form id="slFriendSearchForm"><label for="slFriendSearch">Find a person by name or username</label><input type="search" id="slFriendSearch" minlength="2" maxlength="80" required autocomplete="off"><p><button type="submit">Find people</button></p></form><div id="slFriendResults" aria-live="polite"></div><h3>Friend requests</h3>'+renderRequests(requests)+'<h3>Accepted friends</h3>'+(friends.length?'<ul id="slAcceptedFriends">'+friends.map(x=>'<li><a href="/profile?user='+enc(x.username||x.id)+'">'+E(x.display_name||x.username)+'</a> (@'+E(x.username)+')</li>').join('')+'</ul>':'<ul id="slAcceptedFriends"></ul><p>No accepted friends yet. Search above and choose the person before sending a request.</p>')+(friendsMore?button('more-friends','Load more friends','',true):'')+'</section><section class="sl-panel"><h2>Saved itineraries</h2><p>Open a saved itinerary to see its stops.</p>'+button('legacy','Load saved itineraries','',true)+'<div id="slLegacyPlans"></div></section></div></div>';
+      content.innerHTML='<div class="sl-columns"><div><section class="sl-panel"><h2>Your plans</h2>'+rooms.map(x=>'<p>'+button('open-room',x.name,'data-room="'+E(x.id)+'"',x.id!==selected)+' <small>'+E(x.state==='confirmed'?'Venue selected':x.state)+'</small></p>').join('')+(!rooms.length?'<p>No private plans yet.</p>':'')+(loadMore?button('more-rooms','Load more plans','',true):'')+'</section><section class="sl-panel"><h2>Create a private plan</h2><form id="slCreateRoom"><label for="slRoomName">Plan name</label><input id="slRoomName" required maxlength="100" placeholder="Friday dinner"><label for="slRoomDate">Date (optional)</label><input id="slRoomDate" type="date"><label for="slRoomDescription">Notes (optional)</label><textarea id="slRoomDescription" maxlength="1000"></textarea><p><button type="submit">Create plan</button></p></form></section><section class="sl-panel"><h2>Plan invitations</h2>'+(inv.invitations.length?inv.invitations.map(x=>'<article class="sl-item"><strong>'+E(x.name)+'</strong><p>From '+E(x.owner_name)+'</p><div class="sl-row">'+button('accept-invite','Accept','data-room="'+E(x.id)+'"')+button('decline-invite','Decline','data-room="'+E(x.id)+'"',true)+'</div></article>').join(''):'<p>No pending invitations.</p>')+'</section></div><div><div id="slRoomDetail"><section class="sl-panel"><h2>Choose a plan</h2><p>Create or open a plan to invite friends, shortlist venues and vote together.</p></section></div><section class="sl-panel"><h2>Friends</h2><form id="slFriendSearchForm"><label for="slFriendSearch">Find a person by name or username</label><input type="search" id="slFriendSearch" minlength="2" maxlength="80" required autocomplete="off"><p><button type="submit">Find people</button></p></form><div id="slFriendResults" aria-live="polite"></div><h3>Friend requests</h3>'+renderRequests(requests)+'<h3>Accepted friends</h3>'+(friends.length?'<ul id="slAcceptedFriends">'+friends.map(x=>'<li><a href="/profile?user='+enc(x.username||x.id)+'">'+E(x.display_name||x.username)+'</a> (@'+E(x.username)+')</li>').join('')+'</ul>':'<ul id="slAcceptedFriends"></ul><p>No accepted friends yet. Search above and choose the person before sending a request.</p>')+(friendsMore?button('more-friends','Load more friends','',true):'')+'</section><section class="sl-panel"><h2>Saved itineraries</h2><p>Reopen saved stops or use your itinerary to start a private group plan.</p>'+button('legacy','Load saved itineraries','',true)+'<div id="slLegacyPlans"></div></section></div></div>';
       const create=document.getElementById('slCreateRoom');create.querySelector('#slRoomName').value=createDraft.name;create.querySelector('#slRoomDescription').value=createDraft.description;create.querySelector('#slRoomDate').value=createDraft.date;status(notice);
       const invitation=inv.invitations.find(x=>x.id===selected);
-      if(invitation){document.getElementById('slRoomDetail').innerHTML='<section class="sl-panel"><h2>Private plan invitation</h2><p>'+E(invitation.name)+'</p><p>From '+E(invitation.owner_name)+'</p><p>Accept to join and view this private plan. Opening this link does not join automatically.</p><div class="sl-row">'+button('accept-invite','Accept','data-room="'+E(invitation.id)+'"')+button('decline-invite','Decline','data-room="'+E(invitation.id)+'"',true)+'</div></section>';}
+      if(invitation){document.getElementById('slRoomDetail').innerHTML='<section class="sl-panel"><h2>Private plan invitation</h2><p>'+E(invitation.name)+'</p><p>From '+E(invitation.owner_name)+'</p><p>Accept to join and view this private plan. Opening this link does not join automatically.</p><div class="sl-row">'+button('accept-invite','Accept','data-room="'+E(invitation.id)+'"')+button('decline-invite','Decline','data-room="'+E(invitation.id)+'"',true)+'</div></section>';revealLinkedRoom(invitation.id,seq,session);}
       else if(selected)await openRoom(selected);
-    }catch(e){if(seq!==generation)return;status(e.message);document.getElementById('slPlanContent').innerHTML='<section class="sl-panel"><h2>Planning unavailable</h2><p>Your saved plans have not been replaced with local or sample data.</p>'+button('reload','Retry')+'</section>';}
+    }catch(e){if(!currentView(seq,session))return;pendingRoomFocus=null;status(e.message);document.getElementById('slPlanContent').innerHTML='<section class="sl-panel"><h2>Planning unavailable</h2><p>Your saved plans have not been replaced with local or sample data.</p>'+button('reload','Retry')+'</section>';}
   }
   function renderRequests(data){const incoming=data.incoming||[],outgoing=data.outgoing||[];return incoming.map(x=>'<article class="sl-item"><strong>'+E(x.display_name||x.username)+'</strong> (@'+E(x.username)+')<div class="sl-row">'+button('accept-friend','Accept request','data-friendship="'+E(x.friendship_id)+'"')+button('decline-friend','Decline','data-friendship="'+E(x.friendship_id)+'"',true)+'</div></article>').join('')+outgoing.map(x=>'<p>Request pending: '+E(x.display_name||x.username)+'</p>').join('')+(!incoming.length&&!outgoing.length?'<p>No pending friend requests.</p>':'');}
   async function openRoom(id) {
+    if(pendingRoomReveal&&pendingRoomReveal.id!==id)pendingRoomReveal=null;
+    if(pendingRoomFocus&&pendingRoomFocus.id!==id)pendingRoomFocus=null;
     selected=id;detail=null;managed=null;const seq=++generation,session=C.token(),box=document.getElementById('slRoomDetail');if(!box)return;
     box.textContent='Loading selected plan…';
     try {
       const data=await C.request('/rooms/'+enc(id));if(!currentView(seq,session))return;
-      if(!data.room||data.room.id!==id)throw new Error('Plan response incomplete.');detail=data.room;box.innerHTML=renderRoom(detail);
+      if(!data.room||data.room.id!==id)throw new Error('Plan response incomplete.');detail=data.room;box.innerHTML=renderRoom(detail);revealLinkedRoom(id,seq,session);
     } catch(e) {
       if(!currentView(seq,session))return;
       if(e.status===403||e.status===404){
-        try{await openManagement(id,seq,session);return;}catch(_){if(!currentView(seq,session))return;}
+        try{await openManagement(id,seq,session);revealLinkedRoom(id,seq,session);return;}catch(_){if(!currentView(seq,session))return;}
       }
       detail=null;managed=null;box.innerHTML='<section class="sl-panel"><h2>Plan unavailable</h2><p>'+E(e.message)+'</p>'+button('refresh-room','Retry','data-room="'+E(id)+'"',true)+'</section>';
+      revealLinkedRoom(id,seq,session);
     }
   }
   async function perform(buttonEl,fn,message){if(busy)return;busy=true;const epoch=C.token(),op=++operationSerial;buttonEl.disabled=true;try{const r=await fn();if(r && r.ok===false)throw new Error(r.error||'Change not saved');if(epoch!==C.token())return;status(message);await load();}catch(e){if(epoch!==C.token())return;status(e.message);if(e.status===409||e.status===428){if(selected)await openRoom(selected);}if(e.status===401)auth();}finally{if(op===operationSerial&&epoch===C.token()){busy=false;if(buttonEl.isConnected)buttonEl.disabled=false;}}}
@@ -182,6 +279,8 @@
       const d=drafts.get(rid);if(d&&!d.saving&&detail&&detail.id===rid&&detail.is_owner===true&&Number.isInteger(detail.revision)){d.revision=detail.revision;d.needsReview=false;d.message='Your draft is kept against the saved version shown above. Save when ready.';redrawRoom(rid,'#slEditName');}return;
     }
     if(act==='venue-detail'){window.SLVenueDetail.open(vid);return;}
+    if(act==='preview-copy'||act==='confirm-copy'){await copyItinerary(b,act,session);return;}
+    if(act==='open-copied-room'){if(uuid(rid)){await openRoom(rid);if(currentAccount(session)&&detail?.id===rid){status('Opened the existing private copy.');document.getElementById('slPlanStatus')?.focus();}}return;}
     if (act === 'legacy') {
       const target = document.getElementById('slLegacyPlans');
       b.disabled = true;
@@ -190,7 +289,7 @@
         if (!currentAccount(session) || !target?.isConnected) return;
         if (!Array.isArray(data?.plans)) throw new Error('Couldn’t load your saved itineraries. Please try again.');
         target.innerHTML = data.plans.length
-          ? data.plans.map(savedItineraryMarkup).join('')
+          ? data.plans.map(p=>savedItineraryMarkup(p,data.itinerary_copy_supported===true)).join('')
           : '<p>No saved itineraries yet.</p>';
       } catch (err) {
         if (currentAccount(session) && target?.isConnected) status(err.message);
@@ -240,7 +339,7 @@
     d.name=form.elements.name.value;d.description=form.elements.description.value;d.event_date=form.elements.event_date.value;
   });
   function authChanged(){
-    if(accountSession!==C.token()){accountSession=C.token();drafts.clear();managed=null;detail=null;selected=null;rooms=[];friends=[];pendingId=null;pendingBody=null;createDraft={name:'',description:'',date:''};friendsMore=false;friendsOffset=0;friendsBusy=false;operationSerial++;busy=false;skeleton();}
+    if(accountSession!==C.token()){accountSession=C.token();pendingRoomReveal=null;pendingRoomFocus=null;drafts.clear();managed=null;detail=null;selected=null;rooms=[];friends=[];pendingId=null;pendingBody=null;createDraft={name:'',description:'',date:''};friendsMore=false;friendsOffset=0;friendsBusy=false;operationSerial++;busy=false;skeleton();}
     ++searchGeneration;notice='';load();
   }
   ['sl-auth-changed','sl-auth-change','sl-auth-ready'].forEach(type=>{window.addEventListener(type,authChanged);document.addEventListener(type,authChanged);});

@@ -122,8 +122,10 @@ window.__prodPassLoaded = true;
             card.dataset.ppEnhanced = '1';
 
             // Check if save button already exists
-            var existingSave = card.querySelector('.sl-save-btn, [data-action="save"]');
+            var existingSave = card.querySelector('[data-sl-action="save"], .sl-list-card-save, .sl-save-btn, [data-action="save"]');
             if (!existingSave) {
+                var saveBtn = accountSaveButton(card);
+                if (!saveBtn) return;
                 var actions = card.querySelector('.sl-list-card-actions, .sl-list-actions');
                 if (!actions) {
                     actions = document.createElement('div');
@@ -132,14 +134,9 @@ window.__prodPassLoaded = true;
                     card.appendChild(actions);
                 }
 
-                var saveBtn = document.createElement('button');
                 saveBtn.className = 'sl-save-btn';
                 saveBtn.innerHTML = '<i class="fas fa-bookmark"></i> Save';
                 saveBtn.style.cssText = 'background:rgba(212,175,55,0.1);border:1px solid rgba(212,175,55,0.2);color:#D4AF37;padding:6px 14px;border-radius:8px;font-size:12px;cursor:pointer;transition:all 0.2s;';
-                saveBtn.addEventListener('click', function(e) {
-                    e.stopPropagation();
-                    openUnifiedSave(card.querySelector('.sl-list-card-name, h4, h3')?.textContent || 'Venue');
-                });
                 actions.appendChild(saveBtn);
             }
         });
@@ -205,20 +202,12 @@ window.__prodPassLoaded = true;
             var existingSave = card.querySelector('[class*="save"], button:has(i.fa-bookmark)');
             if (existingSave) return;
 
-            // Get venue name
-            var nameEl = card.querySelector('h3, h4, .venue-name, [class*="name"]');
-            var venueName = nameEl ? nameEl.textContent.trim() : 'Venue';
-
             // Add save button to the actions area
             if (actions) {
-                var saveBtn = document.createElement('button');
+                var saveBtn = accountSaveButton(card);
+                if (!saveBtn) return;
                 saveBtn.innerHTML = '<i class="fas fa-bookmark"></i> Save';
                 saveBtn.style.cssText = 'background:rgba(212,175,55,0.1);border:1px solid rgba(212,175,55,0.2);color:#D4AF37;padding:8px 16px;border-radius:10px;font-size:12px;cursor:pointer;transition:all 0.2s;margin-top:6px;';
-                saveBtn.addEventListener('click', function(e) {
-                    e.stopPropagation();
-                    e.preventDefault();
-                    openUnifiedSave(venueName);
-                });
                 actions.appendChild(saveBtn);
             }
         });
@@ -288,48 +277,19 @@ window.__prodPassLoaded = true;
     }
 
     /* ==========================================================
-       5. UNIFIED SAVE SYSTEM (cross-page)
+       5. ACCOUNT-BACKED SAVE CONTROLS (cross-page)
        ========================================================== */
-    function openUnifiedSave(venueName) {
-        // Try the product-evolution save modal first
-        var evoModal = document.getElementById('slEvoSaveModal');
-        if (evoModal) {
-            evoModal.classList.add('open');
-            evoModal.style.display = 'flex';
-            return;
-        }
-
-        // Try the polish-v2 save modal
-        var v2Modal = document.getElementById('sl-v2-save-modal');
-        if (v2Modal) {
-            v2Modal.style.display = 'flex';
-            return;
-        }
-
-        // Fallback — create a quick save toast
-        showProductionToast('Saved to Favorites ✓', 'bookmark');
-    }
-
-    function showProductionToast(msg, icon) {
-        var existing = document.querySelector('.pp-toast');
-        if (existing) existing.remove();
-
-        var toast = document.createElement('div');
-        toast.className = 'pp-toast';
-        toast.style.cssText = 'position:fixed;bottom:80px;left:50%;transform:translateX(-50%) translateY(20px);background:rgba(12,12,18,0.95);border:1px solid rgba(212,175,55,0.3);color:#fff;padding:12px 24px;border-radius:12px;font-size:14px;font-weight:600;z-index:999999;display:flex;align-items:center;gap:8px;opacity:0;transition:all 0.3s;backdrop-filter:blur(10px);';
-        toast.innerHTML = (icon ? '<i class="fas fa-' + icon + '" style="color:#D4AF37"></i> ' : '') + msg;
-        document.body.appendChild(toast);
-
-        requestAnimationFrame(function() {
-            toast.style.opacity = '1';
-            toast.style.transform = 'translateX(-50%) translateY(0)';
-        });
-
-        setTimeout(function() {
-            toast.style.opacity = '0';
-            toast.style.transform = 'translateX(-50%) translateY(20px)';
-            setTimeout(function() { toast.remove(); }, 300);
-        }, 2500);
+    function accountSaveButton(card) {
+        var id = card.getAttribute('data-sl-venue-id') || card.getAttribute('data-venue-id') || card.getAttribute('data-id');
+        if (!id) return null;
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.slAction = 'save';
+        button.dataset.slVenueId = id;
+        button.setAttribute('aria-pressed', 'false');
+        // The canonical capture handler owns auth, persistence, readback and errors.
+        // This visual helper never claims a save or creates browser-only records.
+        return button;
     }
 
     /* ==========================================================

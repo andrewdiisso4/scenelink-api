@@ -575,6 +575,10 @@ html[data-sl-design] body.sl-has-concierge-launcher .sl-concierge-fab-v5 { displ
   html[data-sl-design] body .sl-concierge-launcher { right: max(12px, env(safe-area-inset-right, 0px)); width: 48px; padding: 0; }
   .sl-concierge-launcher span { display: none; }
   body.sl-has-tabs .sl-concierge-launcher { bottom: calc(78px + env(safe-area-inset-bottom, 0px)) !important; }
+  /* Explore's persistent header already provides Ask. In list mode the
+     duplicate floating button otherwise covers card actions while scrolling.
+     Keep the floating entry in map mode and if the header entry is absent. */
+  html[data-sl-design] body:has(.sl-explore-header .slus-ai):has(#slListView.active) > .sl-concierge-launcher { display: none !important; }
 }
 @media (max-width: 420px) {
   html[data-sl-design] body .sl-search-ready .slus-ai { padding: 0 9px; }

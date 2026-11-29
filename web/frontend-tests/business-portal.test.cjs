@@ -24,9 +24,9 @@ async function mount(t, {handle,storage={},page='business.html',url='/business'}
         if(path==='/api/business/me')return reply({user:owner});
         if(path.includes('/listings/'))return reply({ok:true,venue_id:owner.venue_id,window_days:Number(new URL(path,w.location).searchParams.get('days')),metrics:['view','save','plan_add','website_click'],counts:{view:12,save:0,plan_add:3,website_click:2},total:17});
         if(path.includes('/venues'))return reply({venues:[{...owner.venue,is_primary:true}]});
-        if(path.includes('/photos'))return reply({photos:[]});
+        if(path.includes('/photos'))return reply({photos:[],venue_id:owner.venue_id});
         if(path.includes('/reviews'))return reply({reviews:[],venue_id:owner.venue_id});
-        if(path.includes('/promos'))return reply({promos:[]});
+        if(path.includes('/promos'))return reply({promos:[],venue_id:owner.venue_id});
         throw Error('Unexpected request '+path);
     };
     for(const sc of w.document.scripts) {
@@ -123,15 +123,15 @@ test('unavailable event tracking shows a retry state and never renders simulated
     assert.equal(h.el('bdChartBars'),null);assert.equal(h.el('bdSources'),null);
 });
 test('owner gallery and promotion controls save to the selected venue and reload the records',async t=>{
-    let photos=[],promos=[{id:'promo-fixture',title:'Dinner special',is_active:true}];
+    let photos=[],promos=[{id:'promo-fixture',venue_id:owner.venue_id,title:'Dinner special',is_active:true}];
     const h=await mount(t,{storage:{sl_biz_token:'fixture'},handle:c=>{
         if(c.path.includes('/photos')) {
-            if(c.method==='POST') { photos=[{id:'photo-fixture',...c.body}];return reply({ok:true,photo:photos[0]}); }
-            return reply({photos});
+            if(c.method==='POST') { photos=[{id:'photo-fixture',venue_id:owner.venue_id,...c.body}];return reply({ok:true,photo:photos[0]}); }
+            return reply({photos,venue_id:owner.venue_id});
         }
         if(c.path.includes('/promos')) {
             if(c.method==='PATCH'){promos=[{...promos[0],...c.body}];return reply({ok:true,promo:promos[0]});}
-            return reply({promos});
+            return reply({promos,venue_id:owner.venue_id});
         }
     }});
     h.el('bdAddPhoto').click();assert.equal(h.el('bdPhotoForm').hidden,false);
@@ -303,4 +303,33 @@ test('owner reviews send the displayed venue and reject results for a different 
     assert(h.calls.some(c=>c.path==='/api/business/reviews?venue_id='+owner.venue_id));
     assert.match(h.el('bdReviewsList').textContent,/Reviews unavailable/);
     assert.doesNotMatch(h.el('bdReviewsList').textContent,/Another location review/);
+});
+
+test('stale venue asset writes keep both drafts and require the shown venue in the request',async t=>{
+    const h=await mount(t,{storage:{sl_biz_token:'fixture'},handle:c=>{
+        if (c.method==='POST' && /\/photos\?|\/promos\?/.test(c.path))
+            return reply({error:'The active location changed in another tab. Reload your dashboard before continuing.'},409);
+    }});
+    h.el('bdAddPhoto').click();
+    await h.submit('bdPhotoForm',{bdPhotoURL:'https://images.example.test/patio.jpg',bdPhotoCaption:'Patio draft'});
+    h.el('bdNewPromo').click();h.el('bdPromoTitle').value='Happy hour draft';h.el('bdPromoSave').click();await tick();
+    const writes=h.calls.filter(c=>c.method==='POST');
+    assert.deepEqual(writes.map(c=>[c.path,c.body.expected_active_venue_id]),[
+        ['/api/business/photos?venue_id=venue-fixture',owner.venue_id],['/api/business/promos?venue_id=venue-fixture',owner.venue_id]]);
+    assert.match(h.el('bdPhotoStatus').textContent,/changed in another tab/);
+    assert.equal(h.el('bdPhotoForm').hidden,false);
+    assert.equal(h.el('bdPhotoCaption').value,'Patio draft');
+    assert.equal(h.el('bdPromoTitle').value,'Happy hour draft');
+    assert.match(h.w.document.body.textContent,/changed in another tab/);
+});
+test('gallery and promo lists suppress an unexpected location response',async t=>{
+    const h=await mount(t,{storage:{sl_biz_token:'fixture'},handle:c=>{
+        if (c.path.includes('/photos')) return reply({venue_id:'other-location',photos:[{id:'other',caption:'Other private gallery'}]});
+        if (c.path.includes('/promos')) return reply({venue_id:'other-location',promos:[{id:'other',title:'Other private promo'}]});
+    }});
+    assert.match(h.el('bdPhotosGrid').textContent,/Gallery unavailable/);
+    assert.match(h.el('panel-photos').textContent,/not displayed on the public listing/);
+    assert.match(h.el('panel-promotions').textContent,/not published to the public listing/);
+    assert.match(h.el('bdPromoList').textContent,/Promotions unavailable/);
+    assert.doesNotMatch(h.w.document.body.textContent,/Other private/);
 });

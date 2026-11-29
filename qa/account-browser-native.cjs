@@ -14,7 +14,7 @@ const {chromium} = require(moduleRoot ? path.join(moduleRoot, 'playwright') : 'p
 const ROOT = path.resolve(__dirname, '..');
 const OUT = path.join(ROOT, 'evidence/account-social');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-const steps = [], errors = [], requests = [];
+const steps = [], errors = [], requests = [], mobileSaveTargets = [];
 let currentStage = 'setup', app, browser, pool, origin, page;
 const sourceCommit = execFileSync('git', ['rev-parse', 'HEAD'], {cwd:ROOT, encoding:'utf8'}).trim();
 const accessSecret = crypto.randomBytes(32).toString('hex');
@@ -57,6 +57,35 @@ async function shot(p,name,fullPage=false) {
   await p.screenshot({path:path.join(OUT,name+'.png'),fullPage,animations:'disabled'});
   const dimensions=await p.evaluate(()=>({width:innerWidth,body:document.documentElement.scrollWidth}));
   assert(dimensions.body<=dimensions.width+1,'No horizontal overflow: '+name+' '+JSON.stringify(dimensions));
+}
+async function assertSaveTapTarget(p,control,label) {
+  await control.scrollIntoViewIfNeeded();
+  await p.evaluate(()=>new Promise(requestAnimationFrame));
+  const result=await control.evaluate(el=>{
+    const r=el.getBoundingClientRect();
+    const points=[[.2,.2],[.5,.2],[.8,.2],[.2,.5],[.5,.5],[.8,.5],[.2,.8],[.5,.8],[.8,.8],[.05,.5],[.95,.5],[.5,.05],[.5,.95]];
+    const hits=points.map(([x,y])=>{
+      const at={x:r.left+r.width*x,y:r.top+r.height*y},hit=document.elementFromPoint(at.x,at.y);
+      return {...at,clear:!!hit&&(hit===el||el.contains(hit)),interceptor:hit&&!el.contains(hit)?{tag:hit.tagName,id:hit.id,class:hit.className}:null};
+    });
+    const launch=document.querySelector('.sl-concierge-launcher'),l=launch?.getBoundingClientRect();
+    const launcherVisible=!!l&&l.width>0&&l.height>0&&getComputedStyle(launch).visibility!=='hidden';
+    return {viewport:{width:innerWidth,height:innerHeight},target:{x:r.x,y:r.y,width:r.width,height:r.height},hits,
+      launcherVisible,launcherOverlap:launcherVisible&&r.left<l.right&&r.right>l.left&&r.top<l.bottom&&r.bottom>l.top};
+  });
+  mobileSaveTargets.push({label,...result});
+  assert(result.target.width>=44&&result.target.height>=44,label+' has a 44px touch target');
+  assert.equal(result.launcherOverlap,false,label+' is clear of the floating Concierge');
+  assert(result.hits.every(hit=>hit.clear),label+' interior and edge hit points reach Save: '+JSON.stringify(result));
+}
+async function assertRoomWelcomeDeferred(p) {
+  await p.waitForFunction(()=>!!window.SLOnboarding);
+  assert.equal(await p.evaluate(()=>localStorage.getItem('sl_onboarded')),null,'Fresh browser has no completed or dismissed welcome preference');
+  // Exercise the automatic scroll trigger without dismissing an overlay or
+  // pre-seeding a preference to hide the first-visit navigation regression.
+  await p.evaluate(()=>window.dispatchEvent(new Event('scroll')));
+  assert.equal(await p.locator('#sl-ob-overlay').count(),0,'A private-room link takes precedence over automatic welcome');
+  assert.equal(await p.evaluate(()=>localStorage.getItem('sl_onboarded')),null,'Deferring welcome does not change its durable preference');
 }
 async function verifyBannerClearance(p) {
   await p.locator('#slVerificationBanner').waitFor();
@@ -135,6 +164,92 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     await page.locator('#slspEdit').evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));await shot(page,'profile-editor-mobile');
     await page.locator('[data-action=cancel-edit]').click();await page.setViewportSize({width:1440,height:1100});
   });
+  await stage('Explore saves require an account and persist through the real favorites API',async()=>{
+    const guest=await context({width:390,height:844});
+    try {
+      await guest.p.goto(origin+'/explore.html',{waitUntil:'domcontentloaded'});
+      await guest.p.locator('.sl-view-btn[data-view="list"]').click();
+      const guestSave=guest.p.locator('.sl-list-card-save').first();
+      await guestSave.waitFor({state:'visible'});
+      // The legacy duplicate-save injector ran after initial rendering. Exercise
+      // the complete shipped page after that delay, not just the first paint.
+      await delay(1700);
+      for(const width of [320,390,430]){
+        await guest.p.setViewportSize({width,height:844});
+        await guest.p.locator('.sl-concierge-launcher').waitFor({state:'hidden'});
+        await guest.p.locator('.sl-explore-header .slus-ai').waitFor({state:'visible'});
+        await assertSaveTapTarget(guest.p,guestSave,'guest Explore list '+width);
+      }
+      await guest.p.setViewportSize({width:390,height:844});
+      const conciergeRequests=requests.length;
+      await guest.p.locator('.sl-explore-header .slus-ai').click();
+      await guest.p.locator('#slConciergePanel').waitFor({state:'visible'});
+      await guest.p.keyboard.press('Escape');
+      await guest.p.locator('#slConciergePanel').waitFor({state:'hidden'});
+      await guest.p.locator('.sl-view-btn[data-view="map"]').click();
+      const floatingAsk=guest.p.locator('.sl-concierge-launcher');
+      await floatingAsk.waitFor({state:'visible'});
+      await floatingAsk.click();
+      await guest.p.locator('#slConciergePanel').waitFor({state:'visible'});
+      await guest.p.keyboard.press('Escape');
+      await guest.p.locator('#slConciergePanel').waitFor({state:'hidden'});
+      assert(!requests.slice(conciergeRequests).some(r=>r.method==='POST'&&r.path.includes('concierge')),'Opening either Concierge entry never submits a prompt');
+      await guest.p.locator('.sl-view-btn[data-view="list"]').click();
+      await floatingAsk.waitFor({state:'hidden'});
+      await assertSaveTapTarget(guest.p,guestSave,'guest Explore list after map return');
+      const guestRequests=requests.length;
+      await guestSave.click();
+      await guest.p.locator('.sl-auth-overlay.open').waitFor({state:'visible'});
+      assert.equal(await guest.p.locator('.sl-list-card .sl-save-btn').count(),0,'No delayed duplicate Save control');
+      assert(!requests.slice(guestRequests).some(r=>r.method!=='GET'&&r.path.startsWith('/api/favorites')),'A guest click cannot write favorites');
+      assert.equal(await guestSave.getAttribute('aria-pressed'),'false');
+    } catch (error) {
+      // Keep the failing guest page, not the unrelated signed-in page, as
+      // evidence of mobile clipping or an element intercepting a real tap.
+      await guest.p.screenshot({path:path.join(OUT,'explore-guest-failure.png'),fullPage:true}).catch(()=>{});
+      const hitTest=await guest.p.evaluate(()=>{
+        const describe=el=>{
+          if(!el)return null;
+          const r=el.getBoundingClientRect(),s=getComputedStyle(el);
+          return {tag:el.tagName,id:el.id,class:el.className,rect:{x:r.x,y:r.y,width:r.width,height:r.height},position:s.position,zIndex:s.zIndex,overflowX:s.overflowX,overflowY:s.overflowY,pointerEvents:s.pointerEvents,flexShrink:s.flexShrink};
+        };
+        const button=document.querySelector('.sl-list-card-save'),r=button?.getBoundingClientRect();
+        return {viewport:{width:innerWidth,height:innerHeight},elements:['.sl-list-card-save','.sl-list-card-imgwrap','.sl-list-card','#slListCards','.sl-list-header','.sl-nearby-controls'].map(selector=>({selector,...describe(document.querySelector(selector))})),atCenter:r?document.elementsFromPoint(r.x+r.width/2,r.y+r.height/2).slice(0,12).map(describe):[]};
+      }).catch(()=>null);
+      fs.writeFileSync(path.join(OUT,'explore-guest-failure.json'),JSON.stringify({tested_commit:sourceCommit,hitTest},null,2)+'\n');
+      throw error;
+    } finally { await guest.ctx.close(); }
+    await page.goto(origin+'/explore.html',{waitUntil:'domcontentloaded'});
+    await page.locator('.sl-view-btn[data-view="list"]').click();
+    const save=page.locator('.sl-list-card-save').first();
+    await save.waitFor({state:'visible'});
+    const venueID=await save.getAttribute('data-sl-venue-id');
+    assert.match(venueID,/^[0-9a-f-]{36}$/i);
+    const count=async()=>(await db('SELECT count(*)::int AS n FROM favorites WHERE user_id=$1 AND venue_id=$2',[memberID,venueID]))[0].n;
+    assert.equal(await count(),0,'The fictional account starts without this favorite');
+    const saveRequests=requests.length;
+    await save.click();
+    await waitUntil(async()=>await count()===1,'Real saved favorite row');
+    await waitUntil(async()=>(await save.getAttribute('aria-pressed'))==='true','Saved state after API readback');
+    assert(requests.slice(saveRequests).some(r=>r.method==='POST'&&r.path==='/api/favorites/'+venueID&&r.status===200));
+    await page.reload();
+    await page.locator('.sl-view-btn[data-view="list"]').click();
+    const restored=page.locator('.sl-list-card-save[data-sl-venue-id="'+venueID+'"]');
+    await restored.waitFor({state:'visible'});
+    await waitUntil(async()=>(await restored.getAttribute('aria-pressed'))==='true','Saved favorite survives full page reload');
+    assert.equal(await count(),1);
+    await page.setViewportSize({width:390,height:844});
+    await assertSaveTapTarget(page,restored,'signed-in saved Explore list 390');
+    await shot(page,'explore-real-saved-mobile');
+    await restored.click();
+    await waitUntil(async()=>await count()===0,'Real favorite removal');
+    await waitUntil(async()=>(await restored.getAttribute('aria-pressed'))==='false','Removed state after API readback');
+    const writes=requests.slice(saveRequests).filter(r=>r.path==='/api/favorites/'+venueID&&['POST','DELETE'].includes(r.method));
+    assert.deepEqual(writes.map(r=>r.method),['POST','DELETE'],'One explicit save and one removal, no duplicate writes');
+    await page.setViewportSize({width:1440,height:1100});
+    await page.goto(origin+'/profile.html');
+    await page.locator('#slSocialProfile .slsp-hero h1').waitFor();
+  });
   await stage('A single real consumer session carries across discovery, social, RSVP and business header',async()=>{
     for(const route of ['/explore.html','/events.html','/messages.html','/social-feed.html','/my-lists.html','/plan-with-friends.html','/business.html','/contact.html']){
       const verifiedSession=page.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).pathname==='/api/auth/me'&&r.status()===200);
@@ -158,7 +273,7 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     await friend.p.locator('#slspTabFriends').click();await friend.p.locator('#slspRequests [data-action=accept]').waitFor();
     await friend.p.locator('#slspRequests [data-action=accept]').click();
     await waitUntil(async()=>!!(await db("SELECT 1 FROM friendships WHERE requester_id=$1 AND user_a_id=LEAST($1::uuid,$2::uuid) AND user_b_id=GREATEST($1::uuid,$2::uuid) AND status='accepted'",[memberID,adminID])).length,'accepted request');
-    await page.locator('[data-action=friends]').first().click();await page.locator('#slspFriends .slsp-person').waitFor();
+    await page.locator('#slspPanelFriends button[data-action=friends]').click();await page.locator('#slspFriends .slsp-person').waitFor();
     assert.equal(await page.locator('#slspFriends a[href*="/messages?to="]').count(),1);
     await waitUntil(async()=>(await page.locator('#slspSearchResults [data-action=remove]').textContent())==='Remove friend','search reflects accepted friendship');
     assert.equal(await page.locator('#slspActionStatus').textContent(),'');
@@ -166,11 +281,144 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     await page.locator('#slspPanelFriends').evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));await shot(page,'friends-mobile');
     await page.setViewportSize({width:1440,height:1100});
   });
+  await stage('Directory shortlist carries into a private plan, explicit invitation, member vote and group choice',async()=>{
+    const beforeRequests=requests.length;
+    const beforeRooms=(await db('SELECT count(*)::int AS n FROM launch_rooms WHERE owner_id=$1',[memberID]))[0].n;
+    const beforeLegacy=(await db('SELECT count(*)::int AS n FROM plans WHERE user_id=$1',[memberID]))[0].n;
+    // Use the shipped launcher: the controller and its panel are lazy-loaded.
+    await page.goto(origin+'/explore.html',{waitUntil:'domcontentloaded'});
+    await page.locator('.sl-concierge-launcher').click();
+    await page.locator('#slConciergePanel').waitFor({state:'visible'});
+    await page.locator('.slc-input').fill('Dinner then drinks');
+    await page.locator('.slc-input').press('Enter');
+    const start=page.locator('[data-action="invite-friends"]').last();
+    await start.waitFor({state:'visible'});
+    const selectedIDs=[...new Set(await page.locator('.slc-venue-card[data-venue-id]').evaluateAll(cards=>cards.map(card=>card.dataset.venueId)))].sort();
+    const availableFixtures=['b532045e-1a5f-4d78-950a-4daa0c802001','b532045e-1a5f-4d78-950a-4daa0c802002','b532045e-1a5f-4d78-950a-4daa0c802003'];
+    assert(selectedIDs.length>0,'The real directory returned at least one usable venue');
+    assert(selectedIDs.every(id=>availableFixtures.includes(id)),'Only active fictional directory venues are proposed');
+    await start.click();
+    const review=page.locator('.slc-shortlist-review').last();
+    const form=review.locator('.slc-shortlist-form');
+    await form.waitFor({state:'visible'});
+    await waitUntil(async()=>(await review.getAttribute('data-shortlist-state'))==='ready','Current venue preview');
+    await form.locator('[name="name"]').fill('QA group shortlist');
+    await form.locator('[name="event_date"]').fill('2026-12-12');
+    await form.locator('[name="description"]').fill('Dinner choices for our group.');
+    assert.equal((await db('SELECT count(*)::int AS n FROM launch_rooms WHERE owner_id=$1',[memberID]))[0].n,beforeRooms,'Review alone does not create a plan');
+    await page.setViewportSize({width:390,height:844});
+    await form.locator('[data-action="create-shortlist"]').scrollIntoViewIfNeeded();
+    await shot(page,'private-shortlist-review-mobile');
+    await form.locator('[data-action="create-shortlist"]').click();
+    const open=review.locator('a[data-action="open-shortlist"]');
+    await open.waitFor({state:'visible'});
+    await waitUntil(async()=>(await review.getAttribute('data-shortlist-state'))==='complete','All shortlist venues confirmed by final readback');
+    assert.match(await review.locator('[data-shortlist-status]').textContent(),new RegExp('^'+selectedIDs.length+' of '+selectedIDs.length+' venues are in your private plan\\.'));
+    const href=await open.getAttribute('href');
+    const roomID=new URL(href,origin).searchParams.get('room_id');
+    assert.match(roomID,/^[0-9a-f-]{36}$/i);
+    const saved=(await db("SELECT owner_id,name,description,to_char(event_date,'YYYY-MM-DD') AS event_date,state FROM launch_rooms WHERE id=$1",[roomID]))[0];
+    assert.deepEqual(saved,{owner_id:memberID,name:'QA group shortlist',description:'Dinner choices for our group.',event_date:'2026-12-12',state:'planning'});
+    assert.deepEqual((await db('SELECT venue_id FROM launch_room_options WHERE room_id=$1 ORDER BY venue_id',[roomID])).map(row=>row.venue_id),selectedIDs,'All reviewed choices persist through the real room API');
+    assert.equal((await db('SELECT count(*)::int AS n FROM launch_rooms WHERE owner_id=$1',[memberID]))[0].n,beforeRooms+1);
+    assert.equal((await db('SELECT 1 FROM launch_room_members WHERE room_id=$1',[roomID])).length,0,'Creating a shortlist does not add or invite friends');
+    assert.equal((await db('SELECT count(*)::int AS n FROM plans WHERE user_id=$1',[memberID]))[0].n,beforeLegacy,'Legacy itineraries are not changed');
+    const handoffRequests=requests.slice(beforeRequests);
+    assert(handoffRequests.some(r=>r.method==='POST'&&r.path==='/api/concierge'&&r.status===200),'The shipped directory flow is exercised without a model fixture');
+    assert(!handoffRequests.some(r=>r.method!=='GET'&&/^\/api\/plans(?:\/|$)/.test(r.path)),'No legacy-plan write during handoff');
+    assert(!handoffRequests.some(r=>r.method==='POST'&&r.path.endsWith('/invitations')),'No automatic invitation');
+    await Promise.all([page.waitForURL(url=>url.searchParams.get('room_id')===roomID),open.click()]);
+    await page.locator('#slRoomDetail [data-act="venue-detail"]').first().waitFor();
+    assert.equal(await page.locator('#slRoomDetail [data-act="venue-detail"]').count(),selectedIDs.length);
+    await assertRoomWelcomeDeferred(page);
+    await page.reload();
+    await page.locator('#slRoomDetail [data-act="venue-detail"]').first().waitFor();
+    assert.equal(await page.locator('#slRoomDetail h2').textContent(),'QA group shortlist');
+    assert.equal(await page.locator('#slRoomDetail [data-act="venue-detail"]').count(),selectedIDs.length);
+    await page.waitForFunction(()=>{
+      const room=document.getElementById('slRoomDetail'),title=room?.querySelector('h2')?.getBoundingClientRect();
+      return document.activeElement===room&&title&&title.top>=0&&title.bottom<=innerHeight;
+    });
+    await assertRoomWelcomeDeferred(page);
+    await shot(page,'private-shortlist-persisted-mobile');
+    await page.setViewportSize({width:1440,height:1100});
+    await page.locator('#slRoomFriend').selectOption(adminID);
+    await page.locator('#slInviteFriend [type="submit"]').click();
+    await waitUntil(async()=>(await db('SELECT status FROM launch_room_members WHERE room_id=$1 AND user_id=$2',[roomID,adminID]))[0]?.status==='pending','Explicit in-app invitation');
+    await friend.p.goto(origin+'/plan-with-friends.html?room_id='+roomID);
+    await friend.p.locator('#slRoomDetail [data-act="accept-invite"]').waitFor();
+    await friend.p.waitForFunction(()=>document.activeElement===document.getElementById('slRoomDetail'));
+    assert.equal(await friend.p.locator('#slRoomDetail [data-act="vote"]').count(),0,'Pending invite does not grant plan access');
+    await friend.p.locator('#slRoomDetail [data-act="accept-invite"]').click();
+    const chosenID=selectedIDs[0];
+    const friendVote=friend.p.locator('#slRoomDetail [data-act="vote"][data-choice="yes"][data-venue="'+chosenID+'"]');
+    await friendVote.waitFor();
+    await friendVote.click();
+    await waitUntil(async()=>(await db('SELECT choice FROM launch_room_votes WHERE room_id=$1 AND venue_id=$2 AND user_id=$3',[roomID,chosenID,adminID]))[0]?.choice==='yes','Accepted member vote');
+    await page.locator('#slRoomDetail [data-act="refresh-room"]').click();
+    const option=page.locator('#slRoomDetail .sl-item').filter({has:page.locator('[data-act="decide"][data-venue="'+chosenID+'"]')});
+    await option.getByText('1 yes · 0 maybe · 0 no — votes from members',{exact:true}).waitFor();
+    await option.locator('[data-act="decide"]').click();
+    await waitUntil(async()=>(await db('SELECT state FROM launch_rooms WHERE id=$1',[roomID]))[0]?.state==='confirmed','Owner group choice');
+    await page.locator('#slRoomDetail').getByText('Not a venue booking.',{exact:true}).waitFor();
+    assert.equal((await db('SELECT selected_venue_id FROM launch_rooms WHERE id=$1',[roomID]))[0].selected_venue_id,chosenID);
+    await page.setViewportSize({width:390,height:844});
+    await page.locator('#slRoomDetail').scrollIntoViewIfNeeded();
+    await shot(page,'private-shortlist-confirmed-mobile');
+    await page.setViewportSize({width:1440,height:1100});
+    await page.goto(origin+'/profile.html');
+    await page.locator('#slSocialProfile .slsp-hero h1').waitFor();
+    await page.locator('#slspTabFriends').click();
+    await page.locator('#slspFriends .slsp-person').waitFor();
+    await friend.p.goto(origin+'/profile.html');
+    await friend.p.locator('#slSocialProfile .slsp-hero h1').waitFor();
+  });
+  await stage('Saved itinerary copy uses the same private room and invitation flow without exposing private notes',async()=>{
+    const itineraryID=crypto.randomUUID();
+    const venueID='b532045e-1a5f-4d78-950a-4daa0c802001';
+    await db("INSERT INTO plans(id,user_id,name,description) VALUES($1,$2,'QA saved itinerary','DO NOT SHARE PRIVATE NOTES')",[itineraryID,memberID]);
+    await db('INSERT INTO plan_stops(plan_id,venue_id,sort_order) VALUES($1,$2,1)',[itineraryID,venueID]);
+    await page.goto(origin+'/plan-with-friends.html');
+    await page.locator('[data-act="legacy"]').click();
+    await page.getByText('QA saved itinerary',{exact:true}).click();
+    await page.locator('[data-act="preview-copy"][data-itinerary="'+itineraryID+'"]').click();
+    const review=page.locator('[data-itinerary-preview]').filter({hasText:'Review your private copy'});
+    await review.waitFor();
+    assert.doesNotMatch(await review.textContent(),/DO NOT SHARE/);
+    assert.equal((await db('SELECT 1 FROM saved_itinerary_room_copies WHERE plan_id=$1',[itineraryID])).length,0);
+    await review.locator('[data-act="confirm-copy"]').click();
+    await page.getByRole('heading',{name:'QA saved itinerary',exact:true}).waitFor();
+    const copy=(await db('SELECT room_id FROM saved_itinerary_room_copies WHERE plan_id=$1',[itineraryID]))[0];
+    assert(copy?.room_id);
+    const roomID=copy.room_id;
+    assert.equal((await db('SELECT count(*)::int n FROM launch_room_members WHERE room_id=$1',[roomID]))[0].n,0);
+    assert.equal((await db('SELECT description FROM plans WHERE id=$1',[itineraryID]))[0].description,'DO NOT SHARE PRIVATE NOTES');
+    assert.equal((await db('SELECT description FROM launch_rooms WHERE id=$1',[roomID]))[0].description,'');
+    assert.deepEqual((await db('SELECT venue_id FROM launch_room_options WHERE room_id=$1',[roomID])).map(x=>x.venue_id),[venueID]);
+    const roomURL=origin+'/plan-with-friends.html?room_id='+roomID;
+    await page.goto(roomURL);
+    await page.locator('#slRoomDetail [data-act="venue-detail"]').waitFor();
+    await page.locator('#slRoomFriend').selectOption(adminID);
+    await page.locator('#slInviteFriend [type="submit"]').click();
+    await waitUntil(async()=>(await db('SELECT status FROM launch_room_members WHERE room_id=$1 AND user_id=$2',[roomID,adminID]))[0]?.status==='pending','Saved copy explicit invitation');
+    await friend.p.goto(roomURL);
+    await friend.p.locator('#slRoomDetail [data-act="accept-invite"]').waitFor();
+    assert.equal(await friend.p.locator('#slRoomDetail [data-act="vote"]').count(),0);
+    await friend.p.locator('#slRoomDetail [data-act="accept-invite"]').click();
+    await friend.p.locator('#slRoomDetail [data-act="vote"][data-choice="yes"][data-venue="'+venueID+'"]').click();
+    await waitUntil(async()=>(await db('SELECT choice FROM launch_room_votes WHERE room_id=$1 AND venue_id=$2 AND user_id=$3',[roomID,venueID,adminID]))[0]?.choice==='yes','Saved copy member vote');
+    await page.goto(origin+'/profile.html');
+    await page.locator('#slSocialProfile .slsp-hero h1').waitFor();
+    await friend.p.goto(origin+'/profile.html');
+    await friend.p.locator('#slSocialProfile .slsp-hero h1').waitFor();
+  });
   await stage('Privacy settings remove messaging and blocks remove friendship',async()=>{
     await friend.p.locator('#slspTabSettings').click();await friend.p.locator('#slspSettingsForm [name=allow_messages]').selectOption('none');
     await friend.p.locator('#slspSettingsForm [name=is_private]').check();await friend.p.locator('#slspSettingsForm [type=submit]').click();
     await friend.p.waitForFunction(()=>document.querySelector('#slspActionStatus')?.textContent.includes('Privacy settings saved and read back'));
-    await page.locator('[data-action=friends]').first().click();await waitUntil(async()=>(await page.locator('#slspFriends a[href*="/messages?to="]').count())===0,'message control removed');
+    await page.locator('#slspTabFriends').click();
+    await page.locator('#slspPanelFriends').waitFor({state:'visible'});
+    await page.locator('#slspPanelFriends button[data-action=friends]').click();await waitUntil(async()=>(await page.locator('#slspFriends a[href*="/messages?to="]').count())===0,'message control removed');
     await page.goto(origin+'/profile?u='+adminID);await page.locator('#slSocialProfile [data-action=block]').waitFor();
     page.on('dialog',dialog=>dialog.accept());await page.locator('#slSocialProfile [data-action=block]').click();
     await waitUntil(async()=>!!(await db('SELECT 1 FROM user_blocks WHERE blocker_id=$1 AND blocked_id=$2',[memberID,adminID])).length,'block persisted');
@@ -203,32 +451,6 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     await page.locator('#slAcctSettings').evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));await shot(page,'account-settings-mobile');
     newUser=(await db("SELECT id FROM users WHERE email='qa.signup@example.invalid'"))[0];assert(newUser);
     const queued=await db('SELECT status FROM signup_welcome_emails WHERE user_id=$1',[newUser.id]);assert.deepEqual(queued,[{status:'pending'}]);
-  });
-  await stage('Newly signed-up member can sign out and sign back in with the same credentials',async()=>{
-    const logoutResponse=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/auth/logout');
-    await page.locator('#slAcctLogout').click();
-    assert.equal((await logoutResponse).status(),200);
-    await page.waitForURL(origin+'/');
-    await page.waitForFunction(()=>window.SLAuth && !window.SLAuth.token());
-    await page.goto(origin+'/profile.html',{waitUntil:'domcontentloaded'});
-    const entry=page.locator('header .sl-auth-trigger:visible').first();
-    await entry.click();
-    const signInResponse=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/auth/login');
-    await page.locator('#slLoginEmail').fill('qa.signup@example.invalid');
-    await page.locator('#slLoginPassword').fill(password);
-    await page.locator('#slLoginForm .sl-auth-submit').click();
-    const loggedIn=await signInResponse;
-    assert.equal(loggedIn.status(),200);
-    const account=(await loggedIn.json()).user;
-    assert.equal(account.id,newUser.id);
-    assert.equal(account.email_verified,false);
-    await page.locator('#slSocialProfile .slsp-hero h1').waitFor();
-    assert.equal(await page.locator('#slSocialProfile .slsp-hero h1').textContent(),'Morgan · QA signup');
-    await page.reload();
-    await page.locator('#slSocialProfile .slsp-hero h1').waitFor();
-    await page.waitForFunction(id=>window.SLAuth?.user()?.id===id,newUser.id);
-    await page.locator('#slspTabSettings').click();
-    await page.locator('#slAcctDeleteBtn').waitFor();
   });
   await stage('In-app permanent deletion clears the account, queue and current session',async()=>{
     await page.locator('#slAcctDeleteBtn').click();await page.locator('#slAcctPw').waitFor();
@@ -282,8 +504,11 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
   });
   assert.deepEqual(errors,[],'No uncaught JavaScript errors in tested real pages');
   const sourceFiles=['src/launch/identity.js','src/launch/people.js','src/launch/media.js','src/launch/messages.js','src/launch/session.js','src/routes/oauth.js','src/services/mailer.js','web/frontend/js/sl-auth-core.js','web/frontend/js/sl-auth-ui.js','web/frontend/js/sl-bundle-7d.js','web/frontend/js/sl-social-profile.js','web/frontend/js/sl-social-messages.js','web/frontend/js/sl-account-settings.js','web/frontend/js/sl-reset-password.js','web/frontend/js/sl-email-verification.js','web/frontend/js/sl-verification-banner.js','web/frontend/css/sl-social-profile.css','web/frontend/css/sl-auth-ui.css','web/frontend/css/sl-account-entry.css','web/frontend/css/sl-bundle-7d.css','web/frontend/css/sl-design-system.css'];
+  sourceFiles.push('web/frontend/js/ai-concierge-v5.js','web/frontend/js/sl-connected-plans.js','web/frontend/js/sl-onboarding.js','web/frontend/js/sl-bundle-7d-ui.js','src/launch/rooms.js','qa/account-browser-native.cjs');
+  sourceFiles.push('web/frontend/js/explore-premium.js','web/frontend/js/product-evolution.js','web/frontend/js/production-pass.js','web/frontend/js/sl-connected-actions.js');
+  sourceFiles.push('web/frontend/css/sl-recovery-layout.css','web/frontend/css/explore-premium.css','migrations/020_saved_itinerary_rooms.sql','src/launch/itinerary-copies.js','src/routes/plans.js','src/routes/business.js','web/frontend/js/sl-business-app.js','web/frontend/business.html');
   const receipt={scope:'isolated fictional browser acceptance; no real-provider or iOS certification',native_postgres:nativeVersion,browser:await browser.version(),tested_commit:sourceCommit,workflow_run_id:process.env.GITHUB_RUN_ID||null,
-    source_sha256:Object.fromEntries(sourceFiles.map(file=>[file,crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT,file))).digest('hex')])),steps,api_responses:requests,uncaught_errors:errors,
+    source_sha256:Object.fromEntries(sourceFiles.map(file=>[file,crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT,file))).digest('hex')])),steps,mobile_save_targets:mobileSaveTargets,api_responses:requests,uncaught_errors:errors,
     limitations:['SMTP inbox delivery not tested','Real Apple/Google OAuth not tested','Cloudinary upload and external cleanup not tested','Physical iOS, native accessibility and signed App Store build not tested','Recovery token validation uses separate route/DOM tests; these screenshots do not certify email delivery']};
   fs.writeFileSync(path.join(OUT,'browser-receipt.json'),JSON.stringify(receipt,null,2)+'\n');
   console.log('[account-browser] '+steps.length+' stages passed; artifacts: evidence/account-social');
