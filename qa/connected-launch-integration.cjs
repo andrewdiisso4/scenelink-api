@@ -382,9 +382,16 @@ async function main(){
   assert((await api('GET','/rooms/'+roomId,undefined,b.token)).room.members.some(x=>x.id===b.user.id&&x.status==='accepted'));
  });
  await check('a saved itinerary becomes one owner-only private room, never a reservation or an invitation',async()=>{
-  const owner=await api('POST','/auth/signup',{email:'itinerary-owner@example.invalid',username:'itinerary_owner',display_name:'Itinerary Owner',password},null,201);
-  const former=await api('POST','/auth/signup',{email:'itinerary-member@example.invalid',username:'itinerary_member',display_name:'Itinerary Member',password},null,201);
-  await pool.query('UPDATE users SET email_verified_at=NOW(),verified_email=lower(email) WHERE id=ANY($1)',[[owner.user.id,former.user.id]]);
+  // This route test does not need to spend the shared signup limiter's
+  // fixed budget. Signup is exercised separately with real HTTP above.
+  const passwordHash=await req('bcryptjs').hash(password,4),auth=req('./src/middleware/auth');
+  async function verifiedFixture(email,username,name){
+   const {rows:[user]}=await pool.query(`INSERT INTO users(email,username,display_name,password_hash,email_verified_at,verified_email)
+     VALUES($1,$2,$3,$4,NOW(),$1) RETURNING id,role,auth_version`,[email,username,name,passwordHash]);
+   return {user,token:auth.generateToken(user)};
+  }
+  const owner=await verifiedFixture('itinerary-owner@example.invalid','itinerary_owner','Itinerary Owner');
+  const former=await verifiedFixture('itinerary-member@example.invalid','itinerary_member','Itinerary Member');
   const sid=crypto.randomUUID(), second=crypto.randomUUID(), off=crypto.randomUUID();
   for(const [id,name,active] of [[second,'Second Itinerary Fixture',true],[off,'Closed Itinerary Fixture',false]])await pool.query("INSERT INTO venues(id,name,slug,type,is_active) VALUES($1,$2,$3,'restaurant',$4)",[id,name,id,active]);
   await pool.query("INSERT INTO plans(id,user_id,name,description,date) VALUES($1,$2,'Private itinerary','PRIVATE_ORIGINAL_NOTES',(CURRENT_TIMESTAMP AT TIME ZONE 'America/New_York')::date+10)",[sid,owner.user.id]);
@@ -426,6 +433,8 @@ async function main(){
   await api('POST','/rooms/'+rid+'/invitations',{user_id:former.user.id},owner.token);
   await api('GET','/rooms/'+rid,undefined,former.token,404);
   await api('PUT','/rooms/'+rid+'/invitation',{response:'accepted'},former.token);
+  await api('POST','/auth/logout',{},former.token);
+  await api('GET','/rooms/'+rid,undefined,former.token,401);
   const signedBackIn=await api('POST','/auth/login',{email:'itinerary-member@example.invalid',password});
   const joined=(await api('GET','/rooms/'+rid,undefined,signedBackIn.token)).room;
   assert.deepEqual(joined.options.map(x=>x.venue_id).sort(),[second,venue].sort());
