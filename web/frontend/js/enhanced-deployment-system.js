@@ -14,14 +14,14 @@ class EnhancedDeploymentSystem {
         ];
         
         this.requiredCSS = [
-            'css/universal-enhanced-header.css?v=connected-20261129-private-shortlist',
-            'css/page-header-consistent.css?v=connected-20261129-private-shortlist',
-            'css/openstreet-map-integration.css?v=connected-20261129-private-shortlist'
+            'css/universal-enhanced-header.css?v=connected-20261129-real-saves',
+            'css/page-header-consistent.css?v=connected-20261129-real-saves',
+            'css/openstreet-map-integration.css?v=connected-20261129-real-saves'
         ];
         
         this.requiredJS = [
-            'js/universal-header-consistency.js?v=connected-20261129-private-shortlist',
-            'js/openstreet-map-integration.js?v=connected-20261129-private-shortlist'
+            'js/universal-header-consistency.js?v=connected-20261129-real-saves',
+            'js/openstreet-map-integration.js?v=connected-20261129-real-saves'
         ];
         
         this.init();
@@ -45,10 +45,10 @@ class EnhancedDeploymentSystem {
 
     applyUniversalEnhancements() {
         // Apply universal header CSS if not already present
-        this.ensureCSSLoaded('css/universal-enhanced-header.css?v=connected-20261129-private-shortlist');
+        this.ensureCSSLoaded('css/universal-enhanced-header.css?v=connected-20261129-real-saves');
         
         // Apply universal header JavaScript
-        this.ensureJSLoaded('js/universal-header-consistency.js?v=connected-20261129-private-shortlist');
+        this.ensureJSLoaded('js/universal-header-consistency.js?v=connected-20261129-real-saves');
         
         // Apply consistent footer
         this.updateFooterBrand();
@@ -153,8 +153,8 @@ class EnhancedDeploymentSystem {
 
     setupExplorePageFeatures() {
         // Add map integration to explore page
-        this.ensureCSSLoaded('css/openstreet-map-integration.css?v=connected-20261129-private-shortlist');
-        this.ensureJSLoaded('js/openstreet-map-integration.js?v=connected-20261129-private-shortlist');
+        this.ensureCSSLoaded('css/openstreet-map-integration.css?v=connected-20261129-real-saves');
+        this.ensureJSLoaded('js/openstreet-map-integration.js?v=connected-20261129-real-saves');
         
         // Add map container if not present
         if (!document.querySelector('.map-container')) {
@@ -167,8 +167,8 @@ class EnhancedDeploymentSystem {
 
     setupEventsPageFeatures() {
         // Add map integration to events page
-        this.ensureCSSLoaded('css/openstreet-map-integration.css?v=connected-20261129-private-shortlist');
-        this.ensureJSLoaded('js/openstreet-map-integration.js?v=connected-20261129-private-shortlist');
+        this.ensureCSSLoaded('css/openstreet-map-integration.css?v=connected-20261129-real-saves');
+        this.ensureJSLoaded('js/openstreet-map-integration.js?v=connected-20261129-real-saves');
         
         // Add map container if not present
         if (!document.querySelector('.map-container')) {
@@ -178,8 +178,8 @@ class EnhancedDeploymentSystem {
 
     setupNightlifePageFeatures() {
         // Add map integration to nightlife page
-        this.ensureCSSLoaded('css/openstreet-map-integration.css?v=connected-20261129-private-shortlist');
-        this.ensureJSLoaded('js/openstreet-map-integration.js?v=connected-20261129-private-shortlist');
+        this.ensureCSSLoaded('css/openstreet-map-integration.css?v=connected-20261129-real-saves');
+        this.ensureJSLoaded('js/openstreet-map-integration.js?v=connected-20261129-real-saves');
         
         // Add map container if not present
         if (!document.querySelector('.map-container')) {
@@ -257,8 +257,8 @@ class EnhancedDeploymentSystem {
                 console.log('Enhanced filters added');
                 
                 // Load enhanced filters CSS and JS
-                this.ensureCSSLoaded('css/tonights-picks-enhanced-filters.css?v=connected-20261129-private-shortlist');
-                this.ensureJSLoaded('js/enhanced-filters-interactive.js?v=connected-20261129-private-shortlist');
+                this.ensureCSSLoaded('css/tonights-picks-enhanced-filters.css?v=connected-20261129-real-saves');
+                this.ensureJSLoaded('js/enhanced-filters-interactive.js?v=connected-20261129-real-saves');
             }
         }
     }
@@ -297,8 +297,8 @@ class EnhancedDeploymentSystem {
             
             heroSection.insertAdjacentHTML('afterend', mapPreviewHTML);
             
-            this.ensureCSSLoaded('css/openstreet-map-integration.css?v=connected-20261129-private-shortlist');
-            this.ensureJSLoaded('js/openstreet-map-integration.js?v=connected-20261129-private-shortlist');
+            this.ensureCSSLoaded('css/openstreet-map-integration.css?v=connected-20261129-real-saves');
+            this.ensureJSLoaded('js/openstreet-map-integration.js?v=connected-20261129-real-saves');
             
             console.log('Home page map integration added');
         }
