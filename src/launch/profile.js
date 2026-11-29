@@ -54,6 +54,7 @@ async function update(pool,me,b,settings=false){
   if(revision!==null&&revision!==old.profile_revision)throw new H.HttpError(409,'Your profile changed elsewhere. Refresh before saving.','STALE_PROFILE');
   const values=[me],sets=Object.entries(changes).map(([k,v])=>{values.push(k==='social_links'?JSON.stringify(v):v);return k+'=$'+values.length+(k==='social_links'?'::jsonb':'');});
   const row=(await db.query('UPDATE users SET '+sets.join(',')+',profile_revision=profile_revision+1,updated_at=NOW() WHERE id=$1 RETURNING '+require('./identity').SELF,values)).rows[0];
+  if(Object.hasOwn(changes,'avatar_url')&&old.avatar_url!==row.avatar_url)await require('../services/media-lifecycle').retireAvatar(db,me,old.avatar_url,row.avatar_url?'avatar_replaced':'avatar_removed');
   return{user:row,replayed:false};
  });
 }

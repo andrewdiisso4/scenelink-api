@@ -57,6 +57,15 @@ test('Apple deletion truthfully keeps manual revocation instructions visible aft
  assert.equal(f.calls.logout.length,1);assert.equal(redirects,0);assert.match(f.d.body.textContent,/Apple access has not been revoked automatically/);
  assert.equal(f.$('slAcctAppleRevokeHelp').href,'https://support.apple.com/102571');assert.equal(f.$('slAcctAppleRevokeHelp').target,'_blank');assert.match(f.$('slAcctAppleRevokeHelp').rel,/noopener/);assert.match(f.d.body.textContent,/Settings/);
 });
+for(const status of ['pending','manual_review_required','pending_and_manual_review'])test('Hosted photo '+status+' stays visible after committed account deletion',async t=>{
+ const f=fixture();t.after(()=>f.dom.window.close());let redirects=0;const original=f.w.setTimeout;
+ f.w.setTimeout=(fn,delay,...args)=>{if(delay===3000)redirects++;return original(fn,delay,...args);};
+ await account(f);await f.open();f.submitDelete();f.del.resolve({deleted:true,provider_cleanup:{status}});await tick();
+ assert.equal(f.calls.logout.length,1);assert.equal(redirects,0);assert.match(f.d.body.textContent,/Account deleted/);
+ assert.equal(!!f.$('slAcctMediaCleanupPending'),status!=='manual_review_required');
+ assert.equal(!!f.$('slAcctMediaCleanupReview'),status!=='pending');
+ assert.doesNotMatch(f.d.body.textContent,/all.*photos.*removed/i);
+});
 for(const malformed of [null,{}, {confirmation:{method:'password',can_delete:'true'}}, {confirmation:{method:'recent_provider_sign_in',provider:'unknown',can_delete:true,recent_sign_in_required:false,recent_sign_in_window_seconds:300}}])test('Deletion metadata fails closed for '+JSON.stringify(malformed),async t=>{
  const f=fixture();t.after(()=>f.dom.window.close());f.setRequirements(async()=>malformed);await account(f);await f.open();f.submitDelete();assert.equal(f.calls.delete.length,0);assert.equal(f.$('slAcctConfirmBtn').disabled,true);assert.match(f.$('slAcctRequirementStatus').textContent,/could not confirm/i);assert.equal(f.$('slAcctRetryRequirements').hidden,false);
 });

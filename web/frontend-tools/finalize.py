@@ -9,7 +9,7 @@ epoch=os.environ.get('SOURCE_DATE_EPOCH')
 built=(datetime.fromtimestamp(int(epoch),timezone.utc) if epoch is not None else datetime.now(timezone.utc)).isoformat()
 root=Path(__file__).resolve().parent.parent/'frontend'
 sync_auth_css(root)
-tag='connected-20261129-integrated-user-flows'
+tag='connected-20261129-integrated-media'
 business_tag=tag+'-business-'+hashlib.sha256((root/'js/sl-business-app.js').read_bytes()).hexdigest()[:12]
 for name in ['sl-bundle-7d.js','sl-bundle-7d-ui.js']:
  p=root/'js'/name;s=p.read_text();matches=list(re.finditer(r'/\* === (js/[^ ]+) === \*/',s));header=s[:matches[0].start()]
@@ -34,6 +34,9 @@ metadata.update({'phase':'release-acceptance','sw_version':'sl-'+tag,'timestamp'
 metadata['summary'] += ' Adds an explicit reviewed handoff from directory or Concierge itinerary options into a private group shortlist, with persisted-room readback and same-plan retry. Friends join only through the existing accepted-invitation flow.'
 metadata['summary'] += ' Explore saves now require an account and confirmed server persistence; legacy simulated list pickers and success messages are retired.'
 metadata['summary'] += ' Owners can copy a saved itinerary into a private group plan. Owner photo and promotion changes are rejected if the displayed location is stale.'
+metadata['optional_media_migration']='022_durable_media_cleanup.sql'
+metadata['media_uploads_enabled_by_default']=False
+metadata['summary'] += ' Adds default-off durable media ownership and cleanup obligations, with honest pending/manual deletion status. Requires separate migration022, operational setup and real-provider acceptance before photo uploads are enabled.'
 (root/'version.json').write_text(json.dumps(metadata,indent=2)+'\n')
 evidence=root.parent/'frontend-evidence';evidence.mkdir(exist_ok=True)
 (evidence/'candidate-sha256.json').write_text(json.dumps({str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(root.rglob('*')) if p.is_file()},indent=2)+'\n')
