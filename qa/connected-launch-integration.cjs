@@ -387,7 +387,7 @@ async function main(){
   const passwordHash=await req('bcryptjs').hash(password,4),auth=req('./src/middleware/auth');
   async function verifiedFixture(email,username,name){
    const {rows:[user]}=await pool.query(`INSERT INTO users(email,username,display_name,password_hash,email_verified_at,verified_email)
-     VALUES($1,$2,$3,$4,NOW(),$1) RETURNING id,role,auth_version`,[email,username,name,passwordHash]);
+     VALUES($1,$2,$3,$4,NOW(),$5) RETURNING id,role,auth_version`,[email,username,name,passwordHash,email]);
    return {user,token:auth.generateToken(user)};
   }
   const owner=await verifiedFixture('itinerary-owner@example.invalid','itinerary_owner','Itinerary Owner');
