@@ -107,6 +107,12 @@
 .sl-explore-app .sl-map-area:has(.sl-list-view.active) > .sl-map-ctrls,
 .sl-explore-app .sl-map-area:has(.sl-list-view.active) > .sl-crowd-index { display: none; }
 .sl-explore-app #slListCards { min-height: 0; }
+/* The list view owns scrolling. Its content must retain its natural height:
+   shrinking this grid into a short mobile panel clips the image Save buttons
+   inside overflow-hidden cards and lets the nearby controls cover their boxes. */
+.sl-explore-app .sl-list-view > .sl-list-header,
+.sl-explore-app .sl-list-view > .sl-nearby-controls,
+.sl-explore-app .sl-list-view > #slListCards { flex-shrink: 0; }
 .sl-filter-overlay .sl-filter-description,
 .sl-filter-overlay .sl-filter-unavailable { color: #b8b8c1; line-height: 1.5; margin: 0 0 18px; }
 .sl-filter-overlay .sl-filter-unavailable { padding: 12px; background: #d4af370a; border-radius: 8px; font-size: 12px; }

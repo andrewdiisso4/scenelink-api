@@ -15,6 +15,7 @@ The defect was reproduced against both the PR66 and exact production HTML/script
 - A failed readback remains an error. Retry reconciles the same intended choice rather than creating a second write or toggling it accidentally.
 - Reload, removal, account changes, and map/list rendering use account-backed state. Old browser-only markers are neither imported nor treated as saved records.
 - The legacy simulation file remains as an inert compatibility asset for old HTML references. Other production-pass presentation behavior is preserved, and delayed helpers cannot install a second fake Save handler.
+- Native mobile acceptance also exposed a visible heart whose tap could be intercepted: the bounded flex list shrank its card grid and clipped controls. The list's header, nearby controls and card grid now retain their natural height within the existing scroller. Acceptance uses ordinary clicks and records the failing guest page and hit-test geometry if the problem returns.
 - Shared assets use revision `connected-20261129-real-saves`, generated with `SOURCE_DATE_EPOCH=1795982433`.
 
 This change adds no API endpoint, schema migration, email send, provider activation, or venue publication.

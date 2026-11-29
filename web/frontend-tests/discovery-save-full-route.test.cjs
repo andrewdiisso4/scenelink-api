@@ -73,6 +73,37 @@ test('the full Explore route ignores stale local saves and guests get sign-in in
   }
 });
 
+test('Explore list content keeps its natural height after delayed layout helpers',async t=>{
+  const h=await page(t),doc=h.w.document;
+  // JSDOM checks the computed containment contract; native Chromium acceptance
+  // exercises normal pointer clicks at 390px, including the actual clipping.
+  // Load the feature layout sheets from the route in their shipped order.
+  for(const link of doc.querySelectorAll('link[rel="stylesheet"]')){
+    const href=link.getAttribute('href').split('?')[0];
+    if(!/\/(explore-premium|sl-recovery-layout)\.css$/.test(href))continue;
+    const style=doc.createElement('style');
+    style.textContent=fs.readFileSync(path.join(root,href.replace(/^\//,'')),'utf8');
+    link.replaceWith(style);
+  }
+  const css=el=>h.w.getComputedStyle(el),list=doc.getElementById('slListView');
+  assert.equal(css(list).display,'flex');
+  assert.equal(css(list).flexDirection,'column');
+  assert.equal(css(list).overflowY,'auto','The bounded list panel, not each card, owns scrolling');
+  assert.equal(css(list).flexShrink,'1','The panel still fits the available viewport');
+  for(const child of list.children){
+    assert.equal(css(child).flexShrink,'0',child.id||child.className+' must not collapse and clip its children');
+  }
+  const card=h.button.closest('.sl-list-card'),image=h.button.parentElement;
+  assert.equal(css(card).overflow,'hidden','Preserve rounded card clipping');
+  assert(image.classList.contains('sl-list-card-imgwrap'));
+  assert.equal(css(image).position,'relative');
+  assert.equal(css(h.button).position,'absolute');
+  assert.equal(css(h.button).pointerEvents,'auto');
+  h.button.click();
+  await until(()=>!!doc.querySelector('.sl-auth-overlay.open'),'guest auth after delayed layout');
+  assert.deepEqual(h.errors,[]);
+});
+
 test('full-route saves wait for server readback, survive reload, remove through the API and clear on sign-out',async t=>{
   const state=server();let release;state.blockReadback=new Promise(resolve=>{release=resolve;});
   const h=await page(t,{signedIn:true,state});const before=h.calls.length;

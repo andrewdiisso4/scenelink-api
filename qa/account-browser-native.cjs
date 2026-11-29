@@ -160,6 +160,21 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
       assert.equal(await guest.p.locator('.sl-list-card .sl-save-btn').count(),0,'No delayed duplicate Save control');
       assert(!requests.slice(guestRequests).some(r=>r.method!=='GET'&&r.path.startsWith('/api/favorites')),'A guest click cannot write favorites');
       assert.equal(await guestSave.getAttribute('aria-pressed'),'false');
+    } catch (error) {
+      // Keep the failing guest page, not the unrelated signed-in page, as
+      // evidence of mobile clipping or an element intercepting a real tap.
+      await guest.p.screenshot({path:path.join(OUT,'explore-guest-failure.png'),fullPage:true}).catch(()=>{});
+      const hitTest=await guest.p.evaluate(()=>{
+        const describe=el=>{
+          if(!el)return null;
+          const r=el.getBoundingClientRect(),s=getComputedStyle(el);
+          return {tag:el.tagName,id:el.id,class:el.className,rect:{x:r.x,y:r.y,width:r.width,height:r.height},position:s.position,zIndex:s.zIndex,overflowX:s.overflowX,overflowY:s.overflowY,pointerEvents:s.pointerEvents,flexShrink:s.flexShrink};
+        };
+        const button=document.querySelector('.sl-list-card-save'),r=button?.getBoundingClientRect();
+        return {viewport:{width:innerWidth,height:innerHeight},elements:['.sl-list-card-save','.sl-list-card-imgwrap','.sl-list-card','#slListCards','.sl-list-header','.sl-nearby-controls'].map(selector=>({selector,...describe(document.querySelector(selector))})),atCenter:r?document.elementsFromPoint(r.x+r.width/2,r.y+r.height/2).slice(0,12).map(describe):[]};
+      }).catch(()=>null);
+      fs.writeFileSync(path.join(OUT,'explore-guest-failure.json'),JSON.stringify({tested_commit:sourceCommit,hitTest},null,2)+'\n');
+      throw error;
     } finally { await guest.ctx.close(); }
     await page.goto(origin+'/explore.html',{waitUntil:'domcontentloaded'});
     await page.locator('.sl-view-btn[data-view="list"]').click();
@@ -433,6 +448,7 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
   const sourceFiles=['src/launch/identity.js','src/launch/people.js','src/launch/media.js','src/launch/messages.js','src/launch/session.js','src/routes/oauth.js','src/services/mailer.js','web/frontend/js/sl-auth-core.js','web/frontend/js/sl-auth-ui.js','web/frontend/js/sl-bundle-7d.js','web/frontend/js/sl-social-profile.js','web/frontend/js/sl-social-messages.js','web/frontend/js/sl-account-settings.js','web/frontend/js/sl-reset-password.js','web/frontend/js/sl-email-verification.js','web/frontend/js/sl-verification-banner.js','web/frontend/css/sl-social-profile.css','web/frontend/css/sl-auth-ui.css','web/frontend/css/sl-account-entry.css','web/frontend/css/sl-bundle-7d.css','web/frontend/css/sl-design-system.css'];
   sourceFiles.push('web/frontend/js/ai-concierge-v5.js','web/frontend/js/sl-connected-plans.js','web/frontend/js/sl-onboarding.js','web/frontend/js/sl-bundle-7d-ui.js','src/launch/rooms.js','qa/account-browser-native.cjs');
   sourceFiles.push('web/frontend/js/explore-premium.js','web/frontend/js/product-evolution.js','web/frontend/js/production-pass.js','web/frontend/js/sl-connected-actions.js');
+  sourceFiles.push('web/frontend/css/sl-recovery-layout.css');
   const receipt={scope:'isolated fictional browser acceptance; no real-provider or iOS certification',native_postgres:nativeVersion,browser:await browser.version(),tested_commit:sourceCommit,workflow_run_id:process.env.GITHUB_RUN_ID||null,
     source_sha256:Object.fromEntries(sourceFiles.map(file=>[file,crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT,file))).digest('hex')])),steps,api_responses:requests,uncaught_errors:errors,
     limitations:['SMTP inbox delivery not tested','Real Apple/Google OAuth not tested','Cloudinary upload and external cleanup not tested','Physical iOS, native accessibility and signed App Store build not tested','Recovery token validation uses separate route/DOM tests; these screenshots do not certify email delivery']};
