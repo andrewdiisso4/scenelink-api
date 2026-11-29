@@ -381,6 +381,80 @@ async function main(){
   await api('PUT','/rooms/'+roomId+'/invitation',{response:'accepted'},b.token);
   assert((await api('GET','/rooms/'+roomId,undefined,b.token)).room.members.some(x=>x.id===b.user.id&&x.status==='accepted'));
  });
+ await check('a saved itinerary becomes one owner-only private room, never a reservation or an invitation',async()=>{
+  // This route test does not need to spend the shared signup limiter's
+  // fixed budget. Signup is exercised separately with real HTTP above.
+  const passwordHash=await req('bcryptjs').hash(password,4),auth=req('./src/middleware/auth');
+  async function verifiedFixture(email,username,name){
+   const {rows:[user]}=await pool.query(`INSERT INTO users(email,username,display_name,password_hash,email_verified_at,verified_email)
+     VALUES($1,$2,$3,$4,NOW(),$5) RETURNING id,role,auth_version`,[email,username,name,passwordHash,email]);
+   return {user,token:auth.generateToken(user)};
+  }
+  const owner=await verifiedFixture('itinerary-owner@example.invalid','itinerary_owner','Itinerary Owner');
+  const former=await verifiedFixture('itinerary-member@example.invalid','itinerary_member','Itinerary Member');
+  const sid=crypto.randomUUID(), second=crypto.randomUUID(), off=crypto.randomUUID();
+  for(const [id,name,active] of [[second,'Second Itinerary Fixture',true],[off,'Closed Itinerary Fixture',false]])await pool.query("INSERT INTO venues(id,name,slug,type,is_active) VALUES($1,$2,$3,'restaurant',$4)",[id,name,id,active]);
+  await pool.query("INSERT INTO plans(id,user_id,name,description,date) VALUES($1,$2,'Private itinerary','PRIVATE_ORIGINAL_NOTES',(CURRENT_TIMESTAMP AT TIME ZONE 'America/New_York')::date+10)",[sid,owner.user.id]);
+  await pool.query("INSERT INTO plan_members(plan_id,user_id,role) VALUES($1,$2,'member')",[sid,former.user.id]);
+  for(const [id,n] of [[second,1],[venue,2],[second,3],[off,4]])await pool.query("INSERT INTO plan_stops(plan_id,venue_id,sort_order,notes,arrival_time) VALUES($1,$2,$3,'PRIVATE_STOP_NOTES','7:15 PM')",[sid,id,n]);
+  await pool.query('INSERT INTO plan_venues(plan_id,venue_id) VALUES($1,$2)',[sid,venue]);
+  const route='/rooms/from-itinerary/'+sid;
+  assert.equal((await api('GET','/plans',undefined,owner.token)).itinerary_copy_supported,true);
+  assert.equal((await api('GET','/plans/'+sid,undefined,former.token)).plan.is_owner,false);
+  await api('GET',route,undefined,null,401);
+  await api('GET',route,undefined,former.token,404);
+  await api('POST',route,{confirmation:'f'.repeat(64)},former.token,404);
+  await api('POST',route,{},owner.token,428);
+  const early=await api('GET',route,undefined,owner.token);
+  assert.deepEqual(early.options.map(x=>x.id),[second,venue]);
+  assert.equal(early.unavailable_count,1);assert.equal(early.date_omitted,false);
+  assert.doesNotMatch(JSON.stringify(early),/PRIVATE_|7:15|Closed Itinerary Fixture/);
+  await pool.query('UPDATE venues SET is_active=false WHERE id=$1',[second]);
+  assert.equal((await api('POST',route,{confirmation:early.confirmation},owner.token,409)).code,'ITINERARY_CHANGED');
+  assert.equal((await pool.query('SELECT count(*)::int n FROM saved_itinerary_room_copies WHERE plan_id=$1',[sid])).rows[0].n,0);
+  await pool.query('UPDATE venues SET is_active=true WHERE id=$1',[second]);
+  const now=await api('GET',route,undefined,owner.token);
+  assert.equal(now.confirmation,early.confirmation);
+  const posts=await Promise.all([201,200].map(()=>fetch(base+route,{method:'POST',headers:{Authorization:'Bearer '+owner.token,'Content-Type':'application/json'},body:JSON.stringify({confirmation:now.confirmation})})));
+  assert.deepEqual(posts.map(p=>p.status).sort(),[200,201]);
+  const bodies=await Promise.all(posts.map(p=>p.json()));const rid=bodies[0].room_id;
+  assert.equal(bodies[1].room_id,rid);
+  assert.equal((await api('GET',route,undefined,owner.token)).room_id,rid);
+  const copied=(await api('GET','/rooms/'+rid,undefined,owner.token)).room;
+  assert.equal(copied.name,'Private itinerary');assert.equal(copied.state,'planning');assert.equal(copied.description,'');assert.equal(copied.selected_venue_id,null);
+  assert.equal(copied.confirmed_is_reservation,false);assert.deepEqual(copied.members,[]);
+  assert.deepEqual(copied.options.map(x=>x.venue_id).sort(),[second,venue].sort());
+  assert(copied.options.every(o=>o.yes_count===0&&o.maybe_count===0&&o.no_count===0));
+  assert.equal((await pool.query("SELECT count(*)::int n FROM notifications WHERE ref_id=$1",[rid])).rows[0].n,0);
+  await api('GET','/rooms/'+rid,undefined,former.token,404);
+  assert(!(await api('GET','/rooms/invitations',undefined,former.token)).invitations.some(x=>x.id===rid));
+  const friend=await api('POST','/friends/request',{user_id:former.user.id},owner.token);
+  await api('POST','/friends/accept',{friendship_id:friend.friendship_id},former.token);
+  await api('POST','/rooms/'+rid+'/invitations',{user_id:former.user.id},owner.token);
+  await api('GET','/rooms/'+rid,undefined,former.token,404);
+  await api('PUT','/rooms/'+rid+'/invitation',{response:'accepted'},former.token);
+  await api('POST','/auth/logout',{},former.token);
+  await api('GET','/rooms/'+rid,undefined,former.token,401);
+  const signedBackIn=await api('POST','/auth/login',{email:'itinerary-member@example.invalid',password});
+  const joined=(await api('GET','/rooms/'+rid,undefined,signedBackIn.token)).room;
+  assert.deepEqual(joined.options.map(x=>x.venue_id).sort(),[second,venue].sort());
+  assert.equal(joined.description,'');await api('GET',route,undefined,signedBackIn.token,404);
+  await api('PUT','/rooms/'+rid+'/options/'+second+'/vote',{choice:'yes'},signedBackIn.token);
+  const source=(await api('GET','/plans/'+sid,undefined,owner.token)).plan;
+  assert.equal(source.description,'PRIVATE_ORIGINAL_NOTES');assert.deepEqual(source.stops.map(x=>x.venue_id),[second,venue,second,off]);
+  await api('PUT','/rooms/'+rid+'/details',{revision:(await api('GET','/rooms/'+rid,undefined,owner.token)).room.revision,name:'Updated group plan'},owner.token);
+  const replay=await api('POST',route,{confirmation:now.confirmation},owner.token);assert.equal(replay.room_id,rid);assert.equal(replay.replayed,true);
+  const edited=(await api('GET','/rooms/'+rid,undefined,owner.token)).room;assert.equal(edited.name,'Updated group plan');
+  await api('DELETE','/rooms/'+rid,{revision:edited.revision},owner.token);
+  assert.equal((await api('GET',route,undefined,owner.token)).state,'deleted');
+  await api('POST',route,{confirmation:now.confirmation},owner.token,409);
+  const empty=crypto.randomUUID();
+  await pool.query("INSERT INTO plans(id,user_id,name,date) VALUES($1,$2,$3,DATE '2000-01-01')",[empty,owner.user.id,'Long '.repeat(35)]);
+  const emptyRoute='/rooms/from-itinerary/'+empty, emptyLook=await api('GET',emptyRoute,undefined,owner.token);
+  assert.equal(emptyLook.date_omitted,true);assert.equal(emptyLook.event_date,null);
+  assert.equal(emptyLook.name_shortened,true);assert(emptyLook.name.length<=100);
+  assert.equal((await api('POST',emptyRoute,{confirmation:emptyLook.confirmation},owner.token,409)).code,'ITINERARY_EMPTY');
+ });
  await check('private room invitations expire, revoke, and reissue without granting uninvited access',async()=>{
   const rid=crypto.randomUUID();await api('POST','/rooms',{client_id:rid,name:'Temporary invite boundary fixture'},a.token,201);
   await api('POST','/rooms/'+rid+'/invitations',{user_id:b.user.id},a.token);

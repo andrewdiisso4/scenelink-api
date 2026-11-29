@@ -14,14 +14,14 @@ class EnhancedDeploymentSystem {
         ];
         
         this.requiredCSS = [
-            'css/universal-enhanced-header.css?v=connected-20261128-integrated-pilot-fixes',
-            'css/page-header-consistent.css?v=connected-20261128-integrated-pilot-fixes',
-            'css/openstreet-map-integration.css?v=connected-20261128-integrated-pilot-fixes'
+            'css/universal-enhanced-header.css?v=connected-20261129-itinerary-room',
+            'css/page-header-consistent.css?v=connected-20261129-itinerary-room',
+            'css/openstreet-map-integration.css?v=connected-20261129-itinerary-room'
         ];
         
         this.requiredJS = [
-            'js/universal-header-consistency.js?v=connected-20261128-integrated-pilot-fixes',
-            'js/openstreet-map-integration.js?v=connected-20261128-integrated-pilot-fixes'
+            'js/universal-header-consistency.js?v=connected-20261129-itinerary-room',
+            'js/openstreet-map-integration.js?v=connected-20261129-itinerary-room'
         ];
         
         this.init();
@@ -45,10 +45,10 @@ class EnhancedDeploymentSystem {
 
     applyUniversalEnhancements() {
         // Apply universal header CSS if not already present
-        this.ensureCSSLoaded('css/universal-enhanced-header.css?v=connected-20261128-integrated-pilot-fixes');
+        this.ensureCSSLoaded('css/universal-enhanced-header.css?v=connected-20261129-itinerary-room');
         
         // Apply universal header JavaScript
-        this.ensureJSLoaded('js/universal-header-consistency.js?v=connected-20261128-integrated-pilot-fixes');
+        this.ensureJSLoaded('js/universal-header-consistency.js?v=connected-20261129-itinerary-room');
         
         // Apply consistent footer
         this.updateFooterBrand();
@@ -153,8 +153,8 @@ class EnhancedDeploymentSystem {
 
     setupExplorePageFeatures() {
         // Add map integration to explore page
-        this.ensureCSSLoaded('css/openstreet-map-integration.css?v=connected-20261128-integrated-pilot-fixes');
-        this.ensureJSLoaded('js/openstreet-map-integration.js?v=connected-20261128-integrated-pilot-fixes');
+        this.ensureCSSLoaded('css/openstreet-map-integration.css?v=connected-20261129-itinerary-room');
+        this.ensureJSLoaded('js/openstreet-map-integration.js?v=connected-20261129-itinerary-room');
         
         // Add map container if not present
         if (!document.querySelector('.map-container')) {
@@ -167,8 +167,8 @@ class EnhancedDeploymentSystem {
 
     setupEventsPageFeatures() {
         // Add map integration to events page
-        this.ensureCSSLoaded('css/openstreet-map-integration.css?v=connected-20261128-integrated-pilot-fixes');
-        this.ensureJSLoaded('js/openstreet-map-integration.js?v=connected-20261128-integrated-pilot-fixes');
+        this.ensureCSSLoaded('css/openstreet-map-integration.css?v=connected-20261129-itinerary-room');
+        this.ensureJSLoaded('js/openstreet-map-integration.js?v=connected-20261129-itinerary-room');
         
         // Add map container if not present
         if (!document.querySelector('.map-container')) {
@@ -178,8 +178,8 @@ class EnhancedDeploymentSystem {
 
     setupNightlifePageFeatures() {
         // Add map integration to nightlife page
-        this.ensureCSSLoaded('css/openstreet-map-integration.css?v=connected-20261128-integrated-pilot-fixes');
-        this.ensureJSLoaded('js/openstreet-map-integration.js?v=connected-20261128-integrated-pilot-fixes');
+        this.ensureCSSLoaded('css/openstreet-map-integration.css?v=connected-20261129-itinerary-room');
+        this.ensureJSLoaded('js/openstreet-map-integration.js?v=connected-20261129-itinerary-room');
         
         // Add map container if not present
         if (!document.querySelector('.map-container')) {
@@ -257,8 +257,8 @@ class EnhancedDeploymentSystem {
                 console.log('Enhanced filters added');
                 
                 // Load enhanced filters CSS and JS
-                this.ensureCSSLoaded('css/tonights-picks-enhanced-filters.css?v=connected-20261128-integrated-pilot-fixes');
-                this.ensureJSLoaded('js/enhanced-filters-interactive.js?v=connected-20261128-integrated-pilot-fixes');
+                this.ensureCSSLoaded('css/tonights-picks-enhanced-filters.css?v=connected-20261129-itinerary-room');
+                this.ensureJSLoaded('js/enhanced-filters-interactive.js?v=connected-20261129-itinerary-room');
             }
         }
     }
@@ -297,8 +297,8 @@ class EnhancedDeploymentSystem {
             
             heroSection.insertAdjacentHTML('afterend', mapPreviewHTML);
             
-            this.ensureCSSLoaded('css/openstreet-map-integration.css?v=connected-20261128-integrated-pilot-fixes');
-            this.ensureJSLoaded('js/openstreet-map-integration.js?v=connected-20261128-integrated-pilot-fixes');
+            this.ensureCSSLoaded('css/openstreet-map-integration.css?v=connected-20261129-itinerary-room');
+            this.ensureJSLoaded('js/openstreet-map-integration.js?v=connected-20261129-itinerary-room');
             
             console.log('Home page map integration added');
         }

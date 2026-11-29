@@ -1,0 +1,7 @@
+# Saved itinerary to private group plan
+
+In **Plan with friends → Saved itineraries**, open your own entry and choose **Use in a private group plan**. The first step is only a preview. Check the title, usable date, and currently available venues, then choose **Create private group plan**. Dates in the past (Boston local time) and dates outside the room's supported range are omitted. Duplicate stops become one voting option. The copy can hold up to 30 options; the preview identifies how many are unavailable or beyond capacity. The group votes on alternatives, not the itinerary's timing or ordering.
+
+Only the owner can preview or copy. The source is unchanged, and notes, arrival times, people, invitations, votes and private metadata do not transfer. The room initially contains only the owner and has no winning option. Guests are never added, notified or booked by copying. Existing friend invitations and explicit acceptance still apply. On retry the same room opens; deleting the room does not let a delayed retry recreate it. Deleting the source does not delete the copied room.
+
+The migration is additive. Deploy a paired API with migration 020 before this frontend, and keep older assets safe with the server-supported flag returned by GET /plans. Do not use a Netlify preview backed by the live API for signed-in testing. No real-model call, staging deployment, production release, or venue import is implied.
