@@ -861,21 +861,283 @@
                 .replace(/"/g, '&quot;').replace(/\'/g, '&#39;');
         }
 
-        function addPlanCTAs(resp) {
+        // A handoff creates an ordinary private room and adds its venue options.
+        // Keep its UUID and exact submitted body in this account's in-memory
+        // draft: a lost response must never cause a second room to be created.
+        var shortlistStates = new Set();
+        var SHORTLIST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+        function shortlistDate(value) {
+            if (value == null || value === '') return '';
+            if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}(?:T|$)/.test(value)) return null;
+            var day = value.slice(0, 10), date = new Date(day + 'T12:00:00Z');
+            return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day &&
+                Number(day.slice(0, 4)) >= 2020 && Number(day.slice(0, 4)) <= 2100 ? day : null;
+        }
+
+        function shortlistDraft(resp) {
+            var plan = resp.plan || {}, seen = new Set(), invalid = 0, notes = [];
+            [plan.summary, plan.description, plan.notes].forEach(function (value) {
+                if (typeof value === 'string' && value.trim() && notes.indexOf(value.trim()) < 0) notes.push(value.trim());
+            });
+            var stops = (Array.isArray(plan.stops) ? plan.stops : []).reduce(function (out, stop) {
+                if (!stop || typeof stop.venueId !== 'string' || !SHORTLIST_ID.test(stop.venueId)) { invalid++; return out; }
+                var id = stop.venueId.toLowerCase();
+                if (seen.has(id)) return out;
+                seen.add(id);
+                var card = findCardInResp(resp.venueCards, stop.venueId);
+                var label = String(card && card.name || stop.name || 'Venue option').trim();
+                var suggestion = [];
+                if (typeof stop.notes === 'string' && stop.notes.trim()) suggestion.push(stop.notes.trim());
+                var time = stop.bestTime || stop.arrival_time;
+                if (typeof time === 'string' && time.trim()) suggestion.push('suggested time ' + time.trim() + ' (confirm with venue)');
+                if (suggestion.length) notes.push(label + ': ' + suggestion.join('; '));
+                out.push({id: id, label: label}); return out;
+            }, []);
+            var title = typeof plan.title === 'string' && plan.title.trim() || 'SceneLink group shortlist';
+            var description = notes.join('\n\n'), rawDate = plan.event_date || plan.date || plan.plan_date;
+            return {stops: stops, invalid: invalid, name: title.slice(0, 100), description: description.slice(0, 1000),
+                shortened: title.length > 100 || description.length > 1000, date: shortlistDate(rawDate), hasDate: !!rawDate};
+        }
+
+        function shortlistProblem(message, code) {
+            var error = new Error(message); error.code = code; return error;
+        }
+
+        function shortlistControls(draft) {
+            if (!draft.view || !draft.view.isConnected) return;
+            var form = draft.view.querySelector('form');
+            form.querySelectorAll('input,textarea').forEach(function (field) { field.disabled = draft.busy || draft.attempted; });
+            var create = form.querySelector('[data-action="create-shortlist"]');
+            create.hidden = !!draft.attempted;
+            create.disabled = draft.busy || !draft.ready;
+            var retry = form.querySelector('[data-action="retry-shortlist"]');
+            retry.hidden = !draft.attempted || draft.complete;
+            retry.disabled = draft.busy;
+            var refresh = draft.view.querySelector('[data-action="refresh-shortlist"]');
+            refresh.hidden = !!draft.attempted;
+            refresh.disabled = draft.busy || draft.blocked;
+            var open = draft.view.querySelector('[data-action="open-shortlist"]');
+            open.hidden = !draft.attempted;
+            if (draft.id) open.href = '/plan-with-friends?room_id=' + encodeURIComponent(draft.id);
+            open.textContent = draft.seen ? 'Open private plan' : 'Check this private plan';
+            draft.view.setAttribute('aria-busy', draft.busy ? 'true' : 'false');
+        }
+
+        function shortlistStatus(draft, text) {
+            if (draft.view && draft.view.isConnected) draft.view.querySelector('[data-shortlist-status]').textContent = text;
+        }
+
+        function shortlistRun(draft) {
+            var generation = sessionGeneration, token = getAuthToken(), operation = ++draft.operation;
+            draft.busy = true; draft.view.dataset.shortlistState = 'checking'; shortlistControls(draft);
+            return function () {
+                return operation === draft.operation && state.open && draft.view && draft.view.isConnected &&
+                    token === draft.token && isCurrentSession(generation, token);
+            };
+        }
+
+        async function shortlistRequest(draft, path, options) {
+            var api = window.SLConnected;
+            if (!api || typeof api.request !== 'function' || typeof api.token !== 'function') {
+                throw shortlistProblem('Planning is not ready on this page. Refresh and try again.');
+            }
+            if (!draft.token || draft.token !== getAuthToken() || draft.token !== api.token()) {
+                throw shortlistProblem('Your account changed. Open Concierge again to start a private plan.', 'SESSION_CHANGED');
+            }
+            return api.request(path, options);
+        }
+
+        async function checkShortlistVenues(draft) {
+            if (draft.busy || draft.attempted || draft.blocked || !state.open || !draft.view.isConnected || draft.token !== getAuthToken()) return;
+            draft.ready = false; draft.eligible = [];
+            var current = shortlistRun(draft), operation = draft.operation, failed = false;
+            shortlistStatus(draft, 'Checking the current venue listings…');
+            try {
+                for (var stop of draft.stops) {
+                    if (!current()) return;
+                    try {
+                        var data = await shortlistRequest(draft, '/venues/' + encodeURIComponent(stop.id));
+                        if (!current()) return;
+                        var venue = data.venue || data;
+                        if (!venue || typeof venue.id !== 'string' || venue.id.toLowerCase() !== stop.id ||
+                            typeof venue.name !== 'string' || !venue.name.trim() || venue.is_active === false) {
+                            throw shortlistProblem('The venue response could not be checked.');
+                        }
+                        stop.label = venue.name; stop.available = true;
+                    } catch (error) {
+                        if (!current()) return;
+                        stop.available = error.status === 404 ? false : null;
+                        if (stop.available === null) failed = true;
+                    }
+                }
+                if (!current()) return;
+                draft.view.querySelector('[data-shortlist-venues]').innerHTML = draft.stops.map(function (stop) {
+                    return '<li>' + escHtmlC(stop.label) + (stop.available === true ? '' : stop.available === false ? ' · Currently unavailable; will not be added' : ' · Could not check; try again') + '</li>';
+                }).join('');
+                draft.eligible = draft.stops.filter(function (stop) { return stop.available === true; });
+                draft.ready = !failed && draft.eligible.length > 0;
+                draft.view.dataset.shortlistState = draft.ready ? 'ready' : 'unavailable';
+                var unavailable = draft.stops.length - draft.eligible.length;
+                shortlistStatus(draft, failed ? 'Some listings could not be checked. Check venues again before creating the plan.' :
+                    !draft.eligible.length ? 'None of these venues is currently available. No private plan was created.' :
+                    draft.eligible.length + ' venue' + (draft.eligible.length === 1 ? '' : 's') + ' ready to add.' +
+                    (unavailable ? ' ' + unavailable + ' unavailable venue' + (unavailable === 1 ? '' : 's') + ' will be left out.' : '') + ' Review the details, then create your private plan.');
+            } finally {
+                if (operation === draft.operation) { draft.busy = false; shortlistControls(draft); }
+            }
+        }
+
+        function ownedShortlist(data, draft) {
+            var room = data && data.room;
+            if (!room || room.id !== draft.id || room.is_owner !== true || !Array.isArray(room.options) ||
+                !['planning', 'confirmed', 'cancelled'].includes(room.state) || room.options.length > 30 ||
+                !room.options.every(function (option) { return option && typeof option.venue_id === 'string' &&
+                    SHORTLIST_ID.test(option.venue_id) && typeof option.name === 'string' && typeof option.is_active === 'boolean'; })) {
+                throw shortlistProblem('Could not confirm that this is your private plan. Open your plans before trying again.');
+            }
+            return room;
+        }
+
+        async function createPrivateShortlist(draft) {
+            if (draft.busy || draft.complete || !draft.ready || !state.open || !draft.view.isConnected || draft.token !== getAuthToken()) return;
+            var form = draft.view.querySelector('form');
+            if (!draft.payload) {
+                var name = form.elements.name.value.trim(), description = form.elements.description.value.trim();
+                var eventDate = shortlistDate(form.elements.event_date.value);
+                if (!name || name.length > 100 || description.length > 1000 || eventDate === null || /\u0000/.test(name + description)) {
+                    shortlistStatus(draft, 'Use a plan name of 1–100 characters, notes of up to 1,000 characters, and a valid date from 2020–2100.'); return;
+                }
+                if (!window.crypto || typeof window.crypto.randomUUID !== 'function') {
+                    shortlistStatus(draft, 'Your browser cannot safely create this plan. Use a current browser and try again.'); return;
+                }
+                draft.id = window.crypto.randomUUID();
+                draft.payload = {client_id: draft.id, name: name, description: description, event_date: eventDate || null};
+                draft.requested = draft.eligible.map(function (stop) { return {id: stop.id, label: stop.label}; });
+            }
+            var current = shortlistRun(draft), operation = draft.operation, room = null, writeError = null;
+            shortlistStatus(draft, draft.attempted ? 'Checking this same private plan before continuing…' : 'Creating your private plan…');
+            try {
+                // A previous POST may have committed even when its reply was lost.
+                // Never compare a replay against mutable room details or replace a
+                // room that was already observed and then deleted/restricted.
+                if (draft.attempted) {
+                    try { room = ownedShortlist(await shortlistRequest(draft, '/rooms/' + draft.id), draft); }
+                    catch (error) { if (error.status !== 404 || draft.seen) throw error; }
+                    if (!current()) return;
+                }
+                if (!room) {
+                    draft.attempted = true; shortlistControls(draft);
+                    try { await shortlistRequest(draft, '/rooms', {method: 'POST', body: draft.payload}); }
+                    catch (error) { writeError = error; }
+                    if (!current()) return;
+                    // Readback is authoritative, including an ambiguous POST.
+                    try { room = ownedShortlist(await shortlistRequest(draft, '/rooms/' + draft.id), draft); }
+                    catch (error) { throw writeError || error; }
+                    if (!current()) return;
+                }
+                draft.seen = true; shortlistControls(draft);
+                if (room.state !== 'planning') throw shortlistProblem('This private plan is now closed to changes. Open it to review or reopen it; no further venues were added.', 'ROOM_CLOSED');
+                var present = new Set(room.options.map(function (option) { return option.venue_id; }));
+                var missing = draft.requested.filter(function (stop) { return !present.has(stop.id); });
+                if (room.options.length + missing.length > 30) throw shortlistProblem('This plan would exceed its 30-venue limit. Open it to review its options before continuing.');
+                for (var stop of missing) {
+                    if (!current()) return;
+                    try { await shortlistRequest(draft, '/rooms/' + draft.id + '/options/' + stop.id, {method: 'PUT', body: {}}); }
+                    catch (error) {
+                        if (!current()) return;
+                        writeError = error;
+                        // A withdrawn listing can be left out while other options
+                        // continue. Stop for privacy, room state or transport errors.
+                        if (error.status !== 404) break;
+                    }
+                }
+                if (!current()) return;
+                room = ownedShortlist(await shortlistRequest(draft, '/rooms/' + draft.id), draft);
+                if (!current()) return;
+                present = new Set(room.options.map(function (option) { return option.venue_id; }));
+                missing = draft.requested.filter(function (stop) { return !present.has(stop.id); });
+                var unavailable = room.options.filter(function (option) {
+                    return option.is_active === false && draft.requested.some(function (stop) { return stop.id === option.venue_id; });
+                });
+                draft.complete = missing.length === 0 && unavailable.length === 0;
+                draft.view.dataset.shortlistState = draft.complete ? 'complete' : 'partial';
+                var count = draft.requested.length - missing.length;
+                var result = count + ' of ' + draft.requested.length + ' venues are in your private plan.';
+                if (missing.length) result += ' Not added: ' + missing.map(function (stop) { return stop.label; }).join(', ') + '. Retry checks this same plan and adds only missing venues.';
+                if (unavailable.length) result += ' Currently unavailable on the plan: ' + unavailable.map(function (option) { return option.name || 'Venue'; }).join(', ') + '.';
+                if (room.state !== 'planning') result += ' The plan is now closed to changes. Open it to review.';
+                else if (!missing.length) result += ' Open it to invite accepted friends and vote.';
+                if (writeError && missing.length && writeError.status !== 404) result += ' ' + writeError.message;
+                shortlistStatus(draft, result + ' No invitations were sent and no reservation was made.');
+            } catch (error) {
+                if (current()) {
+                    draft.view.dataset.shortlistState = 'unverified';
+                    shortlistStatus(draft, (error.message || 'Could not confirm this private plan.') +
+                        (draft.attempted ? ' Check this private plan or retry; the same plan will be checked before any further changes.' : ''));
+                }
+            } finally {
+                if (operation === draft.operation) { draft.busy = false; shortlistControls(draft); }
+            }
+        }
+
+        function showPrivateShortlist(resp, draft, trigger) {
+            if (!trigger.isConnected || !state.open) return;
+            if (!getAuthToken()) { showLoginPromptMsg('create a private group plan'); return; }
+            if (draft.token !== getAuthToken()) { syncAccount(); return; }
+            if (draft.view && draft.view.isConnected) {
+                draft.view.querySelector('[data-shortlist-status]').focus(); return;
+            }
+            var values = shortlistDraft(resp);
+            draft.stops = values.stops; draft.blocked = values.invalid > 0 || values.stops.length > 30 || !values.stops.length;
+            var view = document.createElement('section'); draft.view = view;
+            view.className = 'slc-shortlist-review';
+            view.innerHTML = '<h3>Review your private group shortlist</h3>' +
+                '<p>These venues become options for a group decision. Stop order and suggested times are not a schedule. Your original itinerary stays unchanged.</p>' +
+                '<ul data-shortlist-venues></ul><form class="slc-shortlist-form">' +
+                '<label>Plan name<input name="name" required maxlength="100" autocomplete="off"></label>' +
+                '<label>Date (optional)<input name="event_date" type="date" min="2020-01-01" max="2100-12-31"></label>' +
+                '<label>Notes and suggestions (optional)<textarea name="description" maxlength="1000" rows="4"></textarea></label>' +
+                '<p>Only you can open the new plan until you invite an accepted friend and they accept. Creating it sends no invitation or message and makes no booking.</p>' +
+                '<button type="submit" data-action="create-shortlist" disabled>Create private plan</button>' +
+                '<button type="submit" data-action="retry-shortlist" hidden>Check and retry this plan</button></form>' +
+                '<button type="button" data-action="refresh-shortlist">Check venues again</button>' +
+                '<p data-shortlist-status role="status" aria-live="polite" tabindex="-1"></p>' +
+                '<a data-action="open-shortlist" hidden>Open private plan</a>';
+            var form = view.querySelector('form');
+            form.elements.name.value = values.name; form.elements.event_date.value = values.date || ''; form.elements.description.value = values.description;
+            view.querySelector('[data-shortlist-venues]').innerHTML = draft.stops.map(function (stop) { return '<li>' + escHtmlC(stop.label) + '</li>'; }).join('');
+            if (values.shortened || values.hasDate && values.date === null) {
+                var note = document.createElement('p'); note.textContent = (values.shortened ? 'Long names or notes have been shortened to fit. Review them before creating the plan. ' : '') +
+                    (values.hasDate && values.date === null ? 'The suggested date could not be copied. Choose a calendar date if needed.' : ''); form.prepend(note);
+            }
+            form.addEventListener('submit', function (event) { event.preventDefault(); createPrivateShortlist(draft); });
+            view.querySelector('[data-action="refresh-shortlist"]').addEventListener('click', function () { checkShortlistVenues(draft); });
+            messages.appendChild(view); messages.scrollTop = messages.scrollHeight;
+            form.elements.name.focus();
+            if (draft.blocked) {
+                shortlistStatus(draft, values.invalid ? 'Some itinerary stops do not have a valid venue identity. Refresh the suggestions before creating a private plan.' :
+                    values.stops.length > 30 ? 'A private plan supports up to 30 distinct venues. Choose a smaller itinerary before continuing.' : 'There are no venue stops to add.');
+                shortlistControls(draft);
+            } else checkShortlistVenues(draft);
+        }
+
+        function addPlanCTAs(resp, shortlistOnly) {
             var w = document.createElement('div');
+            var draft = {token: getAuthToken(), operation: 0, busy: false, ready: false};
+            shortlistStates.add(draft);
             w.className = 'slc-plan-ctas';
             w.innerHTML =
-                '<button class="slc-btn-plan-save" data-action="save-plan"><i class="fas fa-bookmark"></i> Save this plan</button>' +
-                '<button class="slc-btn-plan-invite" data-action="invite-friends"><i class="fas fa-user-friends"></i> Invite friends</button>' +
-                '<button class="slc-btn-plan-share" data-action="share-plan"><i class="fas fa-share-alt"></i> Share</button>';
+                (shortlistOnly ? '' : '<button class="slc-btn-plan-save" data-action="save-plan"><i class="fas fa-bookmark"></i> Save this plan</button>') +
+                '<button class="slc-btn-plan-invite" data-action="invite-friends"><i class="fas fa-user-friends"></i> Plan with friends</button>' +
+                (shortlistOnly ? '' : '<button class="slc-btn-plan-share" data-action="share-plan"><i class="fas fa-share-alt"></i> Share</button>');
             messages.appendChild(w);
             messages.scrollTop = messages.scrollHeight;
-            w.querySelector('[data-action="save-plan"]').addEventListener('click', function () { return handleSavePlanWithPicker(resp); });
+            if (!shortlistOnly) w.querySelector('[data-action="save-plan"]').addEventListener('click', function () { return handleSavePlanWithPicker(resp); });
             w.querySelector('[data-action="invite-friends"]').addEventListener('click', function () {
-                if (!resp.isLoggedIn) return showLoginPromptMsg('invite friends and build your night');
-                window.location.href = 'plan-with-friends.html';
+                showPrivateShortlist(resp, draft, this);
             });
-            w.querySelector('[data-action="share-plan"]').addEventListener('click', function () { return handleSharePlan(resp); });
+            if (!shortlistOnly) w.querySelector('[data-action="share-plan"]').addEventListener('click', function () { return handleSharePlan(resp); });
         }
 
         async function handleSavePlanWithPicker(resp) {
@@ -1154,6 +1416,14 @@
                 });
                 if (count) {
                     addMessage('<span class="slc-tip">Opening hours, menus and space for your group need confirmation with each venue. No reservation has been made. Use <strong>Add to Plan</strong> to save an option.</span>', 'bot');
+                    // The directory-only pilot can hand off the real options too;
+                    // this action never makes another Concierge/model request.
+                    var chosen = stops.filter(function (stop) { return !!stop.venue; }).map(function (stop) { return stop.venue; });
+                    addPlanCTAs({isLoggedIn: !!token, venueCards: chosen, plan: {
+                        title: hood ? 'Group shortlist in ' + hood : 'SceneLink group shortlist',
+                        summary: 'Venue options from the SceneLink directory. Confirm hours, menus and space for your group with each venue.',
+                        stops: chosen.map(function (venue) { return {venueId: venue.id, name: venue.name}; })
+                    }}, true);
                 }
                 addQuickActions(['Plan my night', 'Explore venues']);
             } catch (e) {
@@ -1249,6 +1519,15 @@
             var picker = document.getElementById('slcPlanPicker');
             if (picker) picker.remove();
             sessionGeneration++;
+            shortlistStates.forEach(function (draft) {
+                if (!draft.busy) return;
+                draft.operation++; draft.busy = false;
+                if (draft.view && draft.view.isConnected) {
+                    draft.view.dataset.shortlistState = 'paused';
+                    shortlistStatus(draft, draft.attempted ? 'Paused. Your private plan may already contain some venues. Check and retry this same plan when you are ready.' : 'Venue checks paused. Check venues again when you are ready.');
+                    shortlistControls(draft);
+                }
+            });
             clearTimeout(focusTimer);
             clearChoice();
             if (draftStore) draftStore.clear();
@@ -1309,6 +1588,8 @@
             _searchContext = null;
             _typedPlan = null;
             _requestQueue = Promise.resolve();
+            shortlistStates.forEach(function (draft) { draft.operation++; });
+            shortlistStates.clear();
             messages.textContent = '';
             state.greeted = false;
             closePanel();
@@ -1318,7 +1599,7 @@
             if (accountToken !== getAuthToken()) resetSession();
         }
 
-        window.addEventListener('sl:auth-changed', syncAccount);
+        ['sl:auth-changed', 'sl-auth-changed', 'sl-auth-change', 'sl-auth-ready'].forEach(function (type) { window.addEventListener(type, syncAccount); });
         window.addEventListener('storage', syncAccount);
 
         function setDraft(q) {

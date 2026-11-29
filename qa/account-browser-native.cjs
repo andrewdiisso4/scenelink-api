@@ -58,6 +58,15 @@ async function shot(p,name,fullPage=false) {
   const dimensions=await p.evaluate(()=>({width:innerWidth,body:document.documentElement.scrollWidth}));
   assert(dimensions.body<=dimensions.width+1,'No horizontal overflow: '+name+' '+JSON.stringify(dimensions));
 }
+async function assertRoomWelcomeDeferred(p) {
+  await p.waitForFunction(()=>!!window.SLOnboarding);
+  assert.equal(await p.evaluate(()=>localStorage.getItem('sl_onboarded')),null,'Fresh browser has no completed or dismissed welcome preference');
+  // Exercise the automatic scroll trigger without dismissing an overlay or
+  // pre-seeding a preference to hide the first-visit navigation regression.
+  await p.evaluate(()=>window.dispatchEvent(new Event('scroll')));
+  assert.equal(await p.locator('#sl-ob-overlay').count(),0,'A private-room link takes precedence over automatic welcome');
+  assert.equal(await p.evaluate(()=>localStorage.getItem('sl_onboarded')),null,'Deferring welcome does not change its durable preference');
+}
 async function verifyBannerClearance(p) {
   await p.locator('#slVerificationBanner').waitFor();
   await p.evaluate(()=>new Promise(requestAnimationFrame));
@@ -165,6 +174,98 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     await page.setViewportSize({width:390,height:844});
     await page.locator('#slspPanelFriends').evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));await shot(page,'friends-mobile');
     await page.setViewportSize({width:1440,height:1100});
+  });
+  await stage('Directory shortlist carries into a private plan, explicit invitation, member vote and group choice',async()=>{
+    const beforeRequests=requests.length;
+    const beforeRooms=(await db('SELECT count(*)::int AS n FROM launch_rooms WHERE owner_id=$1',[memberID]))[0].n;
+    const beforeLegacy=(await db('SELECT count(*)::int AS n FROM plans WHERE user_id=$1',[memberID]))[0].n;
+    // Use the shipped launcher: the controller and its panel are lazy-loaded.
+    await page.goto(origin+'/explore.html',{waitUntil:'domcontentloaded'});
+    await page.locator('.sl-concierge-launcher').click();
+    await page.locator('#slConciergePanel').waitFor({state:'visible'});
+    await page.locator('.slc-input').fill('Dinner then drinks');
+    await page.locator('.slc-input').press('Enter');
+    const start=page.locator('[data-action="invite-friends"]').last();
+    await start.waitFor({state:'visible'});
+    const selectedIDs=[...new Set(await page.locator('.slc-venue-card[data-venue-id]').evaluateAll(cards=>cards.map(card=>card.dataset.venueId)))].sort();
+    const availableFixtures=['b532045e-1a5f-4d78-950a-4daa0c802001','b532045e-1a5f-4d78-950a-4daa0c802002','b532045e-1a5f-4d78-950a-4daa0c802003'];
+    assert(selectedIDs.length>0,'The real directory returned at least one usable venue');
+    assert(selectedIDs.every(id=>availableFixtures.includes(id)),'Only active fictional directory venues are proposed');
+    await start.click();
+    const review=page.locator('.slc-shortlist-review').last();
+    const form=review.locator('.slc-shortlist-form');
+    await form.waitFor({state:'visible'});
+    await waitUntil(async()=>(await review.getAttribute('data-shortlist-state'))==='ready','Current venue preview');
+    await form.locator('[name="name"]').fill('QA group shortlist');
+    await form.locator('[name="event_date"]').fill('2026-12-12');
+    await form.locator('[name="description"]').fill('Dinner choices for our group.');
+    assert.equal((await db('SELECT count(*)::int AS n FROM launch_rooms WHERE owner_id=$1',[memberID]))[0].n,beforeRooms,'Review alone does not create a plan');
+    await page.setViewportSize({width:390,height:844});
+    await form.locator('[data-action="create-shortlist"]').scrollIntoViewIfNeeded();
+    await shot(page,'private-shortlist-review-mobile');
+    await form.locator('[data-action="create-shortlist"]').click();
+    const open=review.locator('a[data-action="open-shortlist"]');
+    await open.waitFor({state:'visible'});
+    await waitUntil(async()=>(await review.getAttribute('data-shortlist-state'))==='complete','All shortlist venues confirmed by final readback');
+    assert.match(await review.locator('[data-shortlist-status]').textContent(),new RegExp('^'+selectedIDs.length+' of '+selectedIDs.length+' venues are in your private plan\\.'));
+    const href=await open.getAttribute('href');
+    const roomID=new URL(href,origin).searchParams.get('room_id');
+    assert.match(roomID,/^[0-9a-f-]{36}$/i);
+    const saved=(await db("SELECT owner_id,name,description,to_char(event_date,'YYYY-MM-DD') AS event_date,state FROM launch_rooms WHERE id=$1",[roomID]))[0];
+    assert.deepEqual(saved,{owner_id:memberID,name:'QA group shortlist',description:'Dinner choices for our group.',event_date:'2026-12-12',state:'planning'});
+    assert.deepEqual((await db('SELECT venue_id FROM launch_room_options WHERE room_id=$1 ORDER BY venue_id',[roomID])).map(row=>row.venue_id),selectedIDs,'All reviewed choices persist through the real room API');
+    assert.equal((await db('SELECT count(*)::int AS n FROM launch_rooms WHERE owner_id=$1',[memberID]))[0].n,beforeRooms+1);
+    assert.equal((await db('SELECT 1 FROM launch_room_members WHERE room_id=$1',[roomID])).length,0,'Creating a shortlist does not add or invite friends');
+    assert.equal((await db('SELECT count(*)::int AS n FROM plans WHERE user_id=$1',[memberID]))[0].n,beforeLegacy,'Legacy itineraries are not changed');
+    const handoffRequests=requests.slice(beforeRequests);
+    assert(handoffRequests.some(r=>r.method==='POST'&&r.path==='/api/concierge'&&r.status===200),'The shipped directory flow is exercised without a model fixture');
+    assert(!handoffRequests.some(r=>r.method!=='GET'&&/^\/api\/plans(?:\/|$)/.test(r.path)),'No legacy-plan write during handoff');
+    assert(!handoffRequests.some(r=>r.method==='POST'&&r.path.endsWith('/invitations')),'No automatic invitation');
+    await Promise.all([page.waitForURL(url=>url.searchParams.get('room_id')===roomID),open.click()]);
+    await page.locator('#slRoomDetail [data-act="venue-detail"]').first().waitFor();
+    assert.equal(await page.locator('#slRoomDetail [data-act="venue-detail"]').count(),selectedIDs.length);
+    await assertRoomWelcomeDeferred(page);
+    await page.reload();
+    await page.locator('#slRoomDetail [data-act="venue-detail"]').first().waitFor();
+    assert.equal(await page.locator('#slRoomDetail h2').textContent(),'QA group shortlist');
+    assert.equal(await page.locator('#slRoomDetail [data-act="venue-detail"]').count(),selectedIDs.length);
+    await page.waitForFunction(()=>{
+      const room=document.getElementById('slRoomDetail'),title=room?.querySelector('h2')?.getBoundingClientRect();
+      return document.activeElement===room&&title&&title.top>=0&&title.bottom<=innerHeight;
+    });
+    await assertRoomWelcomeDeferred(page);
+    await shot(page,'private-shortlist-persisted-mobile');
+    await page.setViewportSize({width:1440,height:1100});
+    await page.locator('#slRoomFriend').selectOption(adminID);
+    await page.locator('#slInviteFriend [type="submit"]').click();
+    await waitUntil(async()=>(await db('SELECT status FROM launch_room_members WHERE room_id=$1 AND user_id=$2',[roomID,adminID]))[0]?.status==='pending','Explicit in-app invitation');
+    await friend.p.goto(origin+'/plan-with-friends.html?room_id='+roomID);
+    await friend.p.locator('#slRoomDetail [data-act="accept-invite"]').waitFor();
+    await friend.p.waitForFunction(()=>document.activeElement===document.getElementById('slRoomDetail'));
+    assert.equal(await friend.p.locator('#slRoomDetail [data-act="vote"]').count(),0,'Pending invite does not grant plan access');
+    await friend.p.locator('#slRoomDetail [data-act="accept-invite"]').click();
+    const chosenID=selectedIDs[0];
+    const friendVote=friend.p.locator('#slRoomDetail [data-act="vote"][data-choice="yes"][data-venue="'+chosenID+'"]');
+    await friendVote.waitFor();
+    await friendVote.click();
+    await waitUntil(async()=>(await db('SELECT choice FROM launch_room_votes WHERE room_id=$1 AND venue_id=$2 AND user_id=$3',[roomID,chosenID,adminID]))[0]?.choice==='yes','Accepted member vote');
+    await page.locator('#slRoomDetail [data-act="refresh-room"]').click();
+    const option=page.locator('#slRoomDetail .sl-item').filter({has:page.locator('[data-act="decide"][data-venue="'+chosenID+'"]')});
+    await option.getByText('1 yes · 0 maybe · 0 no — votes from members',{exact:true}).waitFor();
+    await option.locator('[data-act="decide"]').click();
+    await waitUntil(async()=>(await db('SELECT state FROM launch_rooms WHERE id=$1',[roomID]))[0]?.state==='confirmed','Owner group choice');
+    await page.locator('#slRoomDetail').getByText('Not a venue booking.',{exact:true}).waitFor();
+    assert.equal((await db('SELECT selected_venue_id FROM launch_rooms WHERE id=$1',[roomID]))[0].selected_venue_id,chosenID);
+    await page.setViewportSize({width:390,height:844});
+    await page.locator('#slRoomDetail').scrollIntoViewIfNeeded();
+    await shot(page,'private-shortlist-confirmed-mobile');
+    await page.setViewportSize({width:1440,height:1100});
+    await page.goto(origin+'/profile.html');
+    await page.locator('#slSocialProfile .slsp-hero h1').waitFor();
+    await page.locator('#slspTabFriends').click();
+    await page.locator('#slspFriends .slsp-person').waitFor();
+    await friend.p.goto(origin+'/profile.html');
+    await friend.p.locator('#slSocialProfile .slsp-hero h1').waitFor();
   });
   await stage('Privacy settings remove messaging and blocks remove friendship',async()=>{
     await friend.p.locator('#slspTabSettings').click();await friend.p.locator('#slspSettingsForm [name=allow_messages]').selectOption('none');
@@ -282,6 +383,7 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
   });
   assert.deepEqual(errors,[],'No uncaught JavaScript errors in tested real pages');
   const sourceFiles=['src/launch/identity.js','src/launch/people.js','src/launch/media.js','src/launch/messages.js','src/launch/session.js','src/routes/oauth.js','src/services/mailer.js','web/frontend/js/sl-auth-core.js','web/frontend/js/sl-auth-ui.js','web/frontend/js/sl-bundle-7d.js','web/frontend/js/sl-social-profile.js','web/frontend/js/sl-social-messages.js','web/frontend/js/sl-account-settings.js','web/frontend/js/sl-reset-password.js','web/frontend/js/sl-email-verification.js','web/frontend/js/sl-verification-banner.js','web/frontend/css/sl-social-profile.css','web/frontend/css/sl-auth-ui.css','web/frontend/css/sl-account-entry.css','web/frontend/css/sl-bundle-7d.css','web/frontend/css/sl-design-system.css'];
+  sourceFiles.push('web/frontend/js/ai-concierge-v5.js','web/frontend/js/sl-connected-plans.js','web/frontend/js/sl-onboarding.js','web/frontend/js/sl-bundle-7d-ui.js','src/launch/rooms.js','qa/account-browser-native.cjs');
   const receipt={scope:'isolated fictional browser acceptance; no real-provider or iOS certification',native_postgres:nativeVersion,browser:await browser.version(),tested_commit:sourceCommit,workflow_run_id:process.env.GITHUB_RUN_ID||null,
     source_sha256:Object.fromEntries(sourceFiles.map(file=>[file,crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT,file))).digest('hex')])),steps,api_responses:requests,uncaught_errors:errors,
     limitations:['SMTP inbox delivery not tested','Real Apple/Google OAuth not tested','Cloudinary upload and external cleanup not tested','Physical iOS, native accessibility and signed App Store build not tested','Recovery token validation uses separate route/DOM tests; these screenshots do not certify email delivery']};
