@@ -11,7 +11,8 @@
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedRoom||''))requestedRoom=null;else requestedRoom=requestedRoom.toLowerCase();
   function auth() { if(C.token())return true; if(window.SLAuthUI)window.SLAuthUI.open('login'); return false; }
   const button=(act,text,attrs,secondary)=>'<button type="button" data-act="'+act+'" '+(attrs||'')+' class="'+(secondary?'sl-secondary':'')+'">'+E(text)+'</button>';
-  function savedItineraryMarkup(plan) {
+  const uuid=value=>typeof value==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
+  function savedItineraryMarkup(plan,canCopy) {
     const stops = Array.isArray(plan.stops) ? plan.stops : [];
     const olderVenues = Array.isArray(plan.legacy_venues) ? plan.legacy_venues : [];
     function venueRow(venue) {
@@ -26,7 +27,74 @@
     const empty = Array.isArray(plan.stops) ? 'No stops saved yet.' : 'Stop details unavailable.';
     return '<details class="sl-item"><summary>' + E(plan.name || plan.title || 'Untitled itinerary') +
       '</summary>' + savedDate + (ordered + unordered || '<p>' + empty + '</p>') +
-      '<p>Saving an itinerary does not reserve a table.</p></details>';
+      '<p>Saving an itinerary does not reserve a table.</p>'+
+      (canCopy&&plan.is_owner===true&&uuid(plan.id)?
+        button('preview-copy','Use in a private group plan','data-itinerary="'+E(plan.id)+'"',true)+
+        '<div data-itinerary-preview aria-live="polite"></div>':'')+'</details>';
+  }
+  function copyPreviewMarkup(data,id) {
+    if(data?.state==='exists'&&uuid(data.room_id))return '<p>This itinerary already has a private copy.</p>'+
+      button('open-copied-room','Open private plan','data-room="'+E(data.room_id)+'"',true);
+    if(data?.state==='deleted'||data?.state==='unavailable')return '<p>The prior copy can’t be reopened here. Your original itinerary is unchanged.</p>';
+    if(data?.state!=='preview'||typeof data.name!=='string'||!/^[0-9a-f]{64}$/.test(data.confirmation)||
+        !Array.isArray(data.options)||data.options.length>30||data.options.some(o=>!o||!uuid(o.id)||typeof o.name!=='string')||
+        !Number.isInteger(data.unavailable_count)||data.unavailable_count<0||!Number.isInteger(data.over_limit_count)||data.over_limit_count<0)
+      throw new Error('The itinerary preview could not be read. Try again.');
+    return '<h4>Review your private copy</h4><p><strong>'+E(data.name)+'</strong>'+
+      (data.event_date?' · '+E(data.event_date):'')+'</p>'+
+      (data.name_shortened?'<p>The group plan name is shortened to fit.</p>':'')+
+      (data.date_omitted?'<p>The original date will not be copied. You can choose a new date.</p>':'')+
+      (data.options.length?'<ul>'+data.options.map(o=>'<li>'+E(o.name)+'</li>').join('')+'</ul>':'<p>No venues are currently available to copy.</p>')+
+      (data.unavailable_count?'<p>'+E(data.unavailable_count)+' unavailable venue(s) won’t be copied.</p>':'')+
+      (data.over_limit_count?'<p>'+E(data.over_limit_count)+' additional venue(s) won’t fit. A group plan supports up to 30 options.</p>':'')+
+      '<p>Stops become voting options, not a timed route. Notes, times and people won’t be copied. No one is invited and nothing is booked.</p>'+
+      (data.options.length?button('confirm-copy','Create private group plan','data-itinerary="'+E(id)+'" data-confirmation="'+E(data.confirmation)+'"'):'')+
+      '<p data-copy-status role="status" tabindex="-1"></p>';
+  }
+  async function copyItinerary(b,mode,session) {
+    const id=b.dataset.itinerary,wrapper=b.closest('details'),target=wrapper?.querySelector('[data-itinerary-preview]');
+    if(!currentAccount(session)||!session||!uuid(id)||!target?.isConnected||busy)return;
+    const url='/rooms/from-itinerary/'+enc(id);
+    const confirm=mode==='confirm-copy',confirmation=b.dataset.confirmation;
+    if(confirm&&!/^[0-9a-f]{64}$/.test(confirmation))return;
+    let op;
+    if(confirm){busy=true;op=++operationSerial;}
+    b.disabled=true;
+    const current=()=>currentAccount(session)&&target.isConnected;
+    let created=false;
+    try {
+      if(!confirm) {
+        target.textContent='Loading private copy preview…';
+        const data=await C.request(url);
+        if(!current())return;
+        target.innerHTML=copyPreviewMarkup(data,id);
+        target.querySelector('button')?.focus();
+        return;
+      }
+      const readout=target.querySelector('[data-copy-status]');
+      if(readout)readout.textContent='Creating the private plan…';
+      const data=await C.request(url,{method:'POST',body:{confirmation}});
+      if(!currentAccount(session))return;
+      if(!uuid(data?.room_id)||typeof data.replayed!=='boolean')throw new Error('The copy could not be confirmed. Retry safely or reload the preview.');
+      created=true;selected=data.room_id;await load();
+      if(!currentAccount(session))return;
+      if(detail?.id===data.room_id&&detail.is_owner===true){
+        status(data.replayed?'Opened the existing private copy.':'Private group plan created. No invitations or bookings were sent.');
+        document.getElementById('slPlanStatus')?.focus();
+      }else status('The private copy was saved, but could not be opened. Reload Your plans to try again.');
+    } catch(error) {
+      if(!current())return;
+      if(confirm&&error.status===409){
+        target.textContent=error.message+' Use “Use in a private group plan” to review again.';
+        wrapper.querySelector('[data-act="preview-copy"]')?.focus();
+      }else if(confirm){
+        const readout=target.querySelector('[data-copy-status]');
+        if(readout){readout.textContent=error.message||'Could not confirm the copy. Try again.';readout.focus();}
+      }else target.textContent=error.message||'Could not load the preview. Try again.';
+    } finally {
+      if(confirm&&op===operationSerial&&currentAccount(session))busy=false;
+      if(b.isConnected&&!created)b.disabled=false;
+    }
   }
   function skeleton() {
     host.innerHTML='<h1>Plan with friends</h1><p class="sl-muted">Private plans, real invitations and shared venue votes.</p><div class="sl-notice">A group decision or SceneLink RSVP is <strong>not a reservation</strong>. In-site reservations are not connected yet. Choosing a venue does not submit a booking request.</div><p id="slPlanStatus" role="status" tabindex="-1"></p><div id="slPlanContent"></div>';
@@ -143,7 +211,7 @@
       if(!Array.isArray(r.rooms)||!Array.isArray(f.friends)||!Array.isArray(inv.invitations))throw new Error('The planning service returned an incomplete response.');
       rooms=append?rooms.concat(r.rooms.filter(x=>!rooms.some(old=>old.id===x.id))):r.rooms; friends=f.friends;friendsOffset=f.friends.length;friendsMore=f.has_more===true; loadMore=!!r.has_more;
       const content=document.getElementById('slPlanContent');
-      content.innerHTML='<div class="sl-columns"><div><section class="sl-panel"><h2>Your plans</h2>'+rooms.map(x=>'<p>'+button('open-room',x.name,'data-room="'+E(x.id)+'"',x.id!==selected)+' <small>'+E(x.state==='confirmed'?'Venue selected':x.state)+'</small></p>').join('')+(!rooms.length?'<p>No private plans yet.</p>':'')+(loadMore?button('more-rooms','Load more plans','',true):'')+'</section><section class="sl-panel"><h2>Create a private plan</h2><form id="slCreateRoom"><label for="slRoomName">Plan name</label><input id="slRoomName" required maxlength="100" placeholder="Friday dinner"><label for="slRoomDate">Date (optional)</label><input id="slRoomDate" type="date"><label for="slRoomDescription">Notes (optional)</label><textarea id="slRoomDescription" maxlength="1000"></textarea><p><button type="submit">Create plan</button></p></form></section><section class="sl-panel"><h2>Plan invitations</h2>'+(inv.invitations.length?inv.invitations.map(x=>'<article class="sl-item"><strong>'+E(x.name)+'</strong><p>From '+E(x.owner_name)+'</p><div class="sl-row">'+button('accept-invite','Accept','data-room="'+E(x.id)+'"')+button('decline-invite','Decline','data-room="'+E(x.id)+'"',true)+'</div></article>').join(''):'<p>No pending invitations.</p>')+'</section></div><div><div id="slRoomDetail"><section class="sl-panel"><h2>Choose a plan</h2><p>Create or open a plan to invite friends, shortlist venues and vote together.</p></section></div><section class="sl-panel"><h2>Friends</h2><form id="slFriendSearchForm"><label for="slFriendSearch">Find a person by name or username</label><input type="search" id="slFriendSearch" minlength="2" maxlength="80" required autocomplete="off"><p><button type="submit">Find people</button></p></form><div id="slFriendResults" aria-live="polite"></div><h3>Friend requests</h3>'+renderRequests(requests)+'<h3>Accepted friends</h3>'+(friends.length?'<ul id="slAcceptedFriends">'+friends.map(x=>'<li><a href="/profile?user='+enc(x.username||x.id)+'">'+E(x.display_name||x.username)+'</a> (@'+E(x.username)+')</li>').join('')+'</ul>':'<ul id="slAcceptedFriends"></ul><p>No accepted friends yet. Search above and choose the person before sending a request.</p>')+(friendsMore?button('more-friends','Load more friends','',true):'')+'</section><section class="sl-panel"><h2>Saved itineraries</h2><p>Open a saved itinerary to see its stops.</p>'+button('legacy','Load saved itineraries','',true)+'<div id="slLegacyPlans"></div></section></div></div>';
+      content.innerHTML='<div class="sl-columns"><div><section class="sl-panel"><h2>Your plans</h2>'+rooms.map(x=>'<p>'+button('open-room',x.name,'data-room="'+E(x.id)+'"',x.id!==selected)+' <small>'+E(x.state==='confirmed'?'Venue selected':x.state)+'</small></p>').join('')+(!rooms.length?'<p>No private plans yet.</p>':'')+(loadMore?button('more-rooms','Load more plans','',true):'')+'</section><section class="sl-panel"><h2>Create a private plan</h2><form id="slCreateRoom"><label for="slRoomName">Plan name</label><input id="slRoomName" required maxlength="100" placeholder="Friday dinner"><label for="slRoomDate">Date (optional)</label><input id="slRoomDate" type="date"><label for="slRoomDescription">Notes (optional)</label><textarea id="slRoomDescription" maxlength="1000"></textarea><p><button type="submit">Create plan</button></p></form></section><section class="sl-panel"><h2>Plan invitations</h2>'+(inv.invitations.length?inv.invitations.map(x=>'<article class="sl-item"><strong>'+E(x.name)+'</strong><p>From '+E(x.owner_name)+'</p><div class="sl-row">'+button('accept-invite','Accept','data-room="'+E(x.id)+'"')+button('decline-invite','Decline','data-room="'+E(x.id)+'"',true)+'</div></article>').join(''):'<p>No pending invitations.</p>')+'</section></div><div><div id="slRoomDetail"><section class="sl-panel"><h2>Choose a plan</h2><p>Create or open a plan to invite friends, shortlist venues and vote together.</p></section></div><section class="sl-panel"><h2>Friends</h2><form id="slFriendSearchForm"><label for="slFriendSearch">Find a person by name or username</label><input type="search" id="slFriendSearch" minlength="2" maxlength="80" required autocomplete="off"><p><button type="submit">Find people</button></p></form><div id="slFriendResults" aria-live="polite"></div><h3>Friend requests</h3>'+renderRequests(requests)+'<h3>Accepted friends</h3>'+(friends.length?'<ul id="slAcceptedFriends">'+friends.map(x=>'<li><a href="/profile?user='+enc(x.username||x.id)+'">'+E(x.display_name||x.username)+'</a> (@'+E(x.username)+')</li>').join('')+'</ul>':'<ul id="slAcceptedFriends"></ul><p>No accepted friends yet. Search above and choose the person before sending a request.</p>')+(friendsMore?button('more-friends','Load more friends','',true):'')+'</section><section class="sl-panel"><h2>Saved itineraries</h2><p>Reopen saved stops or use your itinerary to start a private group plan.</p>'+button('legacy','Load saved itineraries','',true)+'<div id="slLegacyPlans"></div></section></div></div>';
       const create=document.getElementById('slCreateRoom');create.querySelector('#slRoomName').value=createDraft.name;create.querySelector('#slRoomDescription').value=createDraft.description;create.querySelector('#slRoomDate').value=createDraft.date;status(notice);
       const invitation=inv.invitations.find(x=>x.id===selected);
       if(invitation){document.getElementById('slRoomDetail').innerHTML='<section class="sl-panel"><h2>Private plan invitation</h2><p>'+E(invitation.name)+'</p><p>From '+E(invitation.owner_name)+'</p><p>Accept to join and view this private plan. Opening this link does not join automatically.</p><div class="sl-row">'+button('accept-invite','Accept','data-room="'+E(invitation.id)+'"')+button('decline-invite','Decline','data-room="'+E(invitation.id)+'"',true)+'</div></section>';}
@@ -182,6 +250,8 @@
       const d=drafts.get(rid);if(d&&!d.saving&&detail&&detail.id===rid&&detail.is_owner===true&&Number.isInteger(detail.revision)){d.revision=detail.revision;d.needsReview=false;d.message='Your draft is kept against the saved version shown above. Save when ready.';redrawRoom(rid,'#slEditName');}return;
     }
     if(act==='venue-detail'){window.SLVenueDetail.open(vid);return;}
+    if(act==='preview-copy'||act==='confirm-copy'){await copyItinerary(b,act,session);return;}
+    if(act==='open-copied-room'){if(uuid(rid)){await openRoom(rid);if(currentAccount(session)&&detail?.id===rid){status('Opened the existing private copy.');document.getElementById('slPlanStatus')?.focus();}}return;}
     if (act === 'legacy') {
       const target = document.getElementById('slLegacyPlans');
       b.disabled = true;
@@ -190,7 +260,7 @@
         if (!currentAccount(session) || !target?.isConnected) return;
         if (!Array.isArray(data?.plans)) throw new Error('Couldn’t load your saved itineraries. Please try again.');
         target.innerHTML = data.plans.length
-          ? data.plans.map(savedItineraryMarkup).join('')
+          ? data.plans.map(p=>savedItineraryMarkup(p,data.itinerary_copy_supported===true)).join('')
           : '<p>No saved itineraries yet.</p>';
       } catch (err) {
         if (currentAccount(session) && target?.isConnected) status(err.message);
