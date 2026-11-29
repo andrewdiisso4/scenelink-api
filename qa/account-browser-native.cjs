@@ -58,6 +58,15 @@ async function shot(p,name,fullPage=false) {
   const dimensions=await p.evaluate(()=>({width:innerWidth,body:document.documentElement.scrollWidth}));
   assert(dimensions.body<=dimensions.width+1,'No horizontal overflow: '+name+' '+JSON.stringify(dimensions));
 }
+async function assertRoomWelcomeDeferred(p) {
+  await p.waitForFunction(()=>!!window.SLOnboarding);
+  assert.equal(await p.evaluate(()=>localStorage.getItem('sl_onboarded')),null,'Fresh browser has no completed or dismissed welcome preference');
+  // Exercise the automatic scroll trigger without dismissing an overlay or
+  // pre-seeding a preference to hide the first-visit navigation regression.
+  await p.evaluate(()=>window.dispatchEvent(new Event('scroll')));
+  assert.equal(await p.locator('#sl-ob-overlay').count(),0,'A private-room link takes precedence over automatic welcome');
+  assert.equal(await p.evaluate(()=>localStorage.getItem('sl_onboarded')),null,'Deferring welcome does not change its durable preference');
+}
 async function verifyBannerClearance(p) {
   await p.locator('#slVerificationBanner').waitFor();
   await p.evaluate(()=>new Promise(requestAnimationFrame));
@@ -215,6 +224,7 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     await Promise.all([page.waitForURL(url=>url.searchParams.get('room_id')===roomID),open.click()]);
     await page.locator('#slRoomDetail [data-act="venue-detail"]').first().waitFor();
     assert.equal(await page.locator('#slRoomDetail [data-act="venue-detail"]').count(),selectedIDs.length);
+    await assertRoomWelcomeDeferred(page);
     await page.reload();
     await page.locator('#slRoomDetail [data-act="venue-detail"]').first().waitFor();
     assert.equal(await page.locator('#slRoomDetail h2').textContent(),'QA group shortlist');
@@ -223,6 +233,7 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
       const room=document.getElementById('slRoomDetail'),title=room?.querySelector('h2')?.getBoundingClientRect();
       return document.activeElement===room&&title&&title.top>=0&&title.bottom<=innerHeight;
     });
+    await assertRoomWelcomeDeferred(page);
     await shot(page,'private-shortlist-persisted-mobile');
     await page.setViewportSize({width:1440,height:1100});
     await page.locator('#slRoomFriend').selectOption(adminID);
@@ -372,7 +383,7 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
   });
   assert.deepEqual(errors,[],'No uncaught JavaScript errors in tested real pages');
   const sourceFiles=['src/launch/identity.js','src/launch/people.js','src/launch/media.js','src/launch/messages.js','src/launch/session.js','src/routes/oauth.js','src/services/mailer.js','web/frontend/js/sl-auth-core.js','web/frontend/js/sl-auth-ui.js','web/frontend/js/sl-bundle-7d.js','web/frontend/js/sl-social-profile.js','web/frontend/js/sl-social-messages.js','web/frontend/js/sl-account-settings.js','web/frontend/js/sl-reset-password.js','web/frontend/js/sl-email-verification.js','web/frontend/js/sl-verification-banner.js','web/frontend/css/sl-social-profile.css','web/frontend/css/sl-auth-ui.css','web/frontend/css/sl-account-entry.css','web/frontend/css/sl-bundle-7d.css','web/frontend/css/sl-design-system.css'];
-  sourceFiles.push('web/frontend/js/ai-concierge-v5.js','web/frontend/js/sl-connected-plans.js','src/launch/rooms.js','qa/account-browser-native.cjs');
+  sourceFiles.push('web/frontend/js/ai-concierge-v5.js','web/frontend/js/sl-connected-plans.js','web/frontend/js/sl-onboarding.js','web/frontend/js/sl-bundle-7d-ui.js','src/launch/rooms.js','qa/account-browser-native.cjs');
   const receipt={scope:'isolated fictional browser acceptance; no real-provider or iOS certification',native_postgres:nativeVersion,browser:await browser.version(),tested_commit:sourceCommit,workflow_run_id:process.env.GITHUB_RUN_ID||null,
     source_sha256:Object.fromEntries(sourceFiles.map(file=>[file,crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT,file))).digest('hex')])),steps,api_responses:requests,uncaught_errors:errors,
     limitations:['SMTP inbox delivery not tested','Real Apple/Google OAuth not tested','Cloudinary upload and external cleanup not tested','Physical iOS, native accessibility and signed App Store build not tested','Recovery token validation uses separate route/DOM tests; these screenshots do not certify email delivery']};

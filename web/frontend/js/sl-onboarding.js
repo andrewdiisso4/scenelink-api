@@ -32,9 +32,13 @@
     // Skip if already onboarded/dismissed OR on auth-only pages
     function shouldShow(){
         if (interrupted || document.querySelector('.sl-vd-overlay.sl-open, .sl-auth-overlay.open')) return false;
+        var path = window.location.pathname;
+        // An explicit private-room link owns this visit, including the scroll
+        // that reveals its result. Leave welcome and saved preferences unchanged.
+        if (/^\/plan-with-friends(?:\.html)?\/?$/.test(path) &&
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(new URLSearchParams(window.location.search).get('room_id') || '')) return false;
         var v = localStorage.getItem(ONBOARDED_KEY);
         if (v === '1' || v === 'dismissed') return false;
-        var path = window.location.pathname;
         // Don't show on business dashboard or plain auth pages
         if (/business\.html|\/business$/.test(path)) return false;
         return true;
