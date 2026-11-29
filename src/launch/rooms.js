@@ -66,6 +66,7 @@ async function full(db,me,rid) {
 }
 function install({router,pool,auth,write}) {
   const secured=[auth.requireAuth,H.noStore];
+  require('./itinerary-copies').install({router,pool,secured,write,room,serialize,maxOptions:MAX_OPTIONS});
   router.get('/rooms',...secured,H.wrap(async(req,res)=>{
     const limit=H.integer(req.query.limit,30,1,100),offset=H.integer(req.query.offset,0,0,10000,'offset');
     const r=await pool.query(`SELECT r.id,r.owner_id,r.name,r.event_date,r.state,r.selected_venue_id,r.revision,r.updated_at,

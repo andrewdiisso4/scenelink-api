@@ -99,6 +99,8 @@ test('Explore list content keeps its natural height after delayed layout helpers
   assert.equal(css(image).position,'relative');
   assert.equal(css(h.button).position,'absolute');
   assert.equal(css(h.button).pointerEvents,'auto');
+  assert.equal(css(h.button).width,'44px');
+  assert.equal(css(h.button).height,'44px');
   h.button.click();
   await until(()=>!!doc.querySelector('.sl-auth-overlay.open'),'guest auth after delayed layout');
   assert.deepEqual(h.errors,[]);

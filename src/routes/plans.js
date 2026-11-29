@@ -103,6 +103,7 @@ async function fetchPlanFull(planId,viewer) {
     stops: stops.rows.map(savedVenue),
     legacy_venues: legacyOnly.map(savedVenue),
     legacy_plan: true,
+    is_owner: plan.user_id === viewer,
     collaboration_endpoint: '/rooms',
     confirmed_is_reservation: false,
     booking_status: 'not_booked',
@@ -134,7 +135,7 @@ router.get('/', requireAuth, async (req, res) => {
       if (da !== db) return da - db;
       return new Date(b.created_at) - new Date(a.created_at);
     });
-    res.json({ plans: out });
+    res.json({ plans: out, itinerary_copy_supported: true });
   } catch (err) {
     console.error('[plans] list error:', err);
     res.status(500).json({ error: 'Internal server error' });
