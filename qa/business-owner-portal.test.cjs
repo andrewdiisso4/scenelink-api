@@ -133,6 +133,29 @@ test('owner claim, session, reporting, listing edit and emailed recovery use the
     assert.equal((await api('/venue?venue_id='+venueId)).data.venue.hours_display,'Thu–Sun 4–10');
     assert.equal((await api('/venue?venue_id='+second)).data.venue.hours_display,null);
 
+    // Writes from an old tab must fail after the venue switch, even if the
+    // account still owns both venues and identifies one explicitly.
+    for (const [path, method, body] of [
+        ['/photos','POST',{url:'https://fixture.example.test/stale.jpg'}],
+        ['/photos/'+photo.data.photo.id,'PATCH',{caption:'stale'}],
+        ['/photos/'+photo.data.photo.id,'DELETE',{}],
+        ['/promos','POST',{title:'Stale promo'}],
+        ['/promos/'+promo.data.promo.id,'PATCH',{is_active:false}],
+        ['/promos/'+promo.data.promo.id,'DELETE',{}]
+    ]) {
+        const stale=await api(path+'?venue_id='+venueId,method,{...body,expected_active_venue_id:venueId});
+        assert.equal(stale.status,409,method+' '+path);
+    }
+    assert.equal((await api('/photos?venue_id='+venueId)).data.photos[0].caption,'Café');
+    assert.equal((await api('/promos?venue_id='+venueId)).data.promos[0].is_active,true);
+    assert.equal((await api('/photos?venue_id='+second)).data.photos.length,0);
+    assert.equal((await api('/promos?venue_id='+second)).data.promos.length,0);
+    assert.equal((await api('/photos?venue_id='+unrelated,'POST',{url:'https://fixture.example.test/no.jpg',expected_active_venue_id:second})).status,403);
+    const freshAsset=await api('/photos?venue_id='+second,'POST',{url:'https://fixture.example.test/annex.jpg',expected_active_venue_id:second});
+    assert.equal(freshAsset.status,200);
+    assert.equal(freshAsset.data.photo.venue_id,second);
+    assert.equal((await api('/photos?venue_id='+second)).data.photos.length,1);
+
     const renameOther=await api('/venue?venue_id='+venueId,'PATCH',{name:'Renamed first location'});
     assert.equal(renameOther.status,200);
     const afterRename=(await api('/me')).data.user;
@@ -210,6 +233,10 @@ test('owner claim, session, reporting, listing edit and emailed recovery use the
     assert.deepEqual((await api('/venues')).data.venues.map(v=>v.id),[unrelated]);
     for (const path of ['/venue','/photos','/promos','/reviews','/analytics']) assert.equal((await api(path+'?venue_id='+venueId)).status,403);
     assert.equal((await api('/venue?venue_id='+venueId,'PATCH',{hours_display:'Unauthorized edit'})).status,403);
+    assert.equal((await api('/photos/'+photo.data.photo.id+'?venue_id='+unrelated,'PATCH',
+        {caption:'Cross-account change',expected_active_venue_id:unrelated})).status,403);
+    assert.equal((await api('/promos/'+promo.data.promo.id+'?venue_id='+unrelated,'DELETE',
+        {expected_active_venue_id:unrelated})).status,404);
     token=primaryToken;
 
     assert.equal((await api('/forgot-password','POST',{email:credentials.email})).status,202);

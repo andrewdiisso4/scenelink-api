@@ -16,5 +16,5 @@
     "scope": "administrator authentication and session handling"
   },
   "admin_controller_cache_key": "connected-20261129-itinerary-room",
-  "business_controller_cache_key": "connected-20261129-itinerary-room"
+  "business_controller_cache_key": "connected-20261129-itinerary-room-business-bc53474375ed"
 }

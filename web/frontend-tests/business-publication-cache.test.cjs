@@ -4,10 +4,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const {createHash} = require('node:crypto');
 const frontend = path.join(__dirname, '../frontend');
 const read = file => fs.readFileSync(path.join(frontend, file), 'utf8');
 const origin = 'https://scenelink.test';
-const marker = 'connected-20261129-itinerary-room';
+const marker = 'connected-20261129-itinerary-room-business-'+createHash('sha256').update(read('js/sl-business-app.js')).digest('hex').slice(0,12);
 const controller = read('business.html').match(/src="([^"]*js\/sl-business-app\.js[^"]*)"/)[1];
 
 test('pending-review owner UI uses a fresh controller URL with the paired API release', () => {
@@ -20,7 +21,7 @@ test('pending-review owner UI uses a fresh controller URL with the paired API re
 
 test('a cached previous owner controller cannot replace the pending-review version', async () => {
   const listeners = {};
-  const oldURL = origin + '/js/sl-business-app.js?v=connected-20261123-release-acceptance';
+  const oldURL = origin + '/js/sl-business-app.js?v=connected-20261129-itinerary-room';
   const newURL = new URL(controller, origin).href;
   const cached = new Map([[oldURL, new Response('old-publish-on-create-ui')]]);
   let fetched = 0;
