@@ -9,7 +9,7 @@ epoch=os.environ.get('SOURCE_DATE_EPOCH')
 built=(datetime.fromtimestamp(int(epoch),timezone.utc) if epoch is not None else datetime.now(timezone.utc)).isoformat()
 root=Path(__file__).resolve().parent.parent/'frontend'
 sync_auth_css(root)
-tag='connected-20261129-integrated-media'
+tag='connected-20261130-apple-lifecycle'
 business_tag=tag+'-business-'+hashlib.sha256((root/'js/sl-business-app.js').read_bytes()).hexdigest()[:12]
 for name in ['sl-bundle-7d.js','sl-bundle-7d-ui.js']:
  p=root/'js'/name;s=p.read_text();matches=list(re.finditer(r'/\* === (js/[^ ]+) === \*/',s));header=s[:matches[0].start()]
@@ -36,6 +36,9 @@ metadata['summary'] += ' Explore saves now require an account and confirmed serv
 metadata['summary'] += ' Owners can copy a saved itinerary into a private group plan. Owner photo and promotion changes are rejected if the displayed location is stale.'
 metadata['optional_media_migration']='022_durable_media_cleanup.sql'
 metadata['media_uploads_enabled_by_default']=False
+metadata['optional_apple_migration']='023_apple_authorization_lifecycle.sql'
+metadata['apple_token_lifecycle_enabled_by_default']=False
+metadata['summary'] += ' Adds default-off Apple authorization-code capture, encrypted revocation obligations and pending/manual deletion status. Requires explicit migration023, approved signing/encryption configuration, monitored worker operation and real-provider acceptance; Apple server notifications and native credential-state acceptance remain open.'
 metadata['summary'] += ' Adds default-off durable media ownership and cleanup obligations, with honest pending/manual deletion status. Requires separate migration022, operational setup and real-provider acceptance before photo uploads are enabled.'
 (root/'version.json').write_text(json.dumps(metadata,indent=2)+'\n')
 evidence=root.parent/'frontend-evidence';evidence.mkdir(exist_ok=True)

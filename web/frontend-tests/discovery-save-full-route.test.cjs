@@ -23,6 +23,10 @@ async function page(t,{signedIn=false,legacy='broken legacy JSON',state=server()
     if(url.origin!==w.location.origin)return response({error:'External services disabled in this test'},503);
     if(url.pathname==='/api/auth/me')return signedIn?response({user}):response({error:'Guest fixture'},401);
     if(url.pathname==='/api/auth/providers')return response({google:{enabled:false},apple:{enabled:false}});
+    if(url.pathname==='/api/auth/apple/challenge'){
+      assert.equal(method,'POST');assert.match(JSON.parse(opts.body).browser_verifier,/^[a-f0-9]{64}$/);
+      return response({mode:'legacy'});
+    }
     if(url.pathname==='/api/venues')return response({venues:[venue],total:1,has_more:false});
     if(url.pathname==='/api/venues/'+venue.id||url.pathname==='/api/venues/slug/'+venue.slug)return response(venue);
     if(url.pathname==='/api/favorites'){
@@ -66,7 +70,9 @@ test('the full Explore route ignores stale local saves and guests get sign-in in
     const before=h.calls.length;h.button.click();
     await until(()=>!!h.w.document.querySelector('.sl-auth-overlay.open'),'real sign-in dialog');
     assert.equal(h.w.document.querySelectorAll('.sl-save-option').length,0);
-    assert.deepEqual(h.calls.slice(before).filter(c=>c.method!=='GET'),[]);
+    // Opening sign-in may prepare one ephemeral authentication challenge. It
+    // must not write a favorite, list, account or call a provider token endpoint.
+    assert.deepEqual(h.calls.slice(before).filter(c=>c.method!=='GET'),[{path:'/api/auth/apple/challenge',method:'POST'}]);
     assert.deepEqual(h.success(),[]);assert.deepEqual(h.errors,[]);
     assert.equal(h.w.localStorage.getItem('sl_saved_venues'),legacy,'Legacy values are not silently imported or deleted');
     h.w.close();

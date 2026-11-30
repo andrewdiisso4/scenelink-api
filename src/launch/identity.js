@@ -83,6 +83,7 @@ function install({router,pool,auth,write,authLimit,resetLimit,bcrypt,mailer,env=
       // an email hash, IP address, or potentially identifying free-text reason.
       const deletionReceipt=(await db.query('INSERT INTO user_deletions(user_id) VALUES($1) RETURNING id',[u.id])).rows[0];
       const providerCleanup=await require('../services/media-lifecycle').accountDeletion(db,u.id,deletionReceipt.id);
+      const appleCleanup=await require('../services/apple-lifecycle').accountDeletion(db,u);
       await db.query('DELETE FROM notifications WHERE actor_id=$1',[u.id]);
       // Analytics is installed by an optional router and has no user foreign key.
       const analytics=await db.query("SELECT to_regclass('public.analytics_events') AS relation");
@@ -90,7 +91,7 @@ function install({router,pool,auth,write,authLimit,resetLimit,bcrypt,mailer,env=
       await db.query('DELETE FROM users WHERE id=$1',[u.id]);
       // Legacy Apple accounts have no stored revocable token. Fulfil deletion
       // and expose the remaining manual step; do not claim automatic revocation.
-      return{apple_revocation_required:u.oauth_provider==='apple',provider_cleanup:providerCleanup};
+      return{apple_revocation_required:appleCleanup.manual>0,apple_cleanup:appleCleanup,provider_cleanup:providerCleanup};
     });res.json({ok:true,deleted:true,...completion});
   }));
 }

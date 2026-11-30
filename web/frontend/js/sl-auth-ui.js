@@ -318,7 +318,7 @@
   }
 
   // SDK loads are shared; modal lifetimes and sign-in attempts are not.
-  var emailSequence = 0, oauthEpoch = 0, oauthAttempt = null, appleReady = false, sdkLoads = {};
+  var emailSequence = 0, oauthEpoch = 0, oauthAttempt = null, appleReady = false, appleChallenge = null, sdkLoads = {};
   function sessionToken(){ return window.SLAuth && window.SLAuth.token ? window.SLAuth.token() : ''; }
   function isCurrent(epoch){ return epoch === oauthEpoch && overlay && overlay.classList.contains('open'); }
   function restoreOAuth(){
@@ -330,7 +330,7 @@
   function resetOAuth(){
     oauthEpoch++; emailSequence++;
     if (oauthAttempt) clearTimeout(oauthAttempt.timer);
-    oauthAttempt = null; appleReady = false;
+    oauthAttempt = null; appleReady = false; appleChallenge = null;
     if (overlay) {
       restoreOAuth(); overlay.querySelector('[data-oauth-cancel]').hidden = true;
       ['login', 'signup'].forEach(function(name){
@@ -401,13 +401,23 @@
     var config = window.SL_CONFIG || {}, btn = overlay.querySelector('[data-oauth="apple"]');
     if (!btn || !config.APPLE_ENABLED || !config.APPLE_CLIENT_ID) return;
     btn.disabled = true; btn.querySelector('span:last-child').textContent = 'Loading Apple…';
-    loadSDK('Apple', 'https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js', appleSDK).then(function(){
+    var bytes = new Uint8Array(32); window.crypto.getRandomValues(bytes);
+    var verifier = Array.from(bytes).map(function(n){ return n.toString(16).padStart(2,'0'); }).join('');
+    var prepared = window.SLAuth && typeof window.SLAuth.prepareAppleChallenge === 'function' ? window.SLAuth.prepareAppleChallenge(verifier) : Promise.reject(new Error('Apple sign-in needs a page update. Reload and retry.'));
+    Promise.all([loadSDK('Apple', 'https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js', appleSDK),prepared]).then(function(values){
       if (!isCurrent(epoch)) return;
-      window.AppleID.auth.init({clientId: config.APPLE_CLIENT_ID, scope: 'name email', redirectURI: config.APPLE_REDIRECT_URI || window.location.origin + '/', usePopup: true});
+      var challenge = values[1], options = {clientId: config.APPLE_CLIENT_ID, scope: 'name email', redirectURI: config.APPLE_REDIRECT_URI || window.location.origin + '/', usePopup: true};
+      if (!challenge || ['legacy','authorization_code'].indexOf(challenge.mode) < 0) throw new Error('Apple sign-in configuration could not be confirmed.');
+      if (challenge.mode === 'authorization_code') {
+        if (challenge.client_id !== options.clientId || challenge.redirect_uri !== options.redirectURI || !/^[a-f0-9-]{36}$/.test(challenge.challenge_id || '') || !/^[a-f0-9]{64}$/.test(challenge.nonce || '') || !/^[a-f0-9]{64}$/.test(challenge.state || '') || challenge.expires_in !== 300) throw new Error('Apple sign-in configuration needs updating.');
+        options.nonce = challenge.nonce; options.state = challenge.state;
+        appleChallenge = {id:challenge.challenge_id,state:challenge.state,verifier:verifier,expires:Date.now()+290000};
+      } else appleChallenge = {legacy:true};
+      window.AppleID.auth.init(options);
       appleReady = true; btn.disabled = false; btn.querySelector('span:last-child').textContent = 'Continue with Apple';
     }).catch(function(error){
       if (!isCurrent(epoch)) return;
-      appleReady = false; btn.disabled = false; btn.querySelector('span:last-child').textContent = 'Retry loading Apple';
+      appleReady = false; appleChallenge = null; btn.disabled = false; btn.querySelector('span:last-child').textContent = 'Retry loading Apple';
       setMessage('error', error.message || 'Apple sign-in could not load. Please retry.');
     });
   }
@@ -443,6 +453,8 @@
     var config = window.SL_CONFIG || {};
     if (!config.APPLE_ENABLED || !config.APPLE_CLIENT_ID || oauthAttempt) return;
     if (!appleReady) { prepareApple(oauthEpoch); return; }
+    if (!appleChallenge || !appleChallenge.legacy && appleChallenge.expires < Date.now()) { appleReady = false; prepareApple(oauthEpoch); return; }
+    var challenge = appleChallenge; appleChallenge = null; appleReady = false;
     var attempt = beginOAuth('apple', oauthEpoch);
     if (!attempt) return;
     var result;
@@ -451,8 +463,13 @@
     Promise.resolve(result).then(function(data){
       if (!currentAttempt(attempt) || sessionToken() !== attempt.startingToken) return;
       if (!data || !data.authorization || !data.authorization.id_token) throw new Error('Apple did not return an ID token.');
+      var payload = {id_token:data.authorization.id_token,user:data.user||undefined};
+      if (!challenge.legacy) {
+        if (data.authorization.state !== challenge.state || typeof data.authorization.code !== 'string' || !data.authorization.code) throw new Error('Apple sign-in response did not match this attempt. Please retry.');
+        payload.authorization_code=data.authorization.code;payload.challenge_id=challenge.id;payload.browser_verifier=challenge.verifier;payload.state=challenge.state;
+      }
       attempt.exchanging = true;
-      exchange(attempt, function(options){ return window.SLAuth.loginWithApple({id_token: data.authorization.id_token, user: data.user || undefined}, options); });
+      exchange(attempt, function(options){ return window.SLAuth.loginWithApple(payload, options); });
     }).catch(function(error){
       if (!currentAttempt(attempt)) return;
       var message = error && (error.message || error.error) || 'Apple sign-in failed.';

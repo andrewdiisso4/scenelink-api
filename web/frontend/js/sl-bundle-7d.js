@@ -648,6 +648,9 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   // Apple Sign In — backend verifies the Apple identity token
+  function prepareAppleChallenge(browserVerifier){
+    return apiCall('/auth/apple/challenge',{method:'POST',body:{browser_verifier:browserVerifier}});
+  }
   function loginWithApple(payload, options){
     // payload: { id_token, user?: { name: {firstName, lastName}, email } }
     if (!payload || !payload.id_token) return Promise.reject(new Error('Missing Apple id_token'));
@@ -742,6 +745,7 @@ if (typeof module !== 'undefined' && module.exports) {
     signup: signup,
     loginWithGoogle: loginWithGoogle,
     loginWithApple: loginWithApple,
+    prepareAppleChallenge: prepareAppleChallenge,
     forgotPassword: forgotPassword,
     logout: logout,
     requireAuth: requireAuth,
@@ -1093,7 +1097,7 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   // SDK loads are shared; modal lifetimes and sign-in attempts are not.
-  var emailSequence = 0, oauthEpoch = 0, oauthAttempt = null, appleReady = false, sdkLoads = {};
+  var emailSequence = 0, oauthEpoch = 0, oauthAttempt = null, appleReady = false, appleChallenge = null, sdkLoads = {};
   function sessionToken(){ return window.SLAuth && window.SLAuth.token ? window.SLAuth.token() : ''; }
   function isCurrent(epoch){ return epoch === oauthEpoch && overlay && overlay.classList.contains('open'); }
   function restoreOAuth(){
@@ -1105,7 +1109,7 @@ if (typeof module !== 'undefined' && module.exports) {
   function resetOAuth(){
     oauthEpoch++; emailSequence++;
     if (oauthAttempt) clearTimeout(oauthAttempt.timer);
-    oauthAttempt = null; appleReady = false;
+    oauthAttempt = null; appleReady = false; appleChallenge = null;
     if (overlay) {
       restoreOAuth(); overlay.querySelector('[data-oauth-cancel]').hidden = true;
       ['login', 'signup'].forEach(function(name){
@@ -1176,13 +1180,23 @@ if (typeof module !== 'undefined' && module.exports) {
     var config = window.SL_CONFIG || {}, btn = overlay.querySelector('[data-oauth="apple"]');
     if (!btn || !config.APPLE_ENABLED || !config.APPLE_CLIENT_ID) return;
     btn.disabled = true; btn.querySelector('span:last-child').textContent = 'Loading Apple…';
-    loadSDK('Apple', 'https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js', appleSDK).then(function(){
+    var bytes = new Uint8Array(32); window.crypto.getRandomValues(bytes);
+    var verifier = Array.from(bytes).map(function(n){ return n.toString(16).padStart(2,'0'); }).join('');
+    var prepared = window.SLAuth && typeof window.SLAuth.prepareAppleChallenge === 'function' ? window.SLAuth.prepareAppleChallenge(verifier) : Promise.reject(new Error('Apple sign-in needs a page update. Reload and retry.'));
+    Promise.all([loadSDK('Apple', 'https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js', appleSDK),prepared]).then(function(values){
       if (!isCurrent(epoch)) return;
-      window.AppleID.auth.init({clientId: config.APPLE_CLIENT_ID, scope: 'name email', redirectURI: config.APPLE_REDIRECT_URI || window.location.origin + '/', usePopup: true});
+      var challenge = values[1], options = {clientId: config.APPLE_CLIENT_ID, scope: 'name email', redirectURI: config.APPLE_REDIRECT_URI || window.location.origin + '/', usePopup: true};
+      if (!challenge || ['legacy','authorization_code'].indexOf(challenge.mode) < 0) throw new Error('Apple sign-in configuration could not be confirmed.');
+      if (challenge.mode === 'authorization_code') {
+        if (challenge.client_id !== options.clientId || challenge.redirect_uri !== options.redirectURI || !/^[a-f0-9-]{36}$/.test(challenge.challenge_id || '') || !/^[a-f0-9]{64}$/.test(challenge.nonce || '') || !/^[a-f0-9]{64}$/.test(challenge.state || '') || challenge.expires_in !== 300) throw new Error('Apple sign-in configuration needs updating.');
+        options.nonce = challenge.nonce; options.state = challenge.state;
+        appleChallenge = {id:challenge.challenge_id,state:challenge.state,verifier:verifier,expires:Date.now()+290000};
+      } else appleChallenge = {legacy:true};
+      window.AppleID.auth.init(options);
       appleReady = true; btn.disabled = false; btn.querySelector('span:last-child').textContent = 'Continue with Apple';
     }).catch(function(error){
       if (!isCurrent(epoch)) return;
-      appleReady = false; btn.disabled = false; btn.querySelector('span:last-child').textContent = 'Retry loading Apple';
+      appleReady = false; appleChallenge = null; btn.disabled = false; btn.querySelector('span:last-child').textContent = 'Retry loading Apple';
       setMessage('error', error.message || 'Apple sign-in could not load. Please retry.');
     });
   }
@@ -1218,6 +1232,8 @@ if (typeof module !== 'undefined' && module.exports) {
     var config = window.SL_CONFIG || {};
     if (!config.APPLE_ENABLED || !config.APPLE_CLIENT_ID || oauthAttempt) return;
     if (!appleReady) { prepareApple(oauthEpoch); return; }
+    if (!appleChallenge || !appleChallenge.legacy && appleChallenge.expires < Date.now()) { appleReady = false; prepareApple(oauthEpoch); return; }
+    var challenge = appleChallenge; appleChallenge = null; appleReady = false;
     var attempt = beginOAuth('apple', oauthEpoch);
     if (!attempt) return;
     var result;
@@ -1226,8 +1242,13 @@ if (typeof module !== 'undefined' && module.exports) {
     Promise.resolve(result).then(function(data){
       if (!currentAttempt(attempt) || sessionToken() !== attempt.startingToken) return;
       if (!data || !data.authorization || !data.authorization.id_token) throw new Error('Apple did not return an ID token.');
+      var payload = {id_token:data.authorization.id_token,user:data.user||undefined};
+      if (!challenge.legacy) {
+        if (data.authorization.state !== challenge.state || typeof data.authorization.code !== 'string' || !data.authorization.code) throw new Error('Apple sign-in response did not match this attempt. Please retry.');
+        payload.authorization_code=data.authorization.code;payload.challenge_id=challenge.id;payload.browser_verifier=challenge.verifier;payload.state=challenge.state;
+      }
       attempt.exchanging = true;
-      exchange(attempt, function(options){ return window.SLAuth.loginWithApple({id_token: data.authorization.id_token, user: data.user || undefined}, options); });
+      exchange(attempt, function(options){ return window.SLAuth.loginWithApple(payload, options); });
     }).catch(function(error){
       if (!currentAttempt(attempt)) return;
       var message = error && (error.message || error.error) || 'Apple sign-in failed.';
@@ -6527,7 +6548,7 @@ if (typeof module !== 'undefined' && module.exports) {
         '<p>Type <b>DELETE</b> to confirm.</p>' +
         '<input type="text" aria-label="Type DELETE to confirm account deletion" id="slAcctConfirm" placeholder="Type DELETE to confirm" autocomplete="off">' +
         '<p id="slAcctRequirementStatus" role="status" aria-live="polite">Checking how to confirm your account…</p>' +
-        '<p id="slAcctAppleRevokeNotice" hidden>Apple access is not revoked automatically. After deletion, we will show how to disconnect SceneLink in your Apple Account settings.</p>' +
+        '<p id="slAcctAppleRevokeNotice" hidden>Apple authorization is separate from local account deletion. After deletion, we will show any pending revocation or manual step in your Apple Account settings.</p>' +
         '<button type="button" id="slAcctRetryRequirements" class="sl-acct-link" hidden>Try again</button>' +
         '<button type="button" id="slAcctReauthenticate" class="sl-acct-link" hidden>Sign in again</button>' +
         pwField +
@@ -6679,6 +6700,7 @@ if (typeof module !== 'undefined' && module.exports) {
         if (!ownsSession()) return;
         if(!result || result.deleted !== true) throw new Error('Deletion was not confirmed. Please try again.');
         var manualAppleRevocation = result.apple_revocation_required === true;
+        var pendingAppleRevocation = !!(result.apple_cleanup && Number(result.apple_cleanup.pending) > 0);
         var cleanup = result.provider_cleanup && result.provider_cleanup.status;
         var pendingMedia = cleanup === 'pending' || cleanup === 'pending_and_manual_review';
         var manualMedia = cleanup === 'manual_review_required' || cleanup === 'pending_and_manual_review';
@@ -6704,6 +6726,7 @@ if (typeof module !== 'undefined' && module.exports) {
               '</p>' +
               (pendingMedia ? '<p id="slAcctMediaCleanupPending" style="color:var(--sl-ui-muted,#b9c1ca);font-size:14px;line-height:1.5;">Removal of hosted photos is pending. Account deletion does not confirm that the photo provider, cached copies or backups have finished removing them.</p>' : '') +
               (manualMedia ? '<p id="slAcctMediaCleanupReview" style="color:var(--sl-ui-muted,#b9c1ca);font-size:14px;line-height:1.5;">Some older photo records require an ownership review before provider removal. Contact SceneLink support for the remaining photo cleanup.</p>' : '') +
+              (pendingAppleRevocation ? '<p id="slAcctAppleRevocationPending" style="color:var(--sl-ui-muted,#b9c1ca);font-size:14px;line-height:1.5;">Removal of your Apple authorization is pending. Your SceneLink account and sessions are deleted; Apple has not yet confirmed the remaining revocation. Contact SceneLink support if you need help with this step.</p>' : '') +
               (manualAppleRevocation ?
                 '<p style="color:var(--sl-ui-muted,#b9c1ca);font-size:14px;line-height:1.5;">Apple access has not been revoked automatically. On your iPhone, open Settings, choose your Apple Account, then Sign in with Apple. Select SceneLink and follow Apple&#39;s steps to remove access.</p>' +
                 '<p><a id="slAcctAppleRevokeHelp" href="https://support.apple.com/102571" target="_blank" rel="noopener noreferrer" style="color:var(--sl-ui-gold,#e3bc54);">Open Apple&#39;s instructions</a></p>' : '') +
@@ -6712,7 +6735,7 @@ if (typeof module !== 'undefined' && module.exports) {
             '</div>' +
           '</div>';
         // Keep remaining provider-cleanup instructions available until the person leaves.
-        if(!manualAppleRevocation && !pendingMedia && !manualMedia) setTimeout(function () { if (!sessionKey()) location.href = '/'; }, 3000);
+        if(!manualAppleRevocation && !pendingAppleRevocation && !pendingMedia && !manualMedia) setTimeout(function () { if (!sessionKey()) location.href = '/'; }, 3000);
       }).catch(function (e) {
         if (!ownsSession()) return;
         var outcomeUnknown = e && e.code === 'ACCOUNT_DELETION_OUTCOME_UNKNOWN';

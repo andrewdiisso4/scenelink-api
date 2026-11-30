@@ -14,7 +14,21 @@ const { noStore, transaction } = require('../launch/shared');
 const { username: validateUsername } = require('../launch/identity');
 const welcome = require('../services/welcome');
 const { validIdToken, oauthError, verifyProvider } = require('../services/oauth-errors');
+const appleLifecycle = require('../services/apple-lifecycle');
+const appleProvider = require('../services/apple-provider');
+const linkedIdentities = require('../services/oauth-linked-identities');
 router.use(noStore, authLimiter);
+
+// The browser preloads this server-bound challenge before the click, so Apple's
+// popup still opens synchronously under user activation. Disabled mode preserves
+// the legacy/manual contract; enabled-but-misconfigured never falls back.
+router.post('/apple/challenge', async (req, res) => {
+    try {
+        if (!appleLifecycle.enabled(process.env)) return res.json({mode:'legacy'});
+        const {configuration} = await appleLifecycle.settings(pool,process.env);
+        return res.json(await appleLifecycle.challenge(pool,req.body?.browser_verifier,configuration));
+    } catch (error) { return sendOAuthError(res,'apple',error); }
+});
 
 // ── Google OAuth ──────────────────────────────────────────────────────────────
 // Frontend sends: { id_token: "<google id token>" }
@@ -66,6 +80,14 @@ router.post('/google', async (req, res) => {
 // id_token is a JWT signed by Apple — we verify with Apple's public keys via jwks-rsa
 router.post('/apple', async (req, res) => {
     try {
+        if (appleLifecycle.enabled(process.env)) {
+            const {configuration,ring} = await appleLifecycle.settings(pool,process.env);
+            const user = await appleLifecycle.signIn({pool,body:req.body||{},configuration,ring,
+                adapter:appleProvider.create({configuration}),username:generateUsername,welcome});
+            const slToken = generateToken(user,{provider:'apple',subject:user.oauth_id});
+            delete user.auth_version; delete user.is_active; delete user.is_suspended; delete user.oauth_id;
+            return res.json({token:slToken,user,is_new:user._is_new});
+        }
         const { id_token, user: appleUser } = req.body;
         if (!validIdToken(id_token)) return res.status(400).json({ error: 'A valid id_token is required' });
 
@@ -122,7 +144,7 @@ router.post('/apple', async (req, res) => {
         });
 
         const slToken = generateToken(user, { provider: 'apple', subject: appleId });
-        delete user.auth_version; delete user.is_active; delete user.is_suspended;
+        delete user.auth_version; delete user.is_active; delete user.is_suspended; delete user.oauth_id;
         res.json({ token: slToken, user, is_new: user._is_new });
     } catch (err) {
         if(err.status===409)return res.status(409).json({error:err.message,code:'ACCOUNT_LINK_VERIFICATION_REQUIRED'});
@@ -133,9 +155,10 @@ router.post('/apple', async (req, res) => {
 
 function sendOAuthError(res, provider, err) {
     const label = provider === 'google' ? 'Google' : 'Apple';
-    if (err.code === 'OAUTH_TOKEN_INVALID') return res.status(401).json({error: `Invalid or expired ${label} token`});
+    if (err.code === 'OAUTH_TOKEN_INVALID') return res.status(401).json({error: `Invalid or expired ${label} token. Start a new sign-in.`});
+    if (['ACCOUNT_LINK_VERIFICATION_REQUIRED','OAUTH_IDENTITY_CONFLICT','OAUTH_ACCOUNT_CHANGED'].includes(err.code)) return res.status(409).json({error:'This sign-in could not be linked to the account. Verify your existing account email or start a fresh sign-in.',code:err.code});
     if (err.code === 'OAUTH_ACCOUNT_UNAVAILABLE') return res.status(403).json({error: 'Account unavailable'});
-    if (err.code === 'OAUTH_PROVIDER_UNAVAILABLE' || err.code === 'OAUTH_USERNAME_UNAVAILABLE') {
+    if (['OAUTH_PROVIDER_UNAVAILABLE','OAUTH_USERNAME_UNAVAILABLE','configuration_missing','key_unavailable','ciphertext_invalid','binding_mismatch','provider_unavailable','provider_rejected','provider_malformed'].includes(err.code)) {
         console.error(`[oauth/${provider}]`, err.code);
         return res.status(503).json({error: `${label} sign-in is temporarily unavailable. Please try again.`});
     }
@@ -145,6 +168,12 @@ function sendOAuthError(res, provider, err) {
 
 // ── Shared upsert helper ──────────────────────────────────────────────────────
 async function upsertOAuthUser({ email, display_name, avatar_url, oauth_provider, oauth_id }) {
+    if (await linkedIdentities.installed(pool)) {
+        const clientId = oauth_provider === 'google' ? process.env.GOOGLE_CLIENT_ID : process.env.APPLE_CLIENT_ID || process.env.APPLE_SERVICE_ID;
+        const user = await linkedIdentities.signIn(pool,{provider:oauth_provider,subject:oauth_id,clientId,email,
+            displayName:display_name,avatar:avatar_url},{username:generateUsername,welcome});
+        welcome.kick();return user;
+    }
     // 1. Try find by oauth_provider + oauth_id
     let result = await pool.query(
         'SELECT id, email, display_name, username, avatar_url, bio, neighborhood, city, role, created_at, auth_version, is_active, is_suspended, email_verified_at, verified_email FROM users WHERE oauth_provider = $1 AND oauth_id = $2',

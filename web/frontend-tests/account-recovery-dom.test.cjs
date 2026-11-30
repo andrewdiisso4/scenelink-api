@@ -52,10 +52,16 @@ test('Old provider session offers sign in again and cannot submit',async t=>{
 test('Apple deletion truthfully keeps manual revocation instructions visible after local success',async t=>{
  const f=fixture();t.after(()=>f.dom.window.close());f.setRequirements(async()=>({confirmation:{method:'recent_provider_sign_in',provider:'apple',recent_sign_in_required:false,recent_sign_in_window_seconds:300,can_delete:true}}));
  let redirects=0;const original=f.w.setTimeout;f.w.setTimeout=(fn,delay,...args)=>{if(delay===3000)redirects++;return original(fn,delay,...args);};
- await account(f);await f.open();assert.equal(f.$('slAcctAppleRevokeNotice').hidden,false);assert.match(f.$('slAcctAppleRevokeNotice').textContent,/not revoked automatically/);
+ await account(f);await f.open();assert.equal(f.$('slAcctAppleRevokeNotice').hidden,false);assert.match(f.$('slAcctAppleRevokeNotice').textContent,/pending revocation or manual step/);
  f.input('slAcctConfirm','DELETE');f.$('slAcctConfirmBtn').click();f.del.resolve({deleted:true,apple_revocation_required:true});await tick();
  assert.equal(f.calls.logout.length,1);assert.equal(redirects,0);assert.match(f.d.body.textContent,/Apple access has not been revoked automatically/);
  assert.equal(f.$('slAcctAppleRevokeHelp').href,'https://support.apple.com/102571');assert.equal(f.$('slAcctAppleRevokeHelp').target,'_blank');assert.match(f.$('slAcctAppleRevokeHelp').rel,/noopener/);assert.match(f.d.body.textContent,/Settings/);
+});
+test('queued Apple revocation stays pending and visible after local deletion without claiming provider completion',async t=>{
+ const f=fixture();t.after(()=>f.dom.window.close());let redirects=0;const original=f.w.setTimeout;
+ f.w.setTimeout=(fn,delay,...args)=>{if(delay===3000)redirects++;return original(fn,delay,...args);};
+ await account(f);await f.open();f.submitDelete();f.del.resolve({deleted:true,apple_revocation_required:false,apple_cleanup:{status:'pending',pending:2,manual:0}});await tick();
+ assert.equal(f.calls.logout.length,1);assert.equal(redirects,0);assert.match(f.$('slAcctAppleRevocationPending').textContent,/has not yet confirmed/);assert.equal(f.$('slAcctAppleRevokeHelp'),null);
 });
 for(const status of ['pending','manual_review_required','pending_and_manual_review'])test('Hosted photo '+status+' stays visible after committed account deletion',async t=>{
  const f=fixture();t.after(()=>f.dom.window.close());let redirects=0;const original=f.w.setTimeout;
