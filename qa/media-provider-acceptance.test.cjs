@@ -61,7 +61,7 @@ test('cleanup worker rejects empty, duplicate and malformed explicit scopes',()=
 });
 test('generated image is a small valid PNG with no caller-controlled image source',()=>{
  const data=operator.fixtureImage(),bytes=Buffer.from(data.split(',')[1],'base64');assert.match(data,/^data:image\/png;base64,/);
- assert(bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])));assert.equal(bytes.readUInt32BE(16),16);assert.equal(bytes.readUInt32BE(20),16);assert(bytes.length<2048);
+ assert(bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])));assert.equal(bytes.readUInt32BE(16),128);assert.equal(bytes.readUInt32BE(20),128);assert(bytes.length<2048);
 });
 test('moderation summary distinguishes missing, empty, approved, pending, rejected and unknown observations',()=>{
  const config={cloud:'fixturecloud'},intent={id:crypto.randomUUID(),cloud:'fixturecloud',public_id:'scenelink/'+crypto.randomUUID()+'/post/'+crypto.randomUUID(),ownership_token:'a'.repeat(64)};

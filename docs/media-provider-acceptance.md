@@ -2,7 +2,7 @@
 
 This operator makes the outstanding Cloudinary observation executable on an approved, **dedicated staging database and staging product environment**. It has not been run against a real provider during development. Its native regression suite uses PostgreSQL and injected provider responses; that is not real Cloudinary acceptance.
 
-The bounded cycle creates one generated 16×16 checkerboard, saves a durable upload intent before network work, uploads through the existing signed adapter, checks the Admin API ownership lookup, refuses a lookup with the wrong ownership proof, records the returned moderation category, queues cleanup, runs one worker job scoped to that generated intent, and checks provider absence after acknowledged destruction. It never accepts a caller file, URL, asset identifier, user identifier, or deletion target.
+The bounded cycle creates one generated 128×128 checkerboard, saves a durable upload intent before network work, uploads through the existing signed adapter, checks the Admin API ownership lookup, refuses a lookup with the wrong ownership proof, records the returned moderation category, queues cleanup, runs one worker job scoped to that generated intent, and checks provider absence after acknowledged destruction. It never accepts a caller file, URL, asset identifier, user identifier, or deletion target.
 
 It deliberately leaves the image unattached. Signed-in avatar upload/readback, replacement, account deletion, mobile upload, CDN/backup retention and a deployed worker schedule remain separate acceptance observations. The existing native lifecycle suite covers transactions and races; this operator does not claim those hosted journeys passed.
 
@@ -47,7 +47,13 @@ An omitted command does nothing. Unarmed `run` refuses before opening a database
 
 The result receipt identifies whether the transport was live or injected. A completed `run` exits `0` only when its bounded checks passed; incomplete observations exit `2`, and invocation/configuration failures exit `1`. Save the sanitized JSON receipt with the release evidence. Never save environment values alongside it.
 
-`moderation_approved` is true only when both actual upload and lookup responses report approved moderation. Missing or empty metadata is `not_reported`; pending, rejected or unknown metadata leaves acceptance incomplete. These outcomes are still cleaned up through verified immutable ownership. No image is attached by this operator, regardless of moderation result.
+The receipt preserves `upload_moderation` separately from the authoritative `lookup_moderation` and a bounded observation history. An initially pending upload may pass only after an owned lookup explicitly reports approval. The operator repeats only pending lookups: at most four total owned observations, two seconds between attempts, and no new attempt after a 15-second observation window. An in-flight request retains the adapter's separate 25-second deadline. Each lookup rechecks ownership context and the same immutable asset ID. Time passing never establishes approval.
+
+Missing or empty metadata is `not_reported`; rejected, unknown, malformed or still-pending outcomes leave acceptance incomplete. An initially rejected/unreported/unknown upload cannot become accepted through this cycle. Every outcome still proceeds to the same scoped cleanup. No image is attached, regardless of moderation result.
+
+These bounds are an acceptance sampling window, not a provider completion guarantee. Manual moderation or slower processing may remain incomplete. Cloudinary documents moderation as [asynchronous processing](https://cloudinary.com/documentation/upload_parameters_processing#requesting_asynchronous_uploads), and its [Amazon Rekognition image moderation](https://cloudinary.com/documentation/aws_rekognition_ai_moderation_addon) requires at least 80×80 pixels; the generated 128×128 fixture meets that dimension floor. The operator makes no changes to the preset or moderation service.
+
+The [single-resource Admin API](https://cloudinary.com/documentation/admin_api#get_details_of_a_single_resource_by_public_id) supplies the owned lookup. [Upload API destruction by asset ID](https://cloudinary.com/documentation/image_upload_api_reference#destroy_by_asset_id) documents the immutable ID and signed `invalidate=true` operation; [signature generation](https://cloudinary.com/documentation/authentication_signatures) documents the sorted parameters and SHA-256 signature. These primary contracts were checked November 30, 2026; actual staging operation remains necessary.
 
 ## Interrupted or incomplete runs
 

@@ -82,24 +82,26 @@ async function status(pool,binding){
    provider_requests:0,writes:0,real_provider_acceptance:false};
  });
 }
-// A generated 16x16 checkerboard. No photographs, caller file paths or external asset URLs.
+// A generated 128x128 checkerboard, above the documented 80x80 Rekognition minimum.
+// No photographs, caller file paths or external asset URLs.
 function fixtureImage(){
  const crc=buffer=>{let c=0xffffffff;for(const b of buffer){c^=b;for(let n=0;n<8;n++)c=(c>>>1)^((c&1)?0xedb88320:0);}return(c^0xffffffff)>>>0;};
  const chunk=(type,data)=>{const name=Buffer.from(type),length=Buffer.alloc(4),checksum=Buffer.alloc(4);length.writeUInt32BE(data.length);checksum.writeUInt32BE(crc(Buffer.concat([name,data])));return Buffer.concat([length,name,data,checksum]);};
- const header=Buffer.alloc(13);header.writeUInt32BE(16,0);header.writeUInt32BE(16,4);header[8]=8;header[9]=2;
- const pixels=Buffer.alloc(16*(1+16*3));for(let y=0;y<16;y++)for(let x=0;x<16;x++){
-  const offset=y*49+1+x*3,color=(Math.floor(x/4)+Math.floor(y/4))%2?[30,180,190]:[100,40,180];
+ const header=Buffer.alloc(13);header.writeUInt32BE(128,0);header.writeUInt32BE(128,4);header[8]=8;header[9]=2;
+ const pixels=Buffer.alloc(128*(1+128*3));for(let y=0;y<128;y++)for(let x=0;x<128;x++){
+  const offset=y*385+1+x*3,color=(Math.floor(x/32)+Math.floor(y/32))%2?[30,180,190]:[100,40,180];
   for(let c=0;c<3;c++)pixels[offset+c]=color[c];
  }
  return 'data:image/png;base64,'+Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',header),chunk('IDAT',zlib.deflateSync(pixels)),chunk('IEND',Buffer.alloc(0))]).toString('base64');
 }
-async function run(pool,binding,{env=process.env,fetchImpl}={}){
+async function run(pool,binding,{env=process.env,fetchImpl,clock=Date.now,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}){
  authorizeRun(binding,env);const live=fetchImpl===undefined;
  const report={scope:'media-provider-acceptance-run',run_id:crypto.randomUUID(),started_at:new Date().toISOString(),
   target_sha256:binding.targetFingerprint,provider_sha256:binding.providerFingerprint,source_sha256:binding.sourceFingerprint,
   provider_transport:live?'live':'injected',provider_requests:{upload:0,lookup:0,destroy:0},
   checks:{durable_intent:false,signed_upload:false,ownership_lookup:false,wrong_proof_refused:false,moderation_approved:false,
    cleanup_queued:false,immutable_destroy:false,absence_readback:false,identifiers_purged:false},moderation:'not_observed',
+  upload_moderation:'not_observed',lookup_moderation:'not_observed',moderation_observations:[],
   signed_in_attachment_acceptance:false,physical_device_acceptance:false,worker_schedule_acceptance:false,real_provider_acceptance:false};
  let owner=null,intent=null,primaryError=null,lock=null;
  const adapter=cloudinary.create({config:binding.config,fetchImpl:async(url,options)=>{
@@ -119,14 +121,24 @@ async function run(pool,binding,{env=process.env,fetchImpl}={}){
   intent=await lifecycle.begin(pool,request,'post',binding.config.cloud,null);report.checks.durable_intent=true;
   const uploaded=await adapter.upload(intent,fixtureImage());
   // Persist the immutable receipt immediately, before observations or compensation.
-  intent=await lifecycle.verified(pool,intent.id,uploaded);report.checks.signed_upload=true;report.moderation=uploaded.moderation;
-  const observed=await adapter.lookup(intent);if(!observed)fail('lookup_missing');
-  if(observed.asset_id!==intent.provider_asset_id)fail('ownership_mismatch');report.checks.ownership_lookup=true;
+  intent=await lifecycle.verified(pool,intent.id,uploaded);report.checks.signed_upload=true;report.upload_moderation=uploaded.moderation;
+  // Moderation is asynchronous. Recheck only pending observations, at most four
+  // times, with no new lookup after the 15-second window. Each in-flight request
+  // still has the adapter's 25-second deadline. Never infer approval from time.
+  const deadline=clock()+15000,eligible=['approved','pending'].includes(uploaded.moderation);let observed;
+  for(let attempt=0;attempt<4;attempt++){
+   if(attempt){if(clock()+2000>deadline)break;await sleep(2000);if(clock()>deadline)break;}
+   observed=await adapter.lookup(intent);if(!observed)fail('lookup_missing');
+   if(observed.asset_id!==intent.provider_asset_id)fail('ownership_mismatch');report.checks.ownership_lookup=true;
+   report.lookup_moderation=observed.moderation;report.moderation_observations.push(observed.moderation);
+   if(observed.moderation!=='pending'||!eligible)break;
+  }
+  report.moderation=report.lookup_moderation;
   let refused=false;try{await adapter.lookup({...intent,ownership_token:crypto.randomBytes(32).toString('hex')});}
   catch(error){if(error?.code==='ownership_mismatch')refused=true;else throw error;}
   if(!refused)fail('ownership_mismatch');report.checks.wrong_proof_refused=true;
-  report.checks.moderation_approved=uploaded.moderation==='approved'&&observed.moderation==='approved';
-  if(!report.checks.moderation_approved)primaryError='moderation_'+(uploaded.moderation==='approved'?observed.moderation:uploaded.moderation);
+  report.checks.moderation_approved=eligible&&observed.moderation==='approved';
+  if(!report.checks.moderation_approved)primaryError='moderation_'+(eligible?observed.moderation:uploaded.moderation);
  }catch(error){primaryError=safeFailure(error);}
  finally{
   // A failed begin/COMMIT can leave an intent whose result was never returned.
