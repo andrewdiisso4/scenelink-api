@@ -1,5 +1,11 @@
 # Account deletion: provider cleanup design and launch gates
 
+## November 30 candidate update
+
+The default-off Apple authorization lifecycle is now implemented in this descendant of PR76: explicit migration023; server nonce/state and browser binding; code exchange with c_hash validation; versioned authenticated encryption; durable capture/quarantine; independent provider identities; deletion-time revocation obligations; a bounded fenced operator; and truthful pending/manual UI. See [the Apple operator contract](apple-authorization-operations.md) for exact scope, configuration and acceptance boundaries. The historical November29 description below remains the reviewed design baseline, not a statement that this descendant still has no implementation.
+
+No signing credential, encryption key, live migration, schedule or provider call was configured. Real Apple acceptance, server notifications, native credential-state handling, device checks, key custody, historical identity recovery and permanently lost response settlement remain open. Code/fixture evidence does not close Apple launch acceptance.
+
 Reviewed: 2026-11-29. Status: local candidate implementation with a default-off durable Cloudinary lifecycle and an explicit design for unfinished provider work. This document does not certify a deployed service, real provider behavior, or an App Store build.
 
 ## Current implementation and limits

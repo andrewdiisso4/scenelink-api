@@ -233,6 +233,9 @@
   }
 
   // Apple Sign In — backend verifies the Apple identity token
+  function prepareAppleChallenge(browserVerifier){
+    return apiCall('/auth/apple/challenge',{method:'POST',body:{browser_verifier:browserVerifier}});
+  }
   function loginWithApple(payload, options){
     // payload: { id_token, user?: { name: {firstName, lastName}, email } }
     if (!payload || !payload.id_token) return Promise.reject(new Error('Missing Apple id_token'));
@@ -327,6 +330,7 @@
     signup: signup,
     loginWithGoogle: loginWithGoogle,
     loginWithApple: loginWithApple,
+    prepareAppleChallenge: prepareAppleChallenge,
     forgotPassword: forgotPassword,
     logout: logout,
     requireAuth: requireAuth,

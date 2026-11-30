@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [api, ingestion, upgrade, welcome, venue-intake, concierge, media-cleanup, media-provider-acceptance]
+        suite: [api, ingestion, upgrade, welcome, venue-intake, concierge, media-cleanup, media-provider-acceptance, apple-revocation]
     services:
       postgres:
         image: postgres:18.3
@@ -91,6 +91,11 @@ jobs:
       - name: Native provider acceptance operator with injected provider fixtures
         if: matrix.suite == 'media-provider-acceptance'
         run: node --unhandled-rejections=strict qa/media-provider-acceptance-native.cjs
+      - name: Native Apple authorization and revocation acceptance with injected providers
+        if: matrix.suite == 'apple-revocation'
+        env:
+          APPLE_REVOCATION_TEST_DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+        run: node --unhandled-rejections=strict qa/apple-revocation-native.cjs
 
   acceptance_host:
     runs-on: ubuntu-latest

@@ -14,14 +14,36 @@ function setup({sdk=true,core=false,publishedCSS=false}={}){
  const native=w.setTimeout.bind(w);w.setTimeout=(fn,ms)=>{if(ms===60000||ms===10000){timers.push({fn,ms});return 100000+timers.length;}return native(fn,ms);};
  const google={initialize(o){callbacks.push(o);},renderButton(host,o){const b=w.document.createElement('button');b.textContent='Official Google';b.onclick=()=>o.click_listener();host.append(b);}};
  const install=()=>{w.google={accounts:{id:google}};w.AppleID={auth:{init(o){init.push(o);},signIn(){const d=deferred();apple.push(d);return d.promise;}}};};if(sdk)install();
- if(core){w.fetch=(url,options)=>{const d=deferred();calls.push({url,options,...d});return d.promise;};w.eval(source('sl-auth-core.js'));}
- else w.SLAuth={loginWithGoogle(token,options){const d=deferred();calls.push({provider:'google',token,options,...d});return d.promise;},loginWithApple(token,options){const d=deferred();calls.push({provider:'apple',token,options,...d});return d.promise;}};
+ if(core){w.fetch=(url,options)=>{if(String(url).endsWith('/auth/apple/challenge'))return Promise.resolve({ok:true,json:async()=>({mode:'legacy'})});const d=deferred();calls.push({url,options,...d});return d.promise;};w.eval(source('sl-auth-core.js'));}
+ else w.SLAuth={prepareAppleChallenge:async()=>({mode:'legacy'}),loginWithGoogle(token,options){const d=deferred();calls.push({provider:'google',token,options,...d});return d.promise;},loginWithApple(token,options){const d=deferred();calls.push({provider:'apple',token,options,...d});return d.promise;}};
  w.eval(source('sl-auth-ui.js'));
  const q=s=>w.document.querySelector(s),credential=(cb=callbacks.at(-1))=>'eyJhbGciOiJSUzI1NiJ9.'+Buffer.from(JSON.stringify({iss:'https://accounts.google.com',aud:'test-client',sub:'fictional-123',email:'test@example.invalid',email_verified:true,name:'Test Person',nonce:cb.nonce})).toString('base64url')+'.fictional-signature';
  return {w,q,callbacks,apple,calls,install,credential,init,timers,close:()=>w.close()};
 }
 const appleResult={authorization:{id_token:'fictional-apple-token'},user:{name:{firstName:'Test',lastName:'Person'},email:'test@example.invalid'}};
 const respond=(call,token='session')=>call.resolve({ok:true,json:async()=>({token,user:{id:'fictional-oauth-user',display_name:'Test Person',username:'test'}})});
+function codeChallenge(){return{mode:'authorization_code',challenge_id:'12345678-1234-1234-1234-123456789abc',nonce:'a'.repeat(64),state:'b'.repeat(64),client_id:'test-apple',redirect_uri:'https://scenelink.app/',expires_in:300};}
+test('Apple preloads server nonce/state and keeps the popup synchronous with the ready click',async()=>{const x=setup();try{
+ let verifier;x.w.SLAuth.prepareAppleChallenge=async value=>{verifier=value;return codeChallenge();};x.w.SLAuthUI.open();await tick();
+ assert.match(verifier,/^[a-f0-9]{64}$/);assert.equal(x.init[0].nonce,'a'.repeat(64));assert.equal(x.init[0].state,'b'.repeat(64));assert.equal(x.apple.length,0);
+ x.q('[data-oauth="apple"]').click();assert.equal(x.apple.length,1);x.apple[0].resolve({authorization:{id_token:'fictional-id',code:'fictional-authorization-code',state:'b'.repeat(64)}});await tick();
+ assert.equal(x.calls.length,1);assert.equal(x.calls[0].token.authorization_code,'fictional-authorization-code');assert.equal(x.calls[0].token.browser_verifier,verifier);assert.equal(x.calls[0].token.challenge_id,codeChallenge().challenge_id);
+}finally{x.close();}});
+test('Apple rejects a popup from another server challenge without exchanging its credentials',async()=>{const x=setup();try{
+ x.w.SLAuth.prepareAppleChallenge=async()=>codeChallenge();x.w.SLAuthUI.open();await tick();x.q('[data-oauth="apple"]').click();x.apple[0].resolve({authorization:{id_token:'fictional-id',code:'fictional-code',state:'c'.repeat(64)}});await tick();
+ assert.equal(x.calls.length,0);assert.match(x.q('[data-sl-error]').textContent,/did not match/);assert.equal(x.apple.length,1);
+}finally{x.close();}});
+test('Apple challenge failure or configuration mismatch never silently falls back to identity-token mode',async()=>{for(const response of [null,{...codeChallenge(),client_id:'wrong-client'}]){const x=setup();try{
+ x.w.SLAuth.prepareAppleChallenge=()=>response?Promise.resolve(response):Promise.reject(new Error('Service unavailable'));
+ x.w.SLAuthUI.open();await tick();x.q('[data-oauth="apple"]').click();await tick();assert.equal(x.init.length,0);assert.equal(x.apple.length,0);assert.equal(x.calls.length,0);assert(x.q('[data-sl-error]').textContent);
+}finally{x.close();}}});
+test('a late server challenge cannot initialize a closed Apple modal',async()=>{const x=setup();try{
+ const pending=deferred();x.w.SLAuth.prepareAppleChallenge=()=>pending.promise;x.w.SLAuthUI.open();await tick();assert.equal(x.q('[data-oauth="apple"]').disabled,true);x.w.SLAuthUI.close();pending.resolve(codeChallenge());await tick();assert.equal(x.init.length,0);assert.equal(x.apple.length,0);
+}finally{x.close();}});
+test('expired Apple challenge refreshes without opening a popup until a new ready click',async()=>{const x=setup();try{
+ let prepared=0;x.w.SLAuth.prepareAppleChallenge=async()=>{prepared++;return codeChallenge();};x.w.SLAuthUI.open();await tick();const now=x.w.Date.now();x.w.Date.now=()=>now+300000;
+ x.q('[data-oauth="apple"]').click();assert.equal(x.apple.length,0);await tick();assert.equal(prepared,2);x.q('[data-oauth="apple"]').click();assert.equal(x.apple.length,1);
+}finally{x.close();}});
 test('Google renders official visible control, no auto prompt, exchanges duplicate callback once',async()=>{const x=setup();try{x.w.SLAuthUI.open('signup');await tick();assert.equal(x.calls.length,0);assert.equal(x.q('[data-google-host]').textContent,'Official Google');assert.equal(x.q('[data-oauth="google-retry"]').hidden,true);x.q('[data-google-host] button').click();const cb=x.callbacks[0];cb.callback({credential:x.credential()});cb.callback({credential:x.credential()});await tick();assert.equal(x.calls.length,1);x.calls[0].resolve({display_name:'Test Person'});await tick();assert.match(x.q('[data-sl-success]').textContent,/Test Person/);}finally{x.close();}});
 for(const action of ['close','tab','forgot'])test('stale Google popup rejected after '+action,async()=>{const x=setup();try{x.w.SLAuthUI.open();await tick();const old=x.callbacks[0],token=x.credential(old);if(action==='close'){x.w.SLAuthUI.close();x.w.SLAuthUI.open();}else if(action==='tab')x.q('[data-tab="signup"]').click();else x.q('[data-action="forgot"]').click();await tick();old.callback({credential:token});if(action!=='forgot')x.callbacks.at(-1).callback({credential:token});await tick();assert.equal(x.calls.length,0);if(action==='forgot')assert.equal(x.q('[data-sl-oauth-slot]').hidden,true);}finally{x.close();}});
 test('SDK load deduplication and retry, never open Apple on loader click',async()=>{const x=setup({sdk:false});try{x.w.SLAuthUI.open();x.w.SLAuthUI.close();x.w.SLAuthUI.open();await tick();assert.equal(x.w.document.scripts.length,2);[...x.w.document.scripts].forEach(s=>s.onerror());await tick();assert.equal(x.w.document.scripts.length,0);x.q('[data-oauth="google-retry"]').click();x.q('[data-oauth="apple"]').click();assert.equal(x.w.document.scripts.length,2);assert.equal(x.apple.length,0);x.install();[...x.w.document.scripts].forEach(s=>s.onload());await tick();assert.equal(x.callbacks.length,1);assert.equal(x.q('[data-oauth="apple"]').disabled,false);}finally{x.close();}});

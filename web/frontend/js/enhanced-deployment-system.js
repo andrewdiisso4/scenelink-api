@@ -14,14 +14,14 @@ class EnhancedDeploymentSystem {
         ];
         
         this.requiredCSS = [
-            'css/universal-enhanced-header.css?v=connected-20261129-integrated-media',
-            'css/page-header-consistent.css?v=connected-20261129-integrated-media',
-            'css/openstreet-map-integration.css?v=connected-20261129-integrated-media'
+            'css/universal-enhanced-header.css?v=connected-20261130-apple-lifecycle',
+            'css/page-header-consistent.css?v=connected-20261130-apple-lifecycle',
+            'css/openstreet-map-integration.css?v=connected-20261130-apple-lifecycle'
         ];
         
         this.requiredJS = [
-            'js/universal-header-consistency.js?v=connected-20261129-integrated-media',
-            'js/openstreet-map-integration.js?v=connected-20261129-integrated-media'
+            'js/universal-header-consistency.js?v=connected-20261130-apple-lifecycle',
+            'js/openstreet-map-integration.js?v=connected-20261130-apple-lifecycle'
         ];
         
         this.init();
@@ -45,10 +45,10 @@ class EnhancedDeploymentSystem {
 
     applyUniversalEnhancements() {
         // Apply universal header CSS if not already present
-        this.ensureCSSLoaded('css/universal-enhanced-header.css?v=connected-20261129-integrated-media');
+        this.ensureCSSLoaded('css/universal-enhanced-header.css?v=connected-20261130-apple-lifecycle');
         
         // Apply universal header JavaScript
-        this.ensureJSLoaded('js/universal-header-consistency.js?v=connected-20261129-integrated-media');
+        this.ensureJSLoaded('js/universal-header-consistency.js?v=connected-20261130-apple-lifecycle');
         
         // Apply consistent footer
         this.updateFooterBrand();
@@ -153,8 +153,8 @@ class EnhancedDeploymentSystem {
 
     setupExplorePageFeatures() {
         // Add map integration to explore page
-        this.ensureCSSLoaded('css/openstreet-map-integration.css?v=connected-20261129-integrated-media');
-        this.ensureJSLoaded('js/openstreet-map-integration.js?v=connected-20261129-integrated-media');
+        this.ensureCSSLoaded('css/openstreet-map-integration.css?v=connected-20261130-apple-lifecycle');
+        this.ensureJSLoaded('js/openstreet-map-integration.js?v=connected-20261130-apple-lifecycle');
         
         // Add map container if not present
         if (!document.querySelector('.map-container')) {
@@ -167,8 +167,8 @@ class EnhancedDeploymentSystem {
 
     setupEventsPageFeatures() {
         // Add map integration to events page
-        this.ensureCSSLoaded('css/openstreet-map-integration.css?v=connected-20261129-integrated-media');
-        this.ensureJSLoaded('js/openstreet-map-integration.js?v=connected-20261129-integrated-media');
+        this.ensureCSSLoaded('css/openstreet-map-integration.css?v=connected-20261130-apple-lifecycle');
+        this.ensureJSLoaded('js/openstreet-map-integration.js?v=connected-20261130-apple-lifecycle');
         
         // Add map container if not present
         if (!document.querySelector('.map-container')) {
@@ -178,8 +178,8 @@ class EnhancedDeploymentSystem {
 
     setupNightlifePageFeatures() {
         // Add map integration to nightlife page
-        this.ensureCSSLoaded('css/openstreet-map-integration.css?v=connected-20261129-integrated-media');
-        this.ensureJSLoaded('js/openstreet-map-integration.js?v=connected-20261129-integrated-media');
+        this.ensureCSSLoaded('css/openstreet-map-integration.css?v=connected-20261130-apple-lifecycle');
+        this.ensureJSLoaded('js/openstreet-map-integration.js?v=connected-20261130-apple-lifecycle');
         
         // Add map container if not present
         if (!document.querySelector('.map-container')) {
@@ -257,8 +257,8 @@ class EnhancedDeploymentSystem {
                 console.log('Enhanced filters added');
                 
                 // Load enhanced filters CSS and JS
-                this.ensureCSSLoaded('css/tonights-picks-enhanced-filters.css?v=connected-20261129-integrated-media');
-                this.ensureJSLoaded('js/enhanced-filters-interactive.js?v=connected-20261129-integrated-media');
+                this.ensureCSSLoaded('css/tonights-picks-enhanced-filters.css?v=connected-20261130-apple-lifecycle');
+                this.ensureJSLoaded('js/enhanced-filters-interactive.js?v=connected-20261130-apple-lifecycle');
             }
         }
     }
@@ -297,8 +297,8 @@ class EnhancedDeploymentSystem {
             
             heroSection.insertAdjacentHTML('afterend', mapPreviewHTML);
             
-            this.ensureCSSLoaded('css/openstreet-map-integration.css?v=connected-20261129-integrated-media');
-            this.ensureJSLoaded('js/openstreet-map-integration.js?v=connected-20261129-integrated-media');
+            this.ensureCSSLoaded('css/openstreet-map-integration.css?v=connected-20261130-apple-lifecycle');
+            this.ensureJSLoaded('js/openstreet-map-integration.js?v=connected-20261130-apple-lifecycle');
             
             console.log('Home page map integration added');
         }
