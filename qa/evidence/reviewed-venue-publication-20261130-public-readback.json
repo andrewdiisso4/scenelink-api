@@ -1,0 +1,485 @@
+{
+  "scope": "reviewed-three-venue-publication-public-readback",
+  "recorded_at": "2026-11-30T23:44:44.970Z",
+  "operator_source": "ff7b5e422b81916c05047a0ad6ba705d9339382f",
+  "operation_id": "029161e5-80f3-4b38-b8dc-e39a74a362f6",
+  "proposal_sha256": "1cf5286591c2319570d8fcf75c9afc36738214a57d6fccf6eb97f082f2b16a45",
+  "plan_sha256": "6a69befb2def763e7093dc8936d9117917678fff4fbd5a1bdeacc92b9ecb64df",
+  "method": "Unauthenticated HTTPS GET; no-cache request; public venue fields only; no full private preview or credentials.",
+  "api_base": "https://scenelink-api-prod.onrender.com",
+  "total_requests": 6,
+  "passed_requests": 6,
+  "requests": [
+    {
+      "kind": "detail",
+      "url": "https://scenelink-api-prod.onrender.com/api/venues/f4f29aa9-cd26-4d5c-a4c2-089c1ba85eda?publication_readback=029161e5-80f3-4b38-b8dc-e39a74a362f6",
+      "observed_at": "2026-11-30T23:44:39.065Z",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "cache_control": "public, max-age=30, s-maxage=30",
+      "expected_venue_id": "f4f29aa9-cd26-4d5c-a4c2-089c1ba85eda",
+      "record": {
+        "id": "f4f29aa9-cd26-4d5c-a4c2-089c1ba85eda",
+        "slug": "review-f4f29aa9-cd26-4d5c-a4c2-089c1ba85eda",
+        "name": "Comfort Kitchen",
+        "type": "restaurant",
+        "category": "african_restaurant",
+        "address": "611 Columbia Rd",
+        "city": "Dorchester",
+        "state": "MA",
+        "zip_code": "02125",
+        "website": "https://www.comfortkitchenbos.com/",
+        "reviewed_fields": [
+          "address",
+          "name",
+          "website"
+        ],
+        "field_provenance": {
+          "name": {
+            "status": "reviewed",
+            "value": "Comfort Kitchen",
+            "source_url": "https://www.comfortkitchenbos.com/",
+            "observed_at": "2026-11-29"
+          },
+          "address": {
+            "status": "reviewed",
+            "value": "611 Columbia Rd",
+            "source_url": "https://www.comfortkitchenbos.com/",
+            "observed_at": "2026-11-29"
+          },
+          "website": {
+            "status": "reviewed",
+            "value": "https://www.comfortkitchenbos.com/",
+            "source_url": "https://www.comfortkitchenbos.com/",
+            "observed_at": "2026-11-29"
+          }
+        },
+        "needs_manual_review": false,
+        "phone": null,
+        "hours_json": null,
+        "hours_display": null,
+        "rating": null,
+        "review_count": null,
+        "is_open_now": null,
+        "price_level": null,
+        "price_label": null,
+        "price_status": "unknown",
+        "metrics_status": "unverified",
+        "source_verification_status": "source_record_unverified",
+        "booking": {
+          "status": "not_available",
+          "url": null,
+          "provider": null,
+          "requires_external_confirmation": true,
+          "reservation_confirmed": false
+        },
+        "reservation_is_confirmed": false,
+        "reservation_live": null,
+        "thumbnail_url": null,
+        "image_url": null,
+        "image_urls": [],
+        "has_real_photo": false
+      },
+      "passed": true,
+      "failed_checks": []
+    },
+    {
+      "kind": "list",
+      "url": "https://scenelink-api-prod.onrender.com/api/venues?q=Comfort+Kitchen&view=detail&limit=100&sort=name&publication_readback=029161e5-80f3-4b38-b8dc-e39a74a362f6",
+      "observed_at": "2026-11-30T23:44:39.085Z",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "cache_control": "public, max-age=30, s-maxage=30",
+      "expected_venue_id": "f4f29aa9-cd26-4d5c-a4c2-089c1ba85eda",
+      "record": {
+        "id": "f4f29aa9-cd26-4d5c-a4c2-089c1ba85eda",
+        "slug": "review-f4f29aa9-cd26-4d5c-a4c2-089c1ba85eda",
+        "name": "Comfort Kitchen",
+        "type": "restaurant",
+        "category": "african_restaurant",
+        "address": "611 Columbia Rd",
+        "city": "Dorchester",
+        "state": "MA",
+        "zip_code": "02125",
+        "website": "https://www.comfortkitchenbos.com/",
+        "reviewed_fields": [
+          "address",
+          "name",
+          "website"
+        ],
+        "field_provenance": {
+          "name": {
+            "status": "reviewed",
+            "value": "Comfort Kitchen",
+            "source_url": "https://www.comfortkitchenbos.com/",
+            "observed_at": "2026-11-29"
+          },
+          "address": {
+            "status": "reviewed",
+            "value": "611 Columbia Rd",
+            "source_url": "https://www.comfortkitchenbos.com/",
+            "observed_at": "2026-11-29"
+          },
+          "website": {
+            "status": "reviewed",
+            "value": "https://www.comfortkitchenbos.com/",
+            "source_url": "https://www.comfortkitchenbos.com/",
+            "observed_at": "2026-11-29"
+          }
+        },
+        "needs_manual_review": false,
+        "phone": null,
+        "hours_json": null,
+        "hours_display": null,
+        "rating": null,
+        "review_count": null,
+        "is_open_now": null,
+        "price_level": null,
+        "price_label": null,
+        "price_status": "unknown",
+        "metrics_status": "unverified",
+        "source_verification_status": "source_record_unverified",
+        "booking": {
+          "status": "not_available",
+          "url": null,
+          "provider": null,
+          "requires_external_confirmation": true,
+          "reservation_confirmed": false
+        },
+        "reservation_is_confirmed": false,
+        "reservation_live": null,
+        "thumbnail_url": null,
+        "image_url": null,
+        "image_urls": [],
+        "has_real_photo": false
+      },
+      "list": {
+        "total": 1,
+        "limit": 100,
+        "offset": 0,
+        "view": "detail",
+        "has_more": false,
+        "selection_basis": "catalog_not_live_availability",
+        "matching_venue_ids": [
+          "f4f29aa9-cd26-4d5c-a4c2-089c1ba85eda"
+        ]
+      },
+      "passed": true,
+      "failed_checks": []
+    },
+    {
+      "kind": "detail",
+      "url": "https://scenelink-api-prod.onrender.com/api/venues/2f1f2f00-09cd-44b9-9d8b-acfd0d42ed4f?publication_readback=029161e5-80f3-4b38-b8dc-e39a74a362f6",
+      "observed_at": "2026-11-30T23:44:39.089Z",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "cache_control": "public, max-age=30, s-maxage=30",
+      "expected_venue_id": "2f1f2f00-09cd-44b9-9d8b-acfd0d42ed4f",
+      "record": {
+        "id": "2f1f2f00-09cd-44b9-9d8b-acfd0d42ed4f",
+        "slug": "review-2f1f2f00-09cd-44b9-9d8b-acfd0d42ed4f",
+        "name": "Antico Forno",
+        "type": "restaurant",
+        "category": "italian_restaurant",
+        "address": "93 Salem St",
+        "city": "Boston",
+        "state": "MA",
+        "zip_code": "02113",
+        "website": "https://anticofornoboston.com/",
+        "reviewed_fields": [
+          "address",
+          "name",
+          "website"
+        ],
+        "field_provenance": {
+          "name": {
+            "status": "reviewed",
+            "value": "Antico Forno",
+            "source_url": "https://anticofornoboston.com/contact-us/",
+            "observed_at": "2026-11-29"
+          },
+          "address": {
+            "status": "reviewed",
+            "value": "93 Salem St",
+            "source_url": "https://anticofornoboston.com/contact-us/",
+            "observed_at": "2026-11-29"
+          },
+          "website": {
+            "status": "reviewed",
+            "value": "https://anticofornoboston.com/",
+            "source_url": "https://anticofornoboston.com/contact-us/",
+            "observed_at": "2026-11-29"
+          }
+        },
+        "needs_manual_review": false,
+        "phone": null,
+        "hours_json": null,
+        "hours_display": null,
+        "rating": null,
+        "review_count": null,
+        "is_open_now": null,
+        "price_level": null,
+        "price_label": null,
+        "price_status": "unknown",
+        "metrics_status": "unverified",
+        "source_verification_status": "source_record_unverified",
+        "booking": {
+          "status": "not_available",
+          "url": null,
+          "provider": null,
+          "requires_external_confirmation": true,
+          "reservation_confirmed": false
+        },
+        "reservation_is_confirmed": false,
+        "reservation_live": null,
+        "thumbnail_url": null,
+        "image_url": null,
+        "image_urls": [],
+        "has_real_photo": false
+      },
+      "passed": true,
+      "failed_checks": []
+    },
+    {
+      "kind": "list",
+      "url": "https://scenelink-api-prod.onrender.com/api/venues?q=Antico+Forno&view=detail&limit=100&sort=name&publication_readback=029161e5-80f3-4b38-b8dc-e39a74a362f6",
+      "observed_at": "2026-11-30T23:44:39.090Z",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "cache_control": "public, max-age=30, s-maxage=30",
+      "expected_venue_id": "2f1f2f00-09cd-44b9-9d8b-acfd0d42ed4f",
+      "record": {
+        "id": "2f1f2f00-09cd-44b9-9d8b-acfd0d42ed4f",
+        "slug": "review-2f1f2f00-09cd-44b9-9d8b-acfd0d42ed4f",
+        "name": "Antico Forno",
+        "type": "restaurant",
+        "category": "italian_restaurant",
+        "address": "93 Salem St",
+        "city": "Boston",
+        "state": "MA",
+        "zip_code": "02113",
+        "website": "https://anticofornoboston.com/",
+        "reviewed_fields": [
+          "address",
+          "name",
+          "website"
+        ],
+        "field_provenance": {
+          "name": {
+            "status": "reviewed",
+            "value": "Antico Forno",
+            "source_url": "https://anticofornoboston.com/contact-us/",
+            "observed_at": "2026-11-29"
+          },
+          "address": {
+            "status": "reviewed",
+            "value": "93 Salem St",
+            "source_url": "https://anticofornoboston.com/contact-us/",
+            "observed_at": "2026-11-29"
+          },
+          "website": {
+            "status": "reviewed",
+            "value": "https://anticofornoboston.com/",
+            "source_url": "https://anticofornoboston.com/contact-us/",
+            "observed_at": "2026-11-29"
+          }
+        },
+        "needs_manual_review": false,
+        "phone": null,
+        "hours_json": null,
+        "hours_display": null,
+        "rating": null,
+        "review_count": null,
+        "is_open_now": null,
+        "price_level": null,
+        "price_label": null,
+        "price_status": "unknown",
+        "metrics_status": "unverified",
+        "source_verification_status": "source_record_unverified",
+        "booking": {
+          "status": "not_available",
+          "url": null,
+          "provider": null,
+          "requires_external_confirmation": true,
+          "reservation_confirmed": false
+        },
+        "reservation_is_confirmed": false,
+        "reservation_live": null,
+        "thumbnail_url": null,
+        "image_url": null,
+        "image_urls": [],
+        "has_real_photo": false
+      },
+      "list": {
+        "total": 1,
+        "limit": 100,
+        "offset": 0,
+        "view": "detail",
+        "has_more": false,
+        "selection_basis": "catalog_not_live_availability",
+        "matching_venue_ids": [
+          "2f1f2f00-09cd-44b9-9d8b-acfd0d42ed4f"
+        ]
+      },
+      "passed": true,
+      "failed_checks": []
+    },
+    {
+      "kind": "detail",
+      "url": "https://scenelink-api-prod.onrender.com/api/venues/f54f8348-8add-4ee8-b350-1432456a54a5?publication_readback=029161e5-80f3-4b38-b8dc-e39a74a362f6",
+      "observed_at": "2026-11-30T23:44:39.091Z",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "cache_control": "public, max-age=30, s-maxage=30",
+      "expected_venue_id": "f54f8348-8add-4ee8-b350-1432456a54a5",
+      "record": {
+        "id": "f54f8348-8add-4ee8-b350-1432456a54a5",
+        "slug": "review-f54f8348-8add-4ee8-b350-1432456a54a5",
+        "name": "The Square Root",
+        "type": "cafe",
+        "category": "cafe",
+        "address": "2 Corinth St",
+        "city": "Boston",
+        "state": "MA",
+        "zip_code": "02131",
+        "website": "https://squarerootrozzie.com/",
+        "reviewed_fields": [
+          "address",
+          "name",
+          "website"
+        ],
+        "field_provenance": {
+          "name": {
+            "status": "reviewed",
+            "value": "The Square Root",
+            "source_url": "https://squarerootrozzie.com/",
+            "observed_at": "2026-11-29"
+          },
+          "address": {
+            "status": "reviewed",
+            "value": "2 Corinth St",
+            "source_url": "https://squarerootrozzie.com/",
+            "observed_at": "2026-11-29"
+          },
+          "website": {
+            "status": "reviewed",
+            "value": "https://squarerootrozzie.com/",
+            "source_url": "https://squarerootrozzie.com/",
+            "observed_at": "2026-11-29"
+          }
+        },
+        "needs_manual_review": false,
+        "phone": null,
+        "hours_json": null,
+        "hours_display": null,
+        "rating": null,
+        "review_count": null,
+        "is_open_now": null,
+        "price_level": null,
+        "price_label": null,
+        "price_status": "unknown",
+        "metrics_status": "unverified",
+        "source_verification_status": "source_record_unverified",
+        "booking": {
+          "status": "not_available",
+          "url": null,
+          "provider": null,
+          "requires_external_confirmation": true,
+          "reservation_confirmed": false
+        },
+        "reservation_is_confirmed": false,
+        "reservation_live": null,
+        "thumbnail_url": null,
+        "image_url": null,
+        "image_urls": [],
+        "has_real_photo": false
+      },
+      "passed": true,
+      "failed_checks": []
+    },
+    {
+      "kind": "list",
+      "url": "https://scenelink-api-prod.onrender.com/api/venues?q=The+Square+Root&view=detail&limit=100&sort=name&publication_readback=029161e5-80f3-4b38-b8dc-e39a74a362f6",
+      "observed_at": "2026-11-30T23:44:39.092Z",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "cache_control": "public, max-age=30, s-maxage=30",
+      "expected_venue_id": "f54f8348-8add-4ee8-b350-1432456a54a5",
+      "record": {
+        "id": "f54f8348-8add-4ee8-b350-1432456a54a5",
+        "slug": "review-f54f8348-8add-4ee8-b350-1432456a54a5",
+        "name": "The Square Root",
+        "type": "cafe",
+        "category": "cafe",
+        "address": "2 Corinth St",
+        "city": "Boston",
+        "state": "MA",
+        "zip_code": "02131",
+        "website": "https://squarerootrozzie.com/",
+        "reviewed_fields": [
+          "address",
+          "name",
+          "website"
+        ],
+        "field_provenance": {
+          "name": {
+            "status": "reviewed",
+            "value": "The Square Root",
+            "source_url": "https://squarerootrozzie.com/",
+            "observed_at": "2026-11-29"
+          },
+          "address": {
+            "status": "reviewed",
+            "value": "2 Corinth St",
+            "source_url": "https://squarerootrozzie.com/",
+            "observed_at": "2026-11-29"
+          },
+          "website": {
+            "status": "reviewed",
+            "value": "https://squarerootrozzie.com/",
+            "source_url": "https://squarerootrozzie.com/",
+            "observed_at": "2026-11-29"
+          }
+        },
+        "needs_manual_review": false,
+        "phone": null,
+        "hours_json": null,
+        "hours_display": null,
+        "rating": null,
+        "review_count": null,
+        "is_open_now": null,
+        "price_level": null,
+        "price_label": null,
+        "price_status": "unknown",
+        "metrics_status": "unverified",
+        "source_verification_status": "source_record_unverified",
+        "booking": {
+          "status": "not_available",
+          "url": null,
+          "provider": null,
+          "requires_external_confirmation": true,
+          "reservation_confirmed": false
+        },
+        "reservation_is_confirmed": false,
+        "reservation_live": null,
+        "thumbnail_url": null,
+        "image_url": null,
+        "image_urls": [],
+        "has_real_photo": false
+      },
+      "list": {
+        "total": 1,
+        "limit": 100,
+        "offset": 0,
+        "view": "detail",
+        "has_more": false,
+        "selection_basis": "catalog_not_live_availability",
+        "matching_venue_ids": [
+          "f54f8348-8add-4ee8-b350-1432456a54a5"
+        ]
+      },
+      "passed": true,
+      "failed_checks": []
+    }
+  ]
+}
