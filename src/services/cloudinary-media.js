@@ -27,8 +27,10 @@ function receipt(payload,intent,p){
  const url=assetURL(payload.secure_url,p,intent.public_id);
  for(const key of ['width','height','bytes'])if(!Number.isSafeInteger(payload[key])||payload[key]<1)throw fail('provider_malformed');
  if(Object.hasOwn(payload,'moderation')&&!Array.isArray(payload.moderation))throw fail('provider_malformed');
+ const moderation=!payload.moderation?.length?'not_reported':payload.moderation.every(x=>x&&x.status==='approved')?'approved':
+  payload.moderation.some(x=>x&&x.status==='rejected')?'rejected':payload.moderation.some(x=>x&&x.status==='pending')?'pending':'unknown';
  return Object.freeze({asset_id:payload.asset_id,public_id:intent.public_id,cloud:p.cloud,url,width:payload.width,height:payload.height,bytes:payload.bytes,
-  approved:!Array.isArray(payload.moderation)||payload.moderation.every(x=>x&&x.status==='approved')});
+  approved:!Array.isArray(payload.moderation)||payload.moderation.every(x=>x&&x.status==='approved'),moderation});
 }
 async function boundedJSON(response){
  if(!/^application\/json\b/i.test(response.headers?.get('content-type')||''))throw fail('provider_malformed');
