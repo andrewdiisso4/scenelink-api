@@ -4,14 +4,14 @@
 
 This package isolates the reviewed publication operator from [PR #70](https://github.com/andrewdiisso4/scenelink-api/pull/70) on the current production source `13b27539764f42736e4cdd5f40bdf9d9d3026302`. It adds no application route, startup migration, frontend asset, provider activation or deployment change. The publication operator, migration, proposal and native acceptance runner are copied without modification from `07e1aeeb0988687183236538a78bba4e1ea53de3`.
 
-**The 20-row inactive intake is complete. Do not rerun it as a prerequisite. The three-row public publication is still pending.** The original packet README and publication runbook describe the state when they were prepared; this dated operation record supplies the subsequent evidence without changing their frozen bytes.
+**The 20-row inactive intake and the reviewed three-row publication are complete.** Migration 021 committed on November 30 at 23:39:43 UTC; publication operation `029161e5-80f3-4b38-b8dc-e39a74a362f6` committed at 23:43:19 UTC. Independent database and all six public detail/list readbacks passed. The batch now has three active and seventeen inactive venues. Do not repeat the completed intake or treat the sequence below as a pending operation. The original packet README and frozen publication runbook describe their preparation-time state; the completion receipt at the end of this dated record supplies subsequent evidence without changing their frozen bytes.
 
 | Observation | Evidence |
 | --- | --- |
 | Recovery before the inactive intake | PR #70's dated receipt records the November 30 03:42 UTC Render logical export, archive SHA-256 `7e15da79533c590e73dc70d2eb2b25a3adf9eadc02ea074e64f450d1ce25fbf7`, restored twice to isolated PostgreSQL 18.3. Full table digests and reference/JSON columns matched. This is an existing operational receipt; this package did not repeat the restoration. Reconcile its continued applicability before the next mutation. |
 | Audited intake | Batch `ce0019ce-9458-482e-8cf5-e4e150f6086f`, created November 30 03:56:06 UTC, source `overture`, input 20, inserted 20, skipped 0. |
-| Independent November 30 read-only database check | 1,730 total venue rows, 1,630 active, 100 inactive. The batch has 20 source-ledger rows, all 20 inactive. These are database counts, not a public API catalog-count claim. |
-| Publication schema | No `venue_publication_operations` table was present in that check. Migration 021 and the three-row publication have not been executed by this package. |
+| Independent November 30 pre-publication database check | Before publication: 1,730 total venue rows, 1,630 active, 100 inactive. The batch had 20 source-ledger rows, all inactive. These are database counts, not a public API catalog-count claim. Final counts and public readback are recorded below. |
+| Publication schema before execution | No `venue_publication_operations` table was present in the original preflight. The deliberate migration and subsequent publication are now completed and recorded separately below. |
 | Native publication source evidence | [CI run 46305605137](https://github.com/andrewdiisso4/scenelink-api/actions/runs/46305605137) passed all 11 jobs, including `postgres (venue-publication)`, on PR #70's reviewed tree. Validation of this narrower production-based package is recorded separately below. |
 
 The proposed public facts are only **name, street address and official website** for Comfort Kitchen, Antico Forno and The Square Root. Their original November 29 source observations were independently rechecked on November 30 at [Comfort Kitchen](https://www.comfortkitchenbos.com/), [Antico Forno](https://anticofornoboston.com/contact-us/) and [The Square Root](https://squarerootrozzie.com/). The exact proposal bytes and observation dates remain unchanged. Hours, telephone, photos and photo rights, ratings, popularity, prices, events, booking and availability are outside this operation.
@@ -97,12 +97,13 @@ Review the existing recovery evidence and the exact additive SQL before mutation
 When the authorized execution environment already provides `psql` and target-bound PostgreSQL environment credentials, the standard command is:
 
 ```sh
-PGSSLMODE=verify-full psql -X --no-password \
+PGSSLMODE=verify-full PGSSLROOTCERT=system \
+PGOPTIONS='-c search_path=public' psql -X --no-password \
   --set=ON_ERROR_STOP=1 \
   --file=migrations/021_reviewed_venue_publication.sql
 ```
 
-This command intentionally contains no connection string. Verify that the existing `PGHOST`, `PGPORT`, `PGDATABASE` and `PGUSER` connection resolves to the same target as the operator before using it; do not rely on local-client defaults. If this supported connection is not available, the migration remains pending. No new migration runner is introduced by this package.
+This command intentionally contains no connection string. The executed client was PostgreSQL 18.7; `PGSSLROOTCERT=system` requires a supported libpq version or an independently configured trusted CA bundle. Verify that the existing `PGHOST`, `PGPORT`, `PGDATABASE` and `PGUSER` connection resolves to the same target as the operator before using it; do not rely on local-client defaults. Set the creation namespace to `public`: omitting explicit `pg_catalog` still gives built-in types and functions implicit catalog-first lookup. Listing `pg_catalog` first would direct this migration's unqualified `CREATE TABLE` to the system schema. If the supported verified connection is unavailable, leave the migration pending. No new migration runner is introduced by this package.
 
 Read back the table and `launch_schema_versions` receipt. The migration should not change any venue's visibility. Record the migration separately from publication; neither implies the other.
 
@@ -187,3 +188,67 @@ SCENELINK_TEST_ALLOW_SCHEMA_INIT=yes \
 TEST_DATABASE_URL=postgresql://LOCAL_TEST_ROLE@127.0.0.1:LOCAL_TEST_PORT/scenelink_test_venue_publication \
 node --unhandled-rejections=strict qa/reviewed-venue-publication-native.cjs
 ```
+
+## Completed production operation — November 30, 2026
+
+This receipt records execution of frozen source `ff7b5e422b81916c05047a0ad6ba705d9339382f`, tree `99ab63b0acc448a97096f527ee9778d8a4ca8efc`. All 35 manifest entries passed inside the authorized production service; its existing dependency lockfile matched the separate temporary operation checkout. Offline validation returned three records with no database access. The application source remained `13b27539764f42736e4cdd5f40bdf9d9d3026302`; this operation did not deploy an application or frontend.
+
+### Recovery and target binding
+
+The user explicitly authorized a fresh complete production export retained in Render. The database Recovery page accepted the request and then listed the completed November 30 **6:23 p.m. Eastern / 23:23 UTC** export. The page states that export files are retained for at least seven days. Automatic approval review separately rejected downloading the full export to this workspace. The new export remained in Render: it was not downloaded, locally hashed or restored.
+
+The tested recovery evidence remains the earlier November 30 03:42 UTC export, SHA-256 `7e15da79533c590e73dc70d2eb2b25a3adf9eadc02ea074e64f450d1ce25fbf7`, restored twice to isolated PostgreSQL 18.3 as recorded in PR #70. Its applicability was reconciled with the unchanged production source/schema and the known audited twenty-row intake. This reconciliation is not a new comparison of all private production data against the fresh export.
+
+The authenticated production service, database, role, port, PostgreSQL version, database OID, server address/start time and exact intake batch were independently matched against the read-only Render connector. The external hostname was constructed as a candidate, then verified first without credentials using PostgreSQL STARTTLS, certificate-chain and hostname checks, SNI and system trust roots. It was then verified with a read-only `verify-full` connection and the matching live database identity. This was not a dashboard-copy claim. Existing database credentials stayed within the authorized service process; no connection URL or password was printed or added to an artifact. The same verified hostname and port were pinned for migration and operator execution.
+
+### Deliberate migration and corrected invocation
+
+The first migration attempt at **23:37:13 UTC** failed before commit because the invocation explicitly selected `pg_catalog,public` as its search path. The database log reported `permission denied for schema pg_catalog` at the unqualified `CREATE TABLE`. Independent readback confirmed complete rollback: publication table, provenance column and schema marker were absent; catalog and batch visibility were unchanged.
+
+The invocation was corrected to `PGOPTIONS='-c search_path=public'`, keeping the SQL file unchanged. A read-only check confirmed `current_schema()=public`, effective schemas `[pg_catalog, public]`, the verified database identity and the still-inactive twenty-row batch. PostgreSQL client 18.7 then executed the exact reviewed migration with `PGSSLMODE=verify-full`, system trust roots and `ON_ERROR_STOP=1`. The transaction committed at **23:39:43 UTC / 6:39:43 p.m. Eastern**.
+
+Independent post-migration readback confirmed the required ordinary non-RLS tables, constraints, empty `field_provenance` defaults, no enabled custom triggers, the explicit schema-version receipt and zero publication receipts. All 1,730 venue rows still had empty provenance; the batch remained twenty inactive rows. Schema migration and publication were verified separately.
+
+### Reviewed preview and committed apply
+
+The complete fresh preview was retained in the controlled service operation record, not copied into this public repository. All three source identities and before-states matched the completed intake. The proposed change mask contained only name, address, website, field provenance and visibility/review flags. Official-source evidence covered exactly name, street address and website; unreviewed claims remained unknown.
+
+| Receipt field | Observed value |
+| --- | --- |
+| Proposal SHA-256 | `1cf5286591c2319570d8fcf75c9afc36738214a57d6fccf6eb97f082f2b16a45` |
+| Reviewed fresh plan SHA-256 | `6a69befb2def763e7093dc8936d9117917678fff4fbd5a1bdeacc92b9ecb64df` |
+| Target fingerprint | `1f265fd473184207d3688e1a8bf8dc47485262c009c16cfc9d3920a1d275825e` |
+| Schema fingerprint | `51b0fc198e067695a8078ff07127affb7712da0653e34d0a2aa3bb010150f76b` |
+| Before-catalog fingerprint | `ebd74d3ab49e7d468ad4d2a087c64cbcd3eabfdbb17022f24065450a7816ed3f` |
+| Operation UUID | `029161e5-80f3-4b38-b8dc-e39a74a362f6` |
+| Database receipt creation | `2026-11-30T23:43:19.338163Z` |
+| Apply result returned | `2026-11-30T23:43:19.425Z` / 6:43:19 p.m. Eastern |
+| Accountable operator | `ChatGPT on behalf of andrewdiisso4 (authorized 2026-11-30)` |
+| Result | `changed:3`, `newly_changed:3`, `replayed:false` |
+
+The separately invoked apply used the inspected plan digest exactly. It committed one receipt and three audited records. Inside the transaction, the frozen operator verified that all unselected venue rows and all intake provenance remained unchanged. The full preview and before/after audit are persisted with the database operation receipt.
+
+Independent read-only verification at **23:44:02 UTC** confirmed exactly one receipt for the proposal, matching fingerprints, all three current rows equal to their recorded after-states, and unchanged source records. Actual changed fields were only `website`, `field_provenance`, `is_active`, `needs_manual_review`, `review_reasons` and `updated_at`; names and addresses stayed identical. All twenty source snapshots and all seventeen unpublished venue snapshots remained unchanged.
+
+| Database scope | Before publication | After publication |
+| --- | --- | --- |
+| Catalog rows | 1,730 | 1,730 |
+| Active catalog rows | 1,630 | 1,633 |
+| Inactive catalog rows | 100 | 97 |
+| Intake batch rows | 20 | 20 |
+| Active rows in this batch | 0 | 3 |
+| Inactive rows in this batch | 20 | 17 |
+
+### Deployed public readback
+
+All six unauthenticated HTTPS requests passed at **23:44:39–44 UTC / 6:44:39–44 p.m. Eastern**: one detail request and one filtered list request per venue. Each returned HTTP 200; each search returned exactly one result with the expected UUID. The complete tested URLs, public response fields, timestamps and assertion results are in [the public readback evidence](evidence/reviewed-venue-publication-20261130-public-readback.json), SHA-256 `0a01fffbaaf96385a066f5e780528cbc661f6e0b372561389cec4ab89063b2ce`. It contains no credentials or private preview.
+
+| Published venue | Reviewed street address | Official website | Detail / list |
+| --- | --- | --- | --- |
+| Comfort Kitchen | 611 Columbia Rd | https://www.comfortkitchenbos.com/ | 200 / 200 |
+| Antico Forno | 93 Salem St | https://anticofornoboston.com/ | 200 / 200 |
+| The Square Root | 2 Corinth St | https://squarerootrozzie.com/ | 200 / 200 |
+
+Every response exposes `reviewed_fields` exactly `["address","name","website"]`, matching official evidence URLs and the frozen November 29 observation date. Phone, hours, prices, ratings, review counts and open-now state remain null. Price status remains `unknown`, metrics remain `unverified`, booking remains `not_available`, reservation confirmation is false, and no real photo is claimed. `source_verification_status` remains `source_record_unverified`: reviewing three individual fields does not verify all provider claims.
+
+**Completion boundary:** reviewed public venue publication is complete for these exact three records. The other seventeen intake venues remain inactive. Signed-in acceptance of the refreshed QA source, real email/provider operation, monitored workers, physical devices and paired production promotion remain separate open observations. Use the reviewed receipt-bound withdrawal process for any future withdrawal; this receipt does not authorize further publication or establish general catalog quality.
