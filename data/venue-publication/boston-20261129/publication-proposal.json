@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "scope": "reviewed_venue_publication",
+  "preparation_status": "prepared_not_applied",
+  "action": "publish",
+  "intake_packet_sha256": "cbc0d3e4c93748d8feef25ad496e01125494eba15c8c3034e5080cf0aef6b008",
+  "rows": [
+    {
+      "source": "overture",
+      "external_id": "ff66a46c-9e8c-4d41-be95-6ae5349a14b4",
+      "expected_identity": {
+        "source": "overture",
+        "external_id": "ff66a46c-9e8c-4d41-be95-6ae5349a14b4",
+        "name": "Comfort Kitchen",
+        "type": "restaurant",
+        "category": "african_restaurant",
+        "address": "611 Columbia Rd",
+        "city": "Dorchester",
+        "state": "MA",
+        "zip_code": "02125",
+        "lat": 42.317479,
+        "lng": -71.064066
+      },
+      "facts": {
+        "name": {
+          "value": "Comfort Kitchen",
+          "source_url": "https://www.comfortkitchenbos.com/",
+          "observed_at": "2026-11-29"
+        },
+        "address": {
+          "value": "611 Columbia Rd",
+          "source_url": "https://www.comfortkitchenbos.com/",
+          "observed_at": "2026-11-29"
+        },
+        "website": {
+          "value": "https://www.comfortkitchenbos.com/",
+          "source_url": "https://www.comfortkitchenbos.com/",
+          "observed_at": "2026-11-29"
+        }
+      },
+      "review_note": "Official venue page identifies Comfort Kitchen at 611 Columbia Rd, Dorchester. Review covers the public venue identity and website only; distinct cafe, dinner and brunch schedules require a separate hours review."
+    },
+    {
+      "source": "overture",
+      "external_id": "c18f54fc-6249-4ff3-b5e5-dbb752cf9f9f",
+      "expected_identity": {
+        "source": "overture",
+        "external_id": "c18f54fc-6249-4ff3-b5e5-dbb752cf9f9f",
+        "name": "Antico Forno",
+        "type": "restaurant",
+        "category": "italian_restaurant",
+        "address": "93 Salem St",
+        "city": "Boston",
+        "state": "MA",
+        "zip_code": "02113",
+        "lat": 42.36374,
+        "lng": -71.055579
+      },
+      "facts": {
+        "name": {
+          "value": "Antico Forno",
+          "source_url": "https://anticofornoboston.com/contact-us/",
+          "observed_at": "2026-11-29"
+        },
+        "address": {
+          "value": "93 Salem St",
+          "source_url": "https://anticofornoboston.com/contact-us/",
+          "observed_at": "2026-11-29"
+        },
+        "website": {
+          "value": "https://anticofornoboston.com/",
+          "source_url": "https://anticofornoboston.com/contact-us/",
+          "observed_at": "2026-11-29"
+        }
+      },
+      "review_note": "Official contact page identifies Antico Forno at 93 Salem St, Boston. Review covers the public venue identity and website only. Conflicting telephone evidence remains unresolved; no phone or hours claim is proposed."
+    },
+    {
+      "source": "overture",
+      "external_id": "58ae1d64-1381-4f39-ab48-1200e3000378",
+      "expected_identity": {
+        "source": "overture",
+        "external_id": "58ae1d64-1381-4f39-ab48-1200e3000378",
+        "name": "The Square Root",
+        "type": "cafe",
+        "category": "cafe",
+        "address": "2 Corinth St",
+        "city": "Boston",
+        "state": "MA",
+        "zip_code": "02131",
+        "lat": 42.286723,
+        "lng": -71.13052
+      },
+      "facts": {
+        "name": {
+          "value": "The Square Root",
+          "source_url": "https://squarerootrozzie.com/",
+          "observed_at": "2026-11-29"
+        },
+        "address": {
+          "value": "2 Corinth St",
+          "source_url": "https://squarerootrozzie.com/",
+          "observed_at": "2026-11-29"
+        },
+        "website": {
+          "value": "https://squarerootrozzie.com/",
+          "source_url": "https://squarerootrozzie.com/",
+          "observed_at": "2026-11-29"
+        }
+      },
+      "review_note": "Official venue page identifies The Square Root at 2 Corinth St, Roslindale. Review covers the public venue identity and website only. Ambiguous posted clock labels and recurring entertainment copy are not a verified hours schedule or a dated event."
+    }
+  ]
+}
