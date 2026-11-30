@@ -61,6 +61,8 @@ Legacy counts include current untracked avatar/post URLs and legacy media record
 
 ## Required real-provider acceptance
 
+The bounded [staging provider acceptance operator](media-provider-acceptance.md) now supplies a read-only preparation/status and explicitly armed fixture cycle for signed upload, ownership lookup, moderation observation, scoped destruction and absence readback. Its development tests use injected responses; live provider operation and the hosted/account/device journeys below remain acceptance gates. The operator does not configure or schedule a worker.
+
 Before enabling uploads, the configuration owner must demonstrate on an approved staging product environment:
 
 1. Signed upload returns the expected immutable ID, exact public ID and ownership context; the preset honors `overwrite=false`, WebP output and the reviewed moderation behavior.

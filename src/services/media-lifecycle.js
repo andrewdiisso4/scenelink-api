@@ -93,25 +93,34 @@ async function accountDeletion(db,owner,receiptId){
  }
  return {status:pending?(legacy?'pending_and_manual_review':'pending'):(legacy?'manual_review_required':'not_required'),pending,unverified:legacy};
 }
-async function recover(pool,limit=20){
+function intentScope(ids){
+ if(ids===undefined)return null;
+ if(!Array.isArray(ids)||!ids.length||ids.length>100||ids.some(id=>typeof id!=='string'||!UUID.test(id))||new Set(ids.map(id=>id.toLowerCase())).size!==ids.length)throw Error('Invalid cleanup scope');
+ return Object.freeze(ids.map(id=>id.toLowerCase()));
+}
+async function recover(pool,limit=20,intentIds){
  if(!Number.isInteger(limit)||limit<1||limit>100)throw Error('Invalid recovery batch');
+ const scope=intentScope(intentIds);
  return H.transaction(pool,async db=>{
   const rows=(await db.query(`SELECT id FROM media_upload_intents i WHERE state<>'cleaned' AND
    (owner_id IS NULL OR state='uploading' AND upload_lease_until<NOW())
    AND NOT EXISTS(SELECT 1 FROM media_cleanup_jobs j WHERE j.intent_id=i.id)
-   ORDER BY id FOR UPDATE SKIP LOCKED LIMIT $1`,[limit])).rows;
+   ${scope?'AND i.id=ANY($2::uuid[])':''}
+   ORDER BY id FOR UPDATE SKIP LOCKED LIMIT $1`,scope?[limit,scope]:[limit])).rows;
   for(const row of rows)await queue(db,row.id,'abandoned_upload');
   return rows.length;
  });
 }
-async function claim(pool){
+async function claim(pool,intentIds){
+ const scope=intentScope(intentIds);
  return H.transaction(pool,async db=>{
   const token=crypto.randomUUID();
   const r=await db.query(`WITH candidate AS (SELECT id FROM media_cleanup_jobs WHERE
-    (state='pending' AND available_at<=NOW()) OR (state='leased' AND lease_until<NOW())
+    ((state='pending' AND available_at<=NOW()) OR (state='leased' AND lease_until<NOW()))
+    ${scope?'AND intent_id=ANY($2::uuid[])':''}
     ORDER BY available_at,id FOR UPDATE SKIP LOCKED LIMIT 1)
    UPDATE media_cleanup_jobs j SET state='leased',lease_token=$1,lease_until=NOW()+INTERVAL '90 seconds',attempts=attempts+1
-   FROM candidate c WHERE j.id=c.id RETURNING j.*`,[token]);return r.rows[0]||null;
+   FROM candidate c WHERE j.id=c.id RETURNING j.*`,scope?[token,scope]:[token]);return r.rows[0]||null;
  });
 }
 async function finish(pool,job,outcome){
@@ -138,13 +147,14 @@ async function finish(pool,job,outcome){
 async function renew(pool,job){
  return !!(await pool.query("UPDATE media_cleanup_jobs SET lease_until=NOW()+INTERVAL '90 seconds' WHERE id=$1 AND state='leased' AND lease_token=$2 AND lease_until>NOW() RETURNING id",[job.id,job.lease_token])).rows.length;
 }
-function worker({pool,adapter,enabled=false}){
+function worker({pool,adapter,enabled=false,intentIds}){
+ const scope=intentScope(intentIds);
  async function runOne(){
   if(!enabled)return {status:'disabled'};
   if(!await installed(pool))throw Error('Durable media migration required');
   if(!adapter)return {status:'blocked',reason:'configuration_missing'};
-  await recover(pool);
-  const job=await claim(pool);if(!job)return {status:'idle'};
+  await recover(pool,20,scope||undefined);
+  const job=await claim(pool,scope||undefined);if(!job)return {status:'idle'};
   let outcome='provider_unavailable';
   try{
    let intent=(await pool.query('SELECT * FROM media_upload_intents WHERE id=$1',[job.intent_id])).rows[0];
