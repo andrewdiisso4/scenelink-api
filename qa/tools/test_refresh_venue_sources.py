@@ -81,5 +81,36 @@ class RefreshGuards(unittest.TestCase):
             self.assertFalse(args.out.exists())
 
 
+    def test_replay_preserves_provenance_and_acquisition_time(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(m, 'MIN_OVERTURE', 1), patch.object(m, 'MIN_CITY', 1):
+            base = Path(d)
+            release = '2026-11-18.0'
+            old = base / 'capture'
+            old.mkdir()
+            path = old / f'overture-boston-{release}.geojsonseq'
+            path.write_text(json.dumps({
+                'type': 'Feature', 'id': '7b94ac7c-9072-468c-ab22-17001fc5454e',
+                'geometry': {'type': 'Point', 'coordinates': [-71.1, 42.3]}, 'properties': {},
+            }) + '\n')
+            observed = '2026-11-30T12:00:00+00:00'
+            meta = {'release': release, 'bbox_west_south_east_north': m.BBOX,
+                    'outputs': [m.file_hash(path)], 'transport': 'azure',
+                    'source_objects': [{'etag': '0x8DF4597A8D2268C'}],
+                    'retrieved_at_utc': observed}
+            (old / 'extract-metadata.json').write_text(json.dumps(meta))
+            city = {**m.write_city([row(1)], 1, 'v1', old), 'retrieved_at': observed}
+            (old / 'active-food-current-metadata.json').write_text(json.dumps(city))
+            args = m.argparse.Namespace(release=release, out=base / 'out', replay=old)
+            with patch.object(m, 'city_snapshot', side_effect=AssertionError('Replay must stay offline')):
+                result = m.write_review_snapshot(args)
+            replay = json.loads((args.out / 'extract-metadata.json').read_text())
+            self.assertEqual(replay['source_objects'], meta['source_objects'])
+            self.assertEqual(replay['outputs'], meta['outputs'])
+            self.assertEqual(replay['retrieved_at_utc'], observed)
+            self.assertEqual(replay['transport'], 'azure')
+            self.assertFalse(result['production_writes'])
+            self.assertEqual(result['mode'], 'verified_snapshot_replay')
+
+
 if __name__ == '__main__':
     unittest.main()

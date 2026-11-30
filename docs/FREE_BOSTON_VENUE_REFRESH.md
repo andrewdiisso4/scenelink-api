@@ -22,9 +22,22 @@ official STAC/S3 and Boston datastore endpoints reachable:
     python3 qa/tools/refresh-venue-sources.py --release 2026-11-18.0 \
       --cli /trusted/venv/bin/overturemaps --out /private/new-review-directory
 
+If AWS S3 is unavailable, explicitly select Overture's official Azure mirror.
+Use an isolated environment with the versions checked in
+`qa/tools/requirements-venue-mirror.txt`. This needs no Azure account or key.
+
+    /trusted/venv/bin/python qa/tools/refresh-venue-sources.py --release 2026-11-18.0 \
+      --azure --out /private/new-review-directory
+
+The Azure path looks up the official, release-pinned STAC index and only reads
+bounded byte ranges of the intersecting Parquet row groups. It rejects redirects,
+changed object versions, invalid ranges, oversized data and partial responses.
+The manifest records the index hash, exact object URLs and ETags. Replay retains
+the original acquisition time and source provenance.
+
 Set the release explicitly; never silently use a newer release after a failure.
 The fixed bounding box is a coarse source filter, not the Boston city boundary.
-The importer pools nothing automatically. City metadata is checked before and
+The refresh neither imports nor publishes rows. City metadata is checked before and
 after pagination; the data must come from the same official resource and only the
 business columns are retained. Overture coordinates, regional scope, UUIDs and
 extract size are checked. Each completed acquisition writes hashed manifests;

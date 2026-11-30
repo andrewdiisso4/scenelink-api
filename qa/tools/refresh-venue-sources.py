@@ -193,18 +193,27 @@ def write_review_snapshot(args):
                 raise ValueError('Captured City metadata or hash mismatch')
             with cityfile.open(encoding='utf-8') as f:
                 rows = [json.loads(line) for line in f]
-            total, stamp, version = citymeta['record_count'], citymeta['last_modified'], meta['client']
+            total, stamp = citymeta['record_count'], citymeta['last_modified']
+            provenance = meta.copy()
         else:
             rows, total, stamp = city_snapshot()
-            version = acquire_overture(args.cli, args.release, source)
+            if args.azure:
+                from overture_azure_mirror import acquire
+                provenance = acquire(args.release, BBOX, source)
+            else:
+                provenance = {
+                    'source': 'Overture Maps public Places via official client',
+                    'source_root': f's3://overturemaps-us-west-2/release/{args.release}/theme=places/type=place/',
+                    'transport': 's3',
+                    'client': acquire_overture(args.cli, args.release, source),
+                }
         count, outside = inspect_overture(source)
         city = write_city(rows, total, stamp, args.out)
         now = datetime.now(UTC).isoformat()
-        overture = {'source': 'Overture Maps public Places via official client',
-                    'source_root': f's3://overturemaps-us-west-2/release/{args.release}/theme=places/type=place/',
-                    'release': args.release, 'bbox_west_south_east_north': BBOX, 'client': version,
+        overture = {**provenance, 'release': args.release, 'bbox_west_south_east_north': BBOX,
                     'record_count': count, 'bbox_edge_records': outside,
-                    'outputs': [file_hash(source)], 'retrieved_at_utc': now}
+                    'outputs': [file_hash(source)],
+                    'retrieved_at_utc': meta['retrieved_at_utc'] if args.replay else now}
         city['retrieved_at'] = citymeta['retrieved_at'] if args.replay else now
         for name, value in [('extract-metadata.json', overture), ('active-food-current-metadata.json', city)]:
             (args.out / name).write_text(json.dumps(value, indent=2) + '\n', encoding='utf-8')
@@ -226,6 +235,7 @@ def main():
     p.add_argument('--out', type=Path, required=True)
     choice = p.add_mutually_exclusive_group(required=True)
     choice.add_argument('--cli', type=Path)
+    choice.add_argument('--azure', action='store_true', help='Read the same release from the official Azure mirror')
     choice.add_argument('--replay', type=Path)
     print(json.dumps(write_review_snapshot(p.parse_args()), indent=2))
 
