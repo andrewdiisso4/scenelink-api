@@ -71,3 +71,29 @@ availability, or reservations are established by either feed.
   live refresh stopped because this runner could not resolve Overture's official
   S3 hostname. It removed the unfinished snapshot. No live scheduled refresh,
   storage change, publication or production database change is implied.
+
+## Check the next release without changing the pinned input
+
+    python3 qa/tools/overture_release_review.py discover --pinned 2026-11-18.0
+
+Discovery checks the official STAC catalog, not a planned date or a guessed
+future URL. It does not select, download or promote the next release. The
+[published schedule and retention policy](https://docs.overturemaps.org/release-calendar/)
+describe quarterly breaking-change windows and a maximum 60-day upstream
+snapshot window. Recheck schema, regional scope, field mapping and licenses before
+advancing the explicit pin. Compare before the previous release ages out; do not
+accumulate raw snapshots indefinitely.
+
+    python3 qa/tools/overture_release_review.py compare \
+      --before /private/pinned-capture --after /private/new-capture \
+      --selection /private/reviewed-gers-ids.json \
+      --known-ids /private/verified-ledger-gers-ids.json
+
+Both optional ledger input and required selection are plain JSON arrays of exact
+GERS IDs; ledger IDs must be a subset of selection. The report identifies field,
+source-attribution or confidence changes from the two verified full snapshots.
+It returns change labels, not raw source or contact values. Missing source IDs
+go to identity review and do not imply a venue is closed. A resurfacing ID that
+still exists in SceneLink's source ledger must not be treated as a fresh insert.
+Use the [Overture changelog](https://docs.overturemaps.org/gers/changelog/) to
+prioritize large lists, not as the authority for provenance or confidence.
