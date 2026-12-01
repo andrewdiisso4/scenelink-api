@@ -30,3 +30,16 @@ for(const [id,photo] of Object.entries(registry)){
  });
 }
 test('unreviewed union oyster identity is not silently mapped',()=>{const h=harness({});try{assert.equal(h.w.SLVenueData.licensedPhoto({id:'union-oyster-house',name:'Union Oyster House'}),null);}finally{h.w.close();}});
+
+test('Comfort Kitchen photo remains distinct from Boston Common comfort station',()=>{
+ const id='f4f29aa9-cd26-4d5c-a4c2-089c1ba85eda';
+ const photo=registry[id];
+ const current={id,name:'Comfort Kitchen',address:'611 Columbia Rd',city:'Dorchester',lat:'42.317479',lng:'-71.064066'};
+ const h=harness(current);
+ try{
+  assert.equal(h.w.SLVenueData.licensedPhoto(current).sha256,photo.sha256);
+  assert.equal(h.w.SLVenueData.licensedPhoto({...current,name:"Former Men's Comfort Station",address:'Boston Common',city:'Boston',lat:'42.355',lng:'-71.066'}),null);
+  assert.equal(h.w.SLVenueData.licensedPhoto({...current,city:'Boston'}),null,'postal locality must not be rewritten');
+  assert.equal(h.w.SLVenueData.licensedPhoto({...current,is_active:false}),null);
+ }finally{h.dom.window.close();}
+});
