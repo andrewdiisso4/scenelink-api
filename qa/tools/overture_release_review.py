@@ -114,10 +114,10 @@ def compare_features(before, after, selected, ledger):
     for key in sorted(selected):
         known = key in ledger
         old, new = before.get(key), after.get(key)
-        if old is None and new is None:
-            continue
         changes = []
-        if new is None:
+        if old is None and new is None:
+            state = 'absent_from_both_extracts_review_identity'
+        elif new is None:
             state = 'missing_from_extract_review_identity'
         elif old is None:
             state = 'reappeared_or_new_coverage_review_existing_ledger' if known else 'new_coverage_review'

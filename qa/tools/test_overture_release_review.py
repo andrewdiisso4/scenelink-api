@@ -42,6 +42,42 @@ class ReleaseReviewTests(unittest.TestCase):
         self.assertEqual(rows[d]['changed_fields'],['confidence'])
         self.assertTrue(all(not x['closure_inferred'] and not x['publication_ready'] for x in rows.values()))
 
+    def test_complete_snapshots_report_every_selected_id_including_double_absences(self):
+        from argparse import Namespace
+
+        def snapshot(directory, release, keys):
+            directory.mkdir()
+            name = f'overture-boston-{release}.geojsonseq'
+            raw = ''.join('\x1e' + json.dumps(feature(k)) + '\n' for k in keys).encode()
+            (directory / name).write_bytes(raw)
+            (directory / 'extract-metadata.json').write_text(json.dumps({
+                'release': release, 'bbox_west_south_east_north': review.BBOX,
+                'record_count': len(keys),
+                'outputs': [{'path': name, 'bytes': len(raw), 'sha256': hashlib.sha256(raw).hexdigest()}],
+            }))
+
+        a, b, c, d = KEYS
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            snapshot(root / 'before', '2026-11-18.0', [a])
+            snapshot(root / 'after', '2026-12-16.0', [a, d])
+            selected, ledger = root / 'selected.json', root / 'ledger.json'
+            selected.write_text(json.dumps([d, c, a, b]))
+            ledger.write_text(json.dumps([b]))
+            report = review.delta(Namespace(before=root / 'before', after=root / 'after',
+                                            selection=selected, known_ids=ledger))
+        rows = report['records']
+        self.assertEqual(report['selected_count'], len(rows))
+        self.assertEqual([row['external_id'] for row in rows], KEYS)
+        self.assertEqual([row['state'] for row in rows], [
+            'same', 'absent_from_both_extracts_review_identity',
+            'absent_from_both_extracts_review_identity', 'new_coverage_review',
+        ])
+        self.assertEqual([row['existing_ledger'] for row in rows], [False, True, False, False])
+        self.assertTrue(all(not row['changed_fields'] for row in rows))
+        self.assertTrue(all(not row['closure_inferred'] and not row['publication_ready'] for row in rows))
+        self.assertFalse(report['production_writes'])
+
     def test_full_feature_values_are_not_emitted_and_source_order_is_ignored(self):
         a = feature(KEYS[0])
         a['properties']['sources'].append({'dataset':'second'})
