@@ -54,3 +54,17 @@ The Bell in Hand's published 45 Union Street storefront is also within the 45–
 No photographer endorsement is implied. Author, original source, license, date and modification information are displayed beside each photo in the venue detail and participating venue cards. A failed image removes its photo credit and uses the honest unavailable fallback.
 
 Separately licensed photographs retain their stated reuse rights. General SceneLink all-rights-reserved notices do not restrict the rights granted by these photo licenses.
+
+Additional photographs reviewed 2026-12-01
+
+Comfort Kitchen in Uphams Corner (1), December 2025.JPG
+Creator: Pi.1415926535. Photographed 2025-12-17.
+Venue: Comfort Kitchen, 611 Columbia Rd, Dorchester, MA; https://www.comfortkitchenbos.com/
+Commons source: https://commons.wikimedia.org/wiki/File:Comfort_Kitchen_in_Uphams_Corner_(1),_December_2025.JPG
+Pinned Commons description revision: https://commons.wikimedia.org/w/index.php?oldid=1146699218
+Original image: https://upload.wikimedia.org/wikipedia/commons/5/56/Comfort_Kitchen_in_Uphams_Corner_%281%29%2C_December_2025.JPG
+Rendition source: https://thumb.wikimedia.org/wikipedia/commons/thumb/5/56/Comfort_Kitchen_in_Uphams_Corner_%281%29%2C_December_2025.JPG/960px-Comfort_Kitchen_in_Uphams_Corner_%281%29%2C_December_2025.JPG
+License: Creative Commons Attribution-ShareAlike 4.0 International (https://creativecommons.org/licenses/by-sa/4.0/). This photograph remains available under those terms; qualifying adaptations must use the same or a compatible license. This does not license unrelated SceneLink code or content.
+Rendition: 960 × 640 pixels, 241425 bytes. Wikimedia 960px downscaled JPEG; no crop observed. SceneLink serves the rendition unchanged.
+Original SHA-256: 0b127350c9a6294bd46736a4dd324e34c1b6e53bb5ab22c61eefb1ab7d61bdea
+Rendition SHA-256: 5e975b2c0554c4eb9987ac9377600af62c538f21f51a5bd1f7445b425de7666a
