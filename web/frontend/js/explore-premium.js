@@ -14,11 +14,12 @@ var currentView='map', activeChip='all', activeCuisine='all', searchQ='';
 var areaSearch = window.SLDiscoveryArea.create(function(){refreshVenueSearch();},function(params){
     searchQ=(params.get('q')||params.get('search')||'').trim().toLowerCase();
     activeChip=window.SLDiscoveryFilters.type(params.get('type')||params.get('cat'));
-    filterState={vibe:params.get('vibe')||'',neighborhood:params.get('neighborhood')||'',price_level:/^[1-4]$/.test(params.get('price_level'))?params.get('price_level'):''};activeCuisine=(params.get('cuisine')||'all').trim().toLowerCase();
+    filterState={vibe:params.get('vibe')||'',neighborhood:params.get('neighborhood')||'',features:params.get('features')||'',price_level:/^[1-4]$/.test(params.get('price_level'))?params.get('price_level'):''};activeCuisine=(params.get('cuisine')||'all').trim().toLowerCase();
     var input=document.getElementById('slSearchInput'); if(input)input.value=searchQ;
     syncFilterChips(); refreshVenueSearch();
 });
-var filterState={vibe:'',neighborhood:'',price_level:''};
+var filterState={vibe:'',neighborhood:'',price_level:'',features:''};
+function reducedMotion(){return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);}
 
 var catIcons = {
     restaurant:{icon:'fa-utensils', cls:'cat-restaurant'},
@@ -65,7 +66,7 @@ async function loadVenuesFromAPI(append){
         if (searchQ) params.set('q', searchQ);
         if (activeChip !== 'all') params.set('type', activeChip);
         if (activeCuisine !== 'all') params.set('cuisine', activeCuisine);
-        ['neighborhood','vibe','price_level'].forEach(function(key){ if(filterState[key]) params.set(key,filterState[key]); });
+        ['neighborhood','vibe','price_level','features'].forEach(function(key){ if(filterState[key]) params.set(key,filterState[key]); });
         if (areaSearch.bbox()) params.set('bbox',areaSearch.bbox());
         areaSearch.syncURL(Object.assign({},filterState,{q:searchQ,type:activeChip,cuisine:activeCuisine}));
         var data = await window.SLVenueData.list(Object.fromEntries(params));
@@ -93,7 +94,7 @@ async function loadVenuesFromAPI(append){
         if (generation === venueLoadState.generation) venueLoadState.loading = false;
     }
 }
-function refreshVenueSearch(){ return loadVenuesFromAPI(false).then(function(){ applyAll(); }); }
+function refreshVenueSearch(){ syncActiveFilters();return loadVenuesFromAPI(false).then(function(){ applyAll(); }); }
 function renderPagination(){
     var c = document.getElementById('slListCards');
     if (!c) return;
@@ -116,7 +117,29 @@ function renderPagination(){
     c.appendChild(box);
 }
 
+// The map and list share this toolbar; offer a draft only for a completed,
+// empty text search. Never submit a query to Concierge from Explore.
+function renderAskConcierge(show) {
+    var existing = document.getElementById('slExploreAskConcierge');
+    if (existing) existing.remove();
+    if (!show || venueLoadState.loading || venueLoadState.error || venueLoadState.total !== 0) return;
+    var input = document.getElementById('slSearchInput'), bar = input && input.closest('.sl-map-searchbar');
+    var prompt = input && input.value.trim();
+    if (!bar || !prompt || prompt.toLowerCase() !== searchQ) return;
+    var button = document.createElement('button');
+    button.id = 'slExploreAskConcierge';
+    button.className = 'sl-map-search-btn';
+    button.type = 'button';
+    button.textContent = 'Ask Concierge about this search';
+    button.addEventListener('click', function(){
+        if (!button.isConnected || input.value.trim() !== prompt || venueLoadState.loading || venueLoadState.error || filtered.length) return;
+        window.dispatchEvent(new CustomEvent('sl-concierge-draft', { detail:{ prompt:prompt.slice(0,500) } }));
+    });
+    bar.insertAdjacentElement('afterend', button);
+}
+
 function showLoadingState(){
+    renderAskConcierge(false);
     var c = document.getElementById('slListCards');
     if(c) c.innerHTML = '<div style="padding:40px;text-align:center;color:rgba(255,255,255,0.5);"><i class="fas fa-spinner fa-spin" style="font-size:28px;color:#D4AF37;margin-bottom:12px;display:block;"></i>Loading venues...</div>';
     var ct = document.getElementById('slListCount');
@@ -159,6 +182,7 @@ async function init(){
     var initialCat = window.SLDiscoveryFilters.type(p.get('type') || p.get('cat'));
     activeCuisine = (p.get('cuisine') || 'all').trim().toLowerCase();
     filterState.vibe = p.get('vibe') || '';
+    filterState.features = p.get('features') || '';
     filterState.price_level = /^[1-4]$/.test(p.get('price_level')) ? p.get('price_level') : '';
     var initialNeighborhood = p.get('neighborhood') || '';
     searchQ = initialQ.trim().toLowerCase();
@@ -167,6 +191,7 @@ async function init(){
     if(input) input.value = initialQ;
     if(initialCat) activeChip = initialCat;
     syncFilterChips();
+    syncActiveFilters();
 
     // ─── CRITICAL PATH: Load real venue data (must succeed or use fallback) ───
     try {
@@ -198,13 +223,10 @@ function renderMarkers(){
         var ci = getCatIcon(v);
         var isTrending = v.trending || (v.buzz_score && v.buzz_score > 80);
         var pulse = isTrending ? '<div class="sl-pin-pulse"></div>' : '';
-        var html = '<div class="sl-pin '+ci.cls+'" data-id="'+slEsc(v.id)+'">'+pulse+'<div class="sl-pin-body"><i class="fas '+ci.icon+'"></i></div></div>';
-        var icon = L.divIcon({ html:html, className:'', iconSize:[38,42], iconAnchor:[19,42] });
+        var html = '<div class="sl-pin '+ci.cls+'" data-id="'+slEsc(v.id)+'" aria-hidden="true">'+pulse+'<div class="sl-pin-body"><i class="fas '+ci.icon+'"></i></div></div>';
         try {
-            var lm = L.marker([parseFloat(v.lat),parseFloat(v.lng)],{icon:icon,keyboard:true,title:v.name,alt:v.name}).addTo(map);
-            var markerElement = lm.getElement && lm.getElement();
-            if(markerElement) { markerElement.setAttribute('aria-label',v.name); markerElement.setAttribute('role','button'); }
-        lm.on('click',function(){ selectVenue(v.id); });
+            var lm = window.SLDiscoveryMap.createVenueMarker(map, [Number(v.lat),Number(v.lng)], html, v.name, function(){ selectVenue(v.id); });
+            window.SLDiscoveryMap.setVenueMarkerSelected(lm, v.id===activeId);
             markers.push({leaflet:lm, venue:v});
         } catch(e){ console.warn('Marker error for',v.name,e); }
     });
@@ -212,9 +234,9 @@ function renderMarkers(){
 
 // ═══════════════ SELECT VENUE ═══════════════
 function selectVenue(id){
-    activeId = id;
     var v = allVenues.find(function(x){ return x.id===id; });
     if(!v) return;
+    activeId = id;
     pendingMapSelection = id;
 
     var w = document.getElementById('slVenueWrap');
@@ -229,7 +251,7 @@ function selectVenue(id){
     if(nameEl) nameEl.textContent = v.name;
 
     var ratingEl = document.getElementById('slCardRating');
-    if(ratingEl) ratingEl.innerHTML = '★ '+(v.rating ? parseFloat(v.rating).toFixed(1) : 'New');
+    if(ratingEl) ratingEl.innerHTML = window.SLVenueProof ? window.SLVenueProof.ratingHTML(v) : '';
 
     var peopleEl = document.getElementById('slCardPeople');
     if(peopleEl) {
@@ -263,24 +285,36 @@ function selectVenue(id){
         viewBtn.onclick = function(){ openDetail(v.id); };
     }
 
-    // Activate marker
-    document.querySelectorAll('.sl-pin').forEach(function(p){ p.classList.remove('active','bounce'); });
-    var pin = document.querySelector('.sl-pin[data-id="'+id+'"]');
-    if(pin){ pin.classList.add('active','bounce'); setTimeout(function(){ pin.classList.remove('bounce'); },600); }
+    updateMarkerSelection();
 
     // Pan map
     syncMapViewport();
 
-    // Highlight list card
-    document.querySelectorAll('.sl-list-card').forEach(function(c){ c.classList.remove('highlighted'); });
-    var lc = document.querySelector('.sl-list-card[data-id="'+id+'"]');
-    if(lc){ lc.classList.add('highlighted'); if(currentView==='list') lc.scrollIntoView({behavior:'smooth',block:'nearest'}); }
+    updateListSelection(true);
+}
+
+function updateMarkerSelection(){
+    markers.forEach(function(entry){
+        window.SLDiscoveryMap.setVenueMarkerSelected(entry.leaflet, entry.venue.id===activeId);
+    });
+}
+
+function updateListSelection(scroll){
+    document.querySelectorAll('.sl-list-card').forEach(function(card){
+        var selected = activeId !== null && card.getAttribute('data-id') === String(activeId);
+        card.classList.toggle('highlighted', selected);
+        if(selected && scroll && currentView==='list'){
+            card.scrollIntoView({behavior:window.SLDiscoveryMap.prefersReducedMotion()?'auto':'smooth',block:'nearest'});
+        }
+    });
 }
 
 function dismissCard(){
     var w = document.getElementById('slVenueWrap');
     if(w) w.classList.remove('visible');
     activeId = null; pendingMapSelection = null;
+    updateMarkerSelection();
+    updateListSelection(false);
 }
 
 function openDetail(id){
@@ -302,6 +336,7 @@ function setupSearch(){
     if(!input) return;
     var debTimer;
     input.addEventListener('input', function(){
+        renderAskConcierge(false);
         clearTimeout(debTimer);
         debTimer = setTimeout(function(){
             searchQ = input.value.trim().toLowerCase();
@@ -329,10 +364,27 @@ function setupChips(){
 function syncFilterChips(){
     document.querySelectorAll('.sl-chip-btn[data-cat]').forEach(function(button){
         button.classList.toggle('active', button.getAttribute('data-cat') === activeChip);
+        button.setAttribute('aria-pressed',String(button.getAttribute('data-cat') === activeChip));
     });
     document.querySelectorAll('.sl-cuisine-chip[data-cuisine]').forEach(function(button){
         button.classList.toggle('active', button.getAttribute('data-cuisine') === activeCuisine);
+        button.setAttribute('aria-pressed',String(button.getAttribute('data-cuisine') === activeCuisine));
     });
+}
+function setFilters(values){
+    activeChip=window.SLDiscoveryFilters.type(values.type);activeCuisine=(values.cuisine||'').toLowerCase()||'all';
+    filterState={vibe:values.vibe||'',neighborhood:values.neighborhood||'',price_level:values.price_level||'',features:values.features||''};
+    searchQ=values.q||'';var input=document.getElementById('slSearchInput');if(input)input.value=searchQ;
+    syncFilterChips();return refreshVenueSearch();
+}
+function syncActiveFilters(){
+    var host=document.getElementById('slActiveDiscoveryFilters');if(!host)return;
+    var filters=Object.assign({},filterState,{type:activeChip==='all'?'':activeChip,cuisine:activeCuisine==='all'?'':activeCuisine,q:searchQ});
+    var labels={q:'Search',type:'Type',cuisine:'Cuisine',vibe:'Vibe',price_level:'Price',features:'Features',neighborhood:'Area'};
+    var entries=Object.keys(filters).filter(function(k){return filters[k];});
+    host.innerHTML=entries.map(function(key){return '<button type="button" data-remove-filter="'+key+'" aria-label="Remove '+slEsc(labels[key])+' filter">'+slEsc(labels[key])+': '+slEsc(key==='price_level'?'$'.repeat(Number(filters[key])):String(filters[key]).replace(/_/g,' '))+' <span aria-hidden="true">×</span></button>';}).join('')+(entries.length?'<button type="button" data-clear-discovery>Clear filters</button>':'<span>Choose a category, search an area, or ask Concierge.</span>');
+    host.onclick=function(e){var b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-clear-discovery'))return setFilters({});var key=b.dataset.removeFilter;if(key==='type')activeChip='all';else if(key==='cuisine')activeCuisine='all';else if(key==='q'){searchQ='';document.getElementById('slSearchInput').value='';}else filterState[key]='';syncFilterChips();refreshVenueSearch();};
+    var trigger=document.getElementById('slFilterBtn');if(trigger)trigger.setAttribute('aria-label','Filters'+(entries.length?' · '+entries.length+' applied':''));
 }
 function setChip(cat){
     activeChip = window.SLDiscoveryFilters.type(cat);
@@ -356,7 +408,7 @@ function setupViewToggle(){
         btn.addEventListener('click', function(){
             var view = btn.getAttribute('data-view');
             currentView = view;
-            document.querySelectorAll('.sl-view-btn').forEach(function(b){ b.classList.toggle('active', b===btn); });
+            document.querySelectorAll('.sl-view-btn').forEach(function(b){ b.classList.toggle('active', b===btn);b.setAttribute('aria-pressed',String(b===btn)); });
             var listEl = document.getElementById('slListView');
             if(listEl) listEl.classList.toggle('active', view==='list');
             if(view==='map') setTimeout(syncMapViewport,0);
@@ -370,7 +422,7 @@ function setupFilterModal(){
         read: function(){ return Object.assign({},filterState,{type:activeChip,cuisine:activeCuisine === 'all' ? '' : activeCuisine}); },
         apply: function(values){
             activeChip=values.type; activeCuisine=values.cuisine.toLowerCase() || 'all';
-            filterState={vibe:values.vibe,neighborhood:values.neighborhood,price_level:values.price_level};
+            filterState={vibe:values.vibe,neighborhood:values.neighborhood,price_level:values.price_level,features:values.features||''};
             syncFilterChips(); refreshVenueSearch();
         }
     });
@@ -398,7 +450,7 @@ function fitCurrentResults(){
     var points=filtered.filter(validMapPoint).map(function(v){return [Number(v.lat),Number(v.lng)];});
     if(points.length){
         map.invalidateSize();
-        map.fitBounds(L.latLngBounds(points),{padding:[60,60],maxZoom:15});
+        map.fitBounds(L.latLngBounds(points),{padding:[60,60],maxZoom:15,animate:!reducedMotion()});
         mapViewportEstablished=true;
     }
 }
@@ -410,7 +462,7 @@ function syncMapViewport(){
         var selected=filtered.find(function(v){return v.id===pendingMapSelection;});
         pendingMapSelection=null;
         if(validMapPoint(selected)){
-            map.panTo([Number(selected.lat),Number(selected.lng)],{animate:true,duration:0.5});
+            map.panTo([Number(selected.lat),Number(selected.lng)],{animate:!reducedMotion(),duration:reducedMotion()?0:0.5});
             mapViewportEstablished=true;
             return;
         }
@@ -428,6 +480,7 @@ function applyAll(){
 
     if(activeId && !filtered.find(function(v){return v.id===activeId;})) dismissCard();
     syncMapViewport();
+    updateListSelection(false);
     window.dispatchEvent(new Event('sl-venues-changed'));
 }
 
@@ -436,6 +489,7 @@ function renderList(){
     var c = document.getElementById('slListCards');
     if(!c) return;
     c.innerHTML = '';
+    renderAskConcierge(filtered.length === 0);
 
     var countEl = document.getElementById('slListCount');
     if(countEl) countEl.textContent = (venueLoadState.error ? 'Venue service unavailable' : filtered.length + ' of ' + venueLoadState.total + ' matching venues');
@@ -454,7 +508,7 @@ function renderList(){
         var img = (window.SLVenueImages && SLVenueImages.pick(v)) ||
                   v.thumbnail_url || v.cover_image_url || v.image_url || (v.image_urls && v.image_urls[0]) ||
                   (window.SLPhoto && SLPhoto.fallbackFor(v)) || '/assets/img/placeholder-venue.svg';
-        var rating = v.rating ? parseFloat(v.rating).toFixed(1) : 'New';
+        var rating = window.SLVenueProof ? window.SLVenueProof.ratingHTML(v) : '';
         var price = getPriceLabel(v.price_level);
         var hood = v.neighborhood || v.city || 'Location not provided';
         var vtype = v.type || 'Venue';
@@ -490,21 +544,24 @@ function renderList(){
             '</div>' +
             '<div class="sl-list-card-body">' +
                 '<div class="sl-list-card-top">' +
-                    '<div class="sl-list-card-name">'+slEsc(v.name)+'</div>' +
-                    '<div class="sl-list-card-rating"><i class="fas fa-star"></i> '+rating+'</div>' +
+                    '<h3 class="sl-list-card-name">'+slEsc(v.name)+'</h3>' +
+                    (rating?'<div class="sl-list-card-rating">'+rating+'</div>':'') +
                 '</div>' +
                 '<div class="sl-list-card-detail">'+slEsc(vtype)+(price?' · '+slEsc(price):'')+(hoursText?' · '+slEsc(hoursText):'')+'</div>' +
                 (tagsHtml ? '<div class="sl-list-card-tags">'+tagsHtml+'</div>' : '') +
                 '<div class="sl-list-card-bottom">' +
                     '<div class="sl-list-card-dist"><i class="fas fa-map-marker-alt"></i> '+slEsc(hood)+(distance?' · '+slEsc(distance):'')+'</div>' +
                     '<div class="sl-list-card-actions">' +
-                        '<button class="sl-list-plan-btn" data-id="'+slEsc(v.id)+'"><i class="fas fa-calendar-plus"></i> Plan Night</button>' +
-                        '<button class="sl-list-view-btn" data-id="'+slEsc(v.id)+'" data-slug="'+slEsc(v.slug||v.id)+'"><i class="fas fa-arrow-right"></i> View</button>' +
+                        '<button type="button" class="sl-list-plan-btn" data-id="'+slEsc(v.id)+'"><i class="fas fa-calendar-plus" aria-hidden="true"></i> Plan with friends</button>' +
+                        '<button type="button" class="sl-list-view-btn" data-id="'+slEsc(v.id)+'" data-slug="'+slEsc(v.slug||v.id)+'">View details</button>' +
+                        '<button type="button" class="sl-list-add-btn" data-sl-action="add-to-list" data-sl-venue-id="'+slEsc(v.id)+'">Add to list</button>' +
+                        (window.SLVenueProof?window.SLVenueProof.bookingHTML(v):'') +
                     '</div>' +
                 '</div>' +
             '</div>';
 
         card.addEventListener('click',function(e){
+            if(e.target.closest('a,[data-sl-action],[data-google-rating]'))return;
             if(e.target.closest('.sl-list-card-save')){ e.stopPropagation(); toggleSaveVenue(v.id, e.target.closest('.sl-list-card-save')); return; }
             if(e.target.closest('.sl-list-plan-btn')){ e.stopPropagation(); openPlanNight(v); return; }
             if(e.target.closest('.sl-list-view-btn')){ e.stopPropagation(); openDetail(v.id); return; }
@@ -516,6 +573,7 @@ function renderList(){
                 if(listEl) listEl.classList.remove('active');
                 document.querySelectorAll('.sl-view-btn').forEach(function(b){
                     b.classList.toggle('active', b.getAttribute('data-view')==='map');
+                    b.setAttribute('aria-pressed',String(b.getAttribute('data-view')==='map'));
                 });
                 setTimeout(syncMapViewport,150);
             }
@@ -546,7 +604,7 @@ function openPlanNight(v){ window.location.href='/plan-with-friends?venue_id='+e
 function updateCrowdIndex(){
     var total = filtered.reduce(function(s,v){ return s+(v.going_count||0); },0);
     var el = document.getElementById('slCrowdCount');
-    if(el) el.textContent = filtered.length+' of '+venueLoadState.total+' venues · '+filtered.filter(function(v){return v.lat != null && v.lng != null;}).length+' mapped';
+    if(el) el.textContent = filtered.length+' of '+venueLoadState.total+' venues · '+filtered.filter(validMapPoint).length+' with coordinates';
 }
 
 // ═══════════════ GLOBAL CLICK EVENTS ═══════════════
@@ -584,7 +642,7 @@ document.addEventListener('click',function(e){
     var card = document.getElementById('slVenueWrap');
     if(!card || !card.classList.contains('visible')) return;
     if(card.contains(e.target)) return;
-    if(e.target.closest('.sl-pin')) return;
+    if(e.target.closest('.sl-discovery-marker')) return;
     if(e.target.closest('.sl-map-toolbar')||e.target.closest('.sl-map-ctrls')||e.target.closest('.sl-crowd-index')) return;
     if(e.target.closest('.leaflet-container')){ dismissCard(); }
 });
@@ -647,6 +705,8 @@ window.__slExploreData = {
     getMarkers: function(){ return markers; },
     getActiveId:function(){ return activeId; },
     showVenue:  selectVenue,
+    setFilters:setFilters,
+    getFilters:function(){return Object.assign({},filterState,{type:activeChip,cuisine:activeCuisine,q:searchQ});},
     applyAll:   applyAll,
     setSearch:  function(q){ searchQ=String(q||'').trim().toLowerCase(); return refreshVenueSearch(); }
 };

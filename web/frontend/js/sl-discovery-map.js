@@ -2,6 +2,41 @@
 (function () {
   'use strict';
   window.SLDiscoveryMap = {
+    prefersReducedMotion: function () {
+      return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    },
+    createVenueMarker: function (map, point, html, label, onSelect) {
+      var icon = L.divIcon({ html: html, className: 'sl-discovery-marker', iconSize: [44,48], iconAnchor: [22,46] });
+      var marker = L.marker(point, { icon: icon, keyboard: true, title: label, alt: label }).addTo(map);
+      var element = marker.getElement && marker.getElement();
+      marker.on('click', onSelect); // Leaflet already converts Enter to a marker click.
+      if (element) {
+        element.setAttribute('role', 'button');
+        element.setAttribute('aria-label', label);
+        element.addEventListener('keydown', function (event) {
+          if (event.key !== ' ') return;
+          event.preventDefault(); // Do not scroll the page or pan the map.
+          event.stopPropagation();
+        });
+        element.addEventListener('keyup', function (event) {
+          if (event.key !== ' ') return;
+          event.preventDefault();
+          event.stopPropagation();
+          marker.fire('click');
+        });
+      }
+      return marker;
+    },
+    setVenueMarkerSelected: function (marker, selected) {
+      var element = marker.getElement && marker.getElement();
+      if (element) {
+        if (selected) element.setAttribute('aria-current', 'true');
+        else element.removeAttribute('aria-current');
+        var pin = element.querySelector('.sl-pin');
+        if (pin) pin.classList.toggle('active', selected); // Existing premium preview resolves this pin by ID.
+      }
+      if (marker.setZIndexOffset) marker.setZIndexOffset(selected ? 1000 : 0);
+    },
     mount: function (onReady) {
       var canvas = document.getElementById('slMapCanvas');
       if (!canvas) return;
@@ -107,7 +142,7 @@
         bbox: function () { return bbox; },
         syncURL: function (params) {
           var url = new URL(location.href);
-          ['q','search','cat','type','cuisine','vibe','neighborhood','price_level','bbox'].forEach(function (key) { url.searchParams.delete(key); });
+          ['q','search','cat','type','cuisine','vibe','neighborhood','price_level','features','bbox'].forEach(function (key) { url.searchParams.delete(key); });
           Object.keys(params).forEach(function (key) { if (params[key] && params[key] !== 'all') url.searchParams.set(key, params[key]); });
           if (bbox) url.searchParams.set('bbox', bbox);
           history.replaceState(history.state, '', url);

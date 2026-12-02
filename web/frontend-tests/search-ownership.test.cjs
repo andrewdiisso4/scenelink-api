@@ -32,3 +32,13 @@ for(const [label,source]of [['standalone',legacy],['deployed bundle segment',bun
   await h.search('draft');h.key('ArrowDown');h.key('ArrowDown');h.key('Enter');assert.deepEqual(h.drafts,['draft']);assert.equal(h.calls.length,3);assert(!h.calls.some(x=>/concierge|venues\/search/.test(x)));
  }finally{h.dom.window.close();}
 });
+
+test('standalone preserves unmarked legacy searchInput autocomplete and Enter navigation',async()=>{
+ const h=harness(legacy,false);try{
+  const input=h.w.document.getElementById('searchInput');
+  input.value='venue';input.dispatchEvent(new h.w.Event('input',{bubbles:true}));await h.run(220);
+  assert.equal(h.calls.length,1);assert.match(h.calls[0],/\/venues\/search\?q=venue&limit=10/);
+  input.dispatchEvent(new h.w.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+  assert.equal(h.win.location.href,'venue-details.html?slug=canonical-venue');
+ }finally{h.dom.window.close();}
+});
