@@ -13,12 +13,16 @@
   const host=document.getElementById('slConnectedEvents');if(!host)return;
   const route=new URL(location.href),directIDs=route.searchParams.getAll('event');
   let direct=directIDs.length>0;
-  const directID=directIDs.length===1&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(directIDs[0])?directIDs[0].toLowerCase():null;
+  const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+  const directID=directIDs.length===1&&uuid.test(directIDs[0])?directIDs[0].toLowerCase():null;
   const reviewed=ev=>ev&&ev.source_review_status==='reviewed'&&ev.rsvp_is_reservation===false;
   const calendar=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
-  function rsvpOpen(ev){
+  function bostonDate(days=0){
     const fields=Object.fromEntries(calendar.formatToParts(new Date()).map(x=>[x.type,x.value]));
-    return typeof ev.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(ev.date)&&ev.date>=fields.year+'-'+fields.month+'-'+fields.day;
+    return new Date(Date.UTC(Number(fields.year),Number(fields.month)-1,Number(fields.day)+days)).toISOString().slice(0,10);
+  }
+  function rsvpOpen(ev){
+    return typeof ev.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(ev.date)&&ev.date>=bostonDate();
   }
   let events=[],generation=0,hasMore=false,query='',date='',busy=new Set(),mineSerial=0,mineVisible=false;
   function status(text){const el=document.getElementById('slEventStatus');if(el)el.textContent=text;}
@@ -32,6 +36,7 @@
   }
   function card(ev){
     const source=C.safeUrl(ev.source_url),open=rsvpOpen(ev),external=open?externalEventPage(ev,source):null;
+    const venueID=typeof ev.venue_id==='string'&&uuid.test(ev.venue_id)?ev.venue_id:null;
     const count=ev.attending_count_source==='public_scenelink_rsvps'&&Number.isInteger(Number(ev.attending_count))?Number(ev.attending_count):null;
     return '<article class="sl-panel" data-event="'+E(ev.id)+'"><h2>'+E(ev.title)+'</h2><p>'+E([ev.date,ev.start_time,ev.venue_name].filter(Boolean).join(' · '))+'</p><p>'+E(ev.description||'Description not provided')+'</p><p>Price: '+E(ev.price||'Not provided')+'</p>'+
       (source?'<p><a href="'+E(source)+'" target="_blank" rel="noopener noreferrer">Event source (information) ↗</a>'+(ev.source_reviewed_at?' · reviewed '+E(String(ev.source_reviewed_at).slice(0,10)):'')+'</p>':'')+
@@ -43,7 +48,7 @@
       (external?'<a class="sl-link-button sl-secondary" data-external-event-page href="'+E(external)+'" target="_blank" rel="noopener noreferrer">Open external event / ticket page ↗</a>':'')+
       (external?'<span>Check availability and complete any purchase on the external site. SceneLink does not receive a confirmation.</span>':'')+
       '<span>In-site tickets and reservations are unavailable. No booking request or payment has been submitted.</span>'+
-      (ev.venue_id?'<button type="button" class="sl-secondary" data-event-venue="'+E(ev.venue_id)+'">Venue details</button>':'')+'</p></article>';
+      (venueID?'<a class="sl-link-button sl-secondary" data-event-venue="'+E(venueID)+'" href="/explore?venue='+enc(venueID)+'">Venue details</a>':'')+'</p></article>';
   }
   function render(){const grid=document.getElementById('eventsGrid');grid.innerHTML=events.length?events.map(card).join(''):'<div class="sl-panel"><h2>No reviewed events match</h2><p>There are no source-reviewed listings for these filters. We do not substitute demo events.</p><a href="/explore">Browse the venue directory</a></div>';const more=document.getElementById('slMoreEvents');more.hidden=!hasMore;more.disabled=false;}
   async function loadDirect(){
@@ -75,11 +80,32 @@
         (d.has_more?'<p>Showing the first 100 RSVPs.</p>':'')+'</section>';
     }catch(e){if(seq!==mineSerial||session!==C.token())return;panel.innerHTML='<section class="sl-panel"><h2>Saved RSVPs unavailable</h2><p>'+E(e.message)+'</p><button type="button" data-show-rsvps>Retry saved RSVPs</button></section>';}
   }
-  host.innerHTML='<h1>Boston events</h1><p class="sl-muted">Source-reviewed listings. Save your intent in SceneLink. In-site ticket purchase and reservations are not connected yet.</p><div class="sl-notice"><strong>RSVP is not a booking.</strong> No attendance, admission, table, price or availability is guaranteed by a SceneLink RSVP.</div><form id="slEventFilters" class="sl-panel"><label for="slEventQuery">Search events</label><input type="search" id="slEventQuery" maxlength="160" placeholder="Event or venue"><label for="slEventDate">Date (optional)</label><input type="date" id="slEventDate"><p class="sl-row"><button type="submit">Find events</button><button type="button" class="sl-secondary" data-show-rsvps>My RSVPs</button></p></form><p id="slEventStatus" role="status"></p><div id="slMyRSVPs"></div><div id="eventsGrid" class="sl-grid"></div><button type="button" id="slMoreEvents" hidden>Load more events</button>';
-  host.addEventListener('submit',e=>{if(e.target.id!=='slEventFilters')return;e.preventDefault();if(direct){direct=false;route.searchParams.delete('event');try{history.replaceState(null,'',route.pathname+route.search+route.hash);}catch(_){}}query=document.getElementById('slEventQuery').value.trim();date=document.getElementById('slEventDate').value;load();});
+  host.innerHTML='<h1>Boston events</h1><p class="sl-muted">Source-reviewed listings. Save your intent in SceneLink. In-site ticket purchase and reservations are not connected yet.</p><div class="sl-notice"><strong>RSVP is not a booking.</strong> No attendance, admission, table, price or availability is guaranteed by a SceneLink RSVP.</div><form id="slEventFilters" class="sl-panel"><label for="slEventQuery">Search events</label><input type="search" id="slEventQuery" maxlength="160" placeholder="Event or venue"><label for="slEventDate">Date (Boston time, optional)</label><input type="date" id="slEventDate"><div class="sl-row" role="group" aria-label="Event date shortcuts"><button type="button" class="sl-secondary" data-event-date-shortcut="today" aria-pressed="false">Today</button><button type="button" class="sl-secondary" data-event-date-shortcut="tomorrow" aria-pressed="false">Tomorrow</button><button type="button" class="sl-secondary" data-event-date-shortcut="clear">Clear date</button></div><p class="sl-row"><button type="submit">Find events</button><button type="button" class="sl-secondary" data-show-rsvps>My RSVPs</button></p></form><p id="slEventStatus" role="status"></p><div id="slMyRSVPs"></div><div id="eventsGrid" class="sl-grid"></div><button type="button" id="slMoreEvents" hidden>Load more events</button>';
+  function syncDateShortcuts(){
+    const selected=document.getElementById('slEventDate').value;
+    host.querySelector('[data-event-date-shortcut="today"]').setAttribute('aria-pressed',String(selected===bostonDate()));
+    host.querySelector('[data-event-date-shortcut="tomorrow"]').setAttribute('aria-pressed',String(selected===bostonDate(1)));
+  }
+  function applyFilters(){
+    const wasDirect=direct;
+    if(wasDirect){direct=false;route.searchParams.delete('event');try{history.replaceState(null,'',route.pathname+route.search+route.hash);}catch(_){}}
+    query=document.getElementById('slEventQuery').value.trim();
+    date=document.getElementById('slEventDate').value;
+    syncDateShortcuts();load();
+  }
+  host.addEventListener('submit',e=>{if(e.target.id!=='slEventFilters')return;e.preventDefault();applyFilters();});
   host.addEventListener('click',async e=>{
+    const venue=e.target.closest('a[data-event-venue]');
+    if(venue){
+      const detail=window.SLVenueDetail;
+      if(typeof detail?.open==='function'&&!e.defaultPrevented&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey&&e.button===0){
+        e.preventDefault();detail.open(venue.dataset.eventVenue);
+      }
+      return;
+    }
     const b=e.target.closest('button');if(!b)return;
-    if(b.matches('[data-show-rsvps]')){await mine();return;}if(b.id==='slMoreEvents'){b.disabled=true;await load(true);return;}if(b.matches('[data-retry-events]')){await load();return;}if(b.dataset.eventVenue){window.SLVenueDetail.open(b.dataset.eventVenue);return;}
+    if(b.dataset.eventDateShortcut){const key=b.dataset.eventDateShortcut;document.getElementById('slEventDate').value=key==='clear'?'':bostonDate(key==='tomorrow'?1:0);applyFilters();return;}
+    if(b.matches('[data-show-rsvps]')){await mine();return;}if(b.id==='slMoreEvents'){b.disabled=true;await load(true);return;}if(b.matches('[data-retry-events]')){await load();return;}
     if(!b.matches('[data-rsvp],[data-remove-rsvp],[data-remove-own]'))return;
     if(!C.token()){status('Sign in to save an RSVP.');if(window.SLAuthUI)window.SLAuthUI.open('login');return;}
     const cardEl=b.closest('[data-event]'),id=b.dataset.removeOwn||(cardEl&&cardEl.dataset.event),ev=events.find(x=>x.id===id);
