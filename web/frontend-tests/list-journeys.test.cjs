@@ -144,3 +144,44 @@ for(const outcome of ['mismatched','timeout','logout'])test('visit removal '+out
  assert(!d.querySelector('[data-visit="'+I+'"]').disabled);
  }finally{x.close();}
 });
+
+test('loaded list filter is local, keeps selected detail and invites, and matches later pages',async()=>{
+ const s=server((p,m,b,state)=>{
+  if(p==='/lists')return{lists:state.lists,has_more:true};
+  if(p==='/lists?limit=100&offset=1')return{lists:[{id:M,name:'Café shortlist',is_owner:false}]};
+ });
+ s.state.invitations=[{id:V,name:'Private invite',invitation_id:I}];
+ const x=setup(s.handler,undefined,'/my-lists?list='+L);
+ try{
+  await tick();await tick();
+  const w=x.w, filter=w.document.getElementById('slListFilter');
+  filter.focus();const before=x.calls.length,detail=w.document.getElementById('slListDetail').textContent;
+  input(w,'#slListFilter',' CAFE\u0301 ');assert.equal(x.calls.length,before);
+  assert.equal(w.document.activeElement,filter);assert.equal(w.document.getElementById('slListFilterStatus').getAttribute('role'),'status');
+  assert.match(w.document.getElementById('slListFilterStatus').textContent,/No loaded lists match/);
+  assert.match(w.document.getElementById('slListInvitations').textContent,/Private invite/);
+  assert.equal(w.document.getElementById('slListDetail').textContent,detail);
+  click(w,'[data-list-action="more-lists"]');await tick();
+  assert.equal(x.calls.length,before+1);assert.match(w.document.getElementById('slListIndex').textContent,/Café shortlist/);
+  assert.match(w.document.getElementById('slListFilterStatus').textContent,/1 matching loaded list/);
+  input(w,'#slListFilter','');assert.match(w.document.getElementById('slListIndex').textContent,/Dinner shortlist/);
+  assert.equal(w.document.querySelector('[data-list="'+L+'"]').getAttribute('aria-pressed'),'true');
+ }finally{x.close();}
+});
+
+test('list filter clears on account change and does not hide real error behind no-match status',async()=>{
+ let failure=false;
+ const s=server((p,m,b,state)=>{if(p==='/lists'&&failure)return reply({error:'List request failed'},503);});
+ const x=setup(s.handler);
+ try{
+  const w=x.w;await tick();input(w,'#slListFilter','old private input');
+  failure=true;click(w,'[data-list-action="refresh"]');await tick();
+  assert.match(w.document.getElementById('slListIndex').textContent,/List request failed/);
+  assert.equal(w.document.getElementById('slListFilterStatus').textContent,'');
+  assert(w.document.getElementById('slListFilter').disabled);
+  failure=false;s.state.lists=[];switchAccount(w);await tick();
+  assert.equal(w.document.getElementById('slListFilter').value,'');
+  assert.match(w.document.getElementById('slListIndex').textContent,/No lists yet/);
+  assert.doesNotMatch(w.document.body.textContent,/old private input|Dinner shortlist/);
+ }finally{x.close();}
+});
