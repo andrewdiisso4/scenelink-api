@@ -1,0 +1,73 @@
+{
+  "scope": "Boston, MA",
+  "observed_on": "2026-12-02",
+  "status": "offline_review_only",
+  "canonical_venue": {
+    "name": "Symphony Hall",
+    "address": "301 Massachusetts Avenue",
+    "venue_id": null,
+    "source_url": "https://www.bso.org/visit/getting-to-symphony-hall"
+  },
+  "records": [
+    {
+      "title": "Holiday Pops 2026",
+      "category": "music",
+      "venue_name": "Symphony Hall",
+      "venue_id": null,
+      "date": "2026-12-03",
+      "start_time": "19:30:00",
+      "starts_at": "2026-12-04T00:30:00Z",
+      "timezone": "America/New_York",
+      "source": "organizer",
+      "external_id": "bso:symphony-hall:2026-12-03-19:30",
+      "source_url": "https://www.bso.org/events/holiday-pops-2026?performance=2026-12-03-19:30",
+      "event_url": "https://www.bso.org/events/holiday-pops-2026?performance=2026-12-03-19:30",
+      "end_time": null,
+      "end_date": null,
+      "price": null,
+      "image_url": null,
+      "is_active": false,
+      "source_review_status": "unreviewed"
+    },
+    {
+      "title": "Holiday Pops 2026",
+      "category": "music",
+      "venue_name": "Symphony Hall",
+      "venue_id": null,
+      "date": "2026-12-05",
+      "start_time": "19:30:00",
+      "starts_at": "2026-12-06T00:30:00Z",
+      "timezone": "America/New_York",
+      "source": "organizer",
+      "external_id": "bso:symphony-hall:2026-12-05-19:30",
+      "source_url": "https://www.bso.org/events/holiday-pops-2026?performance=2026-12-05-19:30",
+      "event_url": "https://www.bso.org/events/holiday-pops-2026?performance=2026-12-05-19:30",
+      "end_time": null,
+      "end_date": null,
+      "price": null,
+      "image_url": null,
+      "is_active": false,
+      "source_review_status": "unreviewed"
+    },
+    {
+      "title": "Holiday Pops 2026",
+      "category": "music",
+      "venue_name": "Symphony Hall",
+      "venue_id": null,
+      "date": "2026-12-08",
+      "start_time": "19:30:00",
+      "starts_at": "2026-12-09T00:30:00Z",
+      "timezone": "America/New_York",
+      "source": "organizer",
+      "external_id": "bso:symphony-hall:2026-12-08-19:30",
+      "source_url": "https://www.bso.org/events/holiday-pops-2026?performance=2026-12-08-19:30",
+      "event_url": "https://www.bso.org/events/holiday-pops-2026?performance=2026-12-08-19:30",
+      "end_time": null,
+      "end_date": null,
+      "price": null,
+      "image_url": null,
+      "is_active": false,
+      "source_review_status": "unreviewed"
+    }
+  ]
+}
