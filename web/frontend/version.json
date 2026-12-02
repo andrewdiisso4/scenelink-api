@@ -1,7 +1,7 @@
 {
   "phase": "release-acceptance",
-  "sw_version": "sl-connected-20261130-apple-lifecycle",
-  "timestamp": "2026-11-30T17:41:00+00:00",
+  "sw_version": "sl-connected-20261202-round8-release-polish",
+  "timestamp": "2026-12-02T03:27:30+00:00",
   "status": "versioned_build",
   "requires_paired_backend": true,
   "required_migration": "020_saved_itinerary_rooms.sql",
@@ -15,8 +15,8 @@
     "pull_request": 40,
     "scope": "administrator authentication and session handling"
   },
-  "admin_controller_cache_key": "connected-20261130-apple-lifecycle",
-  "business_controller_cache_key": "connected-20261130-apple-lifecycle-business-bc53474375ed",
+  "admin_controller_cache_key": "connected-20261202-round8-release-polish",
+  "business_controller_cache_key": "connected-20261202-round8-release-polish-business-bc53474375ed",
   "optional_media_migration": "022_durable_media_cleanup.sql",
   "media_uploads_enabled_by_default": false,
   "optional_apple_migration": "023_apple_authorization_lifecycle.sql",

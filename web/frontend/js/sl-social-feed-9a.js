@@ -7,7 +7,7 @@
  *
  * Real data only. No fakes. Loaders clear on success/failure/timeout/logged-out.
  * Never blocks the app shell. Pagination via cursor. Friend requests, suggestions,
- * stats, trending, messages preview, notifications preview — all real.
+ * stats, venue directory, messages preview, notifications preview — all real.
  *
  * Requires: js/sl-social-core.js (window.SL.social)
  */
@@ -603,12 +603,12 @@
     inp.addEventListener('keydown', function(e){ if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); submit(); } });
   }
 
-  // ── Sidebar: stats, friend requests, suggestions, trending ──────────
+  // ── Sidebar: stats, friend requests, suggestions, venue directory ──────────
   function loadSidebar(){
     loadStats();
     loadFriendRequests();
     loadSuggestions();
-    loadTrending();
+    loadVenueDirectory();
     loadMessagesPreview();
   }
 
@@ -624,85 +624,74 @@
   }
   function setText(id,v){ var el=$(id); if(el) el.textContent=String(v); }
 
+  // Friendship decisions live in Profile, which validates canonical mutation
+  // responses and exposes the same consent and privacy controls in every path.
+  var requestsRead=0,suggestionsRead=0;
+  function friendManageLink(label){
+    return '<a class="sf-side-link" style="color:#e3c969;text-decoration:underline;overflow-wrap:anywhere;" href="/profile#friends">'+label+'</a>';
+  }
+  function friendProfileLink(id,name){
+    return '<a class="sf-side-link" style="color:#e3c969;text-decoration:underline;overflow-wrap:anywhere;" href="/profile?u='+encodeURIComponent(id)+'">'+esc(name)+'</a>';
+  }
   function loadFriendRequests(){
-    social().getFriendRequests().then(forSession(function(r){
-      var incoming=(r.ok&&r.data&&r.data.incoming)||[];
-      // find or create a requests card above suggestions
-      var host=$('sfSuggestions'); if(!host) return;
-      var reqCard=$('sfRequestsCard');
-      if(!incoming.length){ if(reqCard) reqCard.remove(); return; }
-      if(!reqCard){
-        reqCard=document.createElement('div');
-        reqCard.className='sf-sidebar-card'; reqCard.id='sfRequestsCard';
-        host.closest('.sf-sidebar-card').parentNode.insertBefore(reqCard, host.closest('.sf-sidebar-card'));
+    var seq=++requestsRead;
+    function render(incoming){
+      if(seq!==requestsRead)return;
+      var host=$('sfSuggestions'),card=host&&host.closest('.sf-sidebar-card');
+      if(!card||!card.parentNode)return;
+      var requests=$('sfRequestsCard');
+      if(incoming&&incoming.length===0){if(requests)requests.remove();return;}
+      if(!requests){
+        requests=document.createElement('div');
+        requests.className='sf-sidebar-card';requests.id='sfRequestsCard';
+        card.parentNode.insertBefore(requests,card);
       }
-      reqCard.innerHTML='<div class="sf-sidebar-title">Friend Requests <span style="background:#D4AF37;color:#000;border-radius:10px;padding:1px 8px;font-size:11px;font-weight:700;">'+incoming.length+'</span></div>'+
-        incoming.map(function(f){
-          return '<div class="sf-req" data-fid="'+esc(f.friendship_id)+'" style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.04);">'+
-            avatarHtml(f.avatar_url,f.display_name||f.username,36)+
-            '<div style="flex:1;min-width:0;"><div style="font-size:13px;color:#fff;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+esc(f.display_name||f.username)+'</div>'+
-              (f.username?'<div style="font-size:11px;color:rgba(255,255,255,.4);">@'+esc(f.username)+'</div>':'')+'</div>'+
-            '<div style="display:flex;gap:4px;flex-shrink:0;">'+
-              '<button class="sf-accept" style="background:#D4AF37;color:#000;border:none;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:700;cursor:pointer;">Accept</button>'+
-              '<button class="sf-decline" style="background:rgba(255,255,255,.08);color:rgba(255,255,255,.6);border:none;border-radius:8px;padding:6px 10px;font-size:12px;cursor:pointer;">×</button>'+
-            '</div></div>';
-        }).join('');
-      reqCard.querySelectorAll('.sf-req').forEach(function(row){
-        var fid=row.getAttribute('data-fid');
-        row.querySelector('.sf-accept').addEventListener('click', function(){
-          social().acceptFriendRequest(fid).then(forSession(function(rr){ if(rr.ok){ row.remove(); loadStats(); loadSuggestions(); refreshBadges(); if(!reqCard.querySelectorAll('.sf-req').length) reqCard.remove(); } }));
-        });
-        row.querySelector('.sf-decline').addEventListener('click', function(){
-          social().declineFriendRequest(fid).then(forSession(function(rr){ if(rr.ok){ row.remove(); if(!reqCard.querySelectorAll('.sf-req').length) reqCard.remove(); } }));
-        });
-      });
-    }));
+      requests.innerHTML='<div class="sf-sidebar-title">Friend Requests</div>'+
+        (incoming?'<p>'+incoming.length+(incoming.length===1?' pending request':' pending requests')+'</p>'+
+          incoming.map(function(f){
+            return '<p>'+friendProfileLink(f.other_user_id,f.display_name||f.username||'SceneLink member')+'</p>';
+          }).join(''):'<p>Friend requests are unavailable here.</p>')+
+        friendManageLink('Manage requests');
+    }
+    social().getFriendRequests().then(forSession(function(r){
+      var rows=r&&r.ok&&r.data&&r.data.incoming;
+      render(Array.isArray(rows)&&rows.every(function(f){return f&&typeof f.other_user_id==='string'&&UUID.test(f.other_user_id);})?rows:null);
+    })).catch(forSession(function(){render(null);}));
   }
 
   function loadSuggestions(){
-    var host=$('sfSuggestions'); if(!host) return;
-    host.innerHTML='<div style="color:rgba(255,255,255,.3);font-size:12px;padding:8px 0;">Loading…</div>';
+    var host=$('sfSuggestions');if(!host)return;
+    var seq=++suggestionsRead;
+    host.innerHTML='<p>Loading suggestions…</p>'+friendManageLink('Find friends');
+    function render(rows){
+      if(seq!==suggestionsRead||!host.isConnected)return;
+      var card=host.closest('.sf-sidebar-card'),title=card&&card.querySelector('.sf-sidebar-title');
+      if(title&&title.firstChild)title.firstChild.textContent='People You May Know ';
+      host.innerHTML=(rows&&rows.length?rows.map(function(u){
+        return '<div class="sf-sugg" style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.04);">'+
+          avatarHtml(u.avatar_url,u.display_name||u.username,36)+
+          '<div style="min-width:0;">'+friendProfileLink(u.id,u.display_name||u.username||'SceneLink member')+
+          (u.neighborhood?'<div style="font-size:11px;color:rgba(255,255,255,.6);">'+esc(u.neighborhood)+'</div>':'')+'</div></div>';
+      }).join(''):rows?'<p>No suggestions yet.</p>':'<p>Friend suggestions are unavailable here.</p>')+friendManageLink('Find friends');
+    }
     social().getSuggestions(6).then(forSession(function(r){
-      var list=(r.ok&&r.data&&r.data.suggestions)||[];
-      var card=host.closest('.sf-sidebar-card');
-      var title=card&&card.querySelector('.sf-sidebar-title');
-      if(title) title.firstChild.textContent='People You May Know ';
-      if(!list.length){ host.innerHTML='<div style="color:rgba(255,255,255,.4);font-size:12px;padding:8px 0;">No suggestions yet. Search for friends to connect.</div>'; return; }
-      host.innerHTML=list.map(function(u){
-        return '<div class="sf-sugg" data-id="'+esc(u.id)+'" style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.04);">'+
-          '<a href="profile.html?u='+encodeURIComponent(u.username||u.id)+'">'+avatarHtml(u.avatar_url,u.display_name||u.username,36)+'</a>'+
-          '<div style="flex:1;min-width:0;"><a href="profile.html?u='+encodeURIComponent(u.username||u.id)+'" style="font-size:13px;color:#fff;font-weight:600;text-decoration:none;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+esc(u.display_name||u.username)+'</a>'+
-            (u.neighborhood?'<div style="font-size:11px;color:rgba(255,255,255,.4);">'+esc(u.neighborhood)+'</div>':'')+'</div>'+
-          '<button class="sf-add" style="background:rgba(212,175,55,.12);border:1px solid rgba(212,175,55,.3);color:#D4AF37;border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;flex-shrink:0;">Add</button>'+
-        '</div>';
-      }).join('');
-      host.querySelectorAll('.sf-sugg').forEach(function(row){
-        var id=row.getAttribute('data-id');
-        var btn=row.querySelector('.sf-add');
-        btn.addEventListener('click', function(){
-          btn.disabled=true; btn.textContent='…';
-          social().sendFriendRequest(id).then(forSession(function(rr){
-            if(rr.ok){ btn.textContent='Requested'; btn.style.opacity='0.6'; }
-            else if(rr.loggedOut){ showLanding(); }
-            else { btn.disabled=false; btn.textContent='Add'; }
-          }));
-        });
-      });
-    }));
+      var rows=r&&r.ok&&r.data&&r.data.suggestions;
+      render(Array.isArray(rows)&&rows.every(function(u){return u&&typeof u.id==='string'&&UUID.test(u.id);})?rows:null);
+    })).catch(forSession(function(){render(null);}));
   }
 
-  function loadTrending(){
+  function loadVenueDirectory(){
     var host=$('sfTrending'); if(!host) return;
     host.innerHTML='<div style="color:rgba(255,255,255,.3);font-size:12px;padding:8px 0;">Loading…</div>';
-    // real venues — trending = top venues endpoint (public)
-    fetch((window.SL_CONFIG&&window.SL_CONFIG.API_BASE_URL||'/api')+'/venues?limit=5&sort=trending')
+    // Use ordinary public catalog results, not a claim about popularity.
+    fetch((window.SL_CONFIG&&window.SL_CONFIG.API_BASE_URL||'/api')+'/venues?limit=5')
       .then(forSession(function(r){ return r.ok?r.json():{venues:[]}; }))
       .then(forSession(function(d){
-        var list=(d.venues||d.items||d.results||[]).slice(0,5);
+        var list=(Array.isArray(d.venues)?d.venues:[]).filter(function(v){return v&&typeof v.id==='string'&&UUID.test(v.id);}).slice(0,5);
         if(!list.length){ host.innerHTML='<div style="color:rgba(255,255,255,.4);font-size:12px;padding:8px 0;">Explore venues in Boston.</div>'; return; }
         host.innerHTML=list.map(function(v){
-          return '<a href="explore.html?venue='+encodeURIComponent(v.slug||v.id)+'" style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.04);text-decoration:none;">'+
-            '<div style="width:36px;height:36px;border-radius:8px;background:rgba(212,175,55,.12);display:flex;align-items:center;justify-content:center;flex-shrink:0;"><i class="fas fa-fire" style="color:#D4AF37;font-size:13px;"></i></div>'+
+          return '<a href="/explore?venue='+encodeURIComponent(v.id)+'" style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.04);text-decoration:none;">'+
+            '<div style="width:36px;height:36px;border-radius:8px;background:rgba(212,175,55,.12);display:flex;align-items:center;justify-content:center;flex-shrink:0;"><i class="fas fa-location-dot" aria-hidden="true" style="color:#D4AF37;font-size:13px;"></i></div>'+
             '<div style="flex:1;min-width:0;"><div style="font-size:13px;color:#fff;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+esc(v.name)+'</div>'+
               (v.neighborhood?'<div style="font-size:11px;color:rgba(255,255,255,.4);">'+esc(v.neighborhood)+'</div>':'')+'</div></a>';
         }).join('');
