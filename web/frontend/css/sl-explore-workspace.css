@@ -61,6 +61,12 @@ body.sl-assistant-open #slBottomTabs,body.sl-assistant-open .sl-bottom-nav{visib
 @media(min-width:1400px){html[data-sl-design] .sl-explore-app .sl-right-panel{width:420px;}}
 @media(max-width:1000px){html[data-sl-design] .sl-discovery-intro{padding:16px 20px;gap:16px;}.sl-discovery-intro-actions>a{display:none;}html[data-sl-design] .sl-discovery-intro p:not(.sl-eyebrow){font-size:14px;}html[data-sl-design] .sl-explore-app .sl-right-panel{min-width:300px;width:320px;}}
 @media(max-width:767px){
+  /* Scroll the toolbar and results together on phones. A separate shrinking
+     list scrollport lets the sticky heading cover Save after scrollIntoView.
+     Override the delayed legacy inline overflow/height and sticky styles. */
+  html[data-sl-design] .sl-explore-app .sl-map-area:has(.sl-list-view.active){overflow-y:auto;overscroll-behavior:contain;}
+  html[data-sl-design] .sl-explore-app .sl-map-area>.sl-list-view.active{flex:0 0 auto;overflow:visible!important;max-height:none!important;}
+  html[data-sl-design] .sl-explore-app .sl-list-view.active>.sl-list-header{position:static!important;}
   html[data-sl-design] .sl-discovery-intro{display:block;padding:14px 16px 12px;}.sl-discovery-intro .sl-eyebrow{display:none;}html[data-sl-design] .sl-discovery-intro h1{font-size:25px;margin:0 0 5px;}html[data-sl-design] .sl-discovery-intro p:not(.sl-eyebrow){font-size:13px;}
   .sl-discovery-intro-actions{justify-content:flex-start;gap:8px;margin-top:12px;}html[data-sl-design] .sl-discovery-intro-actions :is(button,a){min-height:40px;padding:8px 13px;font-size:13px;}html[data-sl-design] .sl-discovery-intro-actions .sl-discovery-secondary{flex-direction:row;align-items:center;gap:7px;}.sl-discovery-secondary span{font-size:10px;}
   html[data-sl-design] .sl-explore-app .sl-map-toolbar{left:8px;right:8px;top:8px;gap:6px;}html[data-sl-design] .sl-explore-app .sl-map-chips{overflow:auto;flex-wrap:nowrap;padding-bottom:4px;}html[data-sl-design] .sl-explore-app .sl-chip-btn{flex-shrink:0;min-height:40px;padding:8px 11px;}

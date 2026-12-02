@@ -21,7 +21,7 @@ Create a small **local wrapper** at `.openai/interactive-preview/package.json`:
 Then point the daemon at that wrapper directory:
 
 ```sh
-sites-preview start .openai/interactive-preview
+sites-preview start "$PWD/.openai/interactive-preview"
 ```
 
 Run the command from this repository's root. Keep the local wrapper out of the release commit. Open the **exact URL returned by the CLI** in the cloud browser. Do not choose or rewrite its hostname or port. The harness accepts `PORT`, `--port`, `--strictPort`, and `--host` if supplied by the daemon; defaults are port 3000 and host 0.0.0.0. Only the daemon should start the HTTP listener.
