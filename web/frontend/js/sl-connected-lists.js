@@ -37,9 +37,10 @@
    summary.innerHTML=[['lists',loaded.lists?lists.length:'—',listMore?'Collections loaded':'Collections'],['favorites',loaded.favorites?favorites.length:'—','Want to Try'],['invitations',loaded.invitations?invitations.length:'—',inviteMore?'Invitations loaded':'Pending invitations']].map(([key,value,label])=>'<div><dt>'+E(label)+'</dt><dd data-list-count="'+key+'">'+E(value)+'</dd></div>').join('');
  }
  function matchingLists(){
-   const q=listView.query.toLocaleLowerCase();
+   const fold=value=>String(value??'').normalize('NFC').toLocaleLowerCase('en-US');
+   const q=fold(listView.query);
    return lists.filter(l=>{
-     const text=[l.name,l.description,...(Array.isArray(l.venues)?l.venues:[]).map(v=>v.name||v.venue_name)].filter(Boolean).join(' ').toLocaleLowerCase();
+     const text=fold([l.name,l.description,...(Array.isArray(l.venues)?l.venues:[]).map(v=>v.name||v.venue_name)].filter(Boolean).join(' '));
      if(q&&!text.includes(q))return false;
      return listView.access==='private'?l.is_public===false&&!l.access_restricted:listView.access==='public'?l.is_public===true:listView.access==='shared'?l.is_owner===false:listView.access==='collaborative'?joined(l)>0:listView.access==='mine'?l.is_owner===true:true;
    }).sort((a,b)=>{

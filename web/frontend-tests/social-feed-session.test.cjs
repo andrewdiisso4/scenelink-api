@@ -146,3 +146,47 @@ test('a slow prior-account permalink response cannot appear after an account swi
  assert.match(m.$('sfFeedContent').textContent,/unavailable/);
  assert.doesNotMatch(m.w.document.body.textContent,/SECRET prior-account/);
 });
+
+test('friend sidebar sends decisions to the canonical Profile and Friends destinations without writing',async t=>{
+ const m=await make(t,{handle:c=>c.url.includes('/friends/pending')?{incoming:[{other_user_id:PEER,display_name:'<Pending Member>',username:'older-handle'}]}:c.url.includes('/suggestions')?{suggestions:[{id:CID,display_name:'Current Suggestion',username:'old-suggestion'}]}:null});
+ const card=m.$('sfRequestsCard'),suggestions=m.$('sfSuggestions');
+ assert.match(card.textContent,/1 pending request/);
+ assert.equal(card.querySelector('a[href^="/profile?"]').getAttribute('href'),'/profile?u='+PEER);
+ assert.equal(card.querySelector('a[href^="/profile?"]').textContent,'<Pending Member>');
+ assert.equal(card.querySelector('a[href="/profile#friends"]').textContent,'Manage requests');
+ assert.equal(suggestions.querySelector('a[href^="/profile?"]').getAttribute('href'),'/profile?u='+CID);
+ assert.equal(suggestions.querySelector('a[href="/profile#friends"]').textContent,'Find friends');
+ assert.equal(card.querySelectorAll('button').length+suggestions.querySelectorAll('button').length,0);
+ assert(!m.calls.some(c=>c.method==='POST'));
+});
+
+test('friend sidebar distinguishes unavailable reads from actual empty results',async t=>{
+ const failed=await make(t,{handle:c=>c.url.includes('/friends/pending')?{httpStatus:503}:c.url.includes('/suggestions')?{suggestions:[{id:'not-canonical',display_name:'Untrusted profile row'}]}:null});
+ assert.match(failed.$('sfRequestsCard').textContent,/unavailable/);
+ assert.match(failed.$('sfSuggestions').textContent,/unavailable/);
+ assert(!failed.w.document.body.textContent.includes('Untrusted profile row'));
+ const empty=await make(t);
+ assert.equal(empty.$('sfRequestsCard'),null);
+ assert.match(empty.$('sfSuggestions').textContent,/No suggestions yet/);
+ assert(empty.$('sfSuggestions').querySelector('a[href="/profile#friends"]'));
+});
+
+test('pending friend entry from the previous account stays hidden after account change',async t=>{
+ let release;
+ const m=await make(t,{handle:c=>c.url.includes('/friends/pending')&&c.token==='Bearer session-a'?new Promise(r=>release=r):null});
+ assert.equal(typeof release,'function');m.change('session-b','storage');await tick();
+ release({incoming:[{other_user_id:PEER,display_name:'OLD PRIVATE REQUEST'}]});await tick();
+ assert.equal(m.$('sfRequestsCard'),null);assert(!m.w.document.body.textContent.includes('OLD PRIVATE REQUEST'));
+});
+
+test('sidebar labels suggestions honestly before load and links ordinary catalog venues by exact ID',async t=>{
+ const html=fs.readFileSync(path.join(root,'social-feed.html'),'utf8');
+ assert.match(html,/People You May Know <a[^>]+href="\/profile#friends"/);
+ assert.doesNotMatch(html,/Recently Active/);
+ assert.match(html,/Boston Venue Directory <a[^>]+href='\/explore'/);
+ const m=await make(t,{handle:c=>c.url==='/api/venues?limit=5'?{venues:[{id:CID,slug:'old-display-slug',name:'Boston catalog place'},{id:'no-canonical-id',name:'Invalid result'}]}:null});
+ assert.deepEqual(m.calls.filter(c=>c.url.includes('/venues')).map(c=>c.url),['/api/venues?limit=5']);
+ const host=m.$('sfTrending'),links=host.querySelectorAll('a');
+ assert.equal(links.length,1);assert.equal(links[0].getAttribute('href'),'/explore?venue='+CID);
+ assert.match(links[0].textContent,/Boston catalog place/);assert(!host.textContent.includes('Invalid result'));
+});

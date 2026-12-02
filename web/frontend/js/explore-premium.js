@@ -117,7 +117,29 @@ function renderPagination(){
     c.appendChild(box);
 }
 
+// The map and list share this toolbar; offer a draft only for a completed,
+// empty text search. Never submit a query to Concierge from Explore.
+function renderAskConcierge(show) {
+    var existing = document.getElementById('slExploreAskConcierge');
+    if (existing) existing.remove();
+    if (!show || venueLoadState.loading || venueLoadState.error || venueLoadState.total !== 0) return;
+    var input = document.getElementById('slSearchInput'), bar = input && input.closest('.sl-map-searchbar');
+    var prompt = input && input.value.trim();
+    if (!bar || !prompt || prompt.toLowerCase() !== searchQ) return;
+    var button = document.createElement('button');
+    button.id = 'slExploreAskConcierge';
+    button.className = 'sl-map-search-btn';
+    button.type = 'button';
+    button.textContent = 'Ask Concierge about this search';
+    button.addEventListener('click', function(){
+        if (!button.isConnected || input.value.trim() !== prompt || venueLoadState.loading || venueLoadState.error || filtered.length) return;
+        window.dispatchEvent(new CustomEvent('sl-concierge-draft', { detail:{ prompt:prompt.slice(0,500) } }));
+    });
+    bar.insertAdjacentElement('afterend', button);
+}
+
 function showLoadingState(){
+    renderAskConcierge(false);
     var c = document.getElementById('slListCards');
     if(c) c.innerHTML = '<div style="padding:40px;text-align:center;color:rgba(255,255,255,0.5);"><i class="fas fa-spinner fa-spin" style="font-size:28px;color:#D4AF37;margin-bottom:12px;display:block;"></i>Loading venues...</div>';
     var ct = document.getElementById('slListCount');
@@ -201,13 +223,10 @@ function renderMarkers(){
         var ci = getCatIcon(v);
         var isTrending = v.trending || (v.buzz_score && v.buzz_score > 80);
         var pulse = isTrending ? '<div class="sl-pin-pulse"></div>' : '';
-        var html = '<div class="sl-pin '+ci.cls+'" data-id="'+slEsc(v.id)+'">'+pulse+'<div class="sl-pin-body"><i class="fas '+ci.icon+'"></i></div></div>';
-        var icon = L.divIcon({ html:html, className:'', iconSize:[38,42], iconAnchor:[19,42] });
+        var html = '<div class="sl-pin '+ci.cls+'" data-id="'+slEsc(v.id)+'" aria-hidden="true">'+pulse+'<div class="sl-pin-body"><i class="fas '+ci.icon+'"></i></div></div>';
         try {
-            var lm = L.marker([parseFloat(v.lat),parseFloat(v.lng)],{icon:icon,keyboard:true,title:v.name,alt:v.name}).addTo(map);
-            var markerElement = lm.getElement && lm.getElement();
-            if(markerElement) { markerElement.setAttribute('aria-label',v.name); markerElement.setAttribute('role','button'); }
-        lm.on('click',function(){ selectVenue(v.id); });
+            var lm = window.SLDiscoveryMap.createVenueMarker(map, [Number(v.lat),Number(v.lng)], html, v.name, function(){ selectVenue(v.id); });
+            window.SLDiscoveryMap.setVenueMarkerSelected(lm, v.id===activeId);
             markers.push({leaflet:lm, venue:v});
         } catch(e){ console.warn('Marker error for',v.name,e); }
     });
@@ -215,9 +234,9 @@ function renderMarkers(){
 
 // ═══════════════ SELECT VENUE ═══════════════
 function selectVenue(id){
-    activeId = id;
     var v = allVenues.find(function(x){ return x.id===id; });
     if(!v) return;
+    activeId = id;
     pendingMapSelection = id;
 
     var w = document.getElementById('slVenueWrap');
@@ -266,24 +285,36 @@ function selectVenue(id){
         viewBtn.onclick = function(){ openDetail(v.id); };
     }
 
-    // Activate marker
-    document.querySelectorAll('.sl-pin').forEach(function(p){ p.classList.remove('active','bounce'); });
-    var pin = document.querySelector('.sl-pin[data-id="'+id+'"]');
-    if(pin){ pin.classList.add('active','bounce'); setTimeout(function(){ pin.classList.remove('bounce'); },600); }
+    updateMarkerSelection();
 
     // Pan map
     syncMapViewport();
 
-    // Highlight list card
-    document.querySelectorAll('.sl-list-card').forEach(function(c){ c.classList.remove('highlighted'); });
-    var lc = document.querySelector('.sl-list-card[data-id="'+id+'"]');
-    if(lc){ lc.classList.add('highlighted'); if(currentView==='list') lc.scrollIntoView({behavior:reducedMotion()?'auto':'smooth',block:'nearest'}); }
+    updateListSelection(true);
+}
+
+function updateMarkerSelection(){
+    markers.forEach(function(entry){
+        window.SLDiscoveryMap.setVenueMarkerSelected(entry.leaflet, entry.venue.id===activeId);
+    });
+}
+
+function updateListSelection(scroll){
+    document.querySelectorAll('.sl-list-card').forEach(function(card){
+        var selected = activeId !== null && card.getAttribute('data-id') === String(activeId);
+        card.classList.toggle('highlighted', selected);
+        if(selected && scroll && currentView==='list'){
+            card.scrollIntoView({behavior:window.SLDiscoveryMap.prefersReducedMotion()?'auto':'smooth',block:'nearest'});
+        }
+    });
 }
 
 function dismissCard(){
     var w = document.getElementById('slVenueWrap');
     if(w) w.classList.remove('visible');
     activeId = null; pendingMapSelection = null;
+    updateMarkerSelection();
+    updateListSelection(false);
 }
 
 function openDetail(id){
@@ -305,6 +336,7 @@ function setupSearch(){
     if(!input) return;
     var debTimer;
     input.addEventListener('input', function(){
+        renderAskConcierge(false);
         clearTimeout(debTimer);
         debTimer = setTimeout(function(){
             searchQ = input.value.trim().toLowerCase();
@@ -448,6 +480,7 @@ function applyAll(){
 
     if(activeId && !filtered.find(function(v){return v.id===activeId;})) dismissCard();
     syncMapViewport();
+    updateListSelection(false);
     window.dispatchEvent(new Event('sl-venues-changed'));
 }
 
@@ -456,6 +489,7 @@ function renderList(){
     var c = document.getElementById('slListCards');
     if(!c) return;
     c.innerHTML = '';
+    renderAskConcierge(filtered.length === 0);
 
     var countEl = document.getElementById('slListCount');
     if(countEl) countEl.textContent = (venueLoadState.error ? 'Venue service unavailable' : filtered.length + ' of ' + venueLoadState.total + ' matching venues');
@@ -608,7 +642,7 @@ document.addEventListener('click',function(e){
     var card = document.getElementById('slVenueWrap');
     if(!card || !card.classList.contains('visible')) return;
     if(card.contains(e.target)) return;
-    if(e.target.closest('.sl-pin')) return;
+    if(e.target.closest('.sl-discovery-marker')) return;
     if(e.target.closest('.sl-map-toolbar')||e.target.closest('.sl-map-ctrls')||e.target.closest('.sl-crowd-index')) return;
     if(e.target.closest('.leaflet-container')){ dismissCard(); }
 });

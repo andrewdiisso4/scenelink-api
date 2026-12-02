@@ -158,21 +158,18 @@ function renderMarkers(){
         if(!validMapPoint(v))return;
         var ci = catIcons[v.cat]||catIcons.bar;
         var pulse = v.trending ? '<div class="sl-pin-pulse"></div>' : '';
-        var html = '<div class="sl-pin '+ci.cls+'" data-id="'+slEsc(v.id)+'">'+pulse+'<div class="sl-pin-body"><i class="fas '+ci.icon+'"></i></div></div>';
-        var icon = L.divIcon({ html:html, className:'', iconSize:[38,42], iconAnchor:[19,42] });
-        var lm = L.marker([v.lat,v.lng],{icon:icon,keyboard:true,title:v.name,alt:v.name}).addTo(map);
-        var markerElement = lm.getElement && lm.getElement();
-            if(markerElement) { markerElement.setAttribute('aria-label',v.name); markerElement.setAttribute('role','button'); }
-        lm.on('click',function(){ selectVenue(v.id); });
+        var html = '<div class="sl-pin '+ci.cls+'" data-id="'+slEsc(v.id)+'" aria-hidden="true">'+pulse+'<div class="sl-pin-body"><i class="fas '+ci.icon+'"></i></div></div>';
+        var lm = window.SLDiscoveryMap.createVenueMarker(map, [Number(v.lat),Number(v.lng)], html, v.name, function(){ selectVenue(v.id); });
+        window.SLDiscoveryMap.setVenueMarkerSelected(lm, v.id===activeId);
         markers.push({leaflet:lm, venue:v});
     });
 }
 
 // ═══════════════════ SELECT VENUE ═══════════════════
 function selectVenue(id){
-    activeId = id;
     var v = venues.find(function(x){ return x.id===id; });
     if(!v) return;
+    activeId = id;
     pendingMapSelection = id;
 
     // Update card
@@ -192,25 +189,35 @@ function selectVenue(id){
     document.getElementById('slCardType').textContent = v.type;
     w.classList.add('visible');
 
-    // Activate marker
-    document.querySelectorAll('.sl-pin').forEach(function(p){ p.classList.remove('active','bounce'); });
-    var pin = document.querySelector('.sl-pin[data-id="'+id+'"]');
-    if(pin){ pin.classList.add('active','bounce'); }
+    updateMarkerSelection();
 
     // Pan
     syncMapViewport();
 
-    // Highlight list
-    document.querySelectorAll('.sl-list-card').forEach(function(c){ c.classList.remove('highlighted'); });
-    var lc = document.querySelector('.sl-list-card[data-id="'+id+'"]');
-    if(lc){ lc.classList.add('highlighted'); if(currentView==='list') lc.scrollIntoView({behavior:reducedMotion()?'auto':'smooth',block:'nearest'}); }
+    updateListSelection(true);
+}
+
+function updateMarkerSelection(){
+    markers.forEach(function(entry){
+        window.SLDiscoveryMap.setVenueMarkerSelected(entry.leaflet, entry.venue.id===activeId);
+    });
+}
+
+function updateListSelection(scroll){
+    document.querySelectorAll('.sl-list-card').forEach(function(card){
+        var selected = activeId !== null && card.getAttribute('data-id') === String(activeId);
+        card.classList.toggle('highlighted', selected);
+        if(selected && scroll && currentView==='list'){
+            card.scrollIntoView({behavior:window.SLDiscoveryMap.prefersReducedMotion()?'auto':'smooth',block:'nearest'});
+        }
+    });
 }
 
 function deselectVenue(){
     activeId = null; pendingMapSelection = null;
     document.getElementById('slVenueWrap').classList.remove('visible');
-    document.querySelectorAll('.sl-pin').forEach(function(p){ p.classList.remove('active'); });
-    document.querySelectorAll('.sl-list-card').forEach(function(c){ c.classList.remove('highlighted'); });
+    updateMarkerSelection();
+    updateListSelection(false);
 }
 
 // ═══════════════════ SEARCH ═══════════════════
@@ -353,7 +360,7 @@ function fitCurrentResults(){
     var points=filtered.filter(validMapPoint).map(function(v){return [Number(v.lat),Number(v.lng)];});
     if(points.length){
         map.invalidateSize();
-        map.fitBounds(L.latLngBounds(points),{padding:[60,60],maxZoom:15});
+        map.fitBounds(L.latLngBounds(points),{padding:[60,60],maxZoom:15,animate:window.SLDiscoveryMap.prefersReducedMotion()?false:undefined});
         mapViewportEstablished=true;
     }
 }
@@ -377,10 +384,11 @@ function applyAll(){
     filtered = venues.slice();
     syncFilterChips();
     if(venueLoading){showLoadingState();return;}
-    deselectVenue();
+    if(activeId !== null && !filtered.some(function(v){return v.id===activeId;})) deselectVenue();
     renderMarkers();
     renderList();
     updateCrowdIndex();
+    updateListSelection(false);
     window.dispatchEvent(new Event('sl-venues-changed'));
 
     syncMapViewport();

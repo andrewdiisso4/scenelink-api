@@ -42,7 +42,9 @@ metadata['summary'] += ' Adds default-off Apple authorization-code capture, encr
 metadata['summary'] += ' Adds default-off durable media ownership and cleanup obligations, with honest pending/manual deletion status. Requires separate migration022, operational setup and real-provider acceptance before photo uploads are enabled.'
 metadata['google_place_ratings_enabled_by_default']=False
 metadata['interactive_candidate_base']='6a1c8148a0d15300d10cf2fb7b4f011bccc0a896'
+metadata['interactive_candidate_reconciled_source']='34409c6f925eadbe1f89f93712c854567edcfa59'
 metadata['summary'] += ' Adds four-group catalog filtering, an explicitly simulated Explore chat preview, an accessible reviewed-event calendar, Nightlife and Tonight private-planning paths, and an account-backed collection workspace. Google ratings are an on-demand, default-off provider capability with identity checks and a separate attributed display; reservation links remain external and never confirm bookings.'
+metadata['summary'] += ' Preserves the parallel PR84 map keyboard targets, unsent zero-result Concierge draft, Boston date shortcuts, canonical venue links, Unicode collection search and Profile-owned friendship controls.'
 (root/'version.json').write_text(json.dumps(metadata,indent=2)+'\n')
 evidence=root.parent/'frontend-evidence';evidence.mkdir(exist_ok=True)
 (evidence/'candidate-sha256.json').write_text(json.dumps({str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(root.rglob('*')) if p.is_file()},indent=2)+'\n')

@@ -5,6 +5,7 @@
   const C = window.SLConnected;
   if (!C) return;
   const E = C.esc, enc = encodeURIComponent;
+  const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
   const statuses = {going: 'Going', interested: 'Interested', not_going: 'Not going'};
   async function update(event, status, audience) {
     if (!Object.prototype.hasOwnProperty.call(statuses, status) || !['private', 'public'].includes(audience)) throw new Error('Choose a valid RSVP and audience.');
@@ -66,10 +67,16 @@
   const rsvpOpen = ev => !!validDate(ev.date) && ev.date >= today();
   let direct = false, directID = null, query = '', date = '', category = '', visibleMonth = '', focusDate = '';
   let events = [], generation = 0, offset = 0, hasMore = false, busy = new Set(), mineSerial = 0, mineVisible = false;
+  const routeKeys = ['event', 'q', 'date', 'category', 'month'];
+  let appliedRoute = '';
+  function routeSignature(route = new URL(location.href)) {
+    return JSON.stringify(routeKeys.map(key => route.searchParams.getAll(key)));
+  }
   function readRoute() {
     const route = new URL(location.href), ids = route.searchParams.getAll('event');
+    appliedRoute = routeSignature(route);
     direct = ids.length > 0;
-    directID = ids.length === 1 && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(ids[0]) ? ids[0].toLowerCase() : null;
+    directID = ids.length === 1 && uuid.test(ids[0]) ? ids[0].toLowerCase() : null;
     query = (route.searchParams.get('q') || '').slice(0, 160).trim();
     date = validDate(route.searchParams.get('date'));
     category = (route.searchParams.get('category') || '').slice(0, 100).trim();
@@ -80,7 +87,7 @@
   }
   function syncURL(replace = false) {
     const route = new URL(location.href);
-    ['event', 'q', 'date', 'category', 'month'].forEach(key => route.searchParams.delete(key));
+    routeKeys.forEach(key => route.searchParams.delete(key));
     if (query) route.searchParams.set('q', query);
     if (date) route.searchParams.set('date', date);
     if (category) route.searchParams.set('category', category);
@@ -89,6 +96,7 @@
       const next = route.pathname + route.search + route.hash;
       if (next !== location.pathname + location.search + location.hash) history[replace ? 'replaceState' : 'pushState'](null, '', next);
     } catch (_) { /* Browsing remains available when history is restricted. */ }
+    appliedRoute = routeSignature();
   }
   function status(text) { document.getElementById('slEventStatus').textContent = text; }
   function syncControls(writeFields = true) {
@@ -100,7 +108,11 @@
       if (category && !categories.some(([value]) => value === category)) select.insertAdjacentHTML('beforeend', '<option value="' + E(category) + '">' + E(category) + '</option>');
       select.value = category;
     }
-    document.querySelectorAll('[data-event-date]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.eventDate === date && !direct)));
+    document.querySelectorAll('[data-event-date]').forEach(button => {
+      if (button.hasAttribute('data-date-today')) button.dataset.eventDate = today();
+      if (button.hasAttribute('data-date-tomorrow')) button.dataset.eventDate = dayShift(today(), 1);
+      button.setAttribute('aria-pressed', String(button.dataset.eventDate === date && !direct));
+    });
     document.getElementById('slAgendaHeading').textContent = direct ? 'Selected event' : date ? dateLabel(date) : 'Upcoming events';
     const categoryLabel = categories.find(([value]) => value === category)?.[1] || category;
     document.getElementById('slEventFilterSummary').textContent = [category ? categoryLabel : 'All categories', date ? dateLabel(date) : 'Today onward', query ? '“' + query + '”' : ''].filter(Boolean).join(' · ');
@@ -141,6 +153,7 @@
   }
   function card(ev) {
     const source = C.safeUrl(ev.source_url), open = rsvpOpen(ev), external = open ? externalEventPage(ev, source) : null;
+    const venueID = typeof ev.venue_id === 'string' && uuid.test(ev.venue_id) ? ev.venue_id : null;
     const rawCount = Number(ev.attending_count);
     const count = ev.attending_count_source === 'public_scenelink_rsvps' && ev.attending_count !== null && ev.attending_count !== '' && Number.isInteger(rawCount) && rawCount >= 0 ? rawCount : null;
     const time = [timeLabel(ev.start_time), timeLabel(ev.end_time)].filter(Boolean).join(' – ');
@@ -153,7 +166,7 @@
       (open ? '<label class="sl-event-audience"><input type="checkbox" data-rsvp-public ' + (ev.my_rsvp_audience === 'public' ? 'checked' : '') + '> Include my going RSVP in the public SceneLink count</label><p class="sl-muted">Private by default. A private profile is never included in the public count.</p><div class="sl-row">' + Object.keys(statuses).map(s => '<button type="button" data-rsvp="' + s + '" aria-pressed="' + (ev.my_rsvp === s) + '" class="sl-secondary">' + statuses[s] + '</button>').join('') : '<p class="sl-muted">This event has passed or its date is unavailable. New RSVPs are closed.</p><div class="sl-row">') +
       (ev.my_rsvp ? '<button type="button" data-remove-rsvp class="sl-secondary">Remove RSVP</button>' : '') + '</div></div></details><div class="sl-event-actions sl-row">' +
       (external ? '<a class="sl-link-button" data-external-event-page href="' + E(external) + '" target="_blank" rel="noopener noreferrer">Open external event / ticket page</a>' : '') +
-      (ev.venue_id ? '<button type="button" class="sl-secondary" data-event-venue="' + E(ev.venue_id) + '">Venue details</button><button type="button" class="sl-secondary" data-sl-action="add-to-list" data-sl-venue-id="' + E(ev.venue_id) + '">Save venue to a list</button><a class="sl-link-button sl-secondary" href="/plan-with-friends?venue_id=' + enc(ev.venue_id) + '">Plan with friends</a>' : '') + '</div>' +
+      (venueID ? '<a class="sl-link-button sl-secondary" data-event-venue="' + E(venueID) + '" href="/explore?venue=' + enc(venueID) + '">Venue details</a><button type="button" class="sl-secondary" data-sl-action="add-to-list" data-sl-venue-id="' + E(venueID) + '">Save venue to a list</button><a class="sl-link-button sl-secondary" href="/plan-with-friends?venue_id=' + enc(venueID) + '">Plan with friends</a>' : '') + '</div>' +
       (external ? '<p class="sl-event-booking-note">Check availability and complete any purchase on the external site. SceneLink does not receive a confirmation.</p>' : '') +
       '<p class="sl-event-booking-note">In-site tickets and reservations are unavailable. No booking request or payment has been submitted.</p></article>';
   }
@@ -235,7 +248,7 @@
 
   readRoute();
   host.innerHTML = '<header class="sl-events-hero"><div><p class="sl-events-eyebrow">Make a night of it</p><h1>Find your next<br><span>great night out.</span></h1><p>Live music, comedy, culture and something different. Start with a date, find your scene, then bring your people.</p></div><div class="sl-events-hero-actions"><button type="button" data-show-rsvps class="sl-secondary" aria-expanded="false" aria-controls="slMyRSVPs">My RSVPs</button><a class="sl-link-button sl-secondary" href="/plan-with-friends">Plan with friends</a></div></header>' +
-    '<form id="slEventFilters" class="sl-panel sl-events-filters"><div class="sl-event-search-field"><label for="slEventQuery">What are you looking for?</label><input type="search" id="slEventQuery" maxlength="160" placeholder="An artist, event or venue" autocomplete="off"></div><div><label for="slEventCategory">Category</label><select id="slEventCategory"></select></div><div><label for="slEventDate">Date</label><input type="date" id="slEventDate"></div><button type="submit">Find events</button><div class="sl-event-quick-filters"><button type="button" class="sl-secondary" data-event-date="" aria-pressed="true">All upcoming</button><button type="button" class="sl-secondary" data-event-date="' + today() + '" data-date-today>Today</button><button type="button" class="sl-secondary" data-clear-event-filters>Clear filters</button><p id="slEventFilterSummary"></p></div></form>' +
+    '<form id="slEventFilters" class="sl-panel sl-events-filters"><div class="sl-event-search-field"><label for="slEventQuery">What are you looking for?</label><input type="search" id="slEventQuery" maxlength="160" placeholder="An artist, event or venue" autocomplete="off"></div><div><label for="slEventCategory">Category</label><select id="slEventCategory"></select></div><div><label for="slEventDate">Date (Boston time)</label><input type="date" id="slEventDate"></div><button type="submit">Find events</button><div class="sl-event-quick-filters"><button type="button" class="sl-secondary" data-event-date="" data-event-date-shortcut="clear" aria-pressed="true">All upcoming</button><button type="button" class="sl-secondary" data-event-date="' + today() + '" data-date-today data-event-date-shortcut="today">Today</button><button type="button" class="sl-secondary" data-event-date="' + dayShift(today(), 1) + '" data-date-tomorrow data-event-date-shortcut="tomorrow">Tomorrow</button><button type="button" class="sl-secondary" data-clear-event-filters>Clear filters</button><p id="slEventFilterSummary"></p></div></form>' +
     '<div id="slMyRSVPs" hidden></div><p id="slEventStatus" role="status" aria-live="polite"></p><div class="sl-events-layout"><aside class="sl-events-sidebar"><section class="sl-panel sl-events-calendar" aria-labelledby="slCalendarMonth"><div class="sl-calendar-toolbar"><button type="button" class="sl-secondary" data-calendar-month="-1" aria-label="Previous month">Prev</button><h2 id="slCalendarMonth" aria-live="polite"></h2><button type="button" class="sl-secondary" data-calendar-month="1" aria-label="Next month">Next</button></div><table role="grid" aria-labelledby="slCalendarMonth" aria-describedby="slCalendarHelp"><thead><tr role="row">' + ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(day => '<th scope="col" role="columnheader"><abbr title="' + ({Sun: 'Sunday', Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday'})[day] + '">' + day.slice(0, 2) + '</abbr></th>').join('') + '</tr></thead><tbody id="slCalendarDays"></tbody></table><p id="slCalendarHelp">Choose a date to see its events. Dots mark dates in the loaded results.</p><p class="sl-calendar-keyboard">Use arrow keys to move; Enter selects a date. All dates and event times are Eastern.</p></section><section class="sl-panel sl-events-social"><p class="sl-events-eyebrow">Better together</p><h2>Turn a maybe into a plan.</h2><p>Save an RSVP for yourself, or start a private plan and choose who to invite.</p><a class="sl-link-button sl-secondary" href="/plan-with-friends">Create a private plan</a><a href="/my-lists">Browse your saved places</a></section><p class="sl-events-source-note">Listings have a reviewed source. Confirm the schedule, price and entry details with the organizer. A SceneLink RSVP is saved intent, not a booking.</p></aside><section id="slEventAgenda" class="sl-events-agenda" aria-labelledby="slAgendaHeading" aria-busy="false"><div class="sl-events-agenda-heading"><div><p class="sl-events-eyebrow">Your event agenda</p><h2 id="slAgendaHeading">Upcoming events</h2></div><p id="slEventResultCount"></p></div><div id="eventsGrid" class="sl-events-results"></div><button type="button" id="slMoreEvents" hidden>Load more events</button></section></div>';
   syncControls(); renderCalendar();
 
@@ -258,16 +271,23 @@
     event.preventDefault(); focusDate = next; visibleMonth = next.slice(0, 7) + '-01'; renderCalendar(true, false);
   });
   host.addEventListener('click', async event => {
+    const venueLink = event.target.closest('a[data-event-venue]');
+    if (venueLink) {
+      const detail = window.SLVenueDetail;
+      if (typeof detail?.open === 'function' && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) {
+        event.preventDefault(); detail.open(venueLink.dataset.eventVenue);
+      }
+      return;
+    }
     const button = event.target.closest('button'); if (!button) return;
     if (button.hasAttribute('data-calendar-month')) { visibleMonth = monthShift(visibleMonth, Number(button.dataset.calendarMonth)); focusDate = visibleMonth; if (!direct) syncURL(true); renderCalendar(); return; }
     if (button.hasAttribute('data-calendar-date')) { focusDate = button.dataset.calendarDate; applyFilters({date: focusDate}); document.querySelector('[data-calendar-date="' + focusDate + '"]')?.focus(); return; }
-    if (button.hasAttribute('data-event-date')) { applyFilters({date: button.hasAttribute('data-date-today') ? today() : button.dataset.eventDate}); return; }
+    if (button.hasAttribute('data-event-date')) { applyFilters({date: button.hasAttribute('data-date-today') ? today() : button.hasAttribute('data-date-tomorrow') ? dayShift(today(), 1) : button.dataset.eventDate}); return; }
     if (button.hasAttribute('data-clear-event-filters')) { visibleMonth = today().slice(0, 7) + '-01'; focusDate = today(); applyFilters({query: '', category: '', date: ''}); return; }
     if (button.hasAttribute('data-hide-rsvps')) { ++mineSerial; mineVisible = false; document.getElementById('slMyRSVPs').hidden = true; const trigger = document.querySelector('[data-show-rsvps]'); trigger.setAttribute('aria-expanded', 'false'); trigger.focus(); return; }
     if (button.hasAttribute('data-show-rsvps')) { await mine(); return; }
     if (button.id === 'slMoreEvents') { button.disabled = true; await load(true); return; }
     if (button.hasAttribute('data-retry-events')) { await load(); return; }
-    if (button.dataset.eventVenue) { window.SLVenueDetail?.open(button.dataset.eventVenue); return; }
     if (!button.matches('[data-rsvp],[data-remove-rsvp],[data-remove-own]')) return;
     if (!C.token()) { status('Sign in to save an RSVP.'); if (window.SLAuthUI) window.SLAuthUI.open('login'); return; }
     const cardEl = button.closest('[data-event]'), id = button.dataset.removeOwn || (cardEl && cardEl.dataset.event), ev = events.find(x => x.id === id);
@@ -298,7 +318,12 @@
   window.addEventListener('sl-auth-change', authChanged);
   window.addEventListener('sl-auth-ready', authChanged);
   window.addEventListener('storage', event => { if (event.key === 'sl_jwt_token' || event.key === null) authChanged(); });
-  window.addEventListener('popstate', () => { readRoute(); syncControls(); renderCalendar(); load(); });
+  window.addEventListener('popstate', () => {
+    // Venue dialogs own hash history. Keep their opener and unfinished filter
+    // drafts intact when the event route itself has not changed.
+    if (routeSignature() === appliedRoute) return;
+    readRoute(); syncControls(); renderCalendar(); load();
+  });
   window.addEventListener('hashchange', () => { if (location.hash === '#my-rsvps') mine(false); });
   load();
   if (location.hash === '#my-rsvps') mine(false);

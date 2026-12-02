@@ -114,6 +114,56 @@ test('browser Back restores applied filter state and calendar without stale cont
   assert.equal(m.doc.getElementById('slEventDate').value, '2040-03-02');
   assert.match(m.doc.querySelector('[data-event]').textContent, /initial/);
   assert.doesNotMatch(m.doc.querySelector('[data-event]').textContent, /new search/);
+  assert.equal(m.calls.length, 3, 'Back reloads the restored filter once');
+  m.w.history.forward(); await tick(); await tick();
+  assert.equal(m.doc.getElementById('slEventQuery').value, 'new search');
+  assert.match(m.doc.querySelector('[data-event]').textContent, /new search/);
+  assert.equal(m.calls.length, 4, 'Forward reloads the next filter once');
+});
+for (const direct of [false, true]) test((direct ? 'direct event' : 'filtered agenda') + ' venue hash Back and Forward preserve rows, drafts and return focus without event refetch', {timeout: 5000}, async t => {
+  const m = await make(t, {
+    route: '?' + (direct ? 'event=' + ID + '&' : '') + 'q=applied&date=2040-03-02&category=music&month=2040-04',
+    token: '',
+    handle: req => {
+      const url = new URL(req.url, 'https://scenelink.test');
+      if (url.pathname === '/api/events/' + ID) return {event: event()};
+      if (url.pathname === '/api/events') return {events: [event()], has_more: false};
+      if (url.pathname === '/api/venues/' + secondID) return {id: secondID, name: 'Fictional event venue', booking: {status: 'not_available'}};
+      if (url.pathname === '/api/reviews') return {reviews: []};
+      throw new Error('Unexpected request: ' + req.url);
+    }
+  });
+  m.w.eval(fs.readFileSync(path.join(root, 'js/sl-venue-detail.js'), 'utf8'));
+  if (!direct) {
+    m.click('[data-date-tomorrow]'); await tick();
+    m.click('[data-calendar-month="1"]');
+  }
+  const route = m.w.location.search, card = m.doc.querySelector('[data-event]');
+  const opener = card.querySelector('[data-event-venue]'), calendarDay = m.doc.querySelector('[data-calendar-date][tabindex="0"]');
+  const query = m.doc.getElementById('slEventQuery'), category = m.doc.getElementById('slEventCategory'), date = m.doc.getElementById('slEventDate');
+  query.value = 'unfinished search'; query.setSelectionRange(2, 7); category.value = 'comedy'; date.value = '2040-04-09';
+  const eventReads = () => m.calls.filter(call => new URL(call.url, 'https://scenelink.test').pathname.startsWith('/api/events')).length;
+  const readsBeforeModal = eventReads();
+  const nextNavigation = () => new Promise(resolve => m.w.addEventListener('popstate', resolve, {once: true}));
+  const unchangedAgenda = () => {
+    assert.equal(eventReads(), readsBeforeModal, 'venue history must not request event rows');
+    assert.equal(m.w.location.search, route);
+    assert.equal(m.doc.querySelector('[data-event]'), card, 'the current card must remain connected');
+    assert.equal(m.doc.querySelector('[data-calendar-date][tabindex="0"]'), calendarDay);
+    assert.equal(query.value, 'unfinished search'); assert.equal(query.selectionStart, 2); assert.equal(query.selectionEnd, 7);
+    assert.equal(category.value, 'comedy'); assert.equal(date.value, '2040-04-09');
+  };
+  opener.focus(); opener.click(); await tick();
+  assert.equal(m.w.location.hash, '#venue=' + secondID);
+  assert.match(m.doc.querySelector('.sl-vd-content').textContent, /Fictional event venue/);
+  unchangedAgenda();
+  const closed = nextNavigation(); m.w.SLVenueDetail.close(); await closed; await tick();
+  unchangedAgenda(); assert.equal(m.w.location.hash, ''); assert.equal(m.doc.activeElement, opener);
+  const forward = nextNavigation(); m.w.history.forward(); await forward; await tick();
+  unchangedAgenda(); assert(m.doc.querySelector('.sl-vd-overlay').classList.contains('sl-open'));
+  const back = nextNavigation(); m.w.history.back(); await back; await tick();
+  unchangedAgenda(); assert.equal(m.doc.activeElement, opener);
+  assert(!m.doc.querySelector('.sl-vd-overlay').classList.contains('sl-open'));
 });
 test('pagination advances by received rows, excludes unreviewed duplicates and preserves cards on retry', async t => {
   let pageTwoAttempts = 0;

@@ -6,16 +6,33 @@ const read = p => fs.readFileSync(path.join(root, p), 'utf8');
 const tick = () => new Promise(resolve => setTimeout(resolve, 25));
 const reply = body => ({ ok: true, status: 200, json: async () => body });
 const venue = (id, name = id) => ({ id, name, type: 'bar', lat: 42.35, lng: -71.06, source: 'Synthetic test fixture' });
-function leaflet() {
-  const state = { maps: 0, markers: new Set(), tileOptions: null, zooms: 0, bounds: [], pans: [], cameraEvents: [] };
+function leaflet(w) {
+  const state = { panOptions: [], maps: 0, markers: new Set(), tileOptions: null, zooms: 0, bounds: [], pans: [], cameraEvents: [] };
   const events = {}, tileEvents = {};
   state.viewport = [42.3,-71.2,42.4,-71]; state.move = () => events.moveend && events.moveend(); state.tileFail = () => tileEvents.tileerror();
-  const map = { on(name, fn) { events[name] = fn; }, getBounds() { const b = state.viewport; return {getSouth:()=>b[0],getWest:()=>b[1],getNorth:()=>b[2],getEast:()=>b[3]}; }, removeLayer: marker => state.markers.delete(marker), invalidateSize() { state.cameraEvents.push('resize'); }, fitBounds(points) { state.cameraEvents.push('fit'); state.bounds.push(points.map(point => Array.from(point))); }, panTo(point) { state.cameraEvents.push('pan'); state.pans.push(Array.from(point)); }, setView() {}, remove() {}, zoomIn() { state.zooms++; }, zoomOut() {} };
+  const map = { on(name, fn) { events[name] = fn; }, getBounds() { const b = state.viewport; return {getSouth:()=>b[0],getWest:()=>b[1],getNorth:()=>b[2],getEast:()=>b[3]}; }, removeLayer: marker => { marker.getElement().remove(); state.markers.delete(marker); }, invalidateSize() { state.cameraEvents.push('resize'); }, fitBounds(points) { state.cameraEvents.push('fit'); state.bounds.push(points.map(point => Array.from(point))); }, panTo(point, options) { state.cameraEvents.push('pan'); state.pans.push(Array.from(point)); state.panOptions.push(options); }, setView() {}, remove() {}, zoomIn() { state.zooms++; }, zoomOut() {} };
   const L = {
     map() { state.maps++; return map; },
     tileLayer(url, options) { state.tileUrl = url; state.tileOptions = options; return { addTo() { return this; }, on(name, fn) { tileEvents[name] = fn; return this; }, redraw() { state.redraws = (state.redraws || 0) + 1; } }; },
     divIcon: x => x,
-    marker(point, options) { const marker = { options, point, addTo() { state.markers.add(marker); return marker; }, on() {} }; return marker; },
+    marker(point, options) {
+      const element = w.document.createElement('div'), handlers = {};
+      element.className = options.icon.className;
+      element.innerHTML = options.icon.html;
+      element.tabIndex = options.keyboard ? 0 : -1;
+      const marker = {
+        options, point,
+        addTo() { state.markers.add(marker); w.document.getElementById('slMapCanvas').appendChild(element); return marker; },
+        on(name, handler) { handlers[name] = handler; return marker; },
+        fire(name) { handlers[name]?.(); },
+        getElement() { return element; },
+        setZIndexOffset(value) { marker.zIndexOffset = value; }
+      };
+      element.addEventListener('click', () => marker.fire('click'));
+      // Leaflet's DOM bridge translates Enter activation to a click event.
+      element.addEventListener('keypress', e => { if(e.key === 'Enter') marker.fire('click'); });
+      return marker;
+    },
     latLngBounds: x => x
   };
   return { L, state };
@@ -24,7 +41,7 @@ function harness(page, fetch, search = '', withMap = true) {
   const errors = [], vc = new VirtualConsole();
   vc.on('jsdomError', error => errors.push(error.message));
   const dom = new JSDOM(read(page + '.html'), { url: 'https://scenelink.test/' + page + search, runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole: vc });
-  const w = dom.window, fake = leaflet();
+  const w = dom.window, fake = leaflet(w);
   w.fetch = fetch; w.AbortController = AbortController;
   w.HTMLElement.prototype.scrollIntoView = function () {};
   if (withMap) {
@@ -559,3 +576,51 @@ for (const page of ['explore', 'nightlife']) {
     } finally { h.dom.window.close(); }
   });
 }
+
+
+for (const page of ['explore', 'nightlife']) test(page + ': accessible pins select, replace and clear the current venue without hiding unmapped results', async () => {
+  const h = harness(page, async () => reply({ venues: [
+    {...venue('normal','First venue'),rating:4.9}, venue('second','Second venue'),
+    {...venue('unmapped','Unmapped venue'),lat:null}
+  ], total:3 }));
+  try {
+    h.w.matchMedia = () => ({ matches: true });
+    await tick();
+    const doc = h.w.document;
+    const markers = [...h.fake.state.markers];
+    const [first, second] = markers.map(m => m.getElement());
+    assert.equal(markers.length, 2);
+    assert.deepEqual(Array.from(markers[0].options.icon.iconSize), [44,48]);
+    assert.equal(first.getAttribute('role'), 'button');
+    assert.equal(first.getAttribute('aria-label'), 'First venue');
+    assert.equal(first.tabIndex, 0);
+    first.focus();
+    assert.equal(doc.activeElement, first);
+    const space = new h.w.KeyboardEvent('keydown', {key:' ',bubbles:true,cancelable:true});
+    first.dispatchEvent(space);
+    assert(space.defaultPrevented);
+    first.dispatchEvent(new h.w.KeyboardEvent('keyup', {key:' ',bubbles:true,cancelable:true}));
+    assert.equal(first.getAttribute('aria-current'), 'true');
+    assert.equal(doc.querySelector('#slCardName').textContent, 'First venue');
+    assert.equal(doc.querySelector('.sl-pin.active').getAttribute('data-id'), 'normal');
+    assert.equal(h.fake.state.panOptions.at(-1).animate, false);
+    assert.equal(markers[0].zIndexOffset, 1000);
+    second.dispatchEvent(new h.w.KeyboardEvent('keypress', {key:'Enter',bubbles:true}));
+    assert.equal(first.getAttribute('aria-current'), null);
+    assert.equal(second.getAttribute('aria-current'), 'true');
+    assert.equal(doc.querySelector('#slCardName').textContent, 'Second venue');
+    assert.equal(doc.querySelectorAll('.sl-list-card.highlighted').length, 1);
+    doc.querySelector('#slCardClose').click();
+    assert.equal(doc.querySelectorAll('.sl-discovery-marker[aria-current]').length, 0);
+    assert.equal(doc.querySelectorAll('.sl-list-card.highlighted').length, 0);
+    assert(!doc.querySelector('#slVenueWrap').classList.contains('visible'));
+    h.fake.state.tileFail();
+    doc.querySelector('[data-map-list]').click();
+    assert(doc.querySelector('#slListView').classList.contains('active'));
+    assert(doc.querySelector('#slListCards').textContent.includes('Unmapped venue'));
+    if (page === 'nightlife') {
+      assert.equal(doc.querySelector('.sl-list-card-rating'), null, 'an unverified directory rating is not presented as provider proof');
+    }
+    assert.deepEqual(h.errors, []);
+  } finally { h.dom.window.close(); }
+});
