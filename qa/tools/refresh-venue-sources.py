@@ -116,6 +116,38 @@ def file_hash(path):
     return {'path': path.name, 'bytes': path.stat().st_size, 'sha256': h.hexdigest()}
 
 
+def normalize_overture_duplicates(path):
+    """Collapse exact canonical JSON duplicates; same GERS ID disagreement is fatal."""
+    if not 0 < path.stat().st_size <= MAX_BYTES:
+        raise ValueError('Overture extract is empty or too large')
+    source_artifact=file_hash(path)
+    work=path.with_name(path.name+'.normalize')
+    seen, raw_count = {}, 0
+    try:
+        with path.open('rb') as source, work.open('xb') as target:
+            while raw:=source.readline(1024 * 1024 + 1):
+                raw_count+=1
+                if len(raw)>1024*1024 or raw_count>MAX_OVERTURE:
+                    raise ValueError('Overture extract exceeds row limits')
+                feature=json.loads(raw.lstrip(b'\x1e'))
+                ident=feature.get('id') if isinstance(feature,dict) else None
+                if not isinstance(ident,str) or str(uuid.UUID(ident))!=ident:
+                    raise ValueError('Invalid Overture identity')
+                canonical=json.dumps(feature,sort_keys=True,ensure_ascii=False,allow_nan=False,separators=(',',':')).encode()
+                digest=hashlib.sha256(canonical).digest()
+                if ident in seen:
+                    if seen[ident]!=digest:
+                        raise ValueError('Conflicting records for one Overture identity')
+                    continue
+                seen[ident]=digest
+                target.write(raw if raw.endswith(b'\n') else raw+b'\n')
+        work.replace(path)
+        return {'input_sha256':source_artifact['sha256'],'input_bytes':source_artifact['bytes'],
+                'input_records':raw_count,'identical_duplicates_collapsed':raw_count-len(seen)}
+    finally:
+        work.unlink(missing_ok=True)
+
+
 def inspect_overture(path):
     if not 0 < path.stat().st_size <= MAX_BYTES:
         raise ValueError('Overture extract is empty or too large')
@@ -207,6 +239,8 @@ def write_review_snapshot(args):
                     'transport': 's3',
                     'client': acquire_overture(args.cli, args.release, source),
                 }
+        if getattr(args, 'normalize_duplicates', False):
+            provenance['duplicate_normalization'] = normalize_overture_duplicates(source)
         count, outside = inspect_overture(source)
         city = write_city(rows, total, stamp, args.out)
         now = datetime.now(UTC).isoformat()
