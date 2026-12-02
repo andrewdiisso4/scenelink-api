@@ -1,0 +1,120 @@
+/* Event discovery workspace. Shared account and navigation styles stay canonical. */
+#slConnectedEvents { max-width: 1280px; font-size: 16px; margin-top: 56px; }
+#slConnectedEvents .sl-events-hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 32px; padding: 20px 0 34px; }
+#slConnectedEvents .sl-events-eyebrow { margin: 0 0 12px; color: #d9bd69; font-size: 14px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+#slConnectedEvents .sl-events-hero h1 { margin: 0; font-size: clamp(36px, 5.3vw, 64px); line-height: 1.06; letter-spacing: -.045em; font-weight: 800; }
+#slConnectedEvents .sl-events-hero h1 span { color: #dfc16b; }
+#slConnectedEvents .sl-events-hero > div > p:last-child { max-width: 590px; margin: 20px 0 0; color: #bab9b5; font-size: 18px; line-height: 1.6; }
+#slConnectedEvents .sl-events-hero-actions { display: flex; gap: 10px; flex-wrap: wrap; padding-bottom: 5px; }
+#slConnectedEvents button, #slConnectedEvents .sl-link-button { min-height: 44px; transition: background-color .18s ease, border-color .18s ease, box-shadow .18s ease; }
+#slConnectedEvents .sl-events-filters { display: grid; grid-template-columns: minmax(220px, 1.5fr) minmax(160px, 1fr) minmax(165px, 1fr) auto; align-items: end; gap: 18px; padding: 22px; background: #141412; border-color: #3b382c; margin: 0; }
+#slConnectedEvents .sl-events-filters label { margin-top: 0; font-size: 14px; }
+#slConnectedEvents .sl-events-filters input, #slConnectedEvents .sl-events-filters select { min-height: 48px; border-color: #484637; background: #1b1b18; }
+#slConnectedEvents .sl-events-filters > button { min-height: 48px; white-space: nowrap; }
+#slConnectedEvents .sl-event-quick-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; grid-column: 1 / -1; padding-top: 16px; border-top: 1px solid #333229; }
+#slConnectedEvents .sl-event-quick-filters button { padding: 8px 14px; font-size: 14px; border-radius: 999px; }
+#slConnectedEvents .sl-event-quick-filters button[aria-pressed="true"] { background: #dfc16b; color: #17150f; outline: none; border-color: #dfc16b; }
+#slConnectedEvents #slEventFilterSummary { color: #b8b6ac; font-size: 14px; margin: 0 0 0 auto; }
+#slConnectedEvents #slEventStatus { margin: 14px 0; }
+#slConnectedEvents #slMyRSVPs { margin-top: 22px; }
+#slConnectedEvents .sl-events-layout { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 30px; align-items: start; }
+#slConnectedEvents .sl-events-sidebar { min-width: 0; }
+#slConnectedEvents .sl-events-calendar { background: #151513; padding: 18px 14px; }
+#slConnectedEvents .sl-calendar-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 18px; }
+#slConnectedEvents .sl-calendar-toolbar h2 { margin: 0; font-size: 17px; line-height: 1.3; text-align: center; }
+#slConnectedEvents .sl-calendar-toolbar button { border: 1px solid #454132; padding: 8px; font-size: 14px; }
+#slConnectedEvents .sl-events-calendar table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+#slConnectedEvents .sl-events-calendar th { height: 32px; color: #a9a69d; font-size: 14px; font-weight: 500; text-align: center; }
+#slConnectedEvents .sl-events-calendar abbr { text-decoration: none; }
+#slConnectedEvents .sl-events-calendar td { padding: 2px 0; text-align: center; }
+#slConnectedEvents .sl-calendar-day { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; padding: 0; color: #e6e3db; background: transparent; border: 1px solid transparent; font-size: 15px; font-weight: 500; border-radius: 10px; }
+#slConnectedEvents .sl-calendar-day.sl-calendar-outside { color: #89867c; }
+#slConnectedEvents .sl-calendar-day[aria-current="date"] { border-color: #75653c; color: #efd68d; }
+#slConnectedEvents .sl-calendar-day[aria-pressed="true"] { background: #dfc16b; border-color: #dfc16b; color: #17150f; outline: none; font-weight: 700; }
+#slConnectedEvents .sl-calendar-day:focus-visible { outline: 3px solid #fff1bf; outline-offset: 1px; z-index: 1; }
+#slConnectedEvents .sl-calendar-dot { position: absolute; bottom: 5px; width: 4px; height: 4px; border-radius: 50%; background: #dfc16b; }
+#slConnectedEvents .sl-calendar-day[aria-pressed="true"] .sl-calendar-dot { background: #17150f; }
+#slConnectedEvents #slCalendarHelp { color: #bebbb0; font-size: 14px; margin: 18px 7px 0; }
+#slConnectedEvents .sl-calendar-keyboard { color: #9f9c92; font-size: 13px; margin: 10px 7px 0; }
+#slConnectedEvents .sl-events-social { padding: 24px; background: #1b1912; border-color: #4b412a; }
+#slConnectedEvents .sl-events-social h2 { font-size: 25px; line-height: 1.2; margin: 0 0 16px; letter-spacing: -.025em; }
+#slConnectedEvents .sl-events-social > p:not(.sl-events-eyebrow) { color: #c1bfb5; }
+#slConnectedEvents .sl-events-social > a { display: block; margin-top: 16px; font-size: 14px; }
+#slConnectedEvents .sl-events-social > a.sl-link-button { text-align: center; }
+#slConnectedEvents .sl-events-source-note { font-size: 14px; color: #a7a49a; padding: 0 8px; }
+#slConnectedEvents .sl-events-agenda { min-width: 0; }
+#slConnectedEvents .sl-events-agenda-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; padding: 2px 0 22px; }
+#slConnectedEvents .sl-events-agenda-heading .sl-events-eyebrow { margin-bottom: 8px; }
+#slConnectedEvents #slAgendaHeading { margin: 0; font-size: clamp(24px, 2.8vw, 32px); line-height: 1.2; letter-spacing: -.025em; }
+#slConnectedEvents #slEventResultCount { flex: 0 0 auto; color: #aaa79e; font-size: 14px; margin: 0 0 3px; }
+#slConnectedEvents .sl-event-day-heading { margin: 0 0 14px; padding-bottom: 10px; border-bottom: 1px solid #302e25; color: #c4c0b4; font-size: 16px; font-weight: 600; }
+#slConnectedEvents .sl-event-day-group + .sl-event-day-group { margin-top: 30px; }
+#slConnectedEvents .sl-event-card { padding: 24px; background: #151513; border-color: #38362d; transition: border-color .2s ease, box-shadow .2s ease; }
+#slConnectedEvents .sl-event-card-heading { display: flex; gap: 18px; align-items: flex-start; }
+#slConnectedEvents .sl-event-stamp { display: flex; align-items: center; flex-direction: column; justify-content: center; flex: 0 0 58px; min-height: 72px; border-radius: 11px; background: #29251a; border: 1px solid #4b4129; }
+#slConnectedEvents .sl-event-stamp span { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: #e2c777; }
+#slConnectedEvents .sl-event-stamp strong { font-size: 27px; color: #f4ecd2; line-height: 1.2; }
+#slConnectedEvents .sl-event-card h3 { font-size: clamp(21px, 2vw, 26px); line-height: 1.3; margin: 8px 0; letter-spacing: -.02em; }
+#slConnectedEvents .sl-event-card .sl-label { font-size: 13px; }
+#slConnectedEvents .sl-event-place { margin: 0; font-size: 14px; color: #b4b1a6; }
+#slConnectedEvents .sl-event-card > p:not(.sl-event-booking-note) { color: #c6c3b9; }
+#slConnectedEvents .sl-event-card .sl-event-price { color: #eee6d0; }
+#slConnectedEvents .sl-event-source { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; font-size: 14px; }
+#slConnectedEvents .sl-event-source span { font-size: 13px; color: #a4a196; }
+#slConnectedEvents .sl-event-rsvp { border-top: 1px solid #343127; border-bottom: 1px solid #343127; margin-top: 20px; }
+#slConnectedEvents .sl-event-rsvp summary { cursor: pointer; padding: 16px 0; font-weight: 600; color: #e0c777; min-height: 44px; }
+#slConnectedEvents .sl-event-rsvp-body { padding: 0 0 18px; font-size: 14px; }
+#slConnectedEvents .sl-event-rsvp-body > p:first-child { margin-top: 0; }
+#slConnectedEvents .sl-event-rsvp-body .sl-muted { font-size: 14px; }
+#slConnectedEvents .sl-event-audience { display: flex; align-items: flex-start; gap: 10px; line-height: 1.5; font-size: 14px; font-weight: 500; }
+#slConnectedEvents .sl-event-audience input { flex: 0 0 18px; width: 18px; height: 18px; margin-top: 2px; accent-color: #d4af37; }
+#slConnectedEvents .sl-event-actions { margin-top: 20px; }
+#slConnectedEvents .sl-event-actions button, #slConnectedEvents .sl-event-actions a { font-size: 14px; }
+#slConnectedEvents .sl-event-booking-note { font-size: 13px; color: #a9a69a; margin: 12px 0 0; }
+#slConnectedEvents .sl-event-empty { padding: 32px; }
+#slConnectedEvents .sl-event-empty h2 { font-size: 28px; margin: 0 0 14px; line-height: 1.25; }
+#slConnectedEvents .sl-event-empty > p { color: #bcb9ad; }
+#slConnectedEvents #slMoreEvents { display: block; margin: 20px auto; }
+#slConnectedEvents [hidden], #slConnectedEvents #slMoreEvents[hidden] { display: none !important; }
+@media (hover: hover) {
+  #slConnectedEvents button:not([disabled]):hover, #slConnectedEvents .sl-link-button:hover { border-color: #ead08a; box-shadow: 0 0 0 1px #ead08a30; }
+  #slConnectedEvents .sl-calendar-day:not([aria-pressed="true"]):hover { background: #2b281e; }
+  #slConnectedEvents .sl-event-card:hover { border-color: #6d5f37; box-shadow: 0 10px 28px #00000022; }
+}
+@media (min-width: 1100px) { #slConnectedEvents .sl-events-sidebar { position: sticky; top: 180px; } }
+@media (max-width: 1000px) {
+  #slConnectedEvents .sl-events-hero { align-items: flex-start; flex-direction: column; gap: 20px; }
+  #slConnectedEvents .sl-events-filters { grid-template-columns: 1fr 1fr; }
+  #slConnectedEvents .sl-events-layout { grid-template-columns: 300px minmax(0, 1fr); gap: 20px; }
+  #slConnectedEvents .sl-events-agenda-heading { flex-direction: column; align-items: flex-start; gap: 12px; }
+}
+@media (max-width: 760px) {
+  #slConnectedEvents { margin-top: 16px; padding: 18px; }
+  #slConnectedEvents .sl-events-hero { padding-top: 10px; }
+  #slConnectedEvents .sl-events-layout { grid-template-columns: minmax(0, 1fr); }
+  #slConnectedEvents .sl-events-sidebar { display: contents; }
+  #slConnectedEvents .sl-events-calendar { order: 0; }
+  #slConnectedEvents .sl-events-agenda { order: 1; }
+  #slConnectedEvents .sl-events-social { order: 2; }
+  #slConnectedEvents .sl-events-source-note { order: 3; }
+  #slConnectedEvents .sl-events-calendar { max-width: 430px; width: 100%; box-sizing: border-box; justify-self: center; }
+  #slConnectedEvents .sl-calendar-day { min-height: 46px; }
+  #slConnectedEvents .sl-events-social { padding: 20px; }
+  #slConnectedEvents .sl-events-social h2 { font-size: 23px; }
+  #slConnectedEvents .sl-events-source-note { margin-top: 0; }
+  #slConnectedEvents .sl-event-quick-filters { gap: 8px; }
+  #slConnectedEvents #slEventFilterSummary { margin-left: 0; flex-basis: 100%; }
+  #slConnectedEvents .sl-event-card { padding: 20px; }
+}
+@media (max-width: 430px) {
+  #slConnectedEvents .sl-events-filters { grid-template-columns: minmax(0, 1fr); padding: 18px; gap: 16px; }
+  #slConnectedEvents .sl-events-hero-actions { width: 100%; }
+  #slConnectedEvents .sl-events-hero-actions > * { flex-grow: 1; text-align: center; }
+  #slConnectedEvents .sl-event-card-heading { gap: 12px; }
+  #slConnectedEvents .sl-event-stamp { flex-basis: 50px; }
+  #slConnectedEvents .sl-event-empty { padding: 24px; }
+  #slConnectedEvents .sl-event-actions > * { width: 100%; text-align: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #slConnectedEvents *, #slConnectedEvents *::before, #slConnectedEvents *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}

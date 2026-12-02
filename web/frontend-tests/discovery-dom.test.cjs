@@ -350,7 +350,7 @@ test('sidebar, list and map counts follow the same server filter and clear stale
     h.w.document.querySelector('[data-cat="bar"]').click(); await tick();
     assert.match(h.w.document.getElementById('slRightPanelCount').textContent, /1 of 1 matching venues/);
     assert.match(h.w.document.getElementById('slListCount').textContent, /1 of 1 matching venues/);
-    assert.match(h.w.document.getElementById('slCrowdCount').textContent, /1 of 1 venues · 0 mapped/);
+    assert.match(h.w.document.getElementById('slCrowdCount').textContent, /1 of 1 venues · 0 with coordinates/);
     assert.equal(h.w.document.querySelector('#slRightPanelCards .sl-rp-card').dataset.venueId, 'filtered');
     assert.equal(h.fake.state.markers.size, 0); assert.deepEqual(h.errors, []);
   } finally { h.dom.window.close(); }
@@ -477,7 +477,7 @@ for (const page of ['explore','nightlife']) test(page + ': canonical coordinate 
     for (const v of normalized.filter(v=>v.id.startsWith('bad-')||v.id.startsWith('range-'))) {
       assert.equal(v.lat,null,v.id); assert.equal(v.lng,null,v.id);
     }
-    assert.match(h.w.document.getElementById('slCrowdCount').textContent,/7 mapped/);
+    assert.match(h.w.document.getElementById('slCrowdCount').textContent,/7 with coordinates/);
     assert.deepEqual(h.errors,[]);
   } finally {h.dom.window.close();}
 });
@@ -619,7 +619,7 @@ for (const page of ['explore', 'nightlife']) test(page + ': accessible pins sele
     assert(doc.querySelector('#slListView').classList.contains('active'));
     assert(doc.querySelector('#slListCards').textContent.includes('Unmapped venue'));
     if (page === 'nightlife') {
-      assert.equal(doc.querySelector('.sl-list-card-rating').textContent, 'Not yet verified');
+      assert.equal(doc.querySelector('.sl-list-card-rating'), null, 'an unverified directory rating is not presented as provider proof');
     }
     assert.deepEqual(h.errors, []);
   } finally { h.dom.window.close(); }

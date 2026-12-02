@@ -6,11 +6,11 @@
 // Load the new concierge modules in the correct order
 function loadConciergeModules() {
     const modules = [
-        'js/mockVenues.js?v=connected-20261202-round8-release-polish',
-        'js/conciergeRecommender.js?v=connected-20261202-round8-release-polish',
-        'js/conciergeState.js?v=connected-20261202-round8-release-polish',
-        'js/conciergeWidget.js?v=connected-20261202-round8-release-polish',
-        'js/conciergeLogic.js?v=connected-20261202-round8-release-polish'
+        'js/mockVenues.js?v=connected-20261201-interactive',
+        'js/conciergeRecommender.js?v=connected-20261201-interactive',
+        'js/conciergeState.js?v=connected-20261201-interactive',
+        'js/conciergeWidget.js?v=connected-20261201-interactive',
+        'js/conciergeLogic.js?v=connected-20261201-interactive'
     ];
 
     modules.forEach((src, index) => {
@@ -34,7 +34,7 @@ function loadConciergeModules() {
 function loadConciergeStyles() {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = 'css/concierge-styles.css?v=connected-20261202-round8-release-polish';
+    link.href = 'css/concierge-styles.css?v=connected-20261201-interactive';
     link.onload = () => {
         console.log('✅ Concierge styles loaded');
     };

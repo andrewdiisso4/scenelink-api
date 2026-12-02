@@ -3,6 +3,7 @@
  * Pure functions where possible; DB-touching functions take a pool client.
  */
 const {fieldEvidence, generatedDescription} = require('./venue-facts');
+const {capability:googleRatingCapability} = require('./google-place-ratings');
 
 /** A stored URL is a navigation link, never evidence of inventory or a booking.
  * These helpers do not fetch URLs or claim that a provider currently accepts bookings.
@@ -76,7 +77,7 @@ function publicVenue(row) {
     trending:null,featured:null,spotlight:null,why_hot:null,score:null,is_open_now:null,
     metrics_status:'unverified',source_verification_status:venue.source ? 'source_record_unverified' : 'unknown',
     reservation_url:booking.url,reservation_provider:booking.provider,reservation_live:null,
-    reservation_is_confirmed:false,booking};
+    reservation_is_confirmed:false,booking,google_rating:googleRatingCapability(row)};
 }
 
 /** Keep saved identities visible even when a catalog entry has been withdrawn. */

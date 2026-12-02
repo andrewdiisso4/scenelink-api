@@ -430,6 +430,16 @@
     opacity: 1;
 }
 
+/* Opacity and translation leave the closed map preview hit-testable. Remove it
+   from list mode entirely, including retained or late map selections. */
+html[data-sl-design] .sl-explore-app #slVenueWrap:not(.visible) {
+    visibility: hidden;
+    pointer-events: none;
+}
+html[data-sl-design] .sl-explore-app .sl-map-area:has(.sl-list-view.active) > #slVenueWrap {
+    display: none;
+}
+
 .sl-venue-card {
     background: rgba(12,12,18,0.95);
     border: 1.5px solid rgba(212,175,55,0.2);

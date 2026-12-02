@@ -9,7 +9,7 @@ epoch=os.environ.get('SOURCE_DATE_EPOCH')
 built=(datetime.fromtimestamp(int(epoch),timezone.utc) if epoch is not None else datetime.now(timezone.utc)).isoformat()
 root=Path(__file__).resolve().parent.parent/'frontend'
 sync_auth_css(root)
-tag='connected-20261202-round8-release-polish'
+tag='connected-20261201-interactive'
 business_tag=tag+'-business-'+hashlib.sha256((root/'js/sl-business-app.js').read_bytes()).hexdigest()[:12]
 for name in ['sl-bundle-7d.js','sl-bundle-7d-ui.js']:
  p=root/'js'/name;s=p.read_text();matches=list(re.finditer(r'/\* === (js/[^ ]+) === \*/',s));header=s[:matches[0].start()]
@@ -20,7 +20,7 @@ for p in root.rglob('*'):
  if p.suffix not in ['.html','.js']:continue
  s=p.read_text();s=pattern.sub(lambda m:m[1]+'?v='+(business_tag if m[1].lstrip('/')=='js/sl-business-app.js' else tag),s);p.write_text(s)
 p=root/'sw.js';s=p.read_text();s=re.sub(r"const VERSION = '[^']+';", "const VERSION = 'sl-"+tag+"';",s)
-for asset in ['ai-concierge-v5','sl-connected-api','sl-connected-actions','sl-connected-lists','sl-connected-plans','sl-events','sl-social-profile','sl-social-messages']:
+for asset in ['ai-concierge-v5','sl-connected-api','sl-connected-actions','sl-connected-lists','sl-connected-plans','sl-venue-proof','sl-explore-assistant','sl-events','sl-social-profile','sl-social-messages']:
  path="  '/js/"+asset+".js?v="+tag+"',"
  if path not in s:s=s.replace('const SHELL_URLS = [','const SHELL_URLS = [\n'+path)
 s=re.sub(r"phase: '[^']+'","phase: 'release-acceptance'",s);p.write_text(s)
@@ -40,6 +40,11 @@ metadata['optional_apple_migration']='023_apple_authorization_lifecycle.sql'
 metadata['apple_token_lifecycle_enabled_by_default']=False
 metadata['summary'] += ' Adds default-off Apple authorization-code capture, encrypted revocation obligations and pending/manual deletion status. Requires explicit migration023, approved signing/encryption configuration, monitored worker operation and real-provider acceptance; Apple server notifications and native credential-state acceptance remain open.'
 metadata['summary'] += ' Adds default-off durable media ownership and cleanup obligations, with honest pending/manual deletion status. Requires separate migration022, operational setup and real-provider acceptance before photo uploads are enabled.'
+metadata['google_place_ratings_enabled_by_default']=False
+metadata['interactive_candidate_base']='6a1c8148a0d15300d10cf2fb7b4f011bccc0a896'
+metadata['interactive_candidate_reconciled_source']='34409c6f925eadbe1f89f93712c854567edcfa59'
+metadata['summary'] += ' Adds four-group catalog filtering, an explicitly simulated Explore chat preview, an accessible reviewed-event calendar, Nightlife and Tonight private-planning paths, and an account-backed collection workspace. Google ratings are an on-demand, default-off provider capability with identity checks and a separate attributed display; reservation links remain external and never confirm bookings.'
+metadata['summary'] += ' Preserves the parallel PR84 map keyboard targets, unsent zero-result Concierge draft, Boston date shortcuts, canonical venue links, Unicode collection search and Profile-owned friendship controls.'
 (root/'version.json').write_text(json.dumps(metadata,indent=2)+'\n')
 evidence=root.parent/'frontend-evidence';evidence.mkdir(exist_ok=True)
 (evidence/'candidate-sha256.json').write_text(json.dumps({str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(root.rglob('*')) if p.is_file()},indent=2)+'\n')
