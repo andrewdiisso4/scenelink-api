@@ -6,12 +6,22 @@ const root = path.resolve(__dirname, '../frontend');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const pages = fs.readdirSync(root).filter(p => p.endsWith('.html'));
 const tick = () => new Promise(resolve => setTimeout(resolve, 10));
-test('every page opts into one final shared theme and allows browser zoom', () => {
+test('every page has one shared theme, only explicit workspace extensions after it, and browser zoom', () => {
+  const extensions = {
+    'explore.html': ['sl-interactions', 'sl-explore-workspace'],
+    'events.html': ['sl-interactions', 'sl-events-workspace'],
+    'nightlife.html': ['sl-interactions', 'sl-night-out-workspace'],
+    'tonight.html': ['sl-interactions', 'sl-night-out-workspace'],
+    'my-lists.html': ['sl-interactions', 'sl-lists-workspace']
+  };
   for (const file of pages) {
     const d = new JSDOM(read(file)), doc = d.window.document;
     assert.equal(doc.documentElement.dataset.slDesign, 'unified', file);
     const styles = [...doc.head.querySelectorAll('link[rel="stylesheet"]')];
-    assert(styles.at(-1).getAttribute('href').startsWith('/css/sl-design-system.css?'), file);
+    const paths = styles.map(style => style.getAttribute('href').split('?')[0]);
+    assert.equal(paths.filter(href => href === '/css/sl-design-system.css').length, 1, file);
+    const themeIndex = paths.indexOf('/css/sl-design-system.css');
+    assert.deepEqual(paths.slice(themeIndex + 1), (extensions[file] || []).map(name => '/css/' + name + '.css'), file);
     assert(!/user-scalable=no|maximum-scale=1(?:\.0)?(?:[,"\s]|$)/.test(doc.querySelector('meta[name="viewport"]')?.content || ''), file);
     d.window.close();
   }

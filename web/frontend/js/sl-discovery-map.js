@@ -107,7 +107,7 @@
         bbox: function () { return bbox; },
         syncURL: function (params) {
           var url = new URL(location.href);
-          ['q','search','cat','type','cuisine','vibe','neighborhood','price_level','bbox'].forEach(function (key) { url.searchParams.delete(key); });
+          ['q','search','cat','type','cuisine','vibe','neighborhood','price_level','features','bbox'].forEach(function (key) { url.searchParams.delete(key); });
           Object.keys(params).forEach(function (key) { if (params[key] && params[key] !== 'all') url.searchParams.set(key, params[key]); });
           if (bbox) url.searchParams.set('bbox', bbox);
           history.replaceState(history.state, '', url);
