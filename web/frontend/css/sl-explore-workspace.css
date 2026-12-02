@@ -42,6 +42,10 @@ html[data-sl-design] .sl-explore-app .sl-list-add-btn{border:1px solid #535765;b
 html[data-sl-design] .sl-explore-app .sl-list-card-bottom{align-items:flex-start;gap:14px;flex-wrap:wrap;}
 html[data-sl-design] .sl-explore-app .sl-map-ctrl{min-width:44px;min-height:44px;}
 html[data-sl-design] .sl-explore-app .sl-venue-card .sl-venue-detail-btn{width:auto;font-size:14px;min-width:70px;padding:10px;}
+/* Opacity and translation leave the closed map preview hit-testable. Remove it
+   from list mode entirely, including retained or late map selections. */
+html[data-sl-design] .sl-explore-app #slVenueWrap:not(.visible){visibility:hidden;pointer-events:none;}
+html[data-sl-design] .sl-explore-app .sl-map-area:has(.sl-list-view.active)>#slVenueWrap{display:none;}
 .sl-filter-categories{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:16px 0;}
 .sl-filter-categories fieldset{border:1px solid #414651;border-radius:14px;padding:18px;background:#191d24;min-width:0;}
 .sl-filter-categories legend{font:650 18px Inter,sans-serif;color:#f3f2ed;padding:0 6px;}.sl-filter-categories legend span{font:500 12px Inter,sans-serif;color:#dfc36d;margin-right:8px;}

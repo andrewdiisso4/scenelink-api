@@ -99,3 +99,29 @@ test('coordinate availability does not claim a rendered map when the map fails',
   assert.match(w.document.querySelector('.sl-map-status').textContent,/Map unavailable/);
   assert.equal(w.document.getElementById('slCrowdCount').textContent,'1 of 1 venues · 1 with coordinates');
 });
+
+test('map preview is absent from list mode and closed previews cannot receive taps or focus',async t=>{
+  const {w,errors}=setup(t,'',{map:true,coordinates:true});await tick();const d=w.document;
+  for(const file of ['explore-premium.css','sl-venue-popup-premium-5da.css','sl-explore-workspace.css']){
+    const style=d.createElement('style');style.textContent=read('css/'+file);d.head.appendChild(style);
+  }
+  const wrap=d.getElementById('slVenueWrap'),cardSave=d.getElementById('slCardSaveBtn');
+  const style=()=>w.getComputedStyle(wrap);
+  assert.equal(style().visibility,'hidden','opacity alone does not hide a closed preview from hit testing');
+  assert.equal(style().pointerEvents,'none');assert.equal(w.getComputedStyle(cardSave).visibility,'hidden');
+  d.querySelector('[data-view="list"]').click();assert.equal(style().display,'none');
+  w.__slExploreData.showVenue('fixture');
+  assert(wrap.classList.contains('visible'),'selection can be retained for a later return to Map');
+  assert.equal(style().display,'none','a late or programmatic selection must not expose the map preview over the list');
+  d.querySelector('[data-view="map"]').click();
+  assert.equal(w.__slExploreData.getActiveId(),'fixture');assert.notEqual(style().display,'none');
+  assert.equal(style().visibility,'visible');assert.equal(style().pointerEvents,'auto');
+  d.querySelector('[data-view="list"]').click();assert.equal(style().display,'none');
+  d.querySelector('[data-view="map"]').click();assert.notEqual(style().display,'none');
+  d.getElementById('slCardClose').click();
+  assert.equal(style().visibility,'hidden');assert.equal(style().pointerEvents,'none');
+  assert.equal(w.getComputedStyle(cardSave).visibility,'hidden');
+  d.querySelector('[data-view="list"]').click();d.querySelector('.sl-list-card-name').click();
+  assert.equal(d.getElementById('slListView').classList.contains('active'),false);
+  assert.equal(style().visibility,'visible');assert.notEqual(style().display,'none');assert.deepEqual(errors,[]);
+});
