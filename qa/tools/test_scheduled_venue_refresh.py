@@ -25,6 +25,30 @@ class ScheduleGuard(unittest.TestCase):
         self.assertTrue(q[1]['city_permit_corroboration'])
         self.assertEqual(q,job.holds_and_queue(old,after,{uid(7)},{row(8)['identity']})[0])
         self.assertTrue(all(set(x)=={'source_id','review_key','status','city_permit_corroboration'} for x in q))
+    def test_replacement_id_with_previous_only_identity_stays_in_review(self):
+        old={uid(1):row(1)}
+        current={uid(2):row(1,changed=True)}
+        for hashes in (set(),{row(1)['identity']}):
+            q,stats=job.holds_and_queue(old,current,set(),hashes)
+            self.assertEqual([(x['source_id'],x['status']) for x in q],
+                             [(uid(1),'not_in_current_scope'),(uid(2),'possible_duplicate')])
+            self.assertEqual(stats['new_unreviewed'],0)
+            self.assertEqual(stats['possible_duplicate'],1)
+        self.assertEqual(job.holds_and_queue(current,current,set(),set())[0],[])
+
+    def test_stable_id_edit_and_new_source_with_former_identity(self):
+        old={uid(1):row(1)}
+        current={uid(1):row(8),uid(2):row(1)}
+        q,_=job.holds_and_queue(old,current,set(),set())
+        self.assertEqual([x['status'] for x in q],['modified','possible_duplicate'])
+
+    def test_changed_name_or_street_can_escape_exact_identity_match(self):
+        old={uid(1):row('original normalized name and street')}
+        current={uid(2):row('changed normalized name or street')}
+        q,_=job.holds_and_queue(old,current,set(),set())
+        self.assertEqual([x['status'] for x in q],['not_in_current_scope','new_unreviewed'])
+        self.assertEqual(set(q[1]),{'source_id','review_key','status','city_permit_corroboration'})
+
     def test_queue_cap_fails_rather_than_advancing_and_losing_matches(self):
         with self.assertRaisesRegex(ValueError,'exceeded cap'):
             job.holds_and_queue({}, {uid(i):row(i) for i in range(1,job.MAX_QUEUE+2)},set(),set())

@@ -101,6 +101,9 @@ def holds_and_queue(old, current, known_ids, known_identities):
         return [],{'primed':len(current),'new_unreviewed':0,'modified':0,'not_in_current_scope':0,'possible_duplicate':0}
     stats=collections.Counter(primed=0,new_unreviewed=0,modified=0,not_in_current_scope=0,possible_duplicate=0,known_source_identity=0)
     counts=collections.Counter(x['identity'] for x in current.values())
+    # Upstream IDs can change on a split/merge with no successor map.
+    # Previous-only hashes are review evidence, not a match or closure.
+    previous_identities={x['identity'] for x in old.values()}
     queue=[]
     for id in sorted(set(old)|set(current)):
         before,after=old.get(id),current.get(id)
@@ -110,7 +113,8 @@ def holds_and_queue(old, current, known_ids, known_identities):
             status='not_in_current_scope' # never infer closure.
         elif id in known_ids:
             status='known_source_identity'
-        elif counts[after['identity']]>1 or after['identity'] in known_identities:
+        elif (counts[after['identity']]>1 or after['identity'] in known_identities
+              or (before is None and after['identity'] in previous_identities)):
             status='possible_duplicate'
         elif before is None:
             status='new_unreviewed'
