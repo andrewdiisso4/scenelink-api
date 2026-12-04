@@ -1,0 +1,28 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {JSDOM,VirtualConsole}=require('jsdom'),root=path.resolve(__dirname,'../frontend');
+const read=file=>fs.readFileSync(path.join(root,file),'utf8'),flush=async()=>{for(let i=0;i<80;i++)await Promise.resolve();};
+const user={id:'11111111-1111-4111-8111-111111111111',username:'fixture_member',display_name:'Fixture member',profile_revision:1,bio:'',social_links:[],is_private:true,allow_messages:'friends',discoverable:true};
+for(const page of ['profile','messages'])for(const first of [true,false])test(page+' owns its dynamic people search before and after late venue scans; legacy first='+first,async t=>{
+ const errors=[],vc=new VirtualConsole();vc.on('jsdomError',e=>errors.push(e.message));const dom=new JSDOM(read(page+'.html'),{url:'https://scenelink.test/'+page,runScripts:'outside-only',virtualConsole:vc}),w=dom.window,d=w.document,timers=new Map(),calls=[];let serial=0;
+ t.after(()=>{w.close();assert.deepEqual(errors,[]);});Object.defineProperty(d,'readyState',{value:'complete'});w.AbortController=AbortController;w.HTMLElement.prototype.scrollIntoView=function(){};w.matchMedia=()=>({matches:false});w.setInterval=()=>1;w.clearInterval=()=>{};w.setTimeout=(fn,ms)=>{timers.set(++serial,{fn,ms});return serial;};w.clearTimeout=id=>timers.delete(id);w.localStorage.setItem('sl_jwt_token','fictional-search-owner-session');
+ w.fetch=async(input,options={})=>{const url=new URL(String(input),w.location.href);calls.push(url);let data;
+  if(url.pathname==='/api/users/me')data={user};
+  else if(url.pathname==='/api/users/me/achievements')data={source:'persisted_scenelink_activity',counts:{saved_venues:0,friends:0,shared_posts:0,collaborative_plans:0},badges:[],points:null};
+  else if(url.pathname==='/api/users/search')data={results:[],has_more:false};
+  else if(url.pathname==='/api/friends')data={friends:[],has_more:false};
+  else if(url.pathname==='/api/friends/pending')data={incoming:[],outgoing:[],direction:url.searchParams.get('direction'),has_more:false,next_cursor:null};
+  else if(url.pathname==='/api/users/blocked')data={blocked:[],has_more:false,next_cursor:null};
+  else if(url.pathname==='/api/conversations')data={conversations:[],has_more:false};
+  else if(url.pathname==='/api/media/capability')data={enabled:false};
+  else data={venues:[{id:'wrong-venue',name:'Wrong venue'}]};
+  return new Response(JSON.stringify(data),{status:200,headers:{'content-type':'application/json'}});
+ };
+ if(first)w.eval(read('js/sl-search-enhanced.js'));w.eval(read('js/sl-connected-api.js'));w.eval(read('js/sl-social-'+(page==='profile'?'profile':'messages')+'.js'));await flush();if(!first)w.eval(read('js/sl-search-enhanced.js'));
+ if(page==='profile')d.getElementById('slspTabFriends').click();else d.querySelector('[data-new-message]').click();await flush();
+ const input=d.getElementById(page==='profile'?'slspSearchInput':'slMessageSearch');assert(input);const parent=input.parentElement;
+ for(const ms of [1000,3000])for(const [key,timer]of [...timers])if(timer.ms===ms){timers.delete(key);timer.fn();}w.SLSearchEnhanced.init();w.SLSearchEnhanced.attach(input);
+ input.value='person';input.dispatchEvent(new w.Event('input',{bubbles:true}));for(const [key,timer]of [...timers])if(timer.ms===220||timer.ms===300){timers.delete(key);timer.fn();}await flush();
+ input.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));input.form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+ assert(calls.some(url=>url.pathname==='/api/users/search'));assert(!calls.some(url=>url.pathname==='/api/venues/search'));assert.equal(input.__slSearchAttached,undefined);assert.equal(input.parentElement,parent);assert.equal(input.closest('.sl-search-wrapper'),null);assert.equal(w.localStorage.getItem('sl_recent_searches'),null);assert.equal(w.location.pathname,'/'+page);
+});

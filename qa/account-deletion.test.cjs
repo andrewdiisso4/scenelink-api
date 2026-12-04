@@ -139,7 +139,9 @@ test('account deletion uses verified confirmation, real schema cleanup and immed
     const requirements=await api('GET','/auth/account/deletion',undefined,token);
     assert.equal(requirements.data.confirmation.method,'password');
     for(const wrong of [undefined,'wrong',{},'\u0000']){
-      assert.equal((await api('DELETE','/auth/account',{password:wrong,confirmation:'DELETE'},token)).status,400);
+      const rejected=await api('DELETE','/auth/account',{password:wrong,confirmation:'DELETE'},token);
+      assert.equal(rejected.status,400);assert.notEqual(rejected.data.code,'AUTH_SESSION_INVALID');
+      assert.equal((await api('GET','/auth/me',undefined,token)).status,200,'Incorrect confirmation must not revoke the valid session');
       assert(await exists(user.id));
     }
     assert.equal((await api('DELETE','/auth/account',{password},token)).status,200);
@@ -195,7 +197,7 @@ test('account deletion uses verified confirmation, real schema cleanup and immed
         change==='suspension'?db.query('UPDATE users SET is_suspended=true WHERE id=$1',[user.id]):
         db.query("INSERT INTO auth_revocations(user_id,token_hash,expires_at) VALUES($1,$2,NOW()+INTERVAL '1 day')",[user.id,createHash('sha256').update(user.token).digest('hex')]);
       const result=await api('DELETE','/auth/account',{password},user.token);
-      assert.equal(result.status,401,change);assert(await exists(user.id));
+      assert.equal(result.status,401,change);assert.equal(result.data.code,'AUTH_SESSION_INVALID');assert(await exists(user.id));
       assert.equal((await db.query('SELECT * FROM user_deletions WHERE user_id=$1',[user.id])).rows.length,0);
     }
   });

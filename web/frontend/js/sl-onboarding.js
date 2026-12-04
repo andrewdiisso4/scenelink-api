@@ -32,9 +32,13 @@
     // Skip if already onboarded/dismissed OR on auth-only pages
     function shouldShow(){
         if (interrupted || document.querySelector('.sl-vd-overlay.sl-open, .sl-auth-overlay.open')) return false;
+        var path = window.location.pathname;
+        // An explicit private-room link owns this visit, including the scroll
+        // that reveals its result. Leave welcome and saved preferences unchanged.
+        if (/^\/plan-with-friends(?:\.html)?\/?$/.test(path) &&
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(new URLSearchParams(window.location.search).get('room_id') || '')) return false;
         var v = localStorage.getItem(ONBOARDED_KEY);
         if (v === '1' || v === 'dismissed') return false;
-        var path = window.location.pathname;
         // Don't show on business dashboard or plain auth pages
         if (/business\.html|\/business$/.test(path)) return false;
         return true;
@@ -203,7 +207,7 @@
                 <div class="sl-ob-sub">Discover Boston restaurants, bars, and nightlife. Confirm current details with each venue.</div>
                 <ul class="sl-ob-feature-list">
                     <li><i class="fas fa-map-marker-alt"></i> Search the Boston venue directory; confirm details with each venue</li>
-                    <li><i class="fas fa-magic"></i> Ask AI Concierge for venue ideas.</li>
+                    <li><i class="fas fa-magic"></i> Ask SceneLink AI for venue ideas.</li>
                     <li><i class="fas fa-users"></i> Plan nights with friends, vote on venues</li>
                     <li><i class="fas fa-heart"></i> Save, list, and track your favorites</li>
                 </ul>

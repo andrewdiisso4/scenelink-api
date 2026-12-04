@@ -31,6 +31,12 @@ test('repeated exterior CTA clicks coalesce into latest unsent draft; only expli
  w.SLConcierge.close();trigger.focus();w.SLConcierge.open();w.SLConcierge.close();await tick(330);assert.equal(d.activeElement,trigger);
  w.SLConcierge.ask('cancel this pending prompt');w.SLConcierge.close();await tick(330);assert.equal(calls.filter(c=>c.opts.method==='POST').length,1);
 });
+for(const mode of ['recovery','loaded-widget'])test('Tonight real AI navigation is not claimed by '+mode,async t=>{
+ const {w,d,calls}=setup(t,'tonight.html');w.eval(read(mode==='recovery'?'js/sl-phase8d-recovery.js':'js/ai-concierge-v5.js'));await tick(0);
+ const link=d.querySelector('.tv2-ask-ai-btn');assert(link.hasAttribute('data-sl-real-ai-link'));assert.equal(link.getAttribute('href'),'/explore?ai=1');
+ let prevented;d.addEventListener('click',event=>{if(event.target.closest('.tv2-ask-ai-btn')){prevented=event.defaultPrevented;event.preventDefault();}});link.click();await tick(0);
+ assert.equal(prevented,false);assert.equal(d.querySelector('.slc-panel-visible'),null);assert.equal(d.querySelector('script[src*="ai-concierge-v5.js"]'),null);assert.equal(calls.filter(c=>c.opts.method==='POST').length,0);
+});
 test('Tonight preset stays an unsent draft even without the recovery bridge',async t=>{
  const {w,d,calls}=setup(t,'tonight.html');w.eval(read('js/ai-concierge-v5.js'));await tick(0);
  const preset=d.querySelector('.tv2-chip[data-sl-concierge]');preset.click();await tick(330);
@@ -78,7 +84,7 @@ test('identity change while URL draft loads invalidates original URL before widg
  const {w,d,calls}=setup(t,'index.html','?keep=yes&ask=old%20owner#section');w.eval(read('js/sl-phase8d-recovery.js'));await tick(0);w.localStorage.setItem('sl_jwt_token','test-only');w.localStorage.setItem('sl_user_cache',JSON.stringify({id:'other-user'}));w.dispatchEvent(new w.Event('sl-auth-changed'));assert.equal(w.location.search,'?keep=yes');assert.equal(w.location.hash,'#section');w.eval(read('js/ai-concierge-v5.js'));d.querySelector('script[src*="ai-concierge-v5.js"]').dispatchEvent(new w.Event('load'));await tick(330);assert.equal(d.querySelector('.slc-input').value,'');assert.equal(w.sessionStorage.getItem('sl_concierge_pending_draft'),null);assert.equal(calls.filter(c=>c.opts.method==='POST').length,0);
 });
 
-for (const page of ['explore.html','nightlife.html']) test(page+' wand keeps query as unsent draft before and after lazy load',async t=>{
+for (const page of ['nightlife.html']) test(page+' planning wand keeps query as unsent draft before and after lazy load',async t=>{
  const {w,d,calls}=setup(t,page);w.eval(read('js/sl-phase8d-recovery.js'));await tick(0);w.eval(read('js/sl-search-ai-bridge.js'));await tick(0);
  const search=d.querySelector('#slSearchInput');search.value='cocktails in Back Bay';d.querySelector('.sl-search-ai-label').click();
  assert.equal(d.querySelectorAll('script[src*="ai-concierge-v5.js"]').length,1);
@@ -95,10 +101,12 @@ test('draft loading is identity-bound and cancels a queued send',async t=>{
  w.eval(read('js/ai-concierge-v5.js'));d.querySelector('script[src*="ai-concierge-v5.js"]').dispatchEvent(new w.Event('load'));await tick(330);assert.equal(d.querySelector('.slc-input').value,'');
  w.SLConcierge.ask('queued');w.SLConcierge.draft('x'.repeat(600));await tick(330);assert.equal(d.querySelector('.slc-input').value.length,500);assert.equal(calls.filter(c=>c.opts.method==='POST').length,0);
 });
-test('header AI opens an unsent draft and bundle uses the same draft bridge',async t=>{
+test('header AI is a real search destination and does not opt in or load the planning widget',async t=>{
  const {w,d,calls}=setup(t);w.eval(read('js/sl-phase8d-recovery.js'));await tick(0);w.eval(read('js/sl-universal-search.js'));await tick(0);
- const ai=d.querySelector('.slus-ai');assert(ai);const input=d.querySelector('.sl-universal-search input');input.value='header query';ai.click();
- w.eval(read('js/ai-concierge-v5.js'));d.querySelector('script[src*="ai-concierge-v5.js"]').dispatchEvent(new w.Event('load'));await tick(330);assert.equal(d.querySelector('.slc-input').value,'header query');assert.equal(calls.filter(c=>c.opts.method==='POST').length,0);
+ const ai=d.querySelector('.slus-ai');assert(ai);const input=d.querySelector('.sl-universal-search input');input.value='header query';
+ assert.equal(ai.tagName,'A');assert.equal(ai.getAttribute('href'),'/explore?ai=1');assert.equal(ai.textContent.trim(),'Ask SceneLink AI');
+ let prevented;d.addEventListener('click',event=>{if(event.target.closest('.slus-ai')){prevented=event.defaultPrevented;event.preventDefault();}});ai.click();await tick(0);
+ assert.equal(prevented,false,'the anchor keeps native navigation');assert.equal(d.querySelector('script[src*="ai-concierge-v5.js"]'),null);assert.equal(calls.filter(c=>c.opts.method==='POST').length,0);
  const section=s=>s.slice(s.indexOf('    function openConciergeWith(query) {'),s.indexOf('    function injectAIChip'));
  assert.equal(section(read('js/sl-bundle-7d-ui.js')),section(read('js/sl-search-ai-bridge.js')));
 });
@@ -132,4 +140,60 @@ test('the floating launcher mounts when the recovery bridge runs after the heade
  w.eval(read('js/sl-phase8d-recovery.js'));
  d.dispatchEvent(new w.Event('DOMContentLoaded'));
  assert.equal(d.querySelectorAll('.sl-concierge-launcher').length,1);
+});
+
+
+test('legacy login tokens never authenticate Concierge and a rotated canonical token clears the draft',async t=>{
+ const {w,d,calls}=setup(t,'index.html','?ask=Guest%20draft');
+ w.localStorage.setItem('sl_auth_token','deprecated-fixture');
+ w.SLAuth={token:()=>w.localStorage.getItem('sl_jwt_token')||''};
+ w.eval(read('js/sl-phase8d-recovery.js'));await tick(5);
+ w.eval(read('js/ai-concierge-v5.js'));d.querySelector('script[src*="ai-concierge-v5.js"]').dispatchEvent(new w.Event('load'));await tick(20);
+ const input=d.querySelector('.slc-input');
+ assert.equal(input.value,'Guest draft');assert.equal(w.SLConciergeDraft.read(),'Guest draft');
+ input.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));await tick(20);
+ const post=calls.find(x=>x.opts.method==='POST');assert(post);assert(!new Headers(post.opts.headers).has('Authorization'));
+ w.localStorage.setItem('sl_jwt_token','first-canonical');w.localStorage.setItem('sl_user_cache',JSON.stringify({id:'same-user'}));
+ w.dispatchEvent(new w.Event('sl-auth-changed'));w.SLConcierge.draft('Do not keep across session');await tick(30);
+ w.localStorage.setItem('sl_jwt_token','next-canonical');w.dispatchEvent(new w.Event('sl-auth-changed'));await tick(30);
+ assert.equal(input.value,'');assert.equal(w.SLConciergeDraft.read(),null);
+});
+test('keyboard search hands a directory query to Concierge, then returns to the closed search input',async t=>{
+ const {w,d,calls}=setup(t,'profile.html');
+ const reportFetch=w.fetch;
+ w.fetch=async (url,options)=>{
+  const response=await reportFetch(url,options);
+  if(url.startsWith('/api/search/universal'))return new Response(JSON.stringify({venues:[{id:'sample',slug:'sample-bistro',name:'Sample Bistro'}]}));
+  return response;
+ };
+ w.eval(read('js/sl-phase8d-recovery.js'));w.eval(read('js/sl-universal-search.js'));await tick(0);
+ const search=d.querySelector('.slus-input'),launcher=d.querySelector('.sl-concierge-launcher');
+ const key=(target,value)=>target.dispatchEvent(new w.KeyboardEvent('keydown',{key:value,bubbles:true,cancelable:true}));
+ search.focus();search.value='quiet dinner in Back Bay';search.dispatchEvent(new w.Event('input'));
+ await tick(200);
+ assert(calls.some(c=>c.url==='/api/search/universal?q=quiet%20dinner%20in%20Back%20Bay&limit=6'));
+ assert.equal(key(search,'Escape'),false);
+ assert.equal(d.activeElement,search);
+ assert.equal(search.value,'quiet dinner in Back Bay');
+ assert.equal(search.getAttribute('aria-expanded'),'false');
+ key(search,'ArrowUp');
+ assert.equal(d.querySelector('a.slus-item').getAttribute('href'),'/venue?venue=sample');
+ const selected=d.getElementById(search.getAttribute('aria-activedescendant'));
+ assert(selected?.hasAttribute('data-slus-ask-ai'));
+ // Tab/pointer users may activate the result itself, which will be hidden when
+ // Concierge opens. It must not become the dialog's return-focus target.
+ selected.focus();selected.click();
+ assert.equal(d.activeElement,search);
+ assert.equal(search.getAttribute('aria-expanded'),'false');
+ w.eval(read('js/ai-concierge-v5.js'));d.querySelector('script[src*="ai-concierge-v5.js"]').dispatchEvent(new w.Event('load'));
+ await tick(330);
+ const draft=d.querySelector('.slc-input');
+ assert.equal(d.activeElement,draft);
+ assert.equal(draft.value,search.value);
+ assert.equal(launcher.getAttribute('aria-expanded'),'true');
+ key(draft,'Escape');
+ assert.equal(launcher.getAttribute('aria-expanded'),'false');
+ assert.equal(d.activeElement,search);
+ assert.equal(search.getAttribute('aria-expanded'),'false');
+ assert.equal(calls.filter(c=>c.opts.method==='POST').length,0);
 });

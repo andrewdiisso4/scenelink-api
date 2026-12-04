@@ -6,6 +6,8 @@
 
 # Explicit page routes (must come before SPA fallback)
 /explore          /explore.html          200
+/venue            /venue.html            200
+/venue-photos     /venue-photos.html     200
 /nightlife        /nightlife.html        200
 /events           /events.html           200
 /tonight          /tonight.html          200
@@ -22,6 +24,8 @@
 /saved            /my-lists.html         200
 /favorites        /my-lists.html         200
 /about            /about.html            200
+/careers          /careers.html          200
+/press            /press.html            200
 /contact          /contact.html          200
 /business         /business.html         200
 /privacy          /privacy.html          200

@@ -407,9 +407,13 @@
     // Skip if already onboarded/dismissed OR on auth-only pages
     function shouldShow(){
         if (interrupted || document.querySelector('.sl-vd-overlay.sl-open, .sl-auth-overlay.open')) return false;
+        var path = window.location.pathname;
+        // An explicit private-room link owns this visit, including the scroll
+        // that reveals its result. Leave welcome and saved preferences unchanged.
+        if (/^\/plan-with-friends(?:\.html)?\/?$/.test(path) &&
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(new URLSearchParams(window.location.search).get('room_id') || '')) return false;
         var v = localStorage.getItem(ONBOARDED_KEY);
         if (v === '1' || v === 'dismissed') return false;
-        var path = window.location.pathname;
         // Don't show on business dashboard or plain auth pages
         if (/business\.html|\/business$/.test(path)) return false;
         return true;
@@ -578,7 +582,7 @@
                 <div class="sl-ob-sub">Discover Boston restaurants, bars, and nightlife. Confirm current details with each venue.</div>
                 <ul class="sl-ob-feature-list">
                     <li><i class="fas fa-map-marker-alt"></i> Search the Boston venue directory; confirm details with each venue</li>
-                    <li><i class="fas fa-magic"></i> Ask AI Concierge for venue ideas.</li>
+                    <li><i class="fas fa-magic"></i> Ask SceneLink AI for venue ideas.</li>
                     <li><i class="fas fa-users"></i> Plan nights with friends, vote on venues</li>
                     <li><i class="fas fa-heart"></i> Save, list, and track your favorites</li>
                 </ul>
@@ -893,7 +897,7 @@
 /* === js/sl-search-enhanced.js === */
 /**
  * SceneLink — Enhanced Search (Tier 4D)
- * Attaches an autocomplete dropdown to any search input on the page.
+ * Attaches an autocomplete dropdown to unowned search inputs on the page.
  * Remembers recent searches in localStorage.
  * Hooks: .header-search-input, #searchInput, [data-sl-search], .sl-search-input
  */
@@ -1022,9 +1026,9 @@
   }
 
   function attach(input) {
-    // The shared header owns its keyboard, results and navigation contract.
-    // Skip it on initial attach and every delayed scan. Dedicated page search stays intact.
-    if (input.closest('.sl-universal-search') || input.__slSearchAttached) return;
+    // The shared header and explicitly marked page searches own their input behavior.
+    // Respect that ownership during initial attachment and every delayed scan.
+    if (input.closest('.sl-universal-search, [data-sl-search-owner="page"]') || input.__slSearchAttached) return;
     input.__slSearchAttached = true;
     ensureStyles();
 
@@ -1218,6 +1222,8 @@
     }
 
     function injectAIChip(inputEl) {
+        // Explore owns its explicit, catalog-grounded AI search and disclosure.
+        if (inputEl && inputEl.closest('[data-sl-ai-search-owner="explore"]')) return;
         if (!inputEl || inputEl._slAIChip) return;
         inputEl._slAIChip = true;
 
@@ -1233,9 +1239,9 @@
         var btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'sl-search-ai-btn';
-        btn.title = 'Ask SceneLink Concierge';
-        btn.setAttribute('aria-label', 'Ask SceneLink Concierge');
-        btn.innerHTML = '<i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i><span class="sl-search-ai-label">Ask AI</span>';
+        btn.title = 'Plan with Concierge';
+        btn.setAttribute('aria-label', 'Plan with Concierge');
+        btn.innerHTML = '<i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i><span class="sl-search-ai-label">Plan</span>';
         btn.style.cssText = [
             'position:static',
             'flex:0 0 44px',
@@ -1315,7 +1321,7 @@
         chip.innerHTML =
             '<i class="fas fa-wand-magic-sparkles" style="font-size:18px;flex-shrink:0"></i>' +
             '<div style="flex:1;min-width:0">' +
-            '<div style="font-weight:700;font-size:13px;margin-bottom:2px">Try this with AI Concierge</div>' +
+            '<div style="font-weight:700;font-size:13px;margin-bottom:2px">Plan with Concierge</div>' +
             '<div style="font-size:12px;opacity:0.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' +
             query.replace(/</g, '&lt;') + '</div></div>' +
             '<button type="button" aria-label="Dismiss" style="background:rgba(10,10,10,0.15);border:none;width:26px;height:26px;border-radius:8px;cursor:pointer;color:#0a0a0a;font-weight:700;flex-shrink:0">&times;</button>';

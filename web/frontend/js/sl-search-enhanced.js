@@ -1,6 +1,6 @@
 /**
  * SceneLink — Enhanced Search (Tier 4D)
- * Attaches an autocomplete dropdown to any search input on the page.
+ * Attaches an autocomplete dropdown to unowned search inputs on the page.
  * Remembers recent searches in localStorage.
  * Hooks: .header-search-input, #searchInput, [data-sl-search], .sl-search-input
  */
@@ -129,9 +129,9 @@
   }
 
   function attach(input) {
-    // The shared header owns its keyboard, results and navigation contract.
-    // Skip it on initial attach and every delayed scan. Dedicated page search stays intact.
-    if (input.closest('.sl-universal-search') || input.__slSearchAttached) return;
+    // The shared header and explicitly marked page searches own their input behavior.
+    // Respect that ownership during initial attachment and every delayed scan.
+    if (input.closest('.sl-universal-search, [data-sl-search-owner="page"]') || input.__slSearchAttached) return;
     input.__slSearchAttached = true;
     ensureStyles();
 

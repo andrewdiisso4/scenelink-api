@@ -825,6 +825,65 @@
 .slc-login-prompt-btn:hover,
 .slc-login-prompt-btn-outline:hover { transform: translateY(-1px); }
 
+/* Reviewed handoff into an existing private decision-room contract. */
+.slc-shortlist-review {
+    flex: 0 0 auto;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    border: 1px solid rgba(212,175,55,.4);
+    border-radius: 12px;
+    padding: 14px;
+    background: #161616;
+    color: #f5f5f5;
+    font-size: 14px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+.slc-shortlist-review h3 { margin: 0 0 10px; font-size: 17px; color: #e7c761; }
+.slc-shortlist-review p { margin: 10px 0; }
+.slc-shortlist-review ul { margin: 10px 0; padding-left: 22px; }
+.slc-shortlist-review li + li { margin-top: 6px; }
+.slc-shortlist-form { display: grid; gap: 12px; }
+.slc-shortlist-form label { display: grid; gap: 6px; font-weight: 600; }
+.slc-shortlist-form input,
+.slc-shortlist-form textarea {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 10px;
+    border: 1px solid #777;
+    border-radius: 8px;
+    background: #242424;
+    color: #fff;
+    font: inherit;
+    font-size: 16px;
+    color-scheme: dark;
+}
+.slc-shortlist-form textarea { resize: vertical; }
+.slc-shortlist-review button,
+.slc-shortlist-review a[data-action="open-shortlist"] {
+    box-sizing: border-box;
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 12px;
+    border: 1px solid #d4af37;
+    border-radius: 8px;
+    background: #d4af37;
+    color: #161616;
+    font: inherit;
+    font-weight: 700;
+    text-align: center;
+    text-decoration: none;
+    cursor: pointer;
+}
+.slc-shortlist-review [data-action="refresh-shortlist"] { margin-top: 12px; background: transparent; color: #e7c761; }
+.slc-shortlist-review :disabled { opacity: .6; cursor: default; }
+.slc-shortlist-review :focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.slc-shortlist-review [hidden] { display: none !important; }
+.slc-shortlist-review[data-shortlist-state="complete"] [data-shortlist-status] { color: #a4e3ac; }
+
 /* Mobile */
 @media (max-width: 640px) {
     .slc-plan-ctas { flex-direction: column; }

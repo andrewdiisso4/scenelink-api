@@ -7,7 +7,7 @@
  *
  * Real data only. No fakes. Loaders clear on success/failure/timeout/logged-out.
  * Never blocks the app shell. Pagination via cursor. Friend requests, suggestions,
- * stats, trending, messages preview, notifications preview — all real.
+ * stats, venue directory, messages preview, notifications preview — all real.
  *
  * Requires: js/sl-social-core.js (window.SL.social)
  */
@@ -39,6 +39,12 @@
     }
     return '<div style="width:'+size+'px;height:'+size+'px;border-radius:50%;background:linear-gradient(135deg,#D4AF37,#b8860b);color:#000;display:flex;align-items:center;justify-content:center;font-weight:700;flex-shrink:0;font-size:'+Math.round(size*0.4)+'px;">'+esc(initial(name))+'</div>';
   }
+
+  var UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  var linkedParams = new URLSearchParams(window.location.search);
+  var linkedValues = linkedParams.getAll('post');
+  var linkedPost = linkedValues.length===1 && UUID.test(linkedValues[0]) ? linkedValues[0].toLowerCase() : null;
+  function shareable(x){ return x.kind==='post' && UUID.test(x.id) && x.audience==='public' && !x.ref_type; }
 
   var STATE = {
     me: null,
@@ -124,7 +130,14 @@
   function showLanding(){
     STATE.epoch++;clearPrivateState();
     var landing=$('socialLanding'), feed=$('socialFeed');
-    if(landing){ landing.classList.remove('hidden'); landing.style.display=''; }
+    if(landing){
+      landing.classList.remove('hidden'); landing.style.display='';
+      if(linkedValues.length&&!$('sfLinkedLoginHint')){
+        var note=document.createElement('p');note.id='sfLinkedLoginHint';note.setAttribute('role','status');
+        note.textContent=linkedPost?'Sign in to view this shared post.': 'This post link is invalid.';
+        landing.prepend(note);
+      }
+    }
     if(feed){ feed.classList.remove('active'); feed.style.display='none'; }
   }
   function showFeed(){
@@ -341,8 +354,32 @@
   }
 
   // ── Feed ────────────────────────────────────────────────────────────
+  function loadLinkedPost(content){
+    var navigation='<p><a href="/social-feed">Back to activity</a></p>';
+    var tabs=document.querySelector('.sf-tabs');if(tabs){ tabs.hidden=true;tabs.style.display='none'; }
+    if(!linkedPost){content.innerHTML=navigation+'<p role="status">This post link is invalid.</p>';return;}
+    var request=++STATE.feedRequest;
+    content.innerHTML=navigation+'<p role="status">Loading shared post…</p>';
+    function unavailable(retry){
+      content.innerHTML=navigation+(retry
+        ? '<p role="status">Could not load the post.</p><button type="button" id="sfRetryFeed">Try again</button>'
+        : '<p role="status">This post is unavailable or is not shared with you.</p>');
+      if(retry)wireRetry();
+    }
+    social().getPost(linkedPost).then(forSession(function(r){
+      if(request!==STATE.feedRequest)return;
+      if(r.loggedOut){showLanding();return;}
+      if(!r.ok){unavailable(!r.notFound&&!r.forbidden);return;}
+      var post=r.data&&r.data.post;
+      if(!post||post.kind!=='post'||post.id!==linkedPost){unavailable(true);return;}
+      content.innerHTML=navigation+renderCard(post);
+      wireCard(post);
+    })).catch(forSession(function(){if(request===STATE.feedRequest)unavailable(true);}));
+  }
+
   function loadFeed(reset){
     var content=$('sfFeedContent'); if(!content || !STATE.me) return;
+    if(linkedValues.length){loadLinkedPost(content);return;}
     if(!reset && (STATE.loadingFeed || !STATE.nextCursor)) return;
     var request=++STATE.feedRequest, scope=STATE.activeTab, settled=false;
     STATE.loadingFeed=true;
@@ -419,13 +456,16 @@
       ({private:' · Only you',friends:' · Shared with accepted friends',public:' · Public'})[x.audience] || '' : '';
 
     var actions = isPost ? (
-      '<div class="sf-card-actions" style="display:flex;gap:18px;margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,.05);font-size:13px;">'+
-        '<button class="sf-like" data-id="'+esc(x.id)+'" style="background:none;border:none;color:'+(x.liked_by_me?'#D4AF37':'rgba(255,255,255,.6)')+';cursor:pointer;font-size:13px;display:flex;align-items:center;gap:5px;">'+
+      '<div class="sf-card-actions" style="display:flex;flex-wrap:wrap;gap:12px;margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,.05);font-size:13px;">'+
+        '<button type="button" class="sf-like" aria-label="Like post" aria-pressed="'+String(!!x.liked_by_me)+'" data-id="'+esc(x.id)+'" style="background:none;border:none;color:'+(x.liked_by_me?'#D4AF37':'rgba(255,255,255,.6)')+';cursor:pointer;font-size:13px;display:flex;align-items:center;gap:5px;">'+
           '<i class="'+(x.liked_by_me?'fas':'far')+' fa-heart"></i> <span class="sf-like-count">'+(x.like_count||0)+'</span></button>'+
-        '<button class="sf-comment-toggle" data-id="'+esc(x.id)+'" style="background:none;border:none;color:rgba(255,255,255,.6);cursor:pointer;font-size:13px;display:flex;align-items:center;gap:5px;">'+
+        '<button type="button" class="sf-comment-toggle" aria-label="Comments" aria-expanded="false" data-id="'+esc(x.id)+'" style="background:none;border:none;color:rgba(255,255,255,.6);cursor:pointer;font-size:13px;display:flex;align-items:center;gap:5px;">'+
           '<i class="far fa-comment"></i> <span class="sf-comment-count">'+(x.comment_count||0)+'</span></button>'+
+        (shareable(x)?'<button type="button" class="sf-share" style="border:0;background:none;color:#E3C56B;cursor:pointer;padding:8px;">Share link</button>':'')+
         (canModerate?'<button class="sf-report" data-id="'+esc(x.id)+'" title="Report" style="background:none;border:none;color:rgba(255,255,255,.3);cursor:pointer;margin-left:auto;"><i class="fas fa-flag"></i></button>':'')+
       '</div>'+
+      '<p class="sf-action-status" role="status" style="color:#ddd;font-size:13px;margin:6px 0;"></p>'+
+      '<div class="sf-share-fallback" hidden></div>'+
       '<div class="sf-comments" data-id="'+esc(x.id)+'" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.05);"></div>'
     ) : '';
 
@@ -450,26 +490,54 @@
   function wireCard(x){
     var article=document.querySelector('.sf-card[data-id="'+cssEsc(x.id)+'"]');
     if(!article) return;
+    var status=article.querySelector('.sf-action-status');
     var like=article.querySelector('.sf-like');
     if(like) like.addEventListener('click', function(){
       if(!STATE.me) return showLanding();
+      if(like.disabled)return;
       var icon=like.querySelector('i'); var cnt=like.querySelector('.sf-like-count');
-      social().likePost(x.id).then(forSession(function(r){
-        if(r.ok && r.data){
-          var liked = r.data.liked!=null?r.data.liked:!x.liked_by_me;
-          x.liked_by_me=liked; x.like_count=r.data.like_count!=null?r.data.like_count:x.like_count;
+      like.disabled=true;status.textContent='';
+      social().setPostLike(x.id,!x.liked_by_me).then(forSession(function(r){
+        like.disabled=false;
+        if(r.ok && typeof r.data?.liked==='boolean' && Number.isSafeInteger(r.data.like_count)){
+          var liked=r.data.liked;
+          x.liked_by_me=liked;x.like_count=r.data.like_count;
           if(icon) icon.className=(liked?'fas':'far')+' fa-heart';
           like.style.color=liked?'#D4AF37':'rgba(255,255,255,.6)';
+          like.setAttribute('aria-pressed',String(liked));
           if(cnt) cnt.textContent=x.like_count;
         } else if(r.loggedOut){ showLanding(); }
-      }));
+        else status.textContent='Could not confirm your reaction. Refresh the feed before retrying.';
+      })).catch(forSession(function(){like.disabled=false;status.textContent='Could not confirm your reaction. Refresh the feed before retrying.';}));
+    });
+
+    var share=article.querySelector('.sf-share');
+    if(share)share.addEventListener('click',function(){
+      if(!STATE.me||STATE.session!==sessionToken()||!shareable(x))return;
+      var url=new URL('/social-feed',window.location.origin);
+      url.searchParams.set('post',x.id.toLowerCase());
+      var fallback=article.querySelector('.sf-share-fallback');
+      function showFallback(){
+        if(!article.isConnected)return;
+        var field=document.createElement('input');
+        field.value=url.href;field.readOnly=true;field.style.maxWidth='100%';field.setAttribute('aria-label','Shared SceneLink post link');
+        fallback.replaceChildren(field);fallback.hidden=false;field.focus();field.select();
+        status.textContent='Copy this link to share. The recipient must sign in and have access.';
+      }
+      status.textContent='';fallback.hidden=true;fallback.replaceChildren();
+      if(!navigator.clipboard||typeof navigator.clipboard.writeText!=='function'){showFallback();return;}
+      try {
+        Promise.resolve(navigator.clipboard.writeText(url.href)).then(forSession(function(){
+          if(article.isConnected)status.textContent='Link copied. The recipient must sign in and have access.';
+        })).catch(forSession(showFallback));
+      } catch(_){showFallback();}
     });
 
     var ct=article.querySelector('.sf-comment-toggle');
     var box=article.querySelector('.sf-comments');
     if(ct && box) ct.addEventListener('click', function(){
-      if(box.style.display!=='none'){ box.style.display='none'; return; }
-      box.style.display='block';
+      if(box.style.display!=='none'){ box.style.display='none';ct.setAttribute('aria-expanded','false');return; }
+      box.style.display='block';ct.setAttribute('aria-expanded','true');
       if(box.querySelector('.sf-comment-input')||box.dataset.loading==='true')return;
       box.dataset.loading='true';
       box.innerHTML='<div style="color:rgba(255,255,255,.4);font-size:12px;">Loading…</div>';
@@ -535,12 +603,12 @@
     inp.addEventListener('keydown', function(e){ if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); submit(); } });
   }
 
-  // ── Sidebar: stats, friend requests, suggestions, trending ──────────
+  // ── Sidebar: stats, friend requests, suggestions, venue directory ──────────
   function loadSidebar(){
     loadStats();
     loadFriendRequests();
     loadSuggestions();
-    loadTrending();
+    loadVenueDirectory();
     loadMessagesPreview();
   }
 
@@ -556,85 +624,74 @@
   }
   function setText(id,v){ var el=$(id); if(el) el.textContent=String(v); }
 
+  // Friendship decisions live in Profile, which validates canonical mutation
+  // responses and exposes the same consent and privacy controls in every path.
+  var requestsRead=0,suggestionsRead=0;
+  function friendManageLink(label){
+    return '<a class="sf-side-link" style="color:#e3c969;text-decoration:underline;overflow-wrap:anywhere;" href="/profile#friends">'+label+'</a>';
+  }
+  function friendProfileLink(id,name){
+    return '<a class="sf-side-link" style="color:#e3c969;text-decoration:underline;overflow-wrap:anywhere;" href="/profile?u='+encodeURIComponent(id)+'">'+esc(name)+'</a>';
+  }
   function loadFriendRequests(){
-    social().getFriendRequests().then(forSession(function(r){
-      var incoming=(r.ok&&r.data&&r.data.incoming)||[];
-      // find or create a requests card above suggestions
-      var host=$('sfSuggestions'); if(!host) return;
-      var reqCard=$('sfRequestsCard');
-      if(!incoming.length){ if(reqCard) reqCard.remove(); return; }
-      if(!reqCard){
-        reqCard=document.createElement('div');
-        reqCard.className='sf-sidebar-card'; reqCard.id='sfRequestsCard';
-        host.closest('.sf-sidebar-card').parentNode.insertBefore(reqCard, host.closest('.sf-sidebar-card'));
+    var seq=++requestsRead;
+    function render(incoming){
+      if(seq!==requestsRead)return;
+      var host=$('sfSuggestions'),card=host&&host.closest('.sf-sidebar-card');
+      if(!card||!card.parentNode)return;
+      var requests=$('sfRequestsCard');
+      if(incoming&&incoming.length===0){if(requests)requests.remove();return;}
+      if(!requests){
+        requests=document.createElement('div');
+        requests.className='sf-sidebar-card';requests.id='sfRequestsCard';
+        card.parentNode.insertBefore(requests,card);
       }
-      reqCard.innerHTML='<div class="sf-sidebar-title">Friend Requests <span style="background:#D4AF37;color:#000;border-radius:10px;padding:1px 8px;font-size:11px;font-weight:700;">'+incoming.length+'</span></div>'+
-        incoming.map(function(f){
-          return '<div class="sf-req" data-fid="'+esc(f.friendship_id)+'" style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.04);">'+
-            avatarHtml(f.avatar_url,f.display_name||f.username,36)+
-            '<div style="flex:1;min-width:0;"><div style="font-size:13px;color:#fff;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+esc(f.display_name||f.username)+'</div>'+
-              (f.username?'<div style="font-size:11px;color:rgba(255,255,255,.4);">@'+esc(f.username)+'</div>':'')+'</div>'+
-            '<div style="display:flex;gap:4px;flex-shrink:0;">'+
-              '<button class="sf-accept" style="background:#D4AF37;color:#000;border:none;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:700;cursor:pointer;">Accept</button>'+
-              '<button class="sf-decline" style="background:rgba(255,255,255,.08);color:rgba(255,255,255,.6);border:none;border-radius:8px;padding:6px 10px;font-size:12px;cursor:pointer;">×</button>'+
-            '</div></div>';
-        }).join('');
-      reqCard.querySelectorAll('.sf-req').forEach(function(row){
-        var fid=row.getAttribute('data-fid');
-        row.querySelector('.sf-accept').addEventListener('click', function(){
-          social().acceptFriendRequest(fid).then(forSession(function(rr){ if(rr.ok){ row.remove(); loadStats(); loadSuggestions(); refreshBadges(); if(!reqCard.querySelectorAll('.sf-req').length) reqCard.remove(); } }));
-        });
-        row.querySelector('.sf-decline').addEventListener('click', function(){
-          social().declineFriendRequest(fid).then(forSession(function(rr){ if(rr.ok){ row.remove(); if(!reqCard.querySelectorAll('.sf-req').length) reqCard.remove(); } }));
-        });
-      });
-    }));
+      requests.innerHTML='<div class="sf-sidebar-title">Friend Requests</div>'+
+        (incoming?'<p>'+incoming.length+(incoming.length===1?' pending request':' pending requests')+'</p>'+
+          incoming.map(function(f){
+            return '<p>'+friendProfileLink(f.other_user_id,f.display_name||f.username||'SceneLink member')+'</p>';
+          }).join(''):'<p>Friend requests are unavailable here.</p>')+
+        friendManageLink('Manage requests');
+    }
+    social().getFriendRequests().then(forSession(function(r){
+      var rows=r&&r.ok&&r.data&&r.data.incoming;
+      render(Array.isArray(rows)&&rows.every(function(f){return f&&typeof f.other_user_id==='string'&&UUID.test(f.other_user_id);})?rows:null);
+    })).catch(forSession(function(){render(null);}));
   }
 
   function loadSuggestions(){
-    var host=$('sfSuggestions'); if(!host) return;
-    host.innerHTML='<div style="color:rgba(255,255,255,.3);font-size:12px;padding:8px 0;">Loading…</div>';
+    var host=$('sfSuggestions');if(!host)return;
+    var seq=++suggestionsRead;
+    host.innerHTML='<p>Loading suggestions…</p>'+friendManageLink('Find friends');
+    function render(rows){
+      if(seq!==suggestionsRead||!host.isConnected)return;
+      var card=host.closest('.sf-sidebar-card'),title=card&&card.querySelector('.sf-sidebar-title');
+      if(title&&title.firstChild)title.firstChild.textContent='People You May Know ';
+      host.innerHTML=(rows&&rows.length?rows.map(function(u){
+        return '<div class="sf-sugg" style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.04);">'+
+          avatarHtml(u.avatar_url,u.display_name||u.username,36)+
+          '<div style="min-width:0;">'+friendProfileLink(u.id,u.display_name||u.username||'SceneLink member')+
+          (u.neighborhood?'<div style="font-size:11px;color:rgba(255,255,255,.6);">'+esc(u.neighborhood)+'</div>':'')+'</div></div>';
+      }).join(''):rows?'<p>No suggestions yet.</p>':'<p>Friend suggestions are unavailable here.</p>')+friendManageLink('Find friends');
+    }
     social().getSuggestions(6).then(forSession(function(r){
-      var list=(r.ok&&r.data&&r.data.suggestions)||[];
-      var card=host.closest('.sf-sidebar-card');
-      var title=card&&card.querySelector('.sf-sidebar-title');
-      if(title) title.firstChild.textContent='People You May Know ';
-      if(!list.length){ host.innerHTML='<div style="color:rgba(255,255,255,.4);font-size:12px;padding:8px 0;">No suggestions yet. Search for friends to connect.</div>'; return; }
-      host.innerHTML=list.map(function(u){
-        return '<div class="sf-sugg" data-id="'+esc(u.id)+'" style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.04);">'+
-          '<a href="profile.html?u='+encodeURIComponent(u.username||u.id)+'">'+avatarHtml(u.avatar_url,u.display_name||u.username,36)+'</a>'+
-          '<div style="flex:1;min-width:0;"><a href="profile.html?u='+encodeURIComponent(u.username||u.id)+'" style="font-size:13px;color:#fff;font-weight:600;text-decoration:none;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+esc(u.display_name||u.username)+'</a>'+
-            (u.neighborhood?'<div style="font-size:11px;color:rgba(255,255,255,.4);">'+esc(u.neighborhood)+'</div>':'')+'</div>'+
-          '<button class="sf-add" style="background:rgba(212,175,55,.12);border:1px solid rgba(212,175,55,.3);color:#D4AF37;border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;flex-shrink:0;">Add</button>'+
-        '</div>';
-      }).join('');
-      host.querySelectorAll('.sf-sugg').forEach(function(row){
-        var id=row.getAttribute('data-id');
-        var btn=row.querySelector('.sf-add');
-        btn.addEventListener('click', function(){
-          btn.disabled=true; btn.textContent='…';
-          social().sendFriendRequest(id).then(forSession(function(rr){
-            if(rr.ok){ btn.textContent='Requested'; btn.style.opacity='0.6'; }
-            else if(rr.loggedOut){ showLanding(); }
-            else { btn.disabled=false; btn.textContent='Add'; }
-          }));
-        });
-      });
-    }));
+      var rows=r&&r.ok&&r.data&&r.data.suggestions;
+      render(Array.isArray(rows)&&rows.every(function(u){return u&&typeof u.id==='string'&&UUID.test(u.id);})?rows:null);
+    })).catch(forSession(function(){render(null);}));
   }
 
-  function loadTrending(){
+  function loadVenueDirectory(){
     var host=$('sfTrending'); if(!host) return;
     host.innerHTML='<div style="color:rgba(255,255,255,.3);font-size:12px;padding:8px 0;">Loading…</div>';
-    // real venues — trending = top venues endpoint (public)
-    fetch((window.SL_CONFIG&&window.SL_CONFIG.API_BASE_URL||'/api')+'/venues?limit=5&sort=trending')
+    // Use ordinary public catalog results, not a claim about popularity.
+    fetch((window.SL_CONFIG&&window.SL_CONFIG.API_BASE_URL||'/api')+'/venues?limit=5')
       .then(forSession(function(r){ return r.ok?r.json():{venues:[]}; }))
       .then(forSession(function(d){
-        var list=(d.venues||d.items||d.results||[]).slice(0,5);
+        var list=(Array.isArray(d.venues)?d.venues:[]).filter(function(v){return v&&typeof v.id==='string'&&UUID.test(v.id);}).slice(0,5);
         if(!list.length){ host.innerHTML='<div style="color:rgba(255,255,255,.4);font-size:12px;padding:8px 0;">Explore venues in Boston.</div>'; return; }
         host.innerHTML=list.map(function(v){
-          return '<a href="explore.html?venue='+encodeURIComponent(v.slug||v.id)+'" style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.04);text-decoration:none;">'+
-            '<div style="width:36px;height:36px;border-radius:8px;background:rgba(212,175,55,.12);display:flex;align-items:center;justify-content:center;flex-shrink:0;"><i class="fas fa-fire" style="color:#D4AF37;font-size:13px;"></i></div>'+
+          return '<a href="/explore?venue='+encodeURIComponent(v.id)+'" style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.04);text-decoration:none;">'+
+            '<div style="width:36px;height:36px;border-radius:8px;background:rgba(212,175,55,.12);display:flex;align-items:center;justify-content:center;flex-shrink:0;"><i class="fas fa-location-dot" aria-hidden="true" style="color:#D4AF37;font-size:13px;"></i></div>'+
             '<div style="flex:1;min-width:0;"><div style="font-size:13px;color:#fff;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+esc(v.name)+'</div>'+
               (v.neighborhood?'<div style="font-size:11px;color:rgba(255,255,255,.4);">'+esc(v.neighborhood)+'</div>':'')+'</div></a>';
         }).join('');

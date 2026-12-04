@@ -38,6 +38,8 @@
       '.sl-acct-btn:hover{background:rgba(229,57,53,0.1);border-color:#e53935;color:#fff;}',
       '.sl-acct-btn.neutral{color:rgba(255,255,255,0.7);border-color:rgba(255,255,255,0.2);}',
       '.sl-acct-btn.neutral:hover{color:#fff;border-color:#D4AF37;}',
+      '.sl-acct-btn:disabled{opacity:0.5;cursor:not-allowed;}',
+      '.sl-acct-session-actions{display:flex;flex-wrap:wrap;gap:10px;}',
       '#slspPanelSettings .sl-acct-btn{background:transparent;color:#ff8a80;border-color:rgba(229,57,53,0.4);}',
       '#slspPanelSettings .sl-acct-btn:hover{background:rgba(229,57,53,0.1);color:#fff;border-color:#e53935;}',
       '#slspPanelSettings .sl-acct-btn.neutral{color:var(--sl-ui-text,#f5f6f7);border-color:var(--sl-ui-border,#49535e);}',
@@ -70,12 +72,19 @@
     document.head.appendChild(s);
   }
 
-  var closeDialog = null, pendingOwners = new Set();
+  var closeDialog = null, pendingOwners = new Set(), pendingSessionOwners = new Set();
   function sessionKey(){
     try { return localStorage.getItem('sl_jwt_token') || ''; } catch (_) { return ''; }
   }
 
   var observedSession = sessionKey(), sessionGeneration = 0;
+
+  function updateSessionButtons(){
+    var pending = pendingSessionOwners.has(sessionKey());
+    var single = document.getElementById('slAcctLogout'), all = document.getElementById('slAcctLogoutAll');
+    if (single) single.disabled = pending;
+    if (all) { all.disabled = pending; all.textContent = pending ? 'Signing out everywhere…' : 'Sign out everywhere'; }
+  }
 
   function updateDeleteButton(){
     var button = document.getElementById('slAcctDeleteBtn');
@@ -90,7 +99,15 @@
     var returnFocus = document.activeElement;
     var oldOverflow = document.body.style.overflow;
     var closed = false, generation = sessionGeneration, requirementsTimer = null, requirementsRequest = 0, cancelRequirements = null;
+    var accountGeneration = window.SLAuth && typeof window.SLAuth.accountSessionGeneration === 'function' ? window.SLAuth.accountSessionGeneration() : null;
     function ownsSession(){ return sessionKey() === owner && sessionGeneration === generation; }
+    function ownsDeletionReceipt(){
+      // A protected read may observe deletion and invalidate this session before
+      // DELETE's committed receipt arrives. Preserve its cleanup instructions,
+      // while a genuine account replacement or explicit logout still wins.
+      return accountGeneration !== null && window.SLAuth && typeof window.SLAuth.ownsAccountSession === 'function'
+        ? window.SLAuth.ownsAccountSession(owner, accountGeneration) : ownsSession();
+    }
     function ownsDialog(){ return !closed && ownsSession(); }
     var status = document.getElementById('slAcctStatus');
     if (status) status.textContent = '';
@@ -123,7 +140,7 @@
         '<p>Type <b>DELETE</b> to confirm.</p>' +
         '<input type="text" aria-label="Type DELETE to confirm account deletion" id="slAcctConfirm" placeholder="Type DELETE to confirm" autocomplete="off">' +
         '<p id="slAcctRequirementStatus" role="status" aria-live="polite">Checking how to confirm your account…</p>' +
-        '<p id="slAcctAppleRevokeNotice" hidden>Apple access is not revoked automatically. After deletion, we will show how to disconnect SceneLink in your Apple Account settings.</p>' +
+        '<p id="slAcctAppleRevokeNotice" hidden>Apple authorization is separate from local account deletion. After deletion, we will show any pending revocation or manual step in your Apple Account settings.</p>' +
         '<button type="button" id="slAcctRetryRequirements" class="sl-acct-link" hidden>Try again</button>' +
         '<button type="button" id="slAcctReauthenticate" class="sl-acct-link" hidden>Sign in again</button>' +
         pwField +
@@ -272,9 +289,13 @@
       // Once the deadline wins, later completion must never claim success or
       // clear a session, even if the same person has opened a new request.
       Promise.race([Promise.resolve(request),deadline]).then(function (result) {
-        if (!ownsSession()) return;
+        if (!ownsDeletionReceipt()) return;
         if(!result || result.deleted !== true) throw new Error('Deletion was not confirmed. Please try again.');
         var manualAppleRevocation = result.apple_revocation_required === true;
+        var pendingAppleRevocation = !!(result.apple_cleanup && Number(result.apple_cleanup.pending) > 0);
+        var cleanup = result.provider_cleanup && result.provider_cleanup.status;
+        var pendingMedia = cleanup === 'pending' || cleanup === 'pending_and_manual_review';
+        var manualMedia = cleanup === 'manual_review_required' || cleanup === 'pending_and_manual_review';
         close();
         // Preserve native push cleanup while this is still the deleted session.
         if (window.Capacitor && window.SLPush && window.SLPush.unregister) {
@@ -295,6 +316,9 @@
               '<p style="color:rgba(255,255,255,0.7);font-size:14px;line-height:1.5;margin:0 0 24px;">' +
                 'Your SceneLink account has been deleted. A deletion receipt retains your account ID and deletion time.' +
               '</p>' +
+              (pendingMedia ? '<p id="slAcctMediaCleanupPending" style="color:var(--sl-ui-muted,#b9c1ca);font-size:14px;line-height:1.5;">Removal of hosted photos is pending. Account deletion does not confirm that the photo provider, cached copies or backups have finished removing them.</p>' : '') +
+              (manualMedia ? '<p id="slAcctMediaCleanupReview" style="color:var(--sl-ui-muted,#b9c1ca);font-size:14px;line-height:1.5;">Some older photo records require an ownership review before provider removal. Contact SceneLink support for the remaining photo cleanup.</p>' : '') +
+              (pendingAppleRevocation ? '<p id="slAcctAppleRevocationPending" style="color:var(--sl-ui-muted,#b9c1ca);font-size:14px;line-height:1.5;">Removal of your Apple authorization is pending. Your SceneLink account and sessions are deleted; Apple has not yet confirmed the remaining revocation. Contact SceneLink support if you need help with this step.</p>' : '') +
               (manualAppleRevocation ?
                 '<p style="color:var(--sl-ui-muted,#b9c1ca);font-size:14px;line-height:1.5;">Apple access has not been revoked automatically. On your iPhone, open Settings, choose your Apple Account, then Sign in with Apple. Select SceneLink and follow Apple&#39;s steps to remove access.</p>' +
                 '<p><a id="slAcctAppleRevokeHelp" href="https://support.apple.com/102571" target="_blank" rel="noopener noreferrer" style="color:var(--sl-ui-gold,#e3bc54);">Open Apple&#39;s instructions</a></p>' : '') +
@@ -302,8 +326,8 @@
               'padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:600;">Return home</a>' +
             '</div>' +
           '</div>';
-        // Keep the remaining Apple instructions available until the person leaves.
-        if(!manualAppleRevocation) setTimeout(function () { if (!sessionKey()) location.href = '/'; }, 3000);
+        // Keep remaining provider-cleanup instructions available until the person leaves.
+        if(!manualAppleRevocation && !pendingAppleRevocation && !pendingMedia && !manualMedia) setTimeout(function () { if (!sessionKey()) location.href = '/'; }, 3000);
       }).catch(function (e) {
         if (!ownsSession()) return;
         var outcomeUnknown = e && e.code === 'ACCOUNT_DELETION_OUTCOME_UNKNOWN';
@@ -389,8 +413,12 @@
     section.innerHTML =
       '<div class="sl-acct-card">' +
         '<h3>Account</h3>' +
-        '<p>Manage your SceneLink account preferences.</p>' +
-        '<button class="sl-acct-btn neutral" id="slAcctLogout">Sign out</button>' +
+        '<p>Sign out of this browser, or end every SceneLink session on your devices. Signing out everywhere includes this browser.</p>' +
+        '<div class="sl-acct-session-actions">' +
+          '<button type="button" class="sl-acct-btn neutral" id="slAcctLogout">Sign out</button>' +
+          '<button type="button" class="sl-acct-btn neutral" id="slAcctLogoutAll">Sign out everywhere</button>' +
+        '</div>' +
+        '<p id="slAcctSessionStatus" role="status" aria-live="polite"></p>' +
       '</div>' +
       '<div class="sl-acct-card sl-acct-danger" style="margin-top:14px;">' +
         '<h3>Danger zone</h3>' +
@@ -400,6 +428,7 @@
       '</div>';
     main.appendChild(section);
     updateDeleteButton();
+    updateSessionButtons();
 
     document.getElementById('slAcctLogout').addEventListener('click', function () {
       if (!confirm('Sign out of SceneLink?')) return;
@@ -412,6 +441,28 @@
 
     document.getElementById('slAcctDeleteBtn').addEventListener('click', function () {
       openDeleteModal();
+    });
+    document.getElementById('slAcctLogoutAll').addEventListener('click', function () {
+      var owner = sessionKey(), generation = sessionGeneration;
+      if (!owner || pendingSessionOwners.has(owner)) return;
+      if (!confirm('Sign out of every SceneLink session, including this browser? You will need to sign in again on each device.')) return;
+      pendingSessionOwners.add(owner); updateSessionButtons();
+      var status = document.getElementById('slAcctSessionStatus');
+      if (status) status.textContent = 'Confirming sign-out on all your devices…';
+      var request;
+      try {
+        if (!window.SLAuth || typeof window.SLAuth.logoutAll !== 'function') throw new Error('Sign-out everywhere is unavailable. Reload the page and try again.');
+        // The canonical operation redirects only after explicit server success,
+        // and only if a newer sign-in has not replaced this session.
+        request = window.SLAuth.logoutAll();
+      } catch (error) { request = Promise.reject(error); }
+      Promise.resolve(request).catch(function(error){
+        if (owner !== sessionKey() || generation !== sessionGeneration) return;
+        var currentStatus = document.getElementById('slAcctSessionStatus');
+        if (currentStatus) currentStatus.textContent = error && error.status === 429
+          ? 'Too many account actions. Wait a minute, then try again.'
+          : 'Sign-out on your other devices could not be confirmed. Check your connection and try again. If this session has expired, sign in again first.';
+      }).finally(function(){ pendingSessionOwners.delete(owner); updateSessionButtons(); });
     });
   }
 

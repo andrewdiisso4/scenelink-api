@@ -112,7 +112,6 @@
 
     function showAccount(user) {
         operator = {email:user.email, venueName:user.venue_name, venue_id:user.venue_id, tier:user.tier};
-        _activeVenueId = user.venue_id;
         switchInFlight = false;
         switchNeedsReload = false;
         listingSaveInFlight = false;
@@ -392,19 +391,34 @@
     // ═══════════════════════════════════════════════════════════════
     // PHOTOS — real DB via /api/business/photos
     // ═══════════════════════════════════════════════════════════════
-    var _activeVenueId = null;  // primary/active venue_id
-
+    function assetScope() {
+        const token = getToken(), venueId = operator.venue_id;
+        return {venueId, token, current: () => token === getToken() && venueId === operator.venue_id};
+    }
+    async function assetWrite(path, method, body, item, scope) {
+        if (!scope.token || !scope.venueId || !scope.current() || switchInFlight || switchNeedsReload)
+            throw Error('Reload the active location before editing.');
+        const response = await businessFetch(API + path + '?venue_id=' + encodeURIComponent(scope.venueId),
+            {method, headers:authHeaders(), body:JSON.stringify({...body, expected_active_venue_id:scope.venueId})});
+        const data = await response.json();
+        if (!scope.current()) throw Error('The business account or location changed.');
+        if (!response.ok || !data.ok) throw Error(data.error || 'The change could not be confirmed.');
+        if (item && data[item]?.venue_id !== scope.venueId) throw Error('The location for this change could not be confirmed.');
+        return data;
+    }
     function loadPhotos() {
-        var token = getToken();
-        if (!token) return;
-        var qs = _activeVenueId ? '?venue_id=' + encodeURIComponent(_activeVenueId) : '';
-        businessFetch(API + '/photos' + qs, { headers: authHeaders() })
-            .then(function (r) { return r.ok ? r.json() : null; })
-            .then(function (d) {
-                if (!Array.isArray(d?.photos)) throw Error();
-                renderPhotosFromBackend(d.photos);
-            })
-            .catch(function () { setText('bdPhotosGrid','Gallery unavailable. Reopen Photos to retry.'); });
+        const scope = assetScope();
+        if (!scope.token || !scope.venueId) {
+            setText('bdPhotosGrid','Link a listing to manage photos.');
+            return;
+        }
+        businessFetch(API + '/photos?venue_id=' + encodeURIComponent(scope.venueId), {headers:authHeaders()})
+            .then(r => r.ok ? r.json() : null)
+            .then(data => {
+                if (!scope.current()) return;
+                if (!Array.isArray(data?.photos) || data.venue_id !== scope.venueId) throw Error();
+                renderPhotosFromBackend(data.photos);
+            }).catch(() => { if (scope.current()) setText('bdPhotosGrid','Gallery unavailable. Reopen Photos to retry.'); });
     }
 
     function renderPhotosFromBackend(photos) {
@@ -431,15 +445,16 @@
             btn.addEventListener('click', function (e) {
                 e.stopPropagation();
                 if (!confirm('Delete this photo? This cannot be undone.')) return;
-                var id = btn.dataset.id;
-                businessFetch(API + '/photos/' + encodeURIComponent(id), {
-                    method: 'DELETE', headers: authHeaders()
-                }).then(function (r) { return r.ok ? r.json() : null; })
-                  .then(function (d) {
-                      if (d && d.ok) { toast('Photo deleted'); loadPhotos(); }
-                      else toast('Delete failed', true);
-                  })
-                  .catch(function () { toast('Network error', true); });
+                const id = btn.dataset.id, scope = assetScope();
+                if (btn.disabled) return;
+                btn.disabled = true;
+                assetWrite('/photos/' + encodeURIComponent(id), 'DELETE', {}, null, scope)
+                    .then(data => {
+                        if (!scope.current()) return;
+                        if (data.deleted !== id) throw Error('Photo removal was not confirmed.');
+                        toast('Photo deleted'); loadPhotos();
+                    }).catch(error => { if (scope.current()) toast(error.message,true); })
+                    .finally(() => { btn.disabled = false; });
             });
         });
 
@@ -463,24 +478,23 @@
         const form = event.currentTarget;
         const button = form.querySelector('[type=submit]');
         if (button.disabled || !form.reportValidity()) return;
-        const url = $('bdPhotoURL').value.trim();
-        if (new URL(url).protocol !== 'https:') {
+        const scope = assetScope(), url = $('bdPhotoURL').value.trim();
+        let parsed;
+        try { parsed = new URL(url); } catch (_) {}
+        if (parsed?.protocol !== 'https:') {
             setText('bdPhotoStatus','Enter an HTTPS photo URL.');
             return;
         }
         button.disabled = true;
         $('bdPhotoCancel').disabled = true;
         try {
-            const response = await businessFetch(API+'/photos', {method:'POST',headers:authHeaders(),
-                body:JSON.stringify({url,caption:$('bdPhotoCaption').value.trim() || null})});
-            const result = await response.json();
-            if (!response.ok || !result.ok || !result.photo?.id || result.photo.url !== url) {
-                throw Error(result.error || 'The new photo could not be confirmed.');
-            }
+            const result = await assetWrite('/photos','POST',{url,caption:$('bdPhotoCaption').value.trim() || null},'photo',scope);
+            if (!scope.current()) return;
+            if (!result.photo?.id || result.photo.url !== url) throw Error('The new photo could not be confirmed.');
             closePhotoForm();
             toast('Photo saved.');
             loadPhotos();
-        } catch (error) { setText('bdPhotoStatus', error.message || 'Photo could not be confirmed.'); }
+        } catch (error) { if (scope.current()) setText('bdPhotoStatus', error.message || 'Photo could not be confirmed.'); }
         finally { button.disabled = false; $('bdPhotoCancel').disabled = false; }
     }
 
@@ -489,14 +503,18 @@
     // ═══════════════════════════════════════════════════════════════
 
     function loadPromos() {
-        var token = getToken();
-        if (!token) return;
-        businessFetch(API + '/promos', { headers: authHeaders() })
-            .then(function (r) { return r.ok ? r.json() : null; })
-            .then(function (d) {
-                if (!Array.isArray(d?.promos)) throw Error();
-                renderPromosFromBackend(d.promos);
-            }).catch(function () { setText('bdPromoList','Promotions unavailable. Reopen Promotions to retry.'); });
+        const scope = assetScope();
+        if (!scope.token || !scope.venueId) {
+            setText('bdPromoList','Link a listing to manage promotions.');
+            return;
+        }
+        businessFetch(API + '/promos?venue_id=' + encodeURIComponent(scope.venueId), {headers:authHeaders()})
+            .then(r => r.ok ? r.json() : null)
+            .then(data => {
+                if (!scope.current()) return;
+                if (!Array.isArray(data?.promos) || data.venue_id !== scope.venueId) throw Error();
+                renderPromosFromBackend(data.promos);
+            }).catch(() => { if (scope.current()) setText('bdPromoList','Promotions unavailable. Reopen Promotions to retry.'); });
     }
 
     function promoStatus(p) {
@@ -522,7 +540,7 @@
         if (!promos.length) {
             c.innerHTML = '<div style="padding:30px 20px;text-align:center;color:var(--dim);background:rgba(212,175,55,0.04);border:1px dashed rgba(212,175,55,0.2);border-radius:12px;">' +
                 '<i class="fas fa-bullhorn" style="font-size:28px;color:var(--gold);margin-bottom:8px;display:block;"></i>' +
-                'No promotions yet. Create your first promotion above to feature it on your SceneLink listing.</div>';
+                'No promotions yet. Use New Promotion to save one to your dashboard.</div>';
             return;
         }
         c.innerHTML = promos.map(function (p) {
@@ -548,17 +566,15 @@
         c.querySelectorAll('.sl-promo-state').forEach(button => button.addEventListener('click', async () => {
             if (button.disabled) return;
             button.disabled = true;
-            const active = button.dataset.active !== 'true';
+            const active = button.dataset.active !== 'true', scope = assetScope();
             try {
-                const response = await businessFetch(API+'/promos/'+encodeURIComponent(button.dataset.id), {
-                    method:'PATCH', headers:authHeaders(), body:JSON.stringify({is_active:active})
-                });
-                const data = await response.json();
-                if (!response.ok || !data.ok || data.promo?.id !== button.dataset.id || data.promo.is_active !== active)
+                const data = await assetWrite('/promos/'+encodeURIComponent(button.dataset.id),'PATCH',{is_active:active},'promo',scope);
+                if (!scope.current()) return;
+                if (data.promo?.id !== button.dataset.id || data.promo.is_active !== active)
                     throw Error('Promotion status was not confirmed.');
                 toast(active ? 'Promotion resumed.' : 'Promotion paused.');
                 loadPromos();
-            } catch (error) { toast(error.message,true); }
+            } catch (error) { if (scope.current()) toast(error.message,true); }
             finally { button.disabled = false; }
         }));
 
@@ -566,14 +582,16 @@
             btn.addEventListener('click', function (e) {
                 e.stopPropagation();
                 if (!confirm('Delete this promotion?')) return;
-                var id = btn.dataset.id;
-                businessFetch(API + '/promos/' + encodeURIComponent(id), {
-                    method: 'DELETE', headers: authHeaders()
-                }).then(function (r) { return r.ok ? r.json() : null; })
-                  .then(function (d) {
-                      if (d && d.ok) { toast('Promotion deleted'); loadPromos(); }
-                      else toast('Delete failed', true);
-                  });
+                const id = btn.dataset.id, scope = assetScope();
+                if (btn.disabled) return;
+                btn.disabled = true;
+                assetWrite('/promos/' + encodeURIComponent(id), 'DELETE', {}, null, scope)
+                    .then(data => {
+                        if (!scope.current()) return;
+                        if (data.deleted !== id) throw Error('Promotion removal was not confirmed.');
+                        toast('Promotion deleted'); loadPromos();
+                    }).catch(error => { if (scope.current()) toast(error.message,true); })
+                    .finally(() => { btn.disabled = false; });
             });
         });
     }
@@ -585,8 +603,8 @@
         var newBtn = saveBtn.cloneNode(true);
         saveBtn.parentNode.replaceChild(newBtn, saveBtn);
         newBtn.addEventListener('click', function () {
-            var token = getToken();
-            if (!token) { toast('Please sign in', true); return; }
+            const scope = assetScope();
+            if (!scope.token) { toast('Please sign in', true); return; }
             var title = ($('bdPromoTitle') || {}).value || '';
             var start = ($('bdPromoStart') || {}).value || '';
             var end = ($('bdPromoEnd') || {}).value || '';
@@ -598,33 +616,19 @@
             newBtn.disabled = true;
             var orig = newBtn.innerHTML;
             newBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Creating…';
-            businessFetch(API + '/promos', {
-                method: 'POST', headers: authHeaders(),
-                body: JSON.stringify({
-                    title: title.trim(),
-                    description: desc.trim() || null,
-                    starts_at: start ? (start + ' 00:00:00 America/New_York') : null,
-                    ends_at: end ? (end + ' 23:59:59.999999 America/New_York') : null,
-                    is_active: true
-                })
-            }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
-              .then(function (res) {
-                  newBtn.disabled = false; newBtn.innerHTML = orig;
-                  if (res.ok && res.data.ok && res.data.promo?.id) {
-                      toast('Promotion created.');
-                      // Reset form + close
-                      ['bdPromoTitle', 'bdPromoStart', 'bdPromoEnd', 'bdPromoDesc'].forEach(function (id) {
-                          var el = $(id); if (el) el.value = '';
-                      });
-                      var form = $('bdPromoForm'); if (form) form.style.display = 'none';
-                      loadPromos();
-                  } else {
-                      toast(res.data.error || 'Failed to create promotion', true);
-                  }
-              }).catch(function () {
-                  newBtn.disabled = false; newBtn.innerHTML = orig;
-                  toast('Network error', true);
-              });
+            assetWrite('/promos','POST',{
+                title: title.trim(), description: desc.trim() || null,
+                starts_at: start ? (start + ' 00:00:00 America/New_York') : null,
+                ends_at: end ? (end + ' 23:59:59.999999 America/New_York') : null, is_active: true
+            },'promo',scope).then(data => {
+                if (!scope.current()) return;
+                if (!data.promo?.id) throw Error('The new promotion could not be confirmed.');
+                toast('Promotion created.');
+                ['bdPromoTitle','bdPromoStart','bdPromoEnd','bdPromoDesc'].forEach(id => { if ($(id)) $(id).value = ''; });
+                if ($('bdPromoForm')) $('bdPromoForm').style.display = 'none';
+                loadPromos();
+            }).catch(error => { if (scope.current()) toast(error.message,true); })
+              .finally(() => { newBtn.disabled = false; newBtn.innerHTML = orig; });
         });
     }
 

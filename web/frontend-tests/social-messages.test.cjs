@@ -8,9 +8,9 @@ const MID='30000000-0000-4000-8000-000000000001',MID2='30000000-0000-4000-8000-0
 const reply=(data,status=200)=>({ok:status>=200&&status<300,status,json:async()=>data});
 const tick=()=>new Promise(r=>setTimeout(r,20));
 async function setup(handler,opts={}){
- const d=new JSDOM('<!doctype html><html><body><main id="slMessagesWorkspace"></main></body></html>',{url:'https://scenelink.test/messages'+(opts.query||''),runScripts:'outside-only',pretendToBeVisual:true}),w=d.window,calls=[],poll=[];
+ const d=new JSDOM('<!doctype html><html><body><main id="slMessagesWorkspace"></main></body></html>',{url:'https://scenelink.test/messages'+(opts.query||''),runScripts:'outside-only',pretendToBeVisual:true}),w=d.window,calls=[],poll=[],intervals=new Map();let intervalId=0;
  w.AbortController=AbortController;w.scrollTo=()=>{};w.HTMLElement.prototype.scrollIntoView=function(){};
- w.setInterval=fn=>{poll.push(fn);return poll.length;};w.clearInterval=()=>{};
+ w.setInterval=fn=>{const id=++intervalId;poll.push(fn);intervals.set(id,fn);return id;};w.clearInterval=id=>intervals.delete(id);
  if(opts.token!==false)w.localStorage.setItem('sl_jwt_token','test-session');
  w.fetch=async(url,options={})=>{const call={url,method:options.method||'GET',body:options.body?JSON.parse(options.body):undefined};calls.push(call);const custom=await handler?.(call,w);if(custom!==undefined)return custom;
   if(url==='/api/users/me')return reply({user});
@@ -21,7 +21,7 @@ async function setup(handler,opts={}){
   throw new Error('Unexpected request '+call.method+' '+url);
  };
  for(const name of ['sl-connected-api','sl-social-messages'])w.eval(fs.readFileSync(path.join(root,'js/'+name+'.js'),'utf8'));
- await tick();return{d,w,calls,poll,close:()=>w.close()};
+ await tick();return{d,w,calls,poll,intervals,close:()=>w.close()};
 }
 const q=(ctx,s)=>ctx.w.document.querySelector(s);
 async function open(ctx,id=CID){q(ctx,'[data-open-conversation="'+id+'"]').click();await tick();}
@@ -241,5 +241,147 @@ test('compose deep link opens people search without messaging and inbox return p
   assert.equal(c.w.document.activeElement,q(c,'[data-open-conversation]'));
   await open(c);
   assert.equal(q(c,'[data-compose]').value,'Unsent in this tab');
+ }finally{c.close();}
+});
+
+
+for(const acknowledgement of [{},{success:true,blocked_id:ME},{success:false,blocked_id:PEER}])test('block requires exact confirmed peer acknowledgement '+JSON.stringify(acknowledgement),async()=>{
+ const c=await setup(call=>call.method==='POST'&&call.url.endsWith('/block')?reply(acknowledgement):undefined);
+ try{await open(c);q(c,'[data-block-person]').click();assert.equal(c.w.document.activeElement,q(c,'[data-confirm-block]'));
+  q(c,'[data-confirm-block]').click();await tick();
+  assert.equal(new URL(c.w.location).searchParams.get('conversation'),CID);assert(q(c,'[data-message-id="'+MID+'"]'));
+  assert.match(q(c,'[data-thread-tools]').textContent,/Blocking was not confirmed/);assert(!q(c,'[data-confirm-block]').disabled);assert(!q(c,'[data-cancel-block]').disabled);
+  assert.doesNotMatch(q(c,'[data-inbox-status]').textContent,/Account blocked/);
+  q(c,'[data-cancel-block]').click();assert.equal(c.w.document.activeElement,q(c,'[data-block-person]'));
+ }finally{c.close();}
+});
+
+test('late confirmed block invalidates old inbox/history while preserving a newer unrelated conversation and draft',async()=>{
+ const third={id:'10000000-0000-4000-8000-000000000003',display_name:'Other friend',username:'other_friend'};
+ let holdInbox=false,blocked=false,finishInbox,finishOlder,finishBlock;
+ const all=[{id:CID,participants:[peer],last_message:'Blocked private preview'},{id:OTHER,participants:[third],last_message:'Unrelated preview'}];
+ const c=await setup(call=>{
+  if(call.url.startsWith('/api/conversations?')){if(holdInbox)return new Promise(resolve=>finishInbox=resolve);return reply({conversations:blocked?all.slice(1):all,has_more:false});}
+  if(call.url.includes('/'+CID+'/messages?')){if(blocked)return reply({error:'Conversation unavailable',code:'CONVERSATION_UNAVAILABLE'},404);if(call.url.includes('cursor='))return new Promise(resolve=>finishOlder=resolve);return reply({messages:[msg(MID,1,'Original private thread')],participants:[user,peer],conversation:{id:CID},sync_seq:'1',has_more:true,next_cursor:'older'});}
+  if(call.url.includes('/'+OTHER+'/messages?'))return reply({messages:[{...msg(MID2,2,'Unrelated thread',third.id),conversation_id:OTHER}],participants:[user,third],conversation:{id:OTHER},sync_seq:'2',has_more:false});
+  if(call.method==='POST'&&call.url.endsWith('/block'))return new Promise(resolve=>finishBlock=()=>{blocked=true;resolve(reply({success:true,blocked_id:PEER},201));});
+ });
+ try{await open(c);q(c,'[data-older]').click();await tick();assert(finishOlder);
+  holdInbox=true;q(c,'[data-refresh-inbox]').click();await tick();assert(finishInbox);
+  q(c,'[data-block-person]').click();q(c,'[data-confirm-block]').click();await tick();assert(finishBlock);assert(q(c,'[data-cancel-block]').disabled,'an already-submitted block cannot imply cancellation');
+  await open(c,OTHER);const draft=q(c,'[data-compose]');draft.value='Keep my unrelated draft';draft.dispatchEvent(new c.w.Event('input',{bubbles:true}));draft.focus();draft.setSelectionRange(5,9);
+  finishBlock();await tick();
+  assert.equal(new URL(c.w.location).searchParams.get('conversation'),OTHER);assert.equal(q(c,'[data-compose]'),draft);assert.equal(draft.value,'Keep my unrelated draft');assert.equal(c.w.document.activeElement,draft);
+  assert(!q(c,'[data-open-conversation="'+CID+'"]'));assert(q(c,'[data-open-conversation="'+OTHER+'"]'));
+  finishOlder(reply({messages:[msg(MID,1,'Late blocked content')],participants:[user,peer],conversation:{id:CID},sync_seq:'1',has_more:false}));
+  holdInbox=false;finishInbox(reply({conversations:all,has_more:false}));await tick();
+  assert(!q(c,'[data-open-conversation="'+CID+'"]'));assert.doesNotMatch(q(c,'main').textContent,/Original private thread|Late blocked content|Blocked private preview/);
+  assert.equal(new URL(c.w.location).searchParams.get('conversation'),OTHER);assert.equal(draft.value,'Keep my unrelated draft');
+ }finally{c.close();}
+});
+
+test('a privacy refusal disables the visible new-message controls and retains confirmed history',async()=>{
+ const c=await setup(call=>call.method==='POST'&&call.url.endsWith('/messages')?reply({error:'A participant is not accepting messages'},403):undefined);
+ try{await open(c);compose(c,'Unconfirmed text');await tick();
+  assert(q(c,'[data-compose]').disabled);assert(q(c,'[data-send]').disabled);assert.match(q(c,'[data-thread-status]').textContent,/not accepting/);assert(q(c,'[data-message-id="'+MID+'"]'));
+  const sent=c.calls.filter(call=>call.method==='POST'&&call.url.endsWith('/messages')).length;compose(c,'Must not start another send');await tick();assert.equal(c.calls.filter(call=>call.method==='POST'&&call.url.endsWith('/messages')).length,sent);
+  assert.match(q(c,'[data-outbox]').textContent,/Unconfirmed text/);
+ }finally{c.close();}
+});
+
+test('a server failure leaves delivery uncertain and retry keeps the original message id',async()=>{
+ let original,sends=0;
+ const c=await setup(call=>{if(call.method==='POST'&&call.url.endsWith('/messages')){if(++sends===1){original=call.body;return reply({error:'Service temporarily unavailable'},503);}assert.deepEqual(call.body,original);return reply({message:msg(original.client_id,2,original.body,ME),replayed:true});}});
+ try{await open(c);compose(c,'Possibly saved before failure');await tick();assert.match(q(c,'[data-outbox]').textContent,/Not confirmed.*may already be saved/);assert.doesNotMatch(q(c,'[data-outbox]').textContent,/Not sent/);
+  q(c,'[data-retry-message]').click();await tick();assert.equal(c.w.document.querySelectorAll('[data-message-id="'+original.client_id+'"]').length,1);assert(!q(c,'[data-outbox-id]'));
+ }finally{c.close();}
+});
+
+for(const wrong of ['conversation','sender','revision'])test('send does not confirm a substituted '+wrong+' record',async()=>{
+ const c=await setup(call=>{if(call.method==='POST'&&call.url.endsWith('/messages')){const message=msg(call.body.client_id,2,call.body.body,ME);if(wrong==='conversation')message.conversation_id=OTHER;if(wrong==='sender')message.sender_id=PEER;if(wrong==='revision')delete message.revision;return reply({message});}});
+ try{await open(c);compose(c,'Exact message identity');await tick();assert(q(c,'[data-outbox-id]'));assert.match(q(c,'[data-outbox]').textContent,/did not confirm/);assert.doesNotMatch(q(c,'[data-message-list]').textContent,/Exact message identity/);
+ }finally{c.close();}
+});
+
+for(const outcome of ['different body','deleted record'])test('a fresh send acknowledgement with '+outcome+' stays unconfirmed and retries the original submission',async()=>{
+ let first,sends=0;
+ const c=await setup(call=>{if(call.method==='POST'&&call.url.endsWith('/messages')){
+  if(++sends===1){first=call.body;const message=msg(first.client_id,2,'Unexpected acknowledgement text',ME);if(outcome==='deleted record'){message.body=null;message.deleted_at='2026-10-30T20:00:03.000Z';}return reply({message,replayed:false});}
+  assert.deepEqual(call.body,first);return reply({message:msg(first.client_id,2,first.body,ME),replayed:true});
+ }});
+ try{await open(c);compose(c,'  Keep this exact message  ');await tick();
+  assert.equal(first.body,'Keep this exact message');assert(q(c,'[data-outbox-id="'+first.client_id+'"]'));assert.match(q(c,'[data-outbox]').textContent,/did not confirm/);
+  assert(!q(c,'[data-message-id="'+first.client_id+'"]'));assert.doesNotMatch(q(c,'[data-message-list]').textContent,/Unexpected acknowledgement text/);
+  q(c,'[data-retry-message]').click();await tick();assert.equal(sends,2);assert(!q(c,'[data-outbox-id]'));assert.equal(q(c,'[data-message-id="'+first.client_id+'"] .slm-bubble p').textContent,first.body);
+ }finally{c.close();}
+});
+
+for(const outcome of ['edited','deleted'])test('a replayed send may confirm the stored message after it was '+outcome+' elsewhere',async()=>{
+ let first,sends=0;
+ const c=await setup(call=>{if(call.method==='POST'&&call.url.endsWith('/messages')){
+  if(++sends===1){first=call.body;throw new TypeError('Reply lost after saving');}
+  assert.deepEqual(call.body,first);const message={...msg(first.client_id,2,'A later saved edit',ME),revision:2,edited_at:'2026-10-30T20:00:03.000Z'};
+  if(outcome==='deleted'){message.body=null;message.revision=3;message.deleted_at='2026-10-30T20:00:04.000Z';}return reply({message,replayed:true});
+ }});
+ try{await open(c);compose(c,'Original submitted text');await tick();assert(q(c,'[data-outbox-id]'));
+  q(c,'[data-retry-message]').click();await tick();assert.equal(sends,2);assert(!q(c,'[data-outbox-id]'));
+  const row=q(c,'[data-message-id="'+first.client_id+'"]');assert(row);assert.equal(row.querySelector('.slm-bubble p').textContent,outcome==='deleted'?'Message deleted':'A later saved edit');assert.doesNotMatch(row.textContent,/Original submitted text/);
+ }finally{c.close();}
+});
+
+for(const kind of ['edit','delete'])for(const revision of [1,2])test(kind+' acknowledgement must confirm its requested outcome at revision '+revision,async()=>{
+ const original=msg(MID,1,'Original confirmed text',ME),submissions=[];
+ const c=await setup(call=>{
+  if(call.url.includes('/messages?'))return reply({messages:[original],participants:[user,peer],conversation:{id:CID},sync_seq:'1',has_more:false});
+  if(call.method!==(kind==='edit'?'PATCH':'DELETE'))return;
+  submissions.push(call.body);
+  if(submissions.length===1)return reply({message:{...original,revision,body:revision===1?original.body:'Unrelated server text'},replayed:false});
+  assert.deepEqual(call.body,submissions[0]);return reply({message:{...original,revision:2,body:kind==='edit'?call.body.body:null,...(kind==='edit'?{edited_at:'2026-10-30T20:00:03.000Z'}:{deleted_at:'2026-10-30T20:00:03.000Z'})},replayed:true});
+ });
+ try{await open(c);q(c,'[data-'+kind+']').click();
+  if(kind==='edit'){q(c,'[data-edit-body]').value='  Preserve my edit draft  ';q(c,'[data-edit-body]').dispatchEvent(new c.w.Event('input',{bubbles:true}));}
+  q(c,'[data-edit-form]').dispatchEvent(new c.w.Event('submit',{bubbles:true,cancelable:true}));await tick();
+  assert(q(c,'[data-edit-form]'),'an unconfirmed operation must keep its editor');assert.match(q(c,'[data-message-editor]').textContent,/This change was not confirmed/);
+  assert.equal(q(c,'[data-message-id="'+MID+'"] .slm-bubble p').textContent,original.body);assert(!q(c,'[data-edit-form] [type="submit"]').disabled);
+  if(kind==='edit'){assert.equal(q(c,'[data-edit-body]').value,'  Preserve my edit draft  ');assert.equal(submissions[0].body,'Preserve my edit draft');}
+  assert.equal(submissions[0].revision,1);q(c,'[data-edit-form]').dispatchEvent(new c.w.Event('submit',{bubbles:true,cancelable:true}));await tick();
+  assert.equal(submissions.length,2);assert(!q(c,'[data-edit-form]'));assert.equal(q(c,'[data-message-id="'+MID+'"] .slm-bubble p').textContent,kind==='edit'?'Preserve my edit draft':'Message deleted');
+ }finally{c.close();}
+});
+
+test('an idempotent edit acknowledgement may retain its revision when the requested body is already saved',async()=>{
+ const original=msg(MID,1,'Already saved text',ME);
+ const c=await setup(call=>{
+  if(call.url.includes('/messages?'))return reply({messages:[original],participants:[user,peer],conversation:{id:CID},sync_seq:'1',has_more:false});
+  if(call.method==='PATCH'){assert.equal(call.body.body,original.body);assert.equal(call.body.revision,1);return reply({message:original,replayed:true});}
+ });
+ try{await open(c);q(c,'[data-edit]').click();q(c,'[data-edit-body]').value='  Already saved text  ';q(c,'[data-edit-body]').dispatchEvent(new c.w.Event('input',{bubbles:true}));
+  q(c,'[data-edit-form]').dispatchEvent(new c.w.Event('submit',{bubbles:true,cancelable:true}));await tick();assert(!q(c,'[data-edit-form]'));assert.equal(q(c,'[data-message-id="'+MID+'"] .slm-bubble p').textContent,original.body);
+ }finally{c.close();}
+});
+
+test('storage clear removes private thread and pending draft immediately without a polling tick',async()=>{
+ const c=await setup();try{await open(c);q(c,'[data-compose]').value='Clear this private draft';q(c,'[data-compose]').dispatchEvent(new c.w.Event('input',{bubbles:true}));c.w.localStorage.clear();c.w.dispatchEvent(new c.w.StorageEvent('storage',{key:null}));
+  assert.match(q(c,'main').textContent,/Sign in/);assert(!q(c,'[data-message-id]'));assert.doesNotMatch(q(c,'main').textContent,/Clear this private draft/);assert.equal(c.intervals.size,0);
+ }finally{c.close();}
+});
+
+test('restoring a cached page restarts one poller and refreshes persisted changes without losing its draft',async()=>{
+ let restored=false;
+ const c=await setup(call=>call.url.includes('/changes?')?reply({messages:restored?[msg(MID2,2,'Persisted while away')]:[],next_seq:restored?'2':'1',has_more:false,can_send:true,read_receipts:[]}):undefined);
+ try{await open(c);const draft=q(c,'[data-compose]');draft.value='Draft before leaving';draft.dispatchEvent(new c.w.Event('input',{bubbles:true}));
+  c.w.dispatchEvent(new c.w.PageTransitionEvent('pagehide',{persisted:true}));assert.equal(c.intervals.size,0);
+  restored=true;c.w.dispatchEvent(new c.w.PageTransitionEvent('pageshow',{persisted:true}));await tick();assert.equal(c.intervals.size,1);assert(q(c,'[data-message-id="'+MID2+'"]'));assert.equal(q(c,'[data-compose]'),draft);assert.equal(draft.value,'Draft before leaving');
+  c.w.dispatchEvent(new c.w.PageTransitionEvent('pageshow',{persisted:true}));await tick();assert.equal(c.intervals.size,1,'restoring twice must not duplicate polling');
+  c.w.dispatchEvent(new c.w.PageTransitionEvent('pagehide',{persisted:true}));c.w.localStorage.removeItem('sl_jwt_token');c.w.dispatchEvent(new c.w.PageTransitionEvent('pageshow',{persisted:true}));await tick();assert.match(q(c,'main').textContent,/Sign in/);assert.equal(c.intervals.size,0);assert(!q(c,'[data-message-id]'));
+ }finally{c.close();}
+});
+
+test('background message and inbox updates preserve keyboard action focus',async()=>{
+ let changes=0;
+ const c=await setup(call=>call.url.includes('/changes?')?reply({messages:++changes===1?[]:[msg(MID2,2,'New persisted update')],next_seq:changes===1?'1':'2',has_more:false,read_receipts:[]}):undefined);
+ try{await open(c);const report=q(c,'[data-report="'+MID+'"]');report.focus();c.w.dispatchEvent(new c.w.Event('online'));await tick();assert.equal(c.w.document.activeElement,report,'unchanged poll retains the same action');
+  c.w.dispatchEvent(new c.w.Event('online'));await tick();assert.equal(c.w.document.activeElement,q(c,'[data-report="'+MID+'"]'));assert(q(c,'[data-message-id="'+MID2+'"]'));
+  const inbox=q(c,'[data-open-conversation="'+CID+'"]');inbox.focus();q(c,'[data-refresh-inbox]').click();await tick();assert.equal(c.w.document.activeElement,q(c,'[data-open-conversation="'+CID+'"]'));
  }finally{c.close();}
 });

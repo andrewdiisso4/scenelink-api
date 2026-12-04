@@ -20,7 +20,7 @@ const switchAccount=(w,token='account-b')=>{if(token)w.localStorage.setItem('sl_
 
 test('lists page source retires local-only sample renderer and loads canonical module',()=>{const s=fs.readFileSync(path.join(root,'my-lists.html'),'utf8');assert.match(s,/id="slConnectedLists"/);assert.match(s,/sl-connected-lists.js/);assert(!s.includes('function getLists()'));assert(!s.includes('const venueDB'));});
 test('guest can browse public list but no account writes or fabricated lists',async()=>{const s=server(),x=setup(s.handler,undefined,'/my-lists','');try{await tick();assert.match(x.w.document.body.textContent,/Sign in to save venues/);assert.equal(x.calls.length,0);}finally{x.close();}});
-test('list and venue text is escaped; private server list uses actual count',async()=>{const s=server();s.state.lists[0].name='<img src=x onerror=alert(1)>';s.state.lists[0].venues=[{id:V,name:'<script>bad</script>'}];const x=setup(s.handler,undefined,'/my-lists?list='+L);try{await tick();await tick();assert(!x.w.document.querySelector('[onerror]'));assert(!x.w.document.querySelector('script'));assert.match(x.w.document.body.textContent,/1 places/);assert.match(x.w.document.body.textContent,/<script>bad<\/script>/);}finally{x.close();}});
+test('list and venue text is escaped; private server list uses actual count',async()=>{const s=server();s.state.lists[0].name='<img src=x onerror=alert(1)>';s.state.lists[0].venues=[{id:V,name:'<script>bad</script>'}];const x=setup(s.handler,undefined,'/my-lists?list='+L);try{await tick();await tick();assert(!x.w.document.querySelector('[onerror]'));assert(!x.w.document.querySelector('script'));assert.match(x.w.document.body.textContent,/1 place/);assert.match(x.w.document.body.textContent,/<script>bad<\/script>/);}finally{x.close();}});
 test('pending invitation deep link does not fetch private detail or auto-accept; acceptance sends generation',async()=>{const s=server((p,m,b,state)=>{if(p.endsWith('/invitation')&&m==='PUT'){assert.deepEqual(b,{response:'accepted',invitation_id:I});state.invitations=[];return{ok:true};}});s.state.invitations=[{id:L,name:'Private dinner',owner_name:'Friend',invitation_id:I}];const x=setup(s.handler,undefined,'/my-lists?list='+L);try{await tick();assert(!x.calls.some(c=>c.p==='/lists/'+L));assert(!x.calls.some(c=>c.method!=='GET'));click(x.w,'#slListDetail [data-list-action="accept-invite"]');await tick();await tick();assert(x.calls.some(c=>c.p==='/lists/'+L));assert.match(x.w.document.body.textContent,/You joined the list/);}finally{x.close();}});
 test('invitation failure remains visible without false joined success',async()=>{const s=server((p,m)=>p.endsWith('/invitation')&&m==='PUT'?reply({error:'Invitation expired'},410):undefined);s.state.invitations=[{id:L,name:'Private',invitation_id:I}];const x=setup(s.handler);try{await tick();click(x.w,'[data-list-action="accept-invite"]');await tick();assert.match(x.w.document.getElementById('slListsStatus').textContent,/expired/);assert.equal(x.w.document.querySelectorAll('[data-list-action="accept-invite"]').length,1);}finally{x.close();}});
 test('accepted collaborator can remove places but cannot edit metadata or invite',async()=>{const s=server((p,m,b)=>m==='DELETE'&&p.includes('/venues/')?(assert.equal(b.revision,1),{success:true}):undefined);Object.assign(s.state.lists[0],{is_owner:false,can_manage:false,venues:[{id:V,name:'Real venue'}]});const x=setup(s.handler,undefined,'/my-lists?list='+L);try{await tick();assert(x.w.document.querySelector('[data-list-action="remove-venue"]'));assert(!x.w.document.querySelector('[data-list-action="edit"]'));assert(!x.w.document.getElementById('slInviteToList'));click(x.w,'[data-list-action="remove-venue"]');await tick();assert(x.calls.some(c=>c.method==='DELETE'&&c.body.revision===1));}finally{x.close();}});
@@ -142,5 +142,49 @@ for(const outcome of ['mismatched','timeout','logout'])test('visit removal '+out
  if(outcome==='timeout')gate.reject(new Error('Network timeout'));else gate.resolve({removed:true,id:L});
  await tick();assert(d.querySelector('[data-visit="'+I+'"]'));assert.match(d.getElementById('slBeenStatus').textContent,/could not be confirmed. Refresh visits/);
  assert(!d.querySelector('[data-visit="'+I+'"]').disabled);
+ }finally{x.close();}
+});
+
+test('loaded list filter is local, keeps selected detail and invites, and matches later pages',async()=>{
+ const s=server((p,m,b,state)=>{
+  if(p==='/lists')return{lists:state.lists,has_more:true};
+  if(p==='/lists?limit=100&offset=1')return{lists:[{id:M,name:'Café shortlist',is_owner:false}]};
+ });
+ s.state.invitations=[{id:V,name:'Private invite',invitation_id:I}];
+ const x=setup(s.handler,undefined,'/my-lists?list='+L);
+ try{
+  await tick();await tick();
+  const w=x.w, filter=w.document.getElementById('slCollectionQuery');
+  filter.focus();const before=x.calls.length,detail=w.document.getElementById('slListDetail').textContent;
+  input(w,'#slCollectionQuery',' CAFE\u0301 ');assert.equal(x.calls.length,before);
+  assert.equal(w.document.activeElement,filter);assert.equal(w.document.getElementById('slCollectionResults').getAttribute('role'),'status');
+  assert.match(w.document.getElementById('slCollectionResults').textContent,/0 of 1 loaded collections match/);
+  assert.match(w.document.getElementById('slListIndex').textContent,/No matching collections/);
+  assert.match(w.document.getElementById('slListInvitations').textContent,/Private invite/);
+  assert.equal(w.document.getElementById('slListDetail').textContent,detail);
+  click(w,'[data-list-action="more-lists"]');await tick();
+  assert.equal(x.calls.length,before+1);assert.match(w.document.getElementById('slListIndex').textContent,/Café shortlist/);
+  assert.match(w.document.getElementById('slCollectionResults').textContent,/1 of 2 collections match/);
+  input(w,'#slCollectionQuery','');assert.match(w.document.getElementById('slListIndex').textContent,/Dinner shortlist/);
+  assert.equal(w.document.querySelector('[data-list="'+L+'"]').getAttribute('aria-pressed'),'true');
+ }finally{x.close();}
+});
+
+test('list filter clears on account change and does not hide real error behind no-match status',async()=>{
+ let failure=false;
+ const s=server((p,m,b,state)=>{if(p==='/lists'&&failure)return reply({error:'List request failed'},503);});
+ const x=setup(s.handler);
+ try{
+  const w=x.w;await tick();input(w,'#slCollectionQuery','old private input');
+  failure=true;click(w,'[data-list-action="refresh"]');await tick();
+  assert.match(w.document.getElementById('slListIndex').textContent,/List request failed/);
+  assert.equal(w.document.getElementById('slCollectionResults').textContent,'Collections could not be loaded.');
+  input(w,'#slCollectionQuery','another search while unavailable');
+  assert.match(w.document.getElementById('slListIndex').textContent,/List request failed/);
+  assert.doesNotMatch(w.document.getElementById('slListIndex').textContent,/No matching|No lists yet/);
+  failure=false;s.state.lists=[];switchAccount(w);await tick();
+  assert.equal(w.document.getElementById('slCollectionQuery').value,'');
+  assert.match(w.document.getElementById('slListIndex').textContent,/No lists yet/);
+  assert.doesNotMatch(w.document.body.textContent,/old private input|Dinner shortlist/);
  }finally{x.close();}
 });

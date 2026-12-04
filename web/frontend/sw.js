@@ -14,23 +14,25 @@
  *     stale HTML even momentarily
  */
 
-const VERSION = 'sl-connected-20261128-owner-integrity';
+const VERSION = 'sl-connected-20261203-real-discovery';
 const SHELL_CACHE = `sl-shell-${VERSION}`;
 const RUNTIME_CACHE = `sl-runtime-${VERSION}`;
 const IMG_CACHE = `sl-img-${VERSION}`;
 
 const SHELL_URLS = [
-  '/js/ai-concierge-v5.js?v=connected-20261128-owner-integrity',
-  '/css/sl-design-system.css?v=connected-20261128-owner-integrity',
+  '/js/sl-explore-assistant.js?v=connected-20261203-real-discovery',
+  '/js/sl-venue-proof.js?v=connected-20261203-real-discovery',
+  '/js/ai-concierge-v5.js?v=connected-20261203-real-discovery',
+  '/css/sl-design-system.css?v=connected-20261203-real-discovery',
   '/images/brand/scenelink-wordmark.png',
   '/images/brand/scenelink-full.png',
-  '/js/sl-connected-lists.js?v=connected-20261128-owner-integrity',
-  '/js/sl-social-messages.js?v=connected-20261128-owner-integrity',
-  '/js/sl-social-profile.js?v=connected-20261128-owner-integrity',
-  '/js/sl-events.js?v=connected-20261128-owner-integrity',
-  '/js/sl-connected-plans.js?v=connected-20261128-owner-integrity',
-  '/js/sl-connected-actions.js?v=connected-20261128-owner-integrity',
-  '/js/sl-connected-api.js?v=connected-20261128-owner-integrity',
+  '/js/sl-connected-lists.js?v=connected-20261203-real-discovery',
+  '/js/sl-social-messages.js?v=connected-20261203-real-discovery',
+  '/js/sl-social-profile.js?v=connected-20261203-real-discovery',
+  '/js/sl-events.js?v=connected-20261203-real-discovery',
+  '/js/sl-connected-plans.js?v=connected-20261203-real-discovery',
+  '/js/sl-connected-actions.js?v=connected-20261203-real-discovery',
+  '/js/sl-connected-api.js?v=connected-20261203-real-discovery',
   '/offline.html',
   '/manifest.json',
   '/icons/icon-192.png',
@@ -38,21 +40,21 @@ const SHELL_URLS = [
   '/icons/apple-touch-icon.png',
   '/icons/favicon.ico',
   // Phase 7D: precache the bundles so first-paint after install is instant
-  '/css/sl-bundle-7d.css?v=connected-20261128-owner-integrity',
-  '/js/sl-bundle-7d.js?v=connected-20261128-owner-integrity',
-  '/js/sl-nav-gate.js?v=connected-20261128-owner-integrity',
-  '/js/sl-fetch-guard.js?v=connected-20261128-owner-integrity',
-  '/js/sl-version-marker.js?v=connected-20261128-owner-integrity',
-  '/js/sl-bundle-7d-ui.js?v=connected-20261128-owner-integrity',
-  '/css/sl-phase8-launch.css?v=connected-20261128-owner-integrity',
-  '/js/sl-phase8-completion.js?v=connected-20261128-owner-integrity',
-  '/js/sl-phase8d-recovery.js?v=connected-20261128-owner-integrity',
-  '/css/sl-universal-search.css?v=connected-20261128-owner-integrity',
-  '/js/sl-universal-search.js?v=connected-20261128-owner-integrity',
-  '/js/sl-social-network.js?v=connected-20261128-owner-integrity',
-  '/js/sl-social-core.js?v=connected-20261128-owner-integrity',
-  '/js/sl-social-integration-9a.js?v=connected-20261128-owner-integrity',
-  '/js/sl-venue-activity-9a.js?v=connected-20261128-owner-integrity'
+  '/css/sl-bundle-7d.css?v=connected-20261203-real-discovery',
+  '/js/sl-bundle-7d.js?v=connected-20261203-real-discovery',
+  '/js/sl-nav-gate.js?v=connected-20261203-real-discovery',
+  '/js/sl-fetch-guard.js?v=connected-20261203-real-discovery',
+  '/js/sl-version-marker.js?v=connected-20261203-real-discovery',
+  '/js/sl-bundle-7d-ui.js?v=connected-20261203-real-discovery',
+  '/css/sl-phase8-launch.css?v=connected-20261203-real-discovery',
+  '/js/sl-phase8-completion.js?v=connected-20261203-real-discovery',
+  '/js/sl-phase8d-recovery.js?v=connected-20261203-real-discovery',
+  '/css/sl-universal-search.css?v=connected-20261203-real-discovery',
+  '/js/sl-universal-search.js?v=connected-20261203-real-discovery',
+  '/js/sl-social-network.js?v=connected-20261203-real-discovery',
+  '/js/sl-social-core.js?v=connected-20261203-real-discovery',
+  '/js/sl-social-integration-9a.js?v=connected-20261203-real-discovery',
+  '/js/sl-venue-activity-9a.js?v=connected-20261203-real-discovery'
 ];
 
 // ── install: nuke ALL old sl-* caches, then precache shell ──────────────

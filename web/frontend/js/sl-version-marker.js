@@ -18,9 +18,9 @@
   'use strict';
   var V = {
     phase: 'release-acceptance',
-    sw_version: 'sl-connected-20261128-owner-integrity',
-    deploy: 'connected-20261128-owner-integrity',
-    built: '2026-11-28T03:15:30+00:00',
+    sw_version: 'sl-connected-20261203-real-discovery',
+    deploy: 'connected-20261203-real-discovery',
+    built: '2026-12-04T03:18:00+00:00',
     backend_change: 'paired-release-candidate'
   };
   // Always-available global

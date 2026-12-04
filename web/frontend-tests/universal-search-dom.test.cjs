@@ -13,7 +13,7 @@ async function harness(fetch){
 test('canonical universal response renders venues, authorized users, named areas and category links',async()=>{
  const calls=[],h=await harness(async(url)=>{calls.push(url);return reply({venues:[{id:'v1',slug:'test-venue',name:'Fixture Venue'}],users:[{id:'u1',username:'fixture',display_name:'Fixture Person'}],neighborhoods:[{name:'Back Bay'}],categories:[{name:'cocktail_bar'}]});});
  try{await h.search('fixture');const links=[...h.w.document.querySelectorAll('a.slus-item')];
- assert.deepEqual(links.map(a=>a.getAttribute('href')),['/explore.html?venue=test-venue','/profile.html?user=fixture','/explore.html?neighborhood=Back%20Bay','/explore.html?q=cocktail_bar']);
+ assert.deepEqual(links.map(a=>a.getAttribute('href')),['/venue?venue=v1','/profile.html?user=fixture','/explore.html?neighborhood=Back%20Bay','/explore.html?q=cocktail_bar']);
  assert.match(links[1].textContent,/Fixture Person/);assert.match(links[2].textContent,/Back Bay/);assert.match(links[3].textContent,/cocktail_bar/);assert.equal(calls.length,1);
  }finally{h.dom.window.close();}
 });
@@ -90,4 +90,40 @@ test('universal search distinguishes an outage from zero results and keeps a dra
  h.w.document.querySelector('[data-slus-ask-ai]').click();assert.deepEqual(draft,['dinner']);
  assert.equal(calls.length,2);assert.equal(h.w.localStorage.getItem('sl_recent_searches_v1'),null);}
  finally{h.w.close();}
+});
+
+
+test('event suggestions link to exact reviewed detail IDs and do not accept unsafe or empty IDs',async()=>{
+ const id='12abcdef-1234-5678-9012-123456789abc';
+ const h=await harness(async()=>reply({events:[{id,title:'<Harbor> Session',date:'2026-11-28',venue_name:'Harbor Test Room'},{id:'//example.test',title:'Do not render'}]}));
+ try{await h.search('harbor');const row=h.w.document.querySelector('a.slus-item');
+ assert.equal(row.getAttribute('href'),'/events.html?event='+id);
+ assert.match(row.textContent,/<Harbor> Session/);
+ assert.match(row.textContent,/Nov 28 · Harbor Test Room/);
+ assert.doesNotMatch(h.w.document.body.textContent,/Do not render/);
+ assert.equal(h.w.document.querySelectorAll('a.slus-item').length,1);
+ }finally{h.w.close();}
+});
+test('a legacy token cannot become the header search identity',async()=>{
+ const requests=[];const h=await harness(async(url,options)=>{requests.push({url,options});return reply({});});
+ try{h.w.localStorage.setItem('sl_auth_token','expired-legacy');await h.search('venue');
+ assert.equal(requests[0].options.headers.Authorization,undefined);
+ h.w.SLAuth={token:()=> 'canonical-fixture'};await h.search('concert');
+ assert.equal(requests[1].options.headers.Authorization,'Bearer canonical-fixture');
+ assert.equal(requests[1].options.cache,'no-store');
+ }finally{h.w.close();}
+});
+test('venue-only fallback is not described as a complete search',async()=>{
+ const h=await harness(async url=>url.includes('/search/universal')?{ok:false,status:503,text:async()=>''}:reply({venues:[{id:'v',name:'Fallback Venue'}]}));
+ try{await h.search('venue');assert.match(h.w.document.body.textContent,/Only venue results are available/);
+ assert.match(h.w.document.body.textContent,/Fallback Venue/);
+ }finally{h.w.close();}
+});
+test('homepage search button and chips reuse the canonical input with no duplicate forms or requests',async()=>{
+ const calls=[],h=await harness(async url=>{calls.push(url);return reply({});});
+ try{const w=h.w;const a=w.document.createElement('a');a.setAttribute('data-sl-open-search','live music');a.href='/events.html';a.textContent='Live music';w.document.body.appendChild(a);a.click();await tick(190);
+ assert.equal(h.input.value,'live music');assert.equal(w.document.activeElement,h.input);
+ assert.equal(calls.length,1);
+ assert.match(calls[0],/live%20music/);
+ }finally{h.w.close();}
 });

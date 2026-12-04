@@ -210,6 +210,26 @@
     user: () => account, restore, logout
   };
 
+  // Public navigation enters the existing business form; consumer sign-in is separate.
+  let hashEntryOpen = false;
+  function openHashEntry(trigger) {
+    hashEntryOpen = true;
+    open('login', trigger);
+  }
+  window.addEventListener('hashchange', () => {
+    if (location.hash === '#business-access') openHashEntry();
+    else if (hashEntryOpen) { hashEntryOpen = false; close(); }
+  });
+  document.addEventListener('click', event => {
+    const link = event.target.closest('a[data-sl-business-login]');
+    if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || link.hasAttribute('download') || link.target && link.target !== '_self') return;
+    const url = new URL(link.href, location.href);
+    if (url.origin !== location.origin || !/^\/business(?:\.html)?\/?$/.test(url.pathname) || url.hash !== '#business-access') return;
+    event.preventDefault();
+    if (location.hash !== '#business-access') history.pushState(history.state, '', url);
+    openHashEntry(link);
+  });
+
   const params = new URLSearchParams(location.search);
   if (params.has('reset_token')) {
     location.replace('/business-reset-password.html#token='+encodeURIComponent(params.get('reset_token')));
@@ -217,4 +237,5 @@
     byId('bzClaimName').value = params.get('claim');
     open('claim');
   } else if (params.get('login') === '1') open('login');
+  else if (location.hash === '#business-access') openHashEntry();
 })();

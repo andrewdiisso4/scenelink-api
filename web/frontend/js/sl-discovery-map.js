@@ -2,28 +2,132 @@
 (function () {
   'use strict';
   window.SLDiscoveryMap = {
+    prefersReducedMotion: function () {
+      return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    },
+    createVenueMarker: function (map, point, html, label, onSelect) {
+      if (!Array.isArray(point) || point.length !== 2 || !point.every(function (value) { return typeof value === 'number' && Number.isFinite(value); }) ||
+          Math.abs(point[0]) > 90 || Math.abs(point[1]) > 180) throw new TypeError('A venue marker needs supplied, valid coordinates.');
+      var icon = L.divIcon({ html: html, className: 'sl-discovery-marker', iconSize: [44,48], iconAnchor: [22,46] });
+      var marker = L.marker(point, { icon: icon, keyboard: true, title: label, alt: label, autoPanOnFocus: false, bubblingMouseEvents: false }).addTo(map);
+      var element = marker.getElement && marker.getElement();
+      marker.on('click', onSelect); // Leaflet already converts Enter to a marker click.
+      if (element) {
+        var spaceDown = false;
+        element.setAttribute('role', 'button');
+        element.setAttribute('aria-label', label);
+        element.setAttribute('aria-pressed', 'false');
+        element.style.touchAction = 'manipulation';
+        element.addEventListener('focus', function () {
+          // Keep keyboard focus visible without selecting a venue or issuing a search.
+          if (map.panInside) map.panInside(point, {padding: [44,48], animate: !window.SLDiscoveryMap.prefersReducedMotion()});
+        });
+        element.addEventListener('blur', function () { spaceDown = false; });
+        element.addEventListener('keydown', function (event) {
+          if (event.key !== ' ' || event.altKey || event.ctrlKey || event.metaKey) return;
+          spaceDown = true;
+          event.preventDefault(); // Do not scroll the page or pan the map.
+          event.stopPropagation();
+        });
+        element.addEventListener('keyup', function (event) {
+          if (event.key !== ' ') return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (!spaceDown) return;
+          spaceDown = false;
+          marker.fire('click', {originalEvent: event});
+        });
+      }
+      return marker;
+    },
+    setVenueMarkerSelected: function (marker, selected) {
+      if (!marker) return;
+      selected = selected === true;
+      var element = marker.getElement && marker.getElement();
+      if (element) {
+        element.setAttribute('aria-pressed', String(selected));
+        if (selected) element.setAttribute('aria-current', 'true');
+        else element.removeAttribute('aria-current');
+        var pin = element.querySelector('.sl-pin');
+        if (pin) pin.classList.toggle('active', selected); // Existing premium preview resolves this pin by ID.
+      }
+      if (marker.setZIndexOffset) marker.setZIndexOffset(selected ? 1000 : 0);
+    },
     mount: function (onReady) {
       var canvas = document.getElementById('slMapCanvas');
       if (!canvas) return;
-      var map, tiles, loading = false;
+      var map = null, tiles = null, loading = false, tileTimer, resetTileBatch;
+      var baseState = 'loading', baseMessage = 'Loading map… Venue search and details are available in the list.';
+      var source = {state: 'ready', message: '', retry: null}, sourceBusy = false;
       var controls = document.querySelectorAll('#slZoomIn,#slZoomOut,#slFitAll');
       var notice = document.createElement('div');
       notice.className = 'sl-map-status';
-      notice.innerHTML = '<p role="status"></p><button type="button" data-map-list>Browse venue list</button> <button type="button" data-map-retry hidden>Retry map</button>';
+      // Keep this a direct child: the shared layout hides map notices in List view.
+      notice.innerHTML = '<div data-map-base-status><p role="status" aria-live="polite" aria-atomic="true"></p><button type="button" data-map-retry hidden>Retry map</button></div>' +
+        '<div data-map-source-status hidden><p role="status" aria-live="polite" aria-atomic="true"></p><button type="button" data-map-source-retry hidden>Retry venue loading</button></div>' +
+        '<button type="button" data-map-list>Browse venue list</button>';
       canvas.parentNode.appendChild(notice);
-      var message = notice.querySelector('p'), retry = notice.querySelector('[data-map-retry]');
+      var baseNotice = notice.querySelector('[data-map-base-status]'), message = baseNotice.querySelector('p'), retry = notice.querySelector('[data-map-retry]');
+      var sourceNotice = notice.querySelector('[data-map-source-status]'), sourceMessage = sourceNotice.querySelector('p'), sourceRetry = notice.querySelector('[data-map-source-retry]');
+      var labels = {slZoomIn:'Zoom in',slZoomOut:'Zoom out',slFitAll:'Fit loaded venues on the map'};
+      controls.forEach(function (button) {
+        button.type = 'button';
+        button.setAttribute('aria-controls', 'slMapCanvas');
+        if (!button.getAttribute('aria-label')) button.setAttribute('aria-label', labels[button.id]);
+        button.style.minWidth = '44px'; button.style.minHeight = '44px';
+      });
+      notice.querySelectorAll('button').forEach(function (button) { button.style.minWidth = '44px'; button.style.minHeight = '44px'; });
+      canvas.setAttribute('tabindex', '0');
       function setEnabled(enabled) { controls.forEach(function (button) { button.disabled = !enabled; }); }
+      function renderStatus() {
+        message.textContent = baseMessage;
+        baseNotice.hidden = baseState === 'ready';
+        retry.hidden = baseState !== 'error';
+        retry.textContent = map && tiles ? 'Retry map tiles' : 'Retry map';
+        sourceMessage.textContent = source.message;
+        sourceNotice.hidden = source.state === 'ready' && !source.message;
+        sourceRetry.hidden = source.state !== 'error' || typeof source.retry !== 'function';
+        sourceRetry.disabled = sourceBusy;
+        notice.dataset.mapState = baseState; notice.dataset.sourceState = source.state;
+        notice.hidden = baseNotice.hidden && sourceNotice.hidden;
+        canvas.setAttribute('aria-busy', String(baseState === 'loading' || source.state === 'loading'));
+        // A completed retry must not leave keyboard focus on a now-hidden button.
+        if (document.activeElement === retry && retry.hidden || document.activeElement === sourceRetry && sourceRetry.hidden) {
+          var list = document.getElementById('slListView');
+          var target = list && list.classList.contains('active') ? document.querySelector('.sl-view-btn[data-view="list"]') : canvas;
+          if (target) target.focus({preventScroll: true});
+        }
+      }
+      function tileFailure(messageText) {
+        clearTimeout(tileTimer); baseState = 'error';
+        baseMessage = messageText || 'Map tiles unavailable. Venue pins may lack a basemap. Browse the list or retry tiles.';
+        renderStatus();
+      }
+      function waitForTiles() {
+        clearTimeout(tileTimer);
+        tileTimer = setTimeout(function () {
+          tileFailure('Map tiles did not finish loading. Venue pins may lack a basemap. Browse the list or retry tiles.');
+        }, 12000);
+      }
       notice.querySelector('[data-map-list]').onclick = function () {
         var button = document.querySelector('.sl-view-btn[data-view="list"]');
-        if (button) button.click();
+        if (button) { button.click(); button.focus({preventScroll: true}); }
       };
       function load() {
         if (loading || map) return;
-        loading = true; notice.hidden = false; retry.hidden = true; setEnabled(false);
-        message.textContent = 'Loading map… Venue search and details are available in the list.';
-        var library = window.SLLeaflet ? window.SLLeaflet.load() : Promise.reject(new Error('Map loader unavailable.'));
+        loading = true; baseState = 'loading'; setEnabled(false);
+        baseMessage = 'Loading map… Venue search and details are available in the list.'; renderStatus();
+        var library = Promise.resolve().then(function () {
+          if (!window.SLLeaflet) throw new Error('Map loader unavailable.');
+          return window.SLLeaflet.load();
+        });
         library.then(function (L) {
-          map = L.map(canvas, { center: [42.3555, -71.0655], zoom: 14, zoomControl: false, attributionControl: true });
+          var animate = !window.SLDiscoveryMap.prefersReducedMotion();
+          map = L.map(canvas, { center: [42.3555, -71.0655], zoom: 14, zoomControl: false, attributionControl: true,
+            zoomAnimation: animate, fadeAnimation: animate, markerZoomAnimation: animate, inertia: animate });
+          var currentMap = map, batchFailed = false;
+          resetTileBatch = function () { batchFailed = false; };
+          baseState = 'loading'; baseMessage = 'Loading map tiles… Venue pins and the venue list remain available.';
           // Standard OSM is best-effort. Only request the visible viewport; no offline/prefetch cache.
           // Policy: https://operations.osmfoundation.org/policies/tiles/
           tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -32,28 +136,67 @@
             keepBuffer: 0,
             referrerPolicy: 'strict-origin-when-cross-origin',
             attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-          }).addTo(map);
-          if (tiles && tiles.on) tiles.on('tileerror', function () {
-            message.textContent = 'Map tiles unavailable. Venue pins may lack a basemap. Browse the list or retry tiles.';
-            retry.hidden = false; notice.hidden = false;
           });
-          onReady(map);
-          notice.hidden = true; setEnabled(true);
+          var currentTiles = tiles;
+          function current() { return map === currentMap && tiles === currentTiles; }
+          // Register before addTo so even immediate failures remain visible after onReady.
+          if (tiles && tiles.on) {
+            tiles.on('loading', function () { if (current()) batchFailed = false; });
+            tiles.on('tileerror', function () { if (current()) { batchFailed = true; tileFailure(); } });
+            tiles.on('load', function () {
+              if (!current()) return;
+              clearTimeout(tileTimer);
+              if (batchFailed) return; // Leaflet also emits load after failed tiles settle.
+              baseState = 'ready'; baseMessage = ''; renderStatus();
+            });
+          }
+          tiles.addTo(map);
+          if (typeof onReady === 'function') onReady(map);
+          setEnabled(true); renderStatus();
+          if (baseState === 'loading') waitForTiles();
           setTimeout(function () { if (map) map.invalidateSize(); }, 0);
         }).catch(function () {
+          clearTimeout(tileTimer);
           if (map) { try { map.remove(); } catch (_) {} map = null; }
-          message.textContent = 'Map unavailable. You can still search venues, open details and browse the list.';
-          retry.hidden = false; notice.hidden = false; setEnabled(false);
+          tiles = null; resetTileBatch = null; baseState = 'error';
+          baseMessage = 'Map unavailable. You can still search venues, open details and browse the list.';
+          renderStatus(); setEnabled(false);
         }).finally(function () { loading = false; });
       }
       retry.onclick = function () {
         if (map && tiles) {
           // Explicit retry only: no provider switching or retry/prefetch loop.
-          notice.hidden = true;
-          if (tiles.redraw) tiles.redraw();
+          if (resetTileBatch) resetTileBatch();
+          baseState = 'loading'; baseMessage = 'Retrying map tiles…'; renderStatus(); waitForTiles();
+          try {
+            if (!tiles.redraw) throw new Error('Tile retry unavailable.');
+            tiles.redraw();
+          } catch (_) { tileFailure(); }
         } else load();
       };
+      sourceRetry.onclick = function () {
+        if (sourceBusy || source.state !== 'error' || typeof source.retry !== 'function') return;
+        var attempt = source;
+        sourceBusy = true; renderStatus();
+        Promise.resolve().then(function () { if (source === attempt) return attempt.retry(); }).catch(function () {
+          if (source !== attempt) return;
+          source.message = 'Venue loading could not be confirmed. Please retry or browse the list.';
+        }).finally(function () { if (source === attempt) { sourceBusy = false; renderStatus(); } });
+      };
+      var lifecycle = {
+        // Venue-source status is independent of Leaflet and tile health. A successful
+        // data request must never claim that failed map tiles recovered.
+        setSourceState: function (next) {
+          if (!next || !['loading','ready','empty','error'].includes(next.state)) return false;
+          var defaults = {loading:'Loading venue locations…',ready:'',empty:'No matching venue locations are available on this map.',error:'Venue locations could not be loaded. Browse the list or retry.'};
+          source = {state: next.state, message: typeof next.message === 'string' ? next.message : defaults[next.state], retry: typeof next.retry === 'function' ? next.retry : null};
+          sourceBusy = false; renderStatus(); return true;
+        },
+        clearSourceState: function () { source = {state:'ready',message:'',retry:null}; sourceBusy = false; renderStatus(); },
+        getMap: function () { return map; }
+      };
       load();
+      return lifecycle;
     }
   };
 })();
@@ -72,6 +215,8 @@
   window.SLDiscoveryArea = {
     create: function (search, restore) {
       var bbox = validBounds(new URLSearchParams(location.search).get('bbox')), map, observedSearch = location.search;
+      var defaultResultDescription = 'Pins use supplied coordinates; accuracy is not verified. Load more in the list for remaining matches.';
+      var resultDescription = defaultResultDescription, movedSinceSearch = false;
       var bar = document.createElement('div');
       bar.className = 'sl-area-search';
       bar.style.cssText = 'pointer-events:auto;padding:8px 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#15151a;color:#fff;font-size:12px';
@@ -82,8 +227,9 @@
       else if (canvas) canvas.parentNode.insertBefore(bar, canvas);
       var button = bar.querySelector('[data-area-search]'), clear = bar.querySelector('[data-area-clear]'), status = bar.querySelector('[data-area-status]');
       function describe(moved) {
+        movedSinceSearch = !!moved;
         clear.hidden = !bbox;
-        status.textContent = (moved ? 'Search this area to use the current map bounds. ' : bbox ? 'Results limited to the searched area. ' : 'Directory results, not all visible places. ') + 'Pins use supplied coordinates; accuracy is not verified. Load more in the list for remaining matches.';
+        status.textContent = (moved ? 'Search this area to use the current map bounds. ' : bbox ? 'Results limited to the searched area. ' : 'Directory results, not all visible places. ') + resultDescription;
       }
       button.onclick = function () {
         if (!map || !map.getBounds) return;
@@ -99,15 +245,19 @@
         observedSearch = location.search;
         var params = new URLSearchParams(location.search);
         bbox = validBounds(params.get('bbox'));
-        if (bbox && map) { var b = bbox.split(',').map(Number); map.fitBounds([[b[0],b[1]],[b[2],b[3]]]); }
+        if (bbox && map) { var b = bbox.split(',').map(Number); map.fitBounds([[b[0],b[1]],[b[2],b[3]]], {animate: window.SLDiscoveryMap.prefersReducedMotion() ? false : undefined}); }
         describe(false);
         if (restore) restore(params);
       });
       return {
         bbox: function () { return bbox; },
+        setResultDescription: function (text) {
+          resultDescription = typeof text === 'string' && text.trim() ? text.trim() : defaultResultDescription;
+          describe(movedSinceSearch);
+        },
         syncURL: function (params) {
           var url = new URL(location.href);
-          ['q','search','cat','type','cuisine','vibe','neighborhood','price_level','bbox'].forEach(function (key) { url.searchParams.delete(key); });
+          ['q','search','cat','type','cuisine','vibe','neighborhood','price_level','features','bbox'].forEach(function (key) { url.searchParams.delete(key); });
           Object.keys(params).forEach(function (key) { if (params[key] && params[key] !== 'all') url.searchParams.set(key, params[key]); });
           if (bbox) url.searchParams.set('bbox', bbox);
           history.replaceState(history.state, '', url);
@@ -117,7 +267,7 @@
           map = ready; button.disabled = false;
           if (bbox) {
             var b = bbox.split(',').map(Number);
-            map.fitBounds([[b[0],b[1]],[b[2],b[3]]]);
+            map.fitBounds([[b[0],b[1]],[b[2],b[3]]], {animate: window.SLDiscoveryMap.prefersReducedMotion() ? false : undefined});
           }
           if (map.on) map.on('moveend', function () { describe(true); });
         }
