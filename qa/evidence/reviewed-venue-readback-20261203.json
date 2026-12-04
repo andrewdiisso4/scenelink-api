@@ -1,0 +1,1197 @@
+{
+  "schema_version": 1,
+  "scope": "later-four-reviewed-venues-public-detail-and-list-readback",
+  "evidence_kind": "captured_public_response_field_summaries",
+  "observation_date_utc": "2026-12-04",
+  "filename_date_note": "The requested filename uses 20261203; all observations below retain their actual UTC timestamps.",
+  "observation_window_utc": {
+    "first_request_started_at": "2026-12-04T03:56:21.549552+00:00",
+    "last_response_finished_at": "2026-12-04T03:56:30.418284+00:00"
+  },
+  "method": {
+    "transport": "Unauthenticated HTTPS GET",
+    "request_headers": {
+      "Accept": "application/json",
+      "Cache-Control": "no-cache"
+    },
+    "api_base": "https://scenelink-api-prod.onrender.com/api/venues",
+    "expected_identity_source": "A narrow read-only production query joined the three existing approved publication receipts to their current venue records.",
+    "source_lookup_observed_at_utc": [
+      "2026-12-04T03:55:51.53378Z",
+      "2026-12-04T03:55:51.533791Z",
+      "2026-12-04T03:55:51.533801Z",
+      "2026-12-04T03:55:51.533804Z"
+    ],
+    "requests_rerun_for_persistence": false
+  },
+  "capture": {
+    "full_response_bodies_retained": false,
+    "selected_public_fields_preserved": true,
+    "description": "The request script retained exact URLs, HTTP metadata, response timestamps, selected public record fields, top-level response keys, and list metadata/returned IDs. This file preserves those retained summaries; it is not an archive of complete response bodies.",
+    "selected_field_extraction": "Each selected record field was captured with Python dict.get(field). A null in this projection can therefore mean an explicit JSON null or an absent field. Detail response_keys preserves top-level key presence; list row keys were not separately captured.",
+    "no_missing_response_values_reconstructed": true
+  },
+  "total_requests": 8,
+  "passed_requests": 8,
+  "checks": {
+    "status_200": true,
+    "no_redirects": true,
+    "detail_and_list_match_expected_persisted_id": true,
+    "name_address_website_match_read_only_lookup": true,
+    "field_provenance_matches_read_only_lookup": true,
+    "reviewed_fields_exactly": [
+      "address",
+      "name",
+      "website"
+    ],
+    "each_list_returns_exactly_one_expected_uuid": true,
+    "every_list_has_more": false,
+    "source_facts_reviewed_on_recorded_dates_not_rechecked_at_official_sites": true
+  },
+  "scope_boundaries": {
+    "imports_performed": false,
+    "venue_activations_performed": false,
+    "database_mutations_performed": false,
+    "provider_or_photo_endpoint_calls_performed": false,
+    "original_three_venue_requests_rerun": false,
+    "credentials_or_private_user_data_captured": false,
+    "verifies": "Current public catalog detail/list inclusion and the returned scope of reviewed name, address and website fields for these four existing published records.",
+    "does_not_verify": [
+      "Current opening hours or open-now state",
+      "Photos or photo rights",
+      "Live availability, tickets or reservations",
+      "A fresh visit to each official venue website",
+      "General catalog quality or any additional venue publication"
+    ]
+  },
+  "requests": [
+    {
+      "cache_control": "public, max-age=30, s-maxage=30",
+      "content_type": "application/json; charset=utf-8",
+      "expected_id": "1f472c54-436f-429e-ab25-ff6f7f77087d",
+      "expected_name": "Charlie's Pizza & Cafe",
+      "final_url": "https://scenelink-api-prod.onrender.com/api/venues/1f472c54-436f-429e-ab25-ff6f7f77087d?publication_readback=f1b02a0e-aad4-4710-90e4-25d9272c3b68",
+      "finished_at": "2026-12-04T03:56:27.176560+00:00",
+      "kind": "detail",
+      "record": {
+        "address": "177 Allston St",
+        "booking": {
+          "provider": null,
+          "requires_external_confirmation": true,
+          "reservation_confirmed": false,
+          "status": "not_available",
+          "url": null
+        },
+        "field_provenance": {
+          "address": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.charliespizzaallston.com/",
+            "status": "reviewed",
+            "value": "177 Allston St"
+          },
+          "name": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.charliespizzaallston.com/",
+            "status": "reviewed",
+            "value": "Charlie's Pizza & Cafe"
+          },
+          "website": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.charliespizzaallston.com/",
+            "status": "reviewed",
+            "value": "https://www.charliespizzaallston.com/"
+          }
+        },
+        "has_real_photo": false,
+        "hours_display": null,
+        "hours_json": null,
+        "id": "1f472c54-436f-429e-ab25-ff6f7f77087d",
+        "image_url": null,
+        "image_urls": [],
+        "is_open_now": null,
+        "metrics_status": "unverified",
+        "name": "Charlie's Pizza & Cafe",
+        "needs_manual_review": false,
+        "phone": null,
+        "price_label": null,
+        "price_level": null,
+        "price_status": "unknown",
+        "rating": null,
+        "reservation_is_confirmed": false,
+        "reservation_live": null,
+        "review_count": null,
+        "reviewed_fields": [
+          "address",
+          "name",
+          "website"
+        ],
+        "source_verification_status": "source_record_unverified",
+        "thumbnail_url": null,
+        "website": "https://www.charliespizzaallston.com/"
+      },
+      "response_keys": [
+        "id",
+        "slug",
+        "name",
+        "type",
+        "category",
+        "cuisine",
+        "neighborhood",
+        "city",
+        "state",
+        "address",
+        "price_level",
+        "price_label",
+        "field_provenance",
+        "rating",
+        "review_count",
+        "metrics_status",
+        "source",
+        "enriched_at",
+        "last_enriched_at",
+        "needs_manual_review",
+        "lat",
+        "lng",
+        "website",
+        "has_real_photo",
+        "reservation_url",
+        "opentable_url",
+        "resy_url",
+        "reservation_live",
+        "reservation_provider",
+        "trending",
+        "featured",
+        "spotlight",
+        "is_open_now",
+        "thumbnail_url",
+        "zip_code",
+        "phone",
+        "description",
+        "short_desc",
+        "hours_json",
+        "hours_display",
+        "image_url",
+        "image_urls",
+        "cover_image_url",
+        "tags",
+        "features",
+        "vibe",
+        "vibe_tags",
+        "cover_charge",
+        "dress_code",
+        "google_maps_url",
+        "updated_at",
+        "is_claimed",
+        "reviewed_fields",
+        "price_status",
+        "buzz_score",
+        "going_count",
+        "friends_going",
+        "why_hot",
+        "score",
+        "source_verification_status",
+        "reservation_is_confirmed",
+        "booking"
+      ],
+      "started_at": "2026-12-04T03:56:21.549552+00:00",
+      "status": 200,
+      "url": "https://scenelink-api-prod.onrender.com/api/venues/1f472c54-436f-429e-ab25-ff6f7f77087d?publication_readback=f1b02a0e-aad4-4710-90e4-25d9272c3b68",
+      "expected_publication_receipt_id": "f1b02a0e-aad4-4710-90e4-25d9272c3b68",
+      "expected_publication_created_at": "2026-12-02T01:29:23.637277Z",
+      "expected_public_fields": {
+        "id": "1f472c54-436f-429e-ab25-ff6f7f77087d",
+        "name": "Charlie's Pizza & Cafe",
+        "address": "177 Allston St",
+        "website": "https://www.charliespizzaallston.com/",
+        "field_provenance": {
+          "address": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.charliespizzaallston.com/",
+            "status": "reviewed",
+            "value": "177 Allston St"
+          },
+          "name": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.charliespizzaallston.com/",
+            "status": "reviewed",
+            "value": "Charlie's Pizza & Cafe"
+          },
+          "website": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.charliespizzaallston.com/",
+            "status": "reviewed",
+            "value": "https://www.charliespizzaallston.com/"
+          }
+        }
+      },
+      "passed": true,
+      "failed_checks": []
+    },
+    {
+      "cache_control": "public, max-age=30, s-maxage=30",
+      "content_type": "application/json; charset=utf-8",
+      "expected_id": "1f472c54-436f-429e-ab25-ff6f7f77087d",
+      "expected_name": "Charlie's Pizza & Cafe",
+      "final_url": "https://scenelink-api-prod.onrender.com/api/venues?q=Charlie%27s+Pizza+%26+Cafe&view=detail&limit=100&sort=name&publication_readback=f1b02a0e-aad4-4710-90e4-25d9272c3b68",
+      "finished_at": "2026-12-04T03:56:26.874195+00:00",
+      "kind": "list",
+      "list_metadata": {
+        "has_more": false,
+        "limit": 100,
+        "offset": 0,
+        "selection_basis": "catalog_not_live_availability",
+        "total": 1,
+        "view": "detail"
+      },
+      "record": {
+        "address": "177 Allston St",
+        "booking": {
+          "provider": null,
+          "requires_external_confirmation": true,
+          "reservation_confirmed": false,
+          "status": "not_available",
+          "url": null
+        },
+        "field_provenance": {
+          "address": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.charliespizzaallston.com/",
+            "status": "reviewed",
+            "value": "177 Allston St"
+          },
+          "name": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.charliespizzaallston.com/",
+            "status": "reviewed",
+            "value": "Charlie's Pizza & Cafe"
+          },
+          "website": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.charliespizzaallston.com/",
+            "status": "reviewed",
+            "value": "https://www.charliespizzaallston.com/"
+          }
+        },
+        "has_real_photo": false,
+        "hours_display": null,
+        "hours_json": null,
+        "id": "1f472c54-436f-429e-ab25-ff6f7f77087d",
+        "image_url": null,
+        "image_urls": [],
+        "is_open_now": null,
+        "metrics_status": "unverified",
+        "name": "Charlie's Pizza & Cafe",
+        "needs_manual_review": false,
+        "phone": null,
+        "price_label": null,
+        "price_level": null,
+        "price_status": "unknown",
+        "rating": null,
+        "reservation_is_confirmed": false,
+        "reservation_live": null,
+        "review_count": null,
+        "reviewed_fields": [
+          "address",
+          "name",
+          "website"
+        ],
+        "source_verification_status": "source_record_unverified",
+        "thumbnail_url": null,
+        "website": "https://www.charliespizzaallston.com/"
+      },
+      "response_keys": [
+        "venues",
+        "total",
+        "limit",
+        "offset",
+        "has_more",
+        "query",
+        "sort_applied",
+        "selection_basis",
+        "view"
+      ],
+      "returned_ids": [
+        "1f472c54-436f-429e-ab25-ff6f7f77087d"
+      ],
+      "started_at": "2026-12-04T03:56:21.550728+00:00",
+      "status": 200,
+      "url": "https://scenelink-api-prod.onrender.com/api/venues?q=Charlie%27s+Pizza+%26+Cafe&view=detail&limit=100&sort=name&publication_readback=f1b02a0e-aad4-4710-90e4-25d9272c3b68",
+      "expected_publication_receipt_id": "f1b02a0e-aad4-4710-90e4-25d9272c3b68",
+      "expected_publication_created_at": "2026-12-02T01:29:23.637277Z",
+      "expected_public_fields": {
+        "id": "1f472c54-436f-429e-ab25-ff6f7f77087d",
+        "name": "Charlie's Pizza & Cafe",
+        "address": "177 Allston St",
+        "website": "https://www.charliespizzaallston.com/",
+        "field_provenance": {
+          "address": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.charliespizzaallston.com/",
+            "status": "reviewed",
+            "value": "177 Allston St"
+          },
+          "name": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.charliespizzaallston.com/",
+            "status": "reviewed",
+            "value": "Charlie's Pizza & Cafe"
+          },
+          "website": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.charliespizzaallston.com/",
+            "status": "reviewed",
+            "value": "https://www.charliespizzaallston.com/"
+          }
+        }
+      },
+      "passed": true,
+      "failed_checks": []
+    },
+    {
+      "cache_control": "public, max-age=30, s-maxage=30",
+      "content_type": "application/json; charset=utf-8",
+      "expected_id": "63800f1e-7472-43a2-9a1b-9245fc6f0466",
+      "expected_name": "Green Haus Cafe",
+      "final_url": "https://scenelink-api-prod.onrender.com/api/venues/63800f1e-7472-43a2-9a1b-9245fc6f0466?publication_readback=7e2ee6a9-855f-4584-9456-e5d0eb8aa11f",
+      "finished_at": "2026-12-04T03:56:27.178696+00:00",
+      "kind": "detail",
+      "record": {
+        "address": "1520 Tremont St",
+        "booking": {
+          "provider": null,
+          "requires_external_confirmation": true,
+          "reservation_confirmed": false,
+          "status": "not_available",
+          "url": null
+        },
+        "field_provenance": {
+          "address": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.greenhaus.cafe/",
+            "status": "reviewed",
+            "value": "1520 Tremont St"
+          },
+          "name": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.greenhaus.cafe/",
+            "status": "reviewed",
+            "value": "Green Haus Cafe"
+          },
+          "website": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.greenhaus.cafe/",
+            "status": "reviewed",
+            "value": "https://www.greenhaus.cafe/"
+          }
+        },
+        "has_real_photo": false,
+        "hours_display": null,
+        "hours_json": null,
+        "id": "63800f1e-7472-43a2-9a1b-9245fc6f0466",
+        "image_url": null,
+        "image_urls": [],
+        "is_open_now": null,
+        "metrics_status": "unverified",
+        "name": "Green Haus Cafe",
+        "needs_manual_review": false,
+        "phone": null,
+        "price_label": null,
+        "price_level": null,
+        "price_status": "unknown",
+        "rating": null,
+        "reservation_is_confirmed": false,
+        "reservation_live": null,
+        "review_count": null,
+        "reviewed_fields": [
+          "address",
+          "name",
+          "website"
+        ],
+        "source_verification_status": "source_record_unverified",
+        "thumbnail_url": null,
+        "website": "https://www.greenhaus.cafe/"
+      },
+      "response_keys": [
+        "id",
+        "slug",
+        "name",
+        "type",
+        "category",
+        "cuisine",
+        "neighborhood",
+        "city",
+        "state",
+        "address",
+        "price_level",
+        "price_label",
+        "field_provenance",
+        "rating",
+        "review_count",
+        "metrics_status",
+        "source",
+        "enriched_at",
+        "last_enriched_at",
+        "needs_manual_review",
+        "lat",
+        "lng",
+        "website",
+        "has_real_photo",
+        "reservation_url",
+        "opentable_url",
+        "resy_url",
+        "reservation_live",
+        "reservation_provider",
+        "trending",
+        "featured",
+        "spotlight",
+        "is_open_now",
+        "thumbnail_url",
+        "zip_code",
+        "phone",
+        "description",
+        "short_desc",
+        "hours_json",
+        "hours_display",
+        "image_url",
+        "image_urls",
+        "cover_image_url",
+        "tags",
+        "features",
+        "vibe",
+        "vibe_tags",
+        "cover_charge",
+        "dress_code",
+        "google_maps_url",
+        "updated_at",
+        "is_claimed",
+        "reviewed_fields",
+        "price_status",
+        "buzz_score",
+        "going_count",
+        "friends_going",
+        "why_hot",
+        "score",
+        "source_verification_status",
+        "reservation_is_confirmed",
+        "booking"
+      ],
+      "started_at": "2026-12-04T03:56:21.551502+00:00",
+      "status": 200,
+      "url": "https://scenelink-api-prod.onrender.com/api/venues/63800f1e-7472-43a2-9a1b-9245fc6f0466?publication_readback=7e2ee6a9-855f-4584-9456-e5d0eb8aa11f",
+      "expected_publication_receipt_id": "7e2ee6a9-855f-4584-9456-e5d0eb8aa11f",
+      "expected_publication_created_at": "2026-12-01T22:46:54.432585Z",
+      "expected_public_fields": {
+        "id": "63800f1e-7472-43a2-9a1b-9245fc6f0466",
+        "name": "Green Haus Cafe",
+        "address": "1520 Tremont St",
+        "website": "https://www.greenhaus.cafe/",
+        "field_provenance": {
+          "address": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.greenhaus.cafe/",
+            "status": "reviewed",
+            "value": "1520 Tremont St"
+          },
+          "name": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.greenhaus.cafe/",
+            "status": "reviewed",
+            "value": "Green Haus Cafe"
+          },
+          "website": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.greenhaus.cafe/",
+            "status": "reviewed",
+            "value": "https://www.greenhaus.cafe/"
+          }
+        }
+      },
+      "passed": true,
+      "failed_checks": []
+    },
+    {
+      "cache_control": "public, max-age=30, s-maxage=30",
+      "content_type": "application/json; charset=utf-8",
+      "expected_id": "63800f1e-7472-43a2-9a1b-9245fc6f0466",
+      "expected_name": "Green Haus Cafe",
+      "final_url": "https://scenelink-api-prod.onrender.com/api/venues?q=Green+Haus+Cafe&view=detail&limit=100&sort=name&publication_readback=7e2ee6a9-855f-4584-9456-e5d0eb8aa11f",
+      "finished_at": "2026-12-04T03:56:27.477319+00:00",
+      "kind": "list",
+      "list_metadata": {
+        "has_more": false,
+        "limit": 100,
+        "offset": 0,
+        "selection_basis": "catalog_not_live_availability",
+        "total": 1,
+        "view": "detail"
+      },
+      "record": {
+        "address": "1520 Tremont St",
+        "booking": {
+          "provider": null,
+          "requires_external_confirmation": true,
+          "reservation_confirmed": false,
+          "status": "not_available",
+          "url": null
+        },
+        "field_provenance": {
+          "address": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.greenhaus.cafe/",
+            "status": "reviewed",
+            "value": "1520 Tremont St"
+          },
+          "name": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.greenhaus.cafe/",
+            "status": "reviewed",
+            "value": "Green Haus Cafe"
+          },
+          "website": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.greenhaus.cafe/",
+            "status": "reviewed",
+            "value": "https://www.greenhaus.cafe/"
+          }
+        },
+        "has_real_photo": false,
+        "hours_display": null,
+        "hours_json": null,
+        "id": "63800f1e-7472-43a2-9a1b-9245fc6f0466",
+        "image_url": null,
+        "image_urls": [],
+        "is_open_now": null,
+        "metrics_status": "unverified",
+        "name": "Green Haus Cafe",
+        "needs_manual_review": false,
+        "phone": null,
+        "price_label": null,
+        "price_level": null,
+        "price_status": "unknown",
+        "rating": null,
+        "reservation_is_confirmed": false,
+        "reservation_live": null,
+        "review_count": null,
+        "reviewed_fields": [
+          "address",
+          "name",
+          "website"
+        ],
+        "source_verification_status": "source_record_unverified",
+        "thumbnail_url": null,
+        "website": "https://www.greenhaus.cafe/"
+      },
+      "response_keys": [
+        "venues",
+        "total",
+        "limit",
+        "offset",
+        "has_more",
+        "query",
+        "sort_applied",
+        "selection_basis",
+        "view"
+      ],
+      "returned_ids": [
+        "63800f1e-7472-43a2-9a1b-9245fc6f0466"
+      ],
+      "started_at": "2026-12-04T03:56:21.552340+00:00",
+      "status": 200,
+      "url": "https://scenelink-api-prod.onrender.com/api/venues?q=Green+Haus+Cafe&view=detail&limit=100&sort=name&publication_readback=7e2ee6a9-855f-4584-9456-e5d0eb8aa11f",
+      "expected_publication_receipt_id": "7e2ee6a9-855f-4584-9456-e5d0eb8aa11f",
+      "expected_publication_created_at": "2026-12-01T22:46:54.432585Z",
+      "expected_public_fields": {
+        "id": "63800f1e-7472-43a2-9a1b-9245fc6f0466",
+        "name": "Green Haus Cafe",
+        "address": "1520 Tremont St",
+        "website": "https://www.greenhaus.cafe/",
+        "field_provenance": {
+          "address": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.greenhaus.cafe/",
+            "status": "reviewed",
+            "value": "1520 Tremont St"
+          },
+          "name": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.greenhaus.cafe/",
+            "status": "reviewed",
+            "value": "Green Haus Cafe"
+          },
+          "website": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.greenhaus.cafe/",
+            "status": "reviewed",
+            "value": "https://www.greenhaus.cafe/"
+          }
+        }
+      },
+      "passed": true,
+      "failed_checks": []
+    },
+    {
+      "cache_control": "public, max-age=30, s-maxage=30",
+      "content_type": "application/json; charset=utf-8",
+      "expected_id": "81f7129a-2ca3-4aaf-9c8d-4e9884839581",
+      "expected_name": "Irish Village",
+      "final_url": "https://scenelink-api-prod.onrender.com/api/venues/81f7129a-2ca3-4aaf-9c8d-4e9884839581?publication_readback=f1b02a0e-aad4-4710-90e4-25d9272c3b68",
+      "finished_at": "2026-12-04T03:56:30.218530+00:00",
+      "kind": "detail",
+      "record": {
+        "address": "224 Market St",
+        "booking": {
+          "provider": null,
+          "requires_external_confirmation": true,
+          "reservation_confirmed": false,
+          "status": "not_available",
+          "url": null
+        },
+        "field_provenance": {
+          "address": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.irishvillageboston.com/",
+            "status": "reviewed",
+            "value": "224 Market St"
+          },
+          "name": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.irishvillageboston.com/",
+            "status": "reviewed",
+            "value": "Irish Village"
+          },
+          "website": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.irishvillageboston.com/",
+            "status": "reviewed",
+            "value": "https://www.irishvillageboston.com/"
+          }
+        },
+        "has_real_photo": false,
+        "hours_display": null,
+        "hours_json": null,
+        "id": "81f7129a-2ca3-4aaf-9c8d-4e9884839581",
+        "image_url": null,
+        "image_urls": [],
+        "is_open_now": null,
+        "metrics_status": "unverified",
+        "name": "Irish Village",
+        "needs_manual_review": false,
+        "phone": null,
+        "price_label": null,
+        "price_level": null,
+        "price_status": "unknown",
+        "rating": null,
+        "reservation_is_confirmed": false,
+        "reservation_live": null,
+        "review_count": null,
+        "reviewed_fields": [
+          "address",
+          "name",
+          "website"
+        ],
+        "source_verification_status": "source_record_unverified",
+        "thumbnail_url": null,
+        "website": "https://www.irishvillageboston.com/"
+      },
+      "response_keys": [
+        "id",
+        "slug",
+        "name",
+        "type",
+        "category",
+        "cuisine",
+        "neighborhood",
+        "city",
+        "state",
+        "address",
+        "price_level",
+        "price_label",
+        "field_provenance",
+        "rating",
+        "review_count",
+        "metrics_status",
+        "source",
+        "enriched_at",
+        "last_enriched_at",
+        "needs_manual_review",
+        "lat",
+        "lng",
+        "website",
+        "has_real_photo",
+        "reservation_url",
+        "opentable_url",
+        "resy_url",
+        "reservation_live",
+        "reservation_provider",
+        "trending",
+        "featured",
+        "spotlight",
+        "is_open_now",
+        "thumbnail_url",
+        "zip_code",
+        "phone",
+        "description",
+        "short_desc",
+        "hours_json",
+        "hours_display",
+        "image_url",
+        "image_urls",
+        "cover_image_url",
+        "tags",
+        "features",
+        "vibe",
+        "vibe_tags",
+        "cover_charge",
+        "dress_code",
+        "google_maps_url",
+        "updated_at",
+        "is_claimed",
+        "reviewed_fields",
+        "price_status",
+        "buzz_score",
+        "going_count",
+        "friends_going",
+        "why_hot",
+        "score",
+        "source_verification_status",
+        "reservation_is_confirmed",
+        "booking"
+      ],
+      "started_at": "2026-12-04T03:56:26.874288+00:00",
+      "status": 200,
+      "url": "https://scenelink-api-prod.onrender.com/api/venues/81f7129a-2ca3-4aaf-9c8d-4e9884839581?publication_readback=f1b02a0e-aad4-4710-90e4-25d9272c3b68",
+      "expected_publication_receipt_id": "f1b02a0e-aad4-4710-90e4-25d9272c3b68",
+      "expected_publication_created_at": "2026-12-02T01:29:23.637277Z",
+      "expected_public_fields": {
+        "id": "81f7129a-2ca3-4aaf-9c8d-4e9884839581",
+        "name": "Irish Village",
+        "address": "224 Market St",
+        "website": "https://www.irishvillageboston.com/",
+        "field_provenance": {
+          "address": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.irishvillageboston.com/",
+            "status": "reviewed",
+            "value": "224 Market St"
+          },
+          "name": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.irishvillageboston.com/",
+            "status": "reviewed",
+            "value": "Irish Village"
+          },
+          "website": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.irishvillageboston.com/",
+            "status": "reviewed",
+            "value": "https://www.irishvillageboston.com/"
+          }
+        }
+      },
+      "passed": true,
+      "failed_checks": []
+    },
+    {
+      "cache_control": "public, max-age=30, s-maxage=30",
+      "content_type": "application/json; charset=utf-8",
+      "expected_id": "81f7129a-2ca3-4aaf-9c8d-4e9884839581",
+      "expected_name": "Irish Village",
+      "final_url": "https://scenelink-api-prod.onrender.com/api/venues?q=Irish+Village&view=detail&limit=100&sort=name&publication_readback=f1b02a0e-aad4-4710-90e4-25d9272c3b68",
+      "finished_at": "2026-12-04T03:56:30.372877+00:00",
+      "kind": "list",
+      "list_metadata": {
+        "has_more": false,
+        "limit": 100,
+        "offset": 0,
+        "selection_basis": "catalog_not_live_availability",
+        "total": 1,
+        "view": "detail"
+      },
+      "record": {
+        "address": "224 Market St",
+        "booking": {
+          "provider": null,
+          "requires_external_confirmation": true,
+          "reservation_confirmed": false,
+          "status": "not_available",
+          "url": null
+        },
+        "field_provenance": {
+          "address": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.irishvillageboston.com/",
+            "status": "reviewed",
+            "value": "224 Market St"
+          },
+          "name": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.irishvillageboston.com/",
+            "status": "reviewed",
+            "value": "Irish Village"
+          },
+          "website": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.irishvillageboston.com/",
+            "status": "reviewed",
+            "value": "https://www.irishvillageboston.com/"
+          }
+        },
+        "has_real_photo": false,
+        "hours_display": null,
+        "hours_json": null,
+        "id": "81f7129a-2ca3-4aaf-9c8d-4e9884839581",
+        "image_url": null,
+        "image_urls": [],
+        "is_open_now": null,
+        "metrics_status": "unverified",
+        "name": "Irish Village",
+        "needs_manual_review": false,
+        "phone": null,
+        "price_label": null,
+        "price_level": null,
+        "price_status": "unknown",
+        "rating": null,
+        "reservation_is_confirmed": false,
+        "reservation_live": null,
+        "review_count": null,
+        "reviewed_fields": [
+          "address",
+          "name",
+          "website"
+        ],
+        "source_verification_status": "source_record_unverified",
+        "thumbnail_url": null,
+        "website": "https://www.irishvillageboston.com/"
+      },
+      "response_keys": [
+        "venues",
+        "total",
+        "limit",
+        "offset",
+        "has_more",
+        "query",
+        "sort_applied",
+        "selection_basis",
+        "view"
+      ],
+      "returned_ids": [
+        "81f7129a-2ca3-4aaf-9c8d-4e9884839581"
+      ],
+      "started_at": "2026-12-04T03:56:27.176669+00:00",
+      "status": 200,
+      "url": "https://scenelink-api-prod.onrender.com/api/venues?q=Irish+Village&view=detail&limit=100&sort=name&publication_readback=f1b02a0e-aad4-4710-90e4-25d9272c3b68",
+      "expected_publication_receipt_id": "f1b02a0e-aad4-4710-90e4-25d9272c3b68",
+      "expected_publication_created_at": "2026-12-02T01:29:23.637277Z",
+      "expected_public_fields": {
+        "id": "81f7129a-2ca3-4aaf-9c8d-4e9884839581",
+        "name": "Irish Village",
+        "address": "224 Market St",
+        "website": "https://www.irishvillageboston.com/",
+        "field_provenance": {
+          "address": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.irishvillageboston.com/",
+            "status": "reviewed",
+            "value": "224 Market St"
+          },
+          "name": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.irishvillageboston.com/",
+            "status": "reviewed",
+            "value": "Irish Village"
+          },
+          "website": {
+            "observed_at": "2026-12-01",
+            "source_url": "https://www.irishvillageboston.com/",
+            "status": "reviewed",
+            "value": "https://www.irishvillageboston.com/"
+          }
+        }
+      },
+      "passed": true,
+      "failed_checks": []
+    },
+    {
+      "cache_control": "public, max-age=30, s-maxage=30",
+      "content_type": "application/json; charset=utf-8",
+      "expected_id": "fe1c6282-2089-4f3d-b715-8bb6a9ec72fe",
+      "expected_name": "Lenox Sophia",
+      "final_url": "https://scenelink-api-prod.onrender.com/api/venues/fe1c6282-2089-4f3d-b715-8bb6a9ec72fe?publication_readback=7b589c97-1152-4cf4-9f05-13826da5f5e8",
+      "finished_at": "2026-12-04T03:56:30.141325+00:00",
+      "kind": "detail",
+      "record": {
+        "address": "87 A St",
+        "booking": {
+          "provider": null,
+          "requires_external_confirmation": true,
+          "reservation_confirmed": false,
+          "status": "not_available",
+          "url": null
+        },
+        "field_provenance": {
+          "address": {
+            "observed_at": "2026-11-30",
+            "source_url": "https://www.lenoxsophia.com/",
+            "status": "reviewed",
+            "value": "87 A St"
+          },
+          "name": {
+            "observed_at": "2026-11-30",
+            "source_url": "https://www.lenoxsophia.com/",
+            "status": "reviewed",
+            "value": "Lenox Sophia"
+          },
+          "website": {
+            "observed_at": "2026-11-30",
+            "source_url": "https://www.lenoxsophia.com/",
+            "status": "reviewed",
+            "value": "https://www.lenoxsophia.com/"
+          }
+        },
+        "has_real_photo": false,
+        "hours_display": null,
+        "hours_json": null,
+        "id": "fe1c6282-2089-4f3d-b715-8bb6a9ec72fe",
+        "image_url": null,
+        "image_urls": [],
+        "is_open_now": null,
+        "metrics_status": "unverified",
+        "name": "Lenox Sophia",
+        "needs_manual_review": false,
+        "phone": null,
+        "price_label": null,
+        "price_level": null,
+        "price_status": "unknown",
+        "rating": null,
+        "reservation_is_confirmed": false,
+        "reservation_live": null,
+        "review_count": null,
+        "reviewed_fields": [
+          "address",
+          "name",
+          "website"
+        ],
+        "source_verification_status": "source_record_unverified",
+        "thumbnail_url": null,
+        "website": "https://www.lenoxsophia.com/"
+      },
+      "response_keys": [
+        "id",
+        "slug",
+        "name",
+        "type",
+        "category",
+        "cuisine",
+        "neighborhood",
+        "city",
+        "state",
+        "address",
+        "price_level",
+        "price_label",
+        "field_provenance",
+        "rating",
+        "review_count",
+        "metrics_status",
+        "source",
+        "enriched_at",
+        "last_enriched_at",
+        "needs_manual_review",
+        "lat",
+        "lng",
+        "website",
+        "has_real_photo",
+        "reservation_url",
+        "opentable_url",
+        "resy_url",
+        "reservation_live",
+        "reservation_provider",
+        "trending",
+        "featured",
+        "spotlight",
+        "is_open_now",
+        "thumbnail_url",
+        "zip_code",
+        "phone",
+        "description",
+        "short_desc",
+        "hours_json",
+        "hours_display",
+        "image_url",
+        "image_urls",
+        "cover_image_url",
+        "tags",
+        "features",
+        "vibe",
+        "vibe_tags",
+        "cover_charge",
+        "dress_code",
+        "google_maps_url",
+        "updated_at",
+        "is_claimed",
+        "reviewed_fields",
+        "price_status",
+        "buzz_score",
+        "going_count",
+        "friends_going",
+        "why_hot",
+        "score",
+        "source_verification_status",
+        "reservation_is_confirmed",
+        "booking"
+      ],
+      "started_at": "2026-12-04T03:56:27.178764+00:00",
+      "status": 200,
+      "url": "https://scenelink-api-prod.onrender.com/api/venues/fe1c6282-2089-4f3d-b715-8bb6a9ec72fe?publication_readback=7b589c97-1152-4cf4-9f05-13826da5f5e8",
+      "expected_publication_receipt_id": "7b589c97-1152-4cf4-9f05-13826da5f5e8",
+      "expected_publication_created_at": "2026-12-01T20:11:38.738717Z",
+      "expected_public_fields": {
+        "id": "fe1c6282-2089-4f3d-b715-8bb6a9ec72fe",
+        "name": "Lenox Sophia",
+        "address": "87 A St",
+        "website": "https://www.lenoxsophia.com/",
+        "field_provenance": {
+          "address": {
+            "observed_at": "2026-11-30",
+            "source_url": "https://www.lenoxsophia.com/",
+            "status": "reviewed",
+            "value": "87 A St"
+          },
+          "name": {
+            "observed_at": "2026-11-30",
+            "source_url": "https://www.lenoxsophia.com/",
+            "status": "reviewed",
+            "value": "Lenox Sophia"
+          },
+          "website": {
+            "observed_at": "2026-11-30",
+            "source_url": "https://www.lenoxsophia.com/",
+            "status": "reviewed",
+            "value": "https://www.lenoxsophia.com/"
+          }
+        }
+      },
+      "passed": true,
+      "failed_checks": []
+    },
+    {
+      "cache_control": "public, max-age=30, s-maxage=30",
+      "content_type": "application/json; charset=utf-8",
+      "expected_id": "fe1c6282-2089-4f3d-b715-8bb6a9ec72fe",
+      "expected_name": "Lenox Sophia",
+      "final_url": "https://scenelink-api-prod.onrender.com/api/venues?q=Lenox+Sophia&view=detail&limit=100&sort=name&publication_readback=7b589c97-1152-4cf4-9f05-13826da5f5e8",
+      "finished_at": "2026-12-04T03:56:30.418284+00:00",
+      "kind": "list",
+      "list_metadata": {
+        "has_more": false,
+        "limit": 100,
+        "offset": 0,
+        "selection_basis": "catalog_not_live_availability",
+        "total": 1,
+        "view": "detail"
+      },
+      "record": {
+        "address": "87 A St",
+        "booking": {
+          "provider": null,
+          "requires_external_confirmation": true,
+          "reservation_confirmed": false,
+          "status": "not_available",
+          "url": null
+        },
+        "field_provenance": {
+          "address": {
+            "observed_at": "2026-11-30",
+            "source_url": "https://www.lenoxsophia.com/",
+            "status": "reviewed",
+            "value": "87 A St"
+          },
+          "name": {
+            "observed_at": "2026-11-30",
+            "source_url": "https://www.lenoxsophia.com/",
+            "status": "reviewed",
+            "value": "Lenox Sophia"
+          },
+          "website": {
+            "observed_at": "2026-11-30",
+            "source_url": "https://www.lenoxsophia.com/",
+            "status": "reviewed",
+            "value": "https://www.lenoxsophia.com/"
+          }
+        },
+        "has_real_photo": false,
+        "hours_display": null,
+        "hours_json": null,
+        "id": "fe1c6282-2089-4f3d-b715-8bb6a9ec72fe",
+        "image_url": null,
+        "image_urls": [],
+        "is_open_now": null,
+        "metrics_status": "unverified",
+        "name": "Lenox Sophia",
+        "needs_manual_review": false,
+        "phone": null,
+        "price_label": null,
+        "price_level": null,
+        "price_status": "unknown",
+        "rating": null,
+        "reservation_is_confirmed": false,
+        "reservation_live": null,
+        "review_count": null,
+        "reviewed_fields": [
+          "address",
+          "name",
+          "website"
+        ],
+        "source_verification_status": "source_record_unverified",
+        "thumbnail_url": null,
+        "website": "https://www.lenoxsophia.com/"
+      },
+      "response_keys": [
+        "venues",
+        "total",
+        "limit",
+        "offset",
+        "has_more",
+        "query",
+        "sort_applied",
+        "selection_basis",
+        "view"
+      ],
+      "returned_ids": [
+        "fe1c6282-2089-4f3d-b715-8bb6a9ec72fe"
+      ],
+      "started_at": "2026-12-04T03:56:27.477403+00:00",
+      "status": 200,
+      "url": "https://scenelink-api-prod.onrender.com/api/venues?q=Lenox+Sophia&view=detail&limit=100&sort=name&publication_readback=7b589c97-1152-4cf4-9f05-13826da5f5e8",
+      "expected_publication_receipt_id": "7b589c97-1152-4cf4-9f05-13826da5f5e8",
+      "expected_publication_created_at": "2026-12-01T20:11:38.738717Z",
+      "expected_public_fields": {
+        "id": "fe1c6282-2089-4f3d-b715-8bb6a9ec72fe",
+        "name": "Lenox Sophia",
+        "address": "87 A St",
+        "website": "https://www.lenoxsophia.com/",
+        "field_provenance": {
+          "address": {
+            "observed_at": "2026-11-30",
+            "source_url": "https://www.lenoxsophia.com/",
+            "status": "reviewed",
+            "value": "87 A St"
+          },
+          "name": {
+            "observed_at": "2026-11-30",
+            "source_url": "https://www.lenoxsophia.com/",
+            "status": "reviewed",
+            "value": "Lenox Sophia"
+          },
+          "website": {
+            "observed_at": "2026-11-30",
+            "source_url": "https://www.lenoxsophia.com/",
+            "status": "reviewed",
+            "value": "https://www.lenoxsophia.com/"
+          }
+        }
+      },
+      "passed": true,
+      "failed_checks": []
+    }
+  ]
+}
