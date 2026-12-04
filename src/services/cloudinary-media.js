@@ -29,8 +29,9 @@ function receipt(payload,intent,p){
  if(Object.hasOwn(payload,'moderation')&&!Array.isArray(payload.moderation))throw fail('provider_malformed');
  const moderation=!payload.moderation?.length?'not_reported':payload.moderation.every(x=>x&&x.status==='approved')?'approved':
   payload.moderation.some(x=>x&&x.status==='rejected')?'rejected':payload.moderation.some(x=>x&&x.status==='pending')?'pending':'unknown';
+ // Verified ownership permits cleanup; only explicit moderation approval permits attachment.
  return Object.freeze({asset_id:payload.asset_id,public_id:intent.public_id,cloud:p.cloud,url,width:payload.width,height:payload.height,bytes:payload.bytes,
-  approved:!Array.isArray(payload.moderation)||payload.moderation.every(x=>x&&x.status==='approved'),moderation});
+  approved:moderation==='approved',moderation});
 }
 async function boundedJSON(response){
  if(!/^application\/json\b/i.test(response.headers?.get('content-type')||''))throw fail('provider_malformed');

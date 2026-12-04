@@ -48,7 +48,7 @@ test('durable media ownership, compensation and cleanup on native PostgreSQL',as
   assert.equal(stored.ownership_token,context.scenelink_proof);
   if(providerHook)await providerHook(stored);
   const publicId=form.get('public_id');
-  return new Response(JSON.stringify({asset_id:crypto.randomBytes(16).toString('hex'),public_id:publicId,resource_type:'image',type:'upload',format:'webp',width:48,height:64,bytes:512,
+  return new Response(JSON.stringify({asset_id:crypto.randomBytes(16).toString('hex'),public_id:publicId,resource_type:'image',type:'upload',format:'webp',width:48,height:64,bytes:512,moderation:[{status:'approved'}],
    context:{custom:context},secure_url:'https://res.cloudinary.com/fixturecloud/image/upload/v1/'+publicId+'.webp'}),{headers:{'Content-Type':'application/json'}});
  }});
  app.use('/api',router);const server=app.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
