@@ -6,6 +6,7 @@
   const E = C.esc;
   let dialog = null, serial = 0, pending = null, context = null, history = [];
   let capability = 'unknown', capabilitySerial = 0, owner = identity();
+  let authGenerationObserved = owner.generation !== null;
   function identity() {
     return {token:C.token(), generation:window.SLAuth?.accountSessionGeneration?.() ?? null};
   }
@@ -33,6 +34,16 @@
   }
   function checkIdentity(force) {
     const next = identity();
+    // The later deferred auth bundle installs generation 0 without a guest
+    // readiness event. This initial installation is not an account switch.
+    const initialAuth = !authGenerationObserved && owner.generation === null && next.generation === 0 &&
+      owner.token === next.token && !pending && !context && history.length === 0;
+    if (next.generation !== null) authGenerationObserved = true;
+    if (!force && initialAuth) {
+      owner = next;
+      if (dialog) capabilities(dialog); // A new GET owns this identity; the old reply stays discarded.
+      return;
+    }
     if (force || !same(owner, next)) { owner = next; reset({restore:true}); }
   }
   function owns(own, request) {
@@ -49,10 +60,11 @@
   function updateControls(own) {
     if (dialog !== own) return;
     const busy = !!pending;
-    own.send.disabled = busy || capability === 'disabled';
+    own.send.disabled = busy || capability === 'disabled' || capability === 'checking';
     own.send.textContent = busy ? 'Searching…' : context ? 'Refine with AI' : 'Search with AI';
     own.element.querySelector('[data-ai-start-over]').disabled = busy || !context && history.length === 0;
     own.element.querySelector('[data-ai-check]').hidden = capability !== 'disabled' && capability !== 'unknown';
+    own.element.querySelector('[data-ai-check]').disabled = busy;
     own.element.querySelector('[data-ai-results]').hidden = engine()?.getSearchMode?.() !== 'ai' || busy || engine()?.getStatus?.().error;
     own.element.querySelector('[data-ai-context]').textContent = context ? 'Refining the current catalog search. Choose Start over for a new request.' : 'A new catalog search. Your manual filters are included.';
   }
@@ -62,16 +74,24 @@
     host.hidden = history.length === 0;
   }
   async function capabilities(own) {
+    if (dialog !== own || !own.element.isConnected || pending) return;
+    if (!same(owner,identity())) { checkIdentity(); return; }
     const request = ++capabilitySerial, requestOwner = identity();
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 8000);
+    capability = 'checking'; own.status.textContent = 'Checking AI availability…'; updateControls(own);
+    function ownsCapability() {
+      if (dialog !== own || request !== capabilitySerial) return false;
+      if (!same(requestOwner,identity())) { checkIdentity(); return false; }
+      return true;
+    }
     try {
       const response = await fetch('/api/venues/ai-search/capabilities', {headers:{Accept:'application/json'},credentials:'omit',cache:'no-store',signal:controller.signal});
       const data = await response.json();
-      if (dialog !== own || request !== capabilitySerial || !same(requestOwner,identity())) return;
+      if (!ownsCapability()) return;
       capability = response.ok && data.enabled === true ? 'ready' : response.ok && data.enabled === false ? 'disabled' : 'unknown';
-      if (!pending && !history.length) own.status.textContent = capability === 'disabled' ? 'AI search is not enabled on this service. You can still use the directory and manual filters.' : capability === 'unknown' ? 'AI availability could not be checked. You can explicitly retry a search.' : 'Ready. Nothing is sent until you choose Search with AI.';
+      if (!pending) own.status.textContent = capability === 'disabled' ? 'AI search is not enabled on this service. You can still use the directory and manual filters.' : capability === 'unknown' ? 'AI availability could not be checked. You can explicitly retry a search.' : 'Ready. Nothing is sent until you choose Search with AI.';
     } catch (_) {
-      if (dialog === own && request === capabilitySerial && same(requestOwner,identity())) { capability = 'unknown'; if (!pending) own.status.textContent = 'AI availability could not be checked. You can explicitly retry a search.'; }
+      if (ownsCapability()) { capability = 'unknown'; if (!pending) own.status.textContent = 'AI availability could not be checked. You can explicitly retry a search.'; }
     } finally { clearTimeout(timer); updateControls(own); }
   }
   function safeFailure(status, code) {
@@ -86,7 +106,7 @@
   async function submit(own, value) {
     checkIdentity();
     const query = String(value || '').trim();
-    if (dialog !== own || pending || capability === 'disabled' || !query) return;
+    if (dialog !== own || pending || capability === 'disabled' || capability === 'checking' || !query) return;
     if (query.length > 400) { own.status.textContent = 'Keep your request to 400 characters or fewer.'; return; }
     const api = engine();
     if (!api?.beginAISearch) { own.status.textContent = 'Explore is still loading. Try again in a moment.'; return; }
@@ -176,7 +196,13 @@
     url.searchParams.delete('ai');window.history.replaceState(window.history.state,'',url);
     open(document.querySelector('[data-open-ai-search]'));
   }
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',openDeepLink,{once:true});else openDeepLink();
+  // "interactive" includes earlier deferred scripts, before auth is installed.
+  if(document.readyState==='complete')openDeepLink();
+  else {
+    const ready=()=>{document.removeEventListener('DOMContentLoaded',ready);window.removeEventListener('load',ready);openDeepLink();};
+    document.addEventListener('DOMContentLoaded',ready,{once:true});
+    window.addEventListener('load',ready,{once:true});
+  }
   window.addEventListener('sl-explore-mode-changed',event=>{if(event.detail?.mode==='directory')reset();});
   window.addEventListener('sl-auth-changed',()=>checkIdentity());
   window.addEventListener('sl-auth-ready',()=>checkIdentity());
