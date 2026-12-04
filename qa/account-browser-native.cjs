@@ -600,7 +600,12 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
         },oldToken);
         assert.equal(denied.status,401);assert.equal(denied.code,'AUTH_SESSION_INVALID');assert.match(denied.cacheControl,/no-store/);
       }
-      await other.p.reload();assert.equal((await otherDenied).code,'AUTH_SESSION_INVALID');
+      // Revalidate through the real auth client and finish the matching 401
+      // body before reloading. A polling response can otherwise lose its CDP
+      // body when this explicit navigation retires the current document.
+      await other.p.evaluate(()=>window.SLAuth.refresh());
+      assert.equal((await otherDenied).code,'AUTH_SESSION_INVALID');
+      await other.p.reload();
       await other.p.waitForFunction(()=>window.SLAuth&&!window.SLAuth.token());
       await other.p.locator('#slSocialProfile .slsp-hero h1').waitFor({state:'hidden'});
       await other.p.locator('#slAcctSettings').waitFor({state:'hidden'});
