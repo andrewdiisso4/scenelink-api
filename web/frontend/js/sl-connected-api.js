@@ -192,6 +192,9 @@
     // No stock photo is presented as a photo of this venue.
     out.thumbnail_url = safeUrl(v.thumbnail_url, true) || '/assets/img/placeholder-venue.svg';
     if (/unsplash\.com|pexels\.com/i.test(out.thumbnail_url)) out.thumbnail_url = '/assets/img/placeholder-venue.svg';
+    // Stored Places photo names expire and omit current author credits. Fresh
+    // Google images belong in the dedicated, attributed viewer, away from OSM.
+    if (/^(?:\/api\/photo\?|https:\/\/(?:[^/]+\.)?(?:googleusercontent\.com|googleapis\.com)\/)/i.test(out.thumbnail_url)) out.thumbnail_url = '/assets/img/placeholder-venue.svg';
     out.image_url=out.cover_image_url=out.thumbnail_url;
     out.image_urls=out.thumbnail_url.includes('placeholder-')?[]:[out.thumbnail_url];
     out.badges=[];

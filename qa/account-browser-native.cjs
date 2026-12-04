@@ -250,6 +250,40 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     await page.goto(origin+'/profile.html');
     await page.locator('#slSocialProfile .slsp-hero h1').waitFor();
   });
+  await stage('Full venue page posts one keyboard-accessible community review and reads it back after reload',async()=>{
+    const venueID='b532045e-1a5f-4d78-950a-4daa0c802001',content='Native browser acceptance review for this fictional QA venue only.';
+    await page.goto(origin+'/venue?venue='+venueID,{waitUntil:'domcontentloaded'});
+    await page.getByRole('heading',{name:'QA Harbor Table',exact:true}).waitFor();
+    await page.waitForFunction(id=>window.SLAuth?.user()?.id===id,memberID);
+    assert.equal(await page.locator('#slVenuePage [role="dialog"]').count(),0,'A venue has a full page, not an automatic dialog');
+    assert.equal(await page.locator('#slMapCanvas').count(),0,'Attributed provider photos are not placed over a non-Google map');
+    assert.equal(await page.locator('header a[href="/business#business-access"]').count(),1,'Business access remains reachable from the header');
+    assert.equal(await page.locator('footer a[href="/business#business-access"]').count(),1,'Business access remains reachable from the footer');
+    assert.equal(await page.locator('a[href="/explore?ai=1"]').count(),2,'Both venue navigation entries use real AI search');
+    const before=requests.length;
+    await page.locator('[data-review-venue]').click();
+    const stars=page.locator('#slRatingStars input[name="sl-review-rating"]');
+    await stars.first().focus();await stars.first().press('End');
+    await stars.last().press('ArrowLeft');
+    assert.equal(await page.locator('#slRatingStars input:checked').inputValue(),'4');
+    await page.locator('#slReviewText').fill(content);
+    const posted=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/reviews');
+    await page.locator('#slReviewSubmit').click();
+    const response=await posted;assert.equal(response.status(),201);const receipt=await response.json();
+    assert.match(receipt.review.id,/^[0-9a-f-]{36}$/i);assert.equal(receipt.review.venue_id,venueID);assert.equal(receipt.review.user_id,memberID);assert.equal(receipt.review.rating,4);assert.equal(receipt.review.content,content);assert.equal(receipt.replayed,false);
+    await page.locator('[data-venue-reviews]').getByText(content,{exact:true}).waitFor();
+    assert.equal((await db('SELECT count(*)::int AS n FROM reviews WHERE id=$1 AND user_id=$2 AND venue_id=$3 AND rating=4 AND content=$4',[receipt.review.id,memberID,venueID,content]))[0].n,1);
+    assert.equal(requests.slice(before).filter(r=>r.method==='POST'&&r.path==='/api/reviews').length,1,'One submission creates one review');
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.locator('[data-venue-reviews]').getByText(content,{exact:true}).waitFor();
+    for(const width of [320,390,820]){
+      await page.setViewportSize({width,height:900});
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'The full venue page fits width '+width);
+      const target=await page.locator('[data-review-venue]').boundingBox();assert(target.width>=44&&target.height>=44,'Review entry remains touch sized');
+      await shot(page,'venue-page-'+width,true);
+    }
+    await page.setViewportSize({width:1440,height:1100});
+  });
   await stage('A single real consumer session carries across discovery, social, RSVP and business header',async()=>{
     for(const route of ['/explore.html','/events.html','/messages.html','/social-feed.html','/my-lists.html','/plan-with-friends.html','/business.html','/contact.html']){
       const verifiedSession=page.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).pathname==='/api/auth/me'&&r.status()===200);
@@ -683,6 +717,7 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
   sourceFiles.push('web/frontend/css/sl-recovery-layout.css','web/frontend/css/explore-premium.css','migrations/020_saved_itinerary_rooms.sql','src/launch/itinerary-copies.js','src/routes/plans.js','src/routes/business.js','web/frontend/js/sl-business-app.js','web/frontend/business.html');
   sourceFiles.push('src/launch/profile.js','src/launch/account-sessions.js','src/services/media-lifecycle.js','src/services/cloudinary-media.js','src/operations/media-cleanup.cjs','migrations/022_durable_media_cleanup.sql','qa/media-cleanup-native.cjs');
   sourceFiles.push('web/frontend/js/sl-social-core.js','web/frontend/js/sl-connected-api.js','web/frontend/js/sl-api.js','web/frontend/js/sl-report-modal.js','web/frontend/css/sl-social-messages.css');
+  sourceFiles.push('web/frontend/venue.html','web/frontend/css/sl-venue-page.css','web/frontend/js/sl-venue-detail.js','web/frontend/js/sl-review-modal.js','web/frontend/js/sl-venue-events.js','web/frontend/js/sl-venue-photos.js','src/routes/reviews.js','src/services/google-place-photos.js','src/services/venue-ai-search.js');
   const receipt={scope:'isolated fictional browser acceptance; no real-provider or iOS certification',native_postgres:nativeVersion,browser:await browser.version(),tested_commit:sourceCommit,workflow_run_id:process.env.GITHUB_RUN_ID||null,
     source_sha256:Object.fromEntries(sourceFiles.map(file=>[file,crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT,file))).digest('hex')])),steps,mobile_save_targets:mobileSaveTargets,api_responses:requests,uncaught_errors:errors,
     limitations:['SMTP inbox delivery not tested','Real Apple/Google OAuth not tested','Cloudinary upload and external cleanup not tested','Physical iOS, native accessibility and signed App Store build not tested','Recovery token validation uses separate route/DOM tests; these screenshots do not certify email delivery']};

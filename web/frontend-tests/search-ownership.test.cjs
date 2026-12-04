@@ -27,7 +27,7 @@ for(const [label,source]of [['standalone',legacy],['deployed bundle segment',bun
   const root=h.input.closest('.sl-universal-search');assert.equal(h.input.__slSearchAttached,undefined);assert.equal(root.querySelectorAll('.sl-search-dropdown').length,0);assert.equal(root.querySelectorAll('.slus-panel').length,1);
   assert.equal(h.w.document.getElementById('searchInput').__slSearchAttached,true,'dedicated page input remains legacy-owned');
   await h.search('venue');assert.equal(h.calls.length,1);assert.match(h.calls[0],/\/search\/universal\?/);
-  h.key('ArrowDown');h.key('Enter');assert.deepEqual(h.links,['/explore.html?venue=canonical-venue']);assert.equal(h.win.location.href,'');
+  h.key('ArrowDown');h.key('Enter');assert.deepEqual(h.links,['/venue?venue=v1']);assert.equal(h.win.location.href,'');
   await h.search('typed query');h.key('Enter');assert.equal(h.win.location.href,'/explore.html?q=typed%20query');
   await h.search('draft');h.key('ArrowDown');h.key('ArrowDown');h.key('Enter');assert.deepEqual(h.drafts,['draft']);assert.equal(h.calls.length,3);assert(!h.calls.some(x=>/concierge|venues\/search/.test(x)));
  }finally{h.dom.window.close();}

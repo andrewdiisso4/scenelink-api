@@ -23,9 +23,11 @@ router.get('/launch/capabilities',H.noStore,H.wrap(async(req,res)=>{
 require('./account-sessions').install({router,pool,auth,write});
 require('./verification').install({router,pool,auth,resetLimit,mailer:require('../services/mailer')});
 require('./identity').install({router,pool,auth,write,authLimit,resetLimit,bcrypt:require('bcryptjs'),mailer:require('../services/mailer')});
+require('../routes/venue-ai-search').install({router,pool,auth});
 for(const name of ['people','posts','messages','discovery','notifications','rooms','events'])require('./'+name).install({router,pool,auth,write});
 require('./media').install({router,pool,auth,write:upload});
 require('./provider-ratings').install({router,pool});
+require('./provider-photos').install({router,pool});
 // Do not silently fall through to older handlers with weaker permissions.
 for(const prefix of ['/users','/posts','/checkins','/friends','/conversations','/media','/rooms','/venues','/events','/search','/social','/notifications','/reports'])router.use(prefix,H.noStore,(req,res)=>res.status(404).json({error:'Endpoint not found'}));
 module.exports=router;

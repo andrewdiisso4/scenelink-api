@@ -6,7 +6,15 @@ const reply=d=>({ok:true,status:200,json:async()=>d}),tick=()=>new Promise(r=>se
 const fixture=id=>({id,name:'Venue '+id,lat:null,lng:null,booking:{status:'not_available'}});
 test('slow earlier venue cannot overwrite a later venue; closing suppresses in-flight details',{timeout:5000},async()=>{const wait={};const d=dom(url=>url.includes('/reviews')?Promise.resolve(reply({reviews:[]})):new Promise(r=>wait[url]=r)),w=d.window;const a=w.SLVenueDetail.open('one'),b=w.SLVenueDetail.open('two');wait['/api/venues/two'](reply(fixture('two')));await b;wait['/api/venues/one'](reply(fixture('one')));await a;assert.match(w.document.querySelector('.sl-vd-content').textContent,/Venue two/);assert(!w.document.querySelector('.sl-vd-content').textContent.includes('Venue one'));const c=w.SLVenueDetail.open('three');const back=new Promise(resolve=>w.addEventListener('popstate',resolve,{once:true}));w.SLVenueDetail.close();wait['/api/venues/three'](reply(fixture('three')));await c;assert(!w.document.getElementById('sl-venue-detail').classList.contains('sl-open'));await back;assert.equal(w.location.hash,'');d.window.close();});
 test('malicious venue fields render literally, unsafe links never become anchors, unknown facts explicit',async()=>{const bad='<img src=x onerror="window.pwned=1">';const d=dom(async url=>reply(url.includes('reviews')?{reviews:[{display_name:bad,content:bad,rating:5}]}:{...fixture('safe'),name:bad,description:bad,website:'javascript:alert(1)',booking:{status:'external_link',url:'data:text/html,pwn'}}));await d.window.SLVenueDetail.open('safe');await tick();const content=d.window.document.querySelector('.sl-vd-content');assert(content.textContent.includes(bad));assert(!content.querySelector('[onerror]'));assert(!content.querySelector('a[href^="javascript:"]'));assert.match(content.textContent,/Not provided/);assert.match(content.textContent,/No reservation has been made/);assert.equal(d.window.pwned,undefined);d.window.close();});
-test('escape closes detail, restores keyboard focus and preserves underlying query',async()=>{const d=dom(async url=>reply(url.includes('reviews')?{reviews:[]}:fixture('safe'))),w=d.window;w.history.replaceState(null,'','/explore?q=Quincy');const origin=w.document.getElementById('origin');origin.focus();await w.SLVenueDetail.open('safe');w.document.querySelector('.sl-vd-close').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await tick();assert.equal(w.document.activeElement,origin);assert.equal(w.location.pathname+w.location.search+w.location.hash,'/explore?q=Quincy');assert.equal(w.document.body.style.overflow,'');d.window.close();});
+test('escape closes detail, restores keyboard focus and preserves underlying query',{timeout:5000},async t=>{
+ const d=dom(async url=>reply(url.includes('reviews')?{reviews:[]}:fixture('safe'))),w=d.window;
+ t.after(()=>w.close());w.history.replaceState(null,'','/explore?q=Quincy');
+ const origin=w.document.getElementById('origin');origin.focus();await w.SLVenueDetail.open('safe');
+ const back=new Promise(resolve=>w.addEventListener('popstate',resolve,{once:true}));
+ w.document.querySelector('.sl-vd-close').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+ assert.equal(w.document.activeElement,origin);assert.equal(w.document.body.style.overflow,'');
+ await back;assert.equal(w.location.pathname+w.location.search+w.location.hash,'/explore?q=Quincy');
+});
 test('failed save does not set saved success, repeated click is deduplicated',async()=>{let writes=0;const d=dom(async(url,opts)=>{if(url.includes('/favorites/')){writes++;return{ok:false,status:503,json:async()=>({error:'Storage unavailable'})};}return reply(url.includes('/reviews')?{reviews:[]}:fixture('safe'));}),w=d.window;w.localStorage.setItem('sl_jwt_token','fixture');await w.SLVenueDetail.open('safe');const b=w.document.querySelector('[data-save-venue]');b.click();b.click();await tick();assert.equal(writes,1);assert.equal(b.textContent,'Want to Try');assert.match(w.document.querySelector('[data-venue-status]').textContent,/Storage unavailable/);assert.equal(b.disabled,false);d.window.close();});
 test('a venue deep link loads its canonical slug without needing a directory record; close preserves search',async()=>{
  const calls=[],d=dom(async url=>{calls.push(url);return reply(url.includes('/reviews')?{reviews:[]}:fixture('contessa'));}),w=d.window;
@@ -31,7 +39,7 @@ test('Back and Forward reopen canonical details and malformed external hashes do
  }finally{d.window.close();}
 });
 for(const scenario of ['error-event','already-failed','healthy'])test('canonical venue hero handles '+scenario+' without an image retry loop',async t=>{
- const photo='/api/photo?name=places/fictional-test-only-photo/media',placeholder='/assets/img/placeholder-venue.svg';
+ const photo='https://photos.example.com/venue-photo.jpg',placeholder='/assets/img/placeholder-venue.svg';
  const d=dom(async url=>reply(url.includes('/reviews')?{reviews:[]}:{...fixture('photo-fixture'),thumbnail_url:photo})),w=d.window;
  t.after(()=>w.close());
  const proto=w.HTMLImageElement.prototype,src=Object.getOwnPropertyDescriptor(proto,'src');let assignments=0;
@@ -82,7 +90,7 @@ test('share copies only the canonical venue and a signed-out recipient can open 
   assert.equal(written.length, 1);
   const link = new URL(written[0]);
   assert.equal(link.origin, w.location.origin);
-  assert.equal(link.pathname, '/explore');
+  assert.equal(link.pathname, '/venue');
   assert.deepEqual([...link.searchParams], [['venue', id]]);
   assert.equal(link.hash, '');
   assert.equal(calls.length, before, 'copying must not make a network request');
@@ -118,7 +126,7 @@ for (const scenario of ['missing', 'denied']) {
     const input = manual.querySelector('input');
     assert.equal(manual.hidden, false);
     assert.equal(input.readOnly, true);
-    assert.equal(input.value, 'https://scenelink.test/explore?venue=pizza');
+    assert.equal(input.value, 'https://scenelink.test/venue?venue=pizza');
     assert.equal(w.document.activeElement, input);
     assert.equal(input.selectionEnd, input.value.length);
     assert.match(w.document.querySelector('[data-venue-share-status]').textContent, /Couldn’t copy automatically/);

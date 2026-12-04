@@ -146,13 +146,13 @@
     if (date) { visibleMonth = date.slice(0, 7) + '-01'; focusDate = date; }
     syncURL(); syncControls(); renderCalendar(false, false); load();
   }
-  function externalEventPage(ev, source) {
+  function externalEventPage(ev) {
     const b = ev.booking, href = b && C.safeUrl(b.url), eventHref = C.safeUrl(ev.event_url);
-    // Only the exact, reviewed source can be offered as an external ticket destination.
-    return reviewed(ev) && ev.booking_status === 'not_booked' && b?.status === 'external_link' && b.reservation_confirmed === false && b.requires_external_confirmation === true && href && href === source && href === eventHref ? href : null;
+    // The reviewed information source may differ from the explicit ticket provider.
+    return reviewed(ev) && ev.booking_status === 'not_booked' && b?.status === 'external_link' && b.reservation_confirmed === false && b.requires_external_confirmation === true && href && href === eventHref ? href : null;
   }
   function card(ev) {
-    const source = C.safeUrl(ev.source_url), open = rsvpOpen(ev), external = open ? externalEventPage(ev, source) : null;
+    const source = C.safeUrl(ev.source_url), open = rsvpOpen(ev), external = open ? externalEventPage(ev) : null;
     const venueID = typeof ev.venue_id === 'string' && uuid.test(ev.venue_id) ? ev.venue_id : null;
     const rawCount = Number(ev.attending_count);
     const count = ev.attending_count_source === 'public_scenelink_rsvps' && ev.attending_count !== null && ev.attending_count !== '' && Number.isInteger(rawCount) && rawCount >= 0 ? rawCount : null;

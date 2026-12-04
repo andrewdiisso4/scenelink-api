@@ -73,7 +73,9 @@ async function page(t,{signedIn=false,legacy='broken legacy JSON',state=server()
     assert.equal(w.SLAuth.token(),'fictional-session-A','Unrelated route fixtures must not revoke the authenticated Save actor');
     assert.equal(w.SLAuth.user()?.id,user.id,'The Save journey must still belong to its authenticated fictional member');
   }
-  return{w,d,calls,button,state,errors,success:()=>[...w.document.querySelectorAll('.sl-toast-success')].map(x=>x.textContent)};
+  // Auth resets and map selection may replace directory cards. All later
+  // interaction/confirmation assertions must target the currently live control.
+  return{w,d,calls,get button(){return w.document.querySelector('#slListCards .sl-list-card-save');},state,errors,success:()=>[...w.document.querySelectorAll('.sl-toast-success')].map(x=>x.textContent)};
 }
 
 test('the full Explore route ignores stale local saves and guests get sign-in instead of a fabricated list picker',async t=>{
@@ -135,7 +137,15 @@ test('full-route saves wait for server readback, survive reload, remove through 
   assert.deepEqual(h.calls.slice(before).filter(c=>c.path.startsWith('/api/favorites')).map(c=>c.method),['GET','POST','GET']);
   assert(h.success().includes('Venue saved to your account.'));
   h.w.localStorage.removeItem('sl_jwt_token');h.w.dispatchEvent(new h.w.CustomEvent('sl-auth-changed'));
-  assert.equal(h.button.getAttribute('aria-pressed'),'false');assert(!h.button.classList.contains('saved'));
+  assert.equal(h.w.SLAuth.token(),'');
+  assert.equal(Object.keys(h.w._slSavedVenues||{}).length,0,'Sign-out clears the account-owned saved cache immediately');
+  assert.equal(h.w.document.querySelectorAll('[data-sl-action="save"][aria-pressed="true"]').length,0,'Connected Save controls cannot retain signed-out account state');
+  // Clearing account-owned AI state refreshes the ordinary directory and
+  // replaces its cards. Assert the live replacement, not the detached card
+  // that previously displayed the confirmed save, and let its read settle.
+  await until(()=>!h.w.__slExploreData.getStatus().loading&&!!h.w.document.querySelector('#slListCards .sl-list-card-save'),'signed-out directory refresh');
+  const signedOutButton=h.w.document.querySelector('#slListCards .sl-list-card-save');
+  assert(signedOutButton.isConnected);assert.equal(signedOutButton.getAttribute('aria-pressed'),'false');assert(!signedOutButton.classList.contains('saved'));assert.equal(signedOutButton.disabled,false);
   h.w.close();
   const reopened=await page(t,{signedIn:true,state});
   assert.equal(reopened.button.getAttribute('aria-pressed'),'true','The backend owns saved state after a fresh document');

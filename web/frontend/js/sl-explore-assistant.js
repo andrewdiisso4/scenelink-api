@@ -1,59 +1,186 @@
-/* Explicit simulated conversation. Real venue results are loaded only after Apply. */
-(function(){
+/* Explicit, catalog-grounded AI search. Prompts and refinements stay in this tab. */
+(function () {
   'use strict';
-  const C=window.SLConnected;if(!C)return;const E=C.esc;
-  const cuisines=['Italian','Japanese','Mexican','Seafood','French','Indian','Thai','Chinese','Spanish','Mediterranean','Steakhouse'];
-  const neighborhoods=['North End','Back Bay','South Boston','South End','Seaport','Downtown','Cambridge','Somerville','Brookline','Dorchester','Roslindale','Quincy'];
-  function interpret(text,previous){
-    const q=String(text||'').trim().toLowerCase(),f=Object.assign({type:'all',cuisine:'',neighborhood:'',vibe:'',price_level:'',features:''},previous||{}),found=[];
-    if(/^(?:please\s+)?(?:start over|clear(?: all)?(?: filters)?|reset(?: all)?(?: filters)?)[.!]?$/.test(q))return {filters:{type:'all',cuisine:'',neighborhood:'',vibe:'',price_level:'',features:''},found:['a fresh search']};
-    // This preview only supports positive filters. Do not turn exclusions into
-    // the exact feature or place a person asked to avoid. 'No budget' is the
-    // explicit supported exception: it clears a price restriction.
-    const constraints=q.replace(/\bno\s+budget\b/g,'any price');
-    if(/\b(?:no|not|without|except|exclude|excluding|avoid|avoiding|skip|minus|remove|clear|reset|neither|nor|only)\b|\b(?:don[’']?t|isn[’']?t|aren[’']?t|can[’']?t|instead of|rather than)\b/.test(constraints)){
-      return {filters:f,found:[],clarification:'This simulated preview cannot apply exclusions or removals. Tell me the places and features you want, or ask live Concierge to handle the full request. Your last suggested filters have not changed.'};
-    }
-    cuisines.forEach(s=>{if(q.includes(s.toLowerCase())){f.cuisine=s.toLowerCase();found.push(s+' cuisine');}});
-    neighborhoods.forEach(s=>{if(q.includes(s.toLowerCase())){f.neighborhood=s;found.push(s);}});
-    if(/\bsouthie\b/.test(q)){f.neighborhood='South Boston';found.push('South Boston');}
-    const type=/\b(nightclub|dancing)\b/.test(q)?'nightclub':/\b(cocktails?|cocktail bar)\b/.test(q)?'cocktail_bar':/\b(brewery|breweries)\b/.test(q)?'brewery':/\b(cafe|coffee)\b/.test(q)?'cafe':/\b(bar|bars)\b/.test(q)?'bar':/\b(dinner|restaurant|restaurants|brunch)\b/.test(q)?'restaurant':'';
-    if(type){f.type=type;found.push(type.replace(/_/g,' '));}
-    const vibe=/\b(romantic|date night)\b/.test(q)?'romantic':/\b(chill|relaxed)\b/.test(q)?'chill':/\b(casual)\b/.test(q)?'casual':/\b(lively|energetic)\b/.test(q)?'lively':/\b(upscale|fancy)\b/.test(q)?'upscale':'';
-    if(vibe){f.vibe=vibe;found.push(vibe+' vibe');}
-    if(/\b(any price|no\s+budget|any budget)\b/.test(q)){f.price_level='';found.push('any price');}
-    else if(/\b(budget|cheap|affordable)\b/.test(q)){f.price_level='1';found.push('$ price');}
-    else if(/\b(moderate|midrange)\b/.test(q)){f.price_level='2';found.push('$$ price');}
-    const features=[];if(/\blive music\b/.test(q))features.push('Live Music');if(/\b(outdoor|patio)\b/.test(q))features.push('Outdoor Seating');if(/\brooftop\b/.test(q)){f.type='rooftop_bar';found.push('rooftop bar');}
-    if(features.length){
-      const combined=String(f.features||'').split(',').map(s=>s.trim()).filter(Boolean);
-      features.forEach(feature=>{if(!combined.some(existing=>existing.toLowerCase()===feature.toLowerCase()))combined.push(feature);});
-      f.features=combined.join(', ');found.push(...features);
-    }
-    return {filters:f,found};
+  const C = window.SLConnected;
+  if (!C) return;
+  const E = C.esc;
+  let dialog = null, serial = 0, pending = null, context = null, history = [];
+  let capability = 'unknown', capabilitySerial = 0, owner = identity();
+  function identity() {
+    return {token:C.token(), generation:window.SLAuth?.accountSessionGeneration?.() ?? null};
   }
-  let overlay=null,previousFocus,previousOverflow='',timer,filters={},count=0;
-  function close(){clearTimeout(timer);if(!overlay)return;overlay.remove();overlay=null;document.body.style.overflow=previousOverflow;document.body.classList.remove('sl-assistant-open');if(previousFocus?.isConnected)previousFocus.focus();}
-  function open(button){
-    if(overlay)return;window.dispatchEvent(new CustomEvent('sl:explicit-modal'));previousFocus=button||document.activeElement;previousOverflow=document.body.style.overflow;
-    filters={};count=0;overlay=document.createElement('div');overlay.className='sl-assistant-overlay';
-    overlay.innerHTML='<section class="sl-assistant-dialog" role="dialog" aria-modal="true" aria-labelledby="slAssistantTitle"><div class="sl-assistant-heading"><div><p class="sl-eyebrow">AI conversation preview</p><h2 id="slAssistantTitle">What kind of night?</h2></div><button type="button" data-assistant-close aria-label="Close conversation preview">Close</button></div><p class="sl-assistant-disclosure">Simulated responses · This preview turns your words into suggested filters. It does not contact an AI model or confirm live availability.</p><div class="sl-assistant-log" role="log" aria-live="polite" aria-relevant="additions" aria-label="Simulated conversation"><div class="sl-assistant-message"><strong>SceneLink preview</strong><p>Tell me a cuisine, neighborhood, vibe or feature. We’ll turn it into a search you can refine.</p></div></div><div class="sl-assistant-prompts" aria-label="Try a sample prompt"><button type="button" data-sample="Italian date night in the North End">Italian date night</button><button type="button" data-sample="Live music and cocktails in Cambridge">Music &amp; cocktails</button><button type="button" data-sample="A casual group dinner in the Seaport">Group dinner</button></div><form data-assistant-form><label for="slAssistantInput">Describe your night</label><div><input id="slAssistantInput" maxlength="160" autocomplete="off" required placeholder="A relaxed dinner with outdoor seating…"><button type="submit">Send</button></div></form><p class="sl-assistant-status" role="status"></p><div class="sl-assistant-next" hidden><button type="button" data-assistant-apply>Apply suggested filters</button><button type="button" class="sl-secondary" data-assistant-live>Ask live Concierge</button></div></section>';
-    document.body.appendChild(overlay);document.body.style.overflow='hidden';document.body.classList.add('sl-assistant-open');
-    const own=overlay,input=own.querySelector('input'),log=own.querySelector('[role="log"]'),status=own.querySelector('.sl-assistant-status'),next=own.querySelector('.sl-assistant-next'),send=own.querySelector('[type="submit"]'),apply=own.querySelector('[data-assistant-apply]');let canApply=false;input.focus();
-    function add(label,text,user){const msg=document.createElement('div');msg.className='sl-assistant-message'+(user?' sl-assistant-user':'');msg.innerHTML='<strong>'+E(label)+'</strong><p>'+E(text)+'</p>';log.appendChild(msg);if(log.children.length>13)log.children[1].remove();msg.scrollIntoView?.({block:'nearest',behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});}
-    function submit(text){
-      text=String(text||'').trim().slice(0,160);if(!text||send.disabled)return;count++;add('You',text,true);input.value='';send.disabled=true;canApply=false;status.textContent='Preparing a simulated suggestion…';next.hidden=true;
-      timer=setTimeout(()=>{if(overlay!==own)return;const result=interpret(text,filters);filters=result.filters;
-        const chosen=[filters.cuisine,filters.neighborhood,filters.vibe,filters.price_level?'$'.repeat(Number(filters.price_level)):'',filters.features,filters.type!=='all'?filters.type.replace(/_/g,' '):''].filter(Boolean);
-        add('SceneLink preview',result.clarification|| (result.found.length?'Suggested search: '+(chosen.join(' · ')||'all venues')+'. Apply it to browse matching catalog listings, then save a place or start a private plan.':'Try a cuisine such as Italian, a neighborhood such as Back Bay, or a feature such as live music. The live Concierge can handle more detailed requests.'),false);
-        status.textContent='Simulated response. Filters use listed venue details; availability is not confirmed.';send.disabled=false;canApply=!result.clarification&&result.found.length>0;apply.hidden=!canApply;next.hidden=!canApply&&!result.clarification;input.focus();
-      },window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?0:450);
-    }
-    own.querySelector('form').onsubmit=e=>{e.preventDefault();submit(input.value);};
-    own.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-assistant-close'))close();else if(b.dataset.sample)submit(b.dataset.sample);else if(b.hasAttribute('data-assistant-apply')){if(!canApply)return;const f=Object.assign({},filters);close();window.__slExploreData?.setFilters?.(f);const target=document.getElementById('slSearchInput');if(target)target.focus();}else if(b.hasAttribute('data-assistant-live')){const prompt=Array.from(log.querySelectorAll('.sl-assistant-user p')).map(p=>p.textContent).join('. ').slice(0,500);close();const launch=document.createElement('button');launch.hidden=true;launch.dataset.slConcierge=prompt||'Help me plan a night in Boston';document.body.appendChild(launch);launch.click();launch.remove();}});
-    own.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();}if(e.key==='Tab'){const all=Array.from(own.querySelectorAll('button:not([disabled]),input')).filter(el=>!el.closest('[hidden]'));if(e.shiftKey&&document.activeElement===all[0]){e.preventDefault();all.at(-1).focus();}else if(!e.shiftKey&&document.activeElement===all.at(-1)){e.preventDefault();all[0].focus();}}});
+  function same(a, b) { return a.token === b.token && a.generation === b.generation; }
+  function engine() { return window.__slExploreData; }
+  function cancelRequest() {
+    serial++;
+    if (pending) { pending.controller.abort(); clearTimeout(pending.timer); }
+    pending = null;
   }
-  document.addEventListener('click',e=>{const b=e.target.closest('[data-open-assistant-preview]');if(b){e.preventDefault();open(b);}});
-  window.addEventListener('pagehide',close);
-  window.SLExploreAssistant={interpret,close};
+  function close(options) {
+    const own = dialog;
+    if (!own) return;
+    const wasPending = !!pending;
+    cancelRequest(); dialog = null; own.element.remove();
+    document.body.style.overflow = own.overflow;
+    document.body.classList.remove('sl-assistant-open');
+    if (own.previousFocus?.isConnected) own.previousFocus.focus();
+    if (wasPending && options?.restore !== false) engine()?.restoreDirectory?.();
+  }
+  function reset(options) {
+    cancelRequest(); context = null; history = []; capabilitySerial++;
+    close({restore:false});
+    if (options?.restore && engine()?.restoreDirectory) engine().restoreDirectory();
+  }
+  function checkIdentity(force) {
+    const next = identity();
+    if (force || !same(owner, next)) { owner = next; reset({restore:true}); }
+  }
+  function owns(own, request) {
+    return dialog === own && own.element.isConnected && request.serial === serial && same(request.owner, identity());
+  }
+  function message(own, label, text, user) {
+    const item = document.createElement('div');
+    item.className = 'sl-assistant-message' + (user ? ' sl-assistant-user' : '');
+    item.innerHTML = '<strong>' + E(label) + '</strong><p>' + E(text) + '</p>';
+    own.log.appendChild(item);
+    while (own.log.children.length > 12) own.log.firstElementChild.remove();
+    item.scrollIntoView?.({block:'nearest',behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+  }
+  function updateControls(own) {
+    if (dialog !== own) return;
+    const busy = !!pending;
+    own.send.disabled = busy || capability === 'disabled';
+    own.send.textContent = busy ? 'Searching…' : context ? 'Refine with AI' : 'Search with AI';
+    own.element.querySelector('[data-ai-start-over]').disabled = busy || !context && history.length === 0;
+    own.element.querySelector('[data-ai-check]').hidden = capability !== 'disabled' && capability !== 'unknown';
+    own.element.querySelector('[data-ai-results]').hidden = engine()?.getSearchMode?.() !== 'ai' || busy || engine()?.getStatus?.().error;
+    own.element.querySelector('[data-ai-context]').textContent = context ? 'Refining the current catalog search. Choose Start over for a new request.' : 'A new catalog search. Your manual filters are included.';
+  }
+  function historyButtons(own) {
+    const host = own.element.querySelector('[data-ai-history]');
+    host.innerHTML = history.length ? '<span>Recent prompts in this tab</span>' + history.slice(-4).map((entry,index) => '<button type="button" data-ai-history-index="' + (history.length - Math.min(history.length,4) + index) + '">' + E(entry.query) + '</button>').join('') : '';
+    host.hidden = history.length === 0;
+  }
+  async function capabilities(own) {
+    const request = ++capabilitySerial, requestOwner = identity();
+    const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetch('/api/venues/ai-search/capabilities', {headers:{Accept:'application/json'},credentials:'omit',cache:'no-store',signal:controller.signal});
+      const data = await response.json();
+      if (dialog !== own || request !== capabilitySerial || !same(requestOwner,identity())) return;
+      capability = response.ok && data.enabled === true ? 'ready' : response.ok && data.enabled === false ? 'disabled' : 'unknown';
+      if (!pending && !history.length) own.status.textContent = capability === 'disabled' ? 'AI search is not enabled on this service. You can still use the directory and manual filters.' : capability === 'unknown' ? 'AI availability could not be checked. You can explicitly retry a search.' : 'Ready. Nothing is sent until you choose Search with AI.';
+    } catch (_) {
+      if (dialog === own && request === capabilitySerial && same(requestOwner,identity())) { capability = 'unknown'; if (!pending) own.status.textContent = 'AI availability could not be checked. You can explicitly retry a search.'; }
+    } finally { clearTimeout(timer); updateControls(own); }
+  }
+  function safeFailure(status, code) {
+    if (status === 400) return 'This request could not be matched to supported catalog filters. Adjust the manual filters or simplify your prompt, then retry.';
+    if (code === 'EMAIL_VERIFICATION_REQUIRED') return 'Verify your email before using AI search with this account. Directory search is still available.';
+    if (status === 401) return 'Your session changed or expired. Sign in again, or continue with public directory search.';
+    if (status === 429) return 'AI search is busy. Wait a moment before trying again; directory search is available now.';
+    if (status === 408) return 'AI search timed out. Retry explicitly, or return to the directory.';
+    if (code === 'VENUE_AI_UNAVAILABLE' || status === 503) return 'AI search is unavailable on this service right now. No simulated or substitute AI results are shown.';
+    return 'AI search could not confirm a complete response. Retry, or use the directory and manual filters.';
+  }
+  async function submit(own, value) {
+    checkIdentity();
+    const query = String(value || '').trim();
+    if (dialog !== own || pending || capability === 'disabled' || !query) return;
+    if (query.length > 400) { own.status.textContent = 'Keep your request to 400 characters or fewer.'; return; }
+    const api = engine();
+    if (!api?.beginAISearch) { own.status.textContent = 'Explore is still loading. Try again in a moment.'; return; }
+    const body = {query,ai:true,filters:api.getAIFilters?.() || {}};
+    if (context) body.context = context;
+    const request = {serial:++serial,owner:identity(),epoch:window.SLAuth?.sessionEpoch?.(),controller:new AbortController()};
+    request.timer = setTimeout(() => request.controller.abort(), 25000);
+    request.ticket = api.beginAISearch(query); pending = request;
+    message(own,'You',query,true); own.input.value = ''; own.status.textContent = 'Searching the SceneLink catalog with AI…'; updateControls(own);
+    try {
+      const headers = {Accept:'application/json','Content-Type':'application/json'};
+      if (request.owner.token) headers.Authorization = 'Bearer ' + request.owner.token;
+      const response = await fetch('/api/venues/ai-search', {method:'POST',headers,credentials:'omit',cache:'no-store',signal:request.controller.signal,body:JSON.stringify(body)});
+      let data;
+      try { data = await response.json(); } catch (_) { data = null; }
+      if (!same(request.owner,identity())) { checkIdentity(); return; }
+      if (!owns(own,request)) return;
+      if (request.owner.token && window.SLAuth?.isSessionRejection?.('/venues/ai-search','POST',response.status,data)) {
+        window.SLAuth.invalidateSession?.(request.owner.token,request.epoch);
+        if (!owns(own,request)) return;
+      }
+      if (!response.ok || !data || data.ok !== true) throw Object.assign(new Error('AI search failed'), {status:response.status,code:data?.code});
+      if (!api.completeAISearch(request.ticket,data)) return;
+      // Roundtrip only bounded structured refinement. Visible history is never sent.
+      context = data.refinement && typeof data.refinement === 'object' && !Array.isArray(data.refinement) ? JSON.parse(JSON.stringify(data.refinement)) : null;
+      history.push({query,mode:data.mode,count:data.venues.length}); if (history.length > 8) history.shift();
+      const limitations = Array.isArray(data.limitations) ? data.limitations.filter(s => typeof s === 'string').join(' ') : '';
+      message(own,data.mode === 'clarify' ? 'AI clarification' : 'AI-ranked catalog results',data.mode === 'clarify' ? String(data.message || 'What else would help narrow your search?') : data.venues.length + ' matching catalog venues are ready in the list and on the map where coordinates are supplied. ' + limitations,false);
+      own.status.textContent = data.mode === 'clarify' ? 'No venue matches have been presented. Add the requested detail to continue.' : 'Results come from SceneLink catalog records. Confirm current hours and availability with the venue.';
+      historyButtons(own);
+    } catch (error) {
+      if (!same(request.owner,identity())) { checkIdentity(); return; }
+      if (!owns(own,request)) return;
+      const text = safeFailure(error.name === 'AbortError' ? 408 : error.status,error.code);
+      api.failAISearch(request.ticket,text); message(own,'AI search unavailable',text,false);
+      own.status.textContent = text; own.input.value = query;
+    } finally {
+      clearTimeout(request.timer);
+      if (owns(own,request)) { pending = null; updateControls(own); own.input.focus(); }
+    }
+  }
+  function open(button) {
+    checkIdentity();
+    engine()?.pauseDirectorySearch?.();
+    if (dialog) { dialog.input.focus(); return; }
+    window.dispatchEvent(new CustomEvent('sl:explicit-modal'));
+    const element = document.createElement('div'); element.className = 'sl-assistant-overlay';
+    element.innerHTML = '<section class="sl-assistant-dialog" role="dialog" aria-modal="true" aria-labelledby="slAssistantTitle"><div class="sl-assistant-heading"><div><p class="sl-eyebrow">Search the real catalog</p><h2 id="slAssistantTitle">Describe your next night.</h2></div><button type="button" data-assistant-close aria-label="Close AI search">Close</button></div><p class="sl-assistant-disclosure" id="slAISearchDisclosure">Choosing Search with AI sends this prompt, your selected filters and any prior structured refinement to OpenAI to search SceneLink’s venue catalog. Your profile, messages and device location are not included. Results do not confirm opening hours, bookings or live availability.</p><div class="sl-assistant-log" role="log" aria-live="polite" aria-relevant="additions" aria-label="AI search conversation"></div><div class="sl-assistant-prompts" aria-label="Draft a search"><button type="button" data-sample="Italian dinner in the North End">Italian dinner</button><button type="button" data-sample="Live music and cocktails in Cambridge">Music &amp; cocktails</button><button type="button" data-sample="A casual group dinner in the Seaport">Group dinner</button></div><div class="sl-ai-history" data-ai-history hidden></div><form data-assistant-form data-sl-search-owner="page" data-sl-ai-search-owner="explore"><label for="slAssistantInput">What are you looking for?</label><p class="sl-ai-context" data-ai-context></p><div><textarea id="slAssistantInput" rows="2" maxlength="400" autocomplete="off" required aria-describedby="slAISearchDisclosure" placeholder="A relaxed dinner with outdoor seating…"></textarea><button type="submit">Search with AI</button></div></form><p class="sl-assistant-status" role="status"></p><div class="sl-assistant-next"><button type="button" data-ai-results hidden>View matching venues</button><button type="button" class="sl-secondary" data-ai-start-over>Start over</button><button type="button" class="sl-secondary" data-ai-check hidden>Check AI availability</button></div></section>';
+    const own = {element,previousFocus:button || document.activeElement,overflow:document.body.style.overflow};
+    own.input=element.querySelector('textarea');own.log=element.querySelector('[role="log"]');own.status=element.querySelector('.sl-assistant-status');own.send=element.querySelector('[type="submit"]');
+    dialog=own;document.body.appendChild(element);document.body.style.overflow='hidden';document.body.classList.add('sl-assistant-open');
+    message(own,'SceneLink AI search',context ? 'Refine your current results, or start a new search. Your recent prompts stay only in this tab.' : 'Describe a venue, neighborhood or experience. AI interprets your request against real SceneLink catalog records.',false);
+    if (!context) own.input.value = document.getElementById('slSearchInput')?.value || '';
+    historyButtons(own);updateControls(own);own.input.focus();capabilities(own);
+    element.querySelector('form').onsubmit = event => { event.preventDefault(); submit(own,own.input.value); };
+    element.addEventListener('click',event => {
+      const button=event.target.closest('button'); if(!button)return;
+      if(button.hasAttribute('data-assistant-close'))close();
+      else if(button.dataset.sample){own.input.value=button.dataset.sample;own.input.focus();}
+      else if(button.hasAttribute('data-ai-history-index')){const entry=history[Number(button.dataset.aiHistoryIndex)];if(entry){own.input.value=entry.query;own.input.focus();}}
+      else if(button.hasAttribute('data-ai-check'))capabilities(own);
+      else if(button.hasAttribute('data-ai-start-over')&&!pending){context=null;history=[];own.log.replaceChildren();own.input.value='';historyButtons(own);updateControls(own);own.status.textContent='New search. Nothing is sent until you submit.';own.input.focus();}
+      else if(button.hasAttribute('data-ai-results')){close({restore:false});document.querySelector('.sl-view-btn[data-view="list"]')?.click();document.getElementById('slListCount')?.focus();}
+    });
+    element.addEventListener('keydown',event => {
+      if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();}
+      if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)&&event.target===own.input){event.preventDefault();submit(own,own.input.value);}
+      if(event.key==='Tab'){
+        const items=Array.from(element.querySelectorAll('button:not([disabled]),textarea')).filter(el=>!el.closest('[hidden]'));
+        if(event.shiftKey&&document.activeElement===items[0]){event.preventDefault();items.at(-1)?.focus();}
+        else if(!event.shiftKey&&document.activeElement===items.at(-1)){event.preventDefault();items[0]?.focus();}
+      }
+    });
+  }
+  document.addEventListener('click',event=>{
+    const button=event.target.closest('[data-open-ai-search],a[data-sl-real-ai-link]');if(!button)return;
+    if(button.tagName==='A'){
+      if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||button.hasAttribute('download')||button.target&&button.target!=='_self')return;
+      const target=new URL(button.href,location.href);
+      if(target.origin!==location.origin||!/^\/explore(?:\.html)?\/?$/.test(target.pathname)||target.searchParams.get('ai')!=='1')return;
+    }
+    event.preventDefault();open(button);
+  });
+  function openDeepLink(){
+    const url=new URL(location.href);if(url.searchParams.get('ai')!=='1')return;
+    // A navigation entry opens the disclosure, never submits or persists a prompt.
+    url.searchParams.delete('ai');window.history.replaceState(window.history.state,'',url);
+    open(document.querySelector('[data-open-ai-search]'));
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',openDeepLink,{once:true});else openDeepLink();
+  window.addEventListener('sl-explore-mode-changed',event=>{if(event.detail?.mode==='directory')reset();});
+  window.addEventListener('sl-auth-changed',()=>checkIdentity());
+  window.addEventListener('sl-auth-ready',()=>checkIdentity());
+  window.addEventListener('storage',event=>{if(event.key===null||event.key==='sl_jwt_token')checkIdentity(event.key===null);});
+  window.addEventListener('pagehide',()=>reset());
+  window.SLExploreAssistant={open,close,reset};
 })();

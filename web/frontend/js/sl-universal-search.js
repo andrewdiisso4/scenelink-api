@@ -15,7 +15,7 @@
   function getRecent(){ try{return JSON.parse(localStorage.getItem(RECENT_KEY)||'[]').filter(Boolean).slice(0,6);}catch(_){return [];} }
   function saveRecent(q){ q=String(q||'').trim(); if(!q) return; var items=[q].concat(getRecent().filter(function(x){return x.toLowerCase()!==q.toLowerCase();})).slice(0,6); try{localStorage.setItem(RECENT_KEY,JSON.stringify(items));}catch(_){} }
   function api(path,signal){ var h={'Accept':'application/json'}; var t=token(); if(t) h.Authorization='Bearer '+t; return fetch(API+path,{headers:h,credentials:'omit',cache:'no-store',signal:signal}).then(function(r){return r.text().then(function(txt){var d=null;try{d=txt?JSON.parse(txt):null;}catch(_){d={raw:txt};} if(!r.ok){var e=new Error(d&&d.error||('HTTP '+r.status));e.status=r.status;throw e;} return d;});}); }
-  function venueUrl(v){ return '/explore.html?' + (v.slug ? 'venue=' + encodeURIComponent(v.slug) : 'venue_id=' + encodeURIComponent(v.id || '')); }
+  function venueUrl(v){ return v.id ? '/venue?venue='+encodeURIComponent(v.id) : '/explore.html?venue='+encodeURIComponent(v.slug||''); }
   function initials(name){ return String(name||'?').trim().split(/\s+/).slice(0,2).map(function(x){return x[0]||'';}).join('').toUpperCase() || '?'; }
   function thumbnail(url, label){
     return '<span class="slus-thumb" aria-hidden="true" data-slus-fallback="'+esc(label)+'">'+(url?'<img loading="lazy" decoding="async" src="'+esc(url)+'" alt="">':esc(label))+'</span>';
@@ -67,7 +67,7 @@
       '<input class="slus-input" type="search" maxlength="120" enterkeyhint="search" placeholder="Venues, events, people…" aria-label="Search SceneLink" role="combobox" aria-autocomplete="list" aria-controls="slusSuggestions" aria-expanded="false" autocomplete="off">'+
       '<button class="slus-clear" type="button" aria-label="Clear search" hidden><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m7 7 10 10M17 7 7 17"/></svg></button>'+
       '<kbd class="slus-shortcut" aria-hidden="true">'+(/Mac|iPad|iPhone/.test((window.navigator && window.navigator.platform || ''))?'⌘ K':'Ctrl K')+'</kbd></div>'+
-      '<button class="slus-ai" type="button" aria-label="Ask Concierge" aria-haspopup="dialog" title="Open Concierge. Your search stays a draft until you send it.">'+ASK_ICON+'<span>Ask Concierge</span></button>'+
+      '<a class="slus-ai" href="/explore?ai=1" data-sl-real-ai-link aria-label="Ask SceneLink AI" aria-haspopup="dialog" title="Open AI venue search. Review the disclosure before sending a request.">'+ASK_ICON+'<span>Ask SceneLink AI</span></a>'+
       '<output class="slus-announcer" role="status" aria-live="polite"></output>'+
       '<div class="slus-panel" id="slusSuggestions" role="listbox" aria-label="SceneLink search suggestions"><div class="slus-scroll"></div></div>';
     var right = qs('.sl-phase8-actions',host) || qs('.nav-right',host) || qs('.header-actions',host);
@@ -78,7 +78,7 @@
   var debounceTimer=null, activeIndex=-1, lastQuery='', searchGeneration=0, inFlight=null;
   function cancelRequest(){ if(inFlight) inFlight.abort(); inFlight=null; }
   function announce(root, message){ qs('.slus-announcer',root).textContent=message; }
-  function askRow(q){ return '<div class="slus-section slus-assist"><button class="slus-item" type="button" data-slus-item data-slus-ask-ai="'+esc(q)+'"><span class="slus-thumb">'+ASK_ICON+'</span><span class="slus-copy"><span class="slus-name">Ask Concierge</span> <span class="slus-meta">Use “'+esc(q)+'” as an unsent draft</span></span><span class="slus-kind">Plan</span></button></div>'; }
+  function askRow(q){ return '<div class="slus-section slus-assist"><button class="slus-item" type="button" data-slus-item data-slus-ask-ai="'+esc(q)+'"><span class="slus-thumb">'+ASK_ICON+'</span><span class="slus-copy"><span class="slus-name">Plan with Concierge</span> <span class="slus-meta">Use “'+esc(q)+'” as an unsent draft</span></span><span class="slus-kind">Plan</span></button></div>'; }
   function section(title, html){ return html ? '<div class="slus-section"><div class="slus-title">'+esc(title)+'</div>'+html+'</div>' : ''; }
   function chips(title, arr){ if(!arr||!arr.length)return ''; return '<div class="slus-section"><div class="slus-title">'+esc(title)+'</div><div class="slus-chiprow">'+arr.map(function(x){return '<button class="slus-chip" type="button" data-slus-item data-slus-chip="'+esc(x)+'">'+esc(x)+'</button>';}).join('')+'</div></div>'; }
   function renderDefault(root){
@@ -141,7 +141,7 @@
     function open(){
       // Concierge restores focus before removing its open class. Do not reopen
       // suggestions behind the dialog or when focus returns after dismissing it.
-      if(document.body.classList.contains('slc-open')) return;
+      if(document.body.classList.contains('slc-open')||document.body.classList.contains('sl-assistant-open')) return;
       setOpen(root,true); if(!input.value.trim()) renderDefault(root);
     }
     window.addEventListener('sl:concierge-opened',function(){setOpen(root,false);});
@@ -174,7 +174,7 @@
     root.addEventListener('click',function(e){ var chip=e.target.closest('[data-slus-chip]'); if(chip){ e.preventDefault(); input.value=chip.getAttribute('data-slus-chip')||chip.textContent; input.dispatchEvent(new Event('input')); input.focus(); } var selected=e.target.closest('a[data-slus-label]'); if(selected) saveRecent(input.value); var ask=e.target.closest('[data-slus-ask-ai]'); if(ask){ e.preventDefault(); var q=ask.getAttribute('data-slus-ask-ai')||input.value;
       // The result itself is hidden on activation; return to its visible combobox.
       input.focus(); setOpen(root,false); openConcierge(q); } });
-    if(ai) ai.addEventListener('click',function(){ setOpen(root,false); openConcierge(input.value); });
+    if(ai) ai.addEventListener('click',function(){ setOpen(root,false); });
   }
   function hotkeys(){ document.addEventListener('keydown',function(e){ if((e.metaKey||e.ctrlKey)&&String(e.key).toLowerCase()==='k'){ var i=qs('.slus-input'); if(i){ e.preventDefault(); i.focus(); i.select(); } } }); }
   function mountConciergeLauncher(){
@@ -182,10 +182,10 @@
     var launch=document.createElement('button');
     launch.type='button';
     launch.className='sl-concierge-launcher';
-    launch.setAttribute('aria-label','Open SceneLink Concierge');
+    launch.setAttribute('aria-label','Plan with Concierge');
     launch.setAttribute('aria-haspopup','dialog');
     launch.setAttribute('aria-expanded','false');
-    launch.innerHTML=ASK_ICON+'<span>Concierge</span>';
+    launch.innerHTML=ASK_ICON+'<span>Plan with Concierge</span>';
     launch.addEventListener('click',function(){
       if (window.SLConcierge && document.body.classList.contains('slc-open')) window.SLConcierge.close();
       else openConcierge('');
@@ -196,7 +196,7 @@
       launch.setAttribute('aria-label','Close SceneLink Concierge');
     });
     window.addEventListener('sl:concierge-closed',function(){
-      launch.setAttribute('aria-expanded','false'); launch.setAttribute('aria-label','Open SceneLink Concierge');
+      launch.setAttribute('aria-expanded','false'); launch.setAttribute('aria-label','Plan with Concierge');
     });
     document.body.classList.add('sl-has-concierge-launcher');
     document.body.appendChild(launch);

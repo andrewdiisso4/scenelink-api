@@ -26,6 +26,15 @@
   }
   function $(s, root){ return (root||document).querySelector(s); }
 
+  function ensureBusinessEntry(){
+    document.querySelectorAll('header .nav-center,header .sl-header-nav,header .sl-phase8-links,.sl-explore-header .sl-header-nav').forEach(function(nav){
+      if(nav.querySelector('[data-sl-business-login]'))return;
+      var link=document.createElement('a');link.href='/business#business-access';link.textContent='Business login';link.setAttribute('data-sl-business-login','');
+      link.className=nav.classList.contains('nav-center')?'nav-link':nav.classList.contains('sl-header-nav')?'sl-header-nav-link':'';
+      if(nav.tagName==='UL'){var item=document.createElement('li');item.appendChild(link);nav.appendChild(item);}else nav.appendChild(link);
+    });
+  }
+
   function open(){
     window.dispatchEvent(new CustomEvent('sl:explicit-modal'));
     document.body.classList.add('menu-open');
@@ -72,6 +81,7 @@
   }
 
   function init(){
+    ensureBusinessEntry();
     // Try header A (canonical)
     var headerA = $('#mainHeader') || $('.header-enhanced');
     var navA = headerA && headerA.querySelector('.nav-center');
