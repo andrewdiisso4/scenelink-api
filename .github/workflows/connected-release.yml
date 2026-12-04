@@ -162,7 +162,8 @@ jobs:
         run: node --unhandled-rejections=strict --test --test-reporter=spec qa/analytics-account-deletion-native.cjs
 
   account_browser:
-    runs-on: ubuntu-latest
+    # Keep browser OS stable when ubuntu-latest moves to a new distribution.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
       postgres:
@@ -193,7 +194,7 @@ jobs:
           node-version-file: .node-version
       - run: npm ci --ignore-scripts
       - name: Install pinned isolated browser QA runtime
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: |
           npm install --prefix "$RUNNER_TEMP/scenelink-browser" --no-save --ignore-scripts --package-lock=false playwright@1.62.1
           node "$RUNNER_TEMP/scenelink-browser/node_modules/playwright/cli.js" install --with-deps chromium

@@ -89,12 +89,22 @@
     },20000);
     try{
       const result=await window.SLApi.postReview(request);
-      if(!current(ctx)||attempt!==ctx.attempt)return;
-      if(!receipt(result,request,ctx.owner.id))throw Error('Unconfirmed review receipt');
-      clearTimeout(ctx.timer);ctx.pending=false;
-      const detail={venue_id:ctx.venueId,review_id:result.review.id,user_id:ctx.owner.id};
-      close(ctx);toast('Review saved.','success');
-      window.dispatchEvent(new CustomEvent('sl-review-posted',{detail}));
+      if(!same(ctx.owner,owner()))return;
+      const ownsAttempt=current(ctx)&&attempt===ctx.attempt;
+      if(!receipt(result,request,ctx.owner.id)){
+        if(ownsAttempt)throw Error('Unconfirmed review receipt');
+        return;
+      }
+      // A persisted receipt can refresh its own visible venue even after its
+      // form closed or timed out. Only the current attempt owns dialog UI.
+      if(ownsAttempt){
+        clearTimeout(ctx.timer);ctx.pending=false;close(ctx);
+        if(same(ctx.owner,owner()))toast('Review saved.','success');
+      }
+      if(same(ctx.owner,owner())&&!ctx.announced.has(request.client_id)){
+        ctx.announced.add(request.client_id);
+        window.dispatchEvent(new CustomEvent('sl-review-posted',{detail:{venue_id:request.venue_id,review_id:result.review.id,user_id:ctx.owner.id}}));
+      }
     }catch(error){
       if(!current(ctx)||attempt!==ctx.attempt)return;
       clearTimeout(ctx.timer);ctx.pending=false;
@@ -118,7 +128,7 @@
       '</div><p id="slRatingLabel">Choose a rating</p></fieldset><label for="slReviewText">Your review (optional)</label><textarea id="slReviewText" rows="5" maxlength="2000" placeholder="Share your experience and useful details for other visitors."></textarea>'+
       '<div class="sl-char-count"><span id="slReviewCount">0</span>/2000</div><p id="slReviewStatus" role="status" aria-live="polite"></p>'+
       '<div class="sl-review-actions"><button type="button" data-review-close>Close</button><button type="submit" id="slReviewSubmit" disabled>Post review</button></div></form>';
-    const find=id=>element.querySelector('#'+id),ctx={element,panel:element.querySelector('form'),owner:account,venueId:venueId.toLowerCase(),rating:0,snapshot:null,pending:false,closed:false,attempt:0,timer:null,
+    const find=id=>element.querySelector('#'+id),ctx={element,panel:element.querySelector('form'),owner:account,venueId:venueId.toLowerCase(),rating:0,snapshot:null,pending:false,closed:false,attempt:0,timer:null,announced:new Set(),
       text:find('slReviewText'),status:find('slReviewStatus'),submit:find('slReviewSubmit'),label:find('slRatingLabel'),radios:Array.from(element.querySelectorAll('input[type=radio]')),
       previousOverflow:document.body.style.overflow,focus:document.activeElement};
     active=ctx;find('slReviewVenueLabel').textContent='Reviewing '+(typeof venueName==='string'&&venueName.trim()?venueName:'this venue');

@@ -8,6 +8,7 @@ const server=http.createServer((req,res)=>{
  const u=new URL(req.url,'http://localhost');
  if(u.pathname.startsWith('/api/')){
  const data=u.pathname==='/api/search/universal'?{venues:[{id:'qa-1',name:'Harbor Test Kitchen',slug:'harbor-qa',neighborhood:'South Boston',cuisine:'American'}],events:[{id:eventId,title:'Harbor Review Night',date:'2099-01-02',venue_name:'Harbor Test Kitchen'}]} :
+  u.pathname==='/api/venues/ai-search/capabilities'?{enabled:false,source:null,requires_opt_in:true} :
   u.pathname==='/api/events/'+eventId?{event:{id:eventId,title:'Harbor Review Night',date:'2099-01-02',venue_name:'Harbor Test Kitchen',source_review_status:'reviewed',rsvp_is_reservation:false}} : [];
  res.setHeader('Content-Type','application/json');return res.end(JSON.stringify(data));
  }
@@ -85,7 +86,10 @@ const server=http.createServer((req,res)=>{
     await page.locator('#slConciergePanel').waitFor({state:'hidden',timeout:3000});
     assert.equal(await launcher.evaluate(el=>el===document.activeElement),true);
     await search.fill('Dinner in Back Bay');
-    await page.locator('.slus-ai').click({timeout:6000});
+    const draft=page.locator('[data-slus-ask-ai="Dinner in Back Bay"]');
+    await draft.waitFor({state:'visible',timeout:6000});
+    assert.match(await draft.innerText(),/Plan with Concierge/);
+    await draft.click();
     await page.locator('#slConciergePanel').waitFor({state:'visible',timeout:6000});
     assert.equal(await page.locator('.slc-input').inputValue(),'Dinner in Back Bay');
     assert.equal(posts.filter(url=>url.includes('concierge')).length,0);
@@ -93,6 +97,31 @@ const server=http.createServer((req,res)=>{
    if(['index','explore','profile','social-feed','messages'].includes(route)&&[390,1440].includes(width)){
     const dir=path.join(__dirname,'../evidence/account-social/discovery');fs.mkdirSync(dir,{recursive:true});
     await page.screenshot({path:path.join(dir,width+'-'+route+'.png'),timeout:5000,animations:'disabled'});
+   }
+   if(width===390&&['index','events','messages'].includes(route)){
+    // Preserve the explicit planning draft flow above, then exercise the
+    // independent real-AI destination. This fixture never enables a provider.
+    await page.locator('.slc-close').click();
+    await page.locator('#slConciergePanel').waitFor({state:'hidden',timeout:3000});
+    assert.equal(await search.evaluate(el=>el===document.activeElement),true,prefix+' planning draft restores search focus');
+    const ai=page.locator('.slus-ai'),target=new URL(await ai.getAttribute('href'),origin);
+    assert(/^\/explore(?:\.html)?$/.test(target.pathname),prefix+' AI points to Explore');
+    assert.equal(target.searchParams.get('ai'),'1',prefix+' AI destination opens its disclosure');
+    const navigation=page.waitForRequest(request=>{const url=new URL(request.url());return request.isNavigationRequest()&&url.origin===origin&&/^\/explore(?:\.html)?$/.test(url.pathname)&&url.searchParams.get('ai')==='1';});
+    await ai.click({timeout:6000});await navigation;
+    await page.waitForURL(url=>/^\/explore(?:\.html)?$/.test(url.pathname),{waitUntil:'domcontentloaded'});
+    const dialog=page.locator('.sl-assistant-overlay .sl-assistant-dialog');await dialog.waitFor({state:'visible',timeout:6000});
+    assert.equal(await dialog.getAttribute('role'),'dialog');assert.equal(await dialog.getAttribute('aria-modal'),'true');
+    assert.match(await page.locator('#slAISearchDisclosure').innerText(),/sends this prompt.*selected filters.*OpenAI/);
+    assert.equal(await page.locator('#slAssistantInput').inputValue(),'','a navigation entry does not copy the other-page draft');
+    await page.locator('.sl-assistant-status').getByText('AI search is not enabled on this service. You can still use the directory and manual filters.',{exact:true}).waitFor();
+    assert.equal(await page.locator('[data-assistant-form] [type=submit]').isDisabled(),true);
+    assert.equal(new URL(page.url()).searchParams.has('ai'),false,'the entry flag is consumed without submitting');
+    assert.equal(posts.filter(url=>url.includes('/api/concierge')||url.includes('/api/venues/ai-search')).length,0,prefix+' neither entry auto-submits');
+    assert.equal(await page.locator('script[src*="ai-concierge-v5.js"]').count(),0,'real AI does not load the planning widget');
+    const box=await dialog.boundingBox();assert(box.x>=0&&box.x+box.width<=width+1&&box.y>=0&&box.y+box.height<=840+1,prefix+' AI dialog bounds '+JSON.stringify(box));
+    await page.locator('[data-assistant-close]').click();await dialog.waitFor({state:'hidden'});
+    assert.equal(await page.locator('[data-open-ai-search]').first().evaluate(el=>el===document.activeElement),true,'closing deep-linked AI restores its page entry');
    }
   }
   await ctx.close();
