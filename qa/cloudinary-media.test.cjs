@@ -4,7 +4,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),crypto=requ
 const media=require('../src/services/cloudinary-media');
 const config={cloud:'fixturecloud',key:'fictional-key',secret:'fictional-secret',preset:'fictional-preset'};
 const intent=()=>({id:crypto.randomUUID(),cloud:config.cloud,public_id:'scenelink/'+crypto.randomUUID()+'/avatar/'+crypto.randomUUID(),ownership_token:crypto.randomBytes(32).toString('hex')});
-function payload(i){return{asset_id:crypto.randomBytes(16).toString('hex'),public_id:i.public_id,resource_type:'image',type:'upload',format:'webp',width:32,height:48,bytes:1024,
+function payload(i){return{asset_id:crypto.randomBytes(16).toString('hex'),public_id:i.public_id,resource_type:'image',type:'upload',format:'webp',width:32,height:48,bytes:1024,moderation:[{status:'approved'}],
  secure_url:'https://res.cloudinary.com/'+config.cloud+'/image/upload/v1/'+i.public_id+'.webp',context:{custom:{scenelink_intent:i.id,scenelink_proof:i.ownership_token}}};}
 const response=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json'}});
 test('signed upload binds generated path, proof, overwrite policy and normalized receipt',async()=>{
@@ -38,6 +38,14 @@ for(const change of [p=>{p.secure_url='https://attacker.invalid/fake.webp';},p=>
 test('moderation must be approved; immutable receipt changes are rejected',()=>{
  const i=intent(),p=payload(i);p.moderation=[{status:'pending'}];assert.equal(media.receipt(p,i,config).approved,false);
  i.provider_asset_id=crypto.randomBytes(16).toString('hex');assert.throws(()=>media.receipt(p,i,config),{code:'ownership_mismatch'});
+});
+for(const moderation of [undefined,[]])test((moderation?'empty':'missing')+' moderation preserves verified ownership without approving upload or lookup',async()=>{
+ const i=intent(),p=payload(i);if(moderation===undefined)delete p.moderation;else p.moderation=moderation;
+ const adapter=media.create({config,fetchImpl:async()=>response(p)});
+ for(const receipt of [await adapter.upload(i,'data:image/png;base64,fictional'),await adapter.lookup(i)]){
+  assert.equal(receipt.moderation,'not_reported');assert.equal(receipt.approved,false);
+  assert.equal(receipt.asset_id,p.asset_id);assert.equal(receipt.public_id,i.public_id);assert.equal(receipt.cloud,config.cloud);assert(Object.isFrozen(receipt));
+ }
 });
 test('present malformed moderation metadata can never approve attachment',()=>{
  for(const moderation of [null,{status:'rejected'},'approved',true]){const i=intent(),p=payload(i);p.moderation=moderation;assert.throws(()=>media.receipt(p,i,config),{code:'provider_malformed'});}

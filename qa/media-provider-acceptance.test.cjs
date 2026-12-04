@@ -67,7 +67,10 @@ test('moderation summary distinguishes missing, empty, approved, pending, reject
  const config={cloud:'fixturecloud'},intent={id:crypto.randomUUID(),cloud:'fixturecloud',public_id:'scenelink/'+crypto.randomUUID()+'/post/'+crypto.randomUUID(),ownership_token:'a'.repeat(64)};
  const base={asset_id:'immutable_fixture_123',public_id:intent.public_id,resource_type:'image',type:'upload',format:'webp',width:16,height:16,bytes:100,
   context:{custom:{scenelink_intent:intent.id,scenelink_proof:intent.ownership_token}},secure_url:'https://res.cloudinary.com/fixturecloud/image/upload/v1/'+intent.public_id+'.webp'};
- for(const [moderation,summary,approved]of [[undefined,'not_reported',true],[[],'not_reported',true],[[{status:'approved'}],'approved',true],[[{status:'pending'}],'pending',false],[[{status:'rejected'}],'rejected',false],[[{status:'unexpected'}],'unknown',false]]){
+ for(const [moderation,summary,approved]of [[undefined,'not_reported',false],[[],'not_reported',false],[[{status:'approved'}],'approved',true],
+  [[{status:'approved'},{status:'approved'}],'approved',true],[[{status:'pending'}],'pending',false],[[{status:'rejected'}],'rejected',false],
+  [[{status:'unexpected'}],'unknown',false],[[{status:'queued'}],'unknown',false],[[{status:'aborted'}],'unknown',false],
+  [[{status:'approved'},{status:'pending'}],'pending',false],[[{status:'approved'},{status:'rejected'}],'rejected',false],[[{status:'approved'},null],'unknown',false]]){
   const result=cloudinary.receipt(moderation===undefined?base:{...base,moderation},intent,config);assert.equal(result.moderation,summary);assert.equal(result.approved,approved);
  }
 });

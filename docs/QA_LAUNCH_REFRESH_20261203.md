@@ -6,10 +6,10 @@ This is the QA-only composition of the real discovery, venue, account and social
 
 | Identity | Value |
 | --- | --- |
-| Product source | `233e2b0d6e686193cd9c97165367e25b42d64e0b` |
-| Product tree | `2db5f32e8b8634192a4e2a2af99119a5ffc9fb55` |
+| Product source | `c877a954f21263588774724f727b7edbf61843b0` |
+| Product tree | `87a9ccaee5556138809de395176c483d338ac66e` |
 | Existing hosted QA | `cd9555bac3e3840cfb496693959dde36956cb739` |
-| First parent | `8ee39e02e036bbc8f6a384ba5117f86936531e00` (previous QA composition) |
+| First parent | `61c1c0b5124b4c535b937b253fbb71fed55a8f7e` (previous QA composition) |
 | Second parent | The exact product source above |
 | Prior hosted deploy | `dep-dc7q0767bikc73eldg50` |
 
@@ -68,6 +68,8 @@ The outer gate remains distinct from consumer, business and admin sign-in. Prese
 The first PR90 run stopped during slow system package downloads. Pinning the browser job to supported Ubuntu 24.04 resolved that setup failure. The next run exposed an obsolete test expectation that Ask AI opened the planner; the exact product source above updates the journey to verify the real AI disclosure and the separate planner entry while preserving favorites/persistence assertions. Both earlier runs passed the other thirteen jobs. The following product and QA runs each passed all fifteen account/social/full-venue browser stages but stopped on the disabled-AI discovery status locator. The revised gate captured the successful disabled capability response and identified an actual early-deferred-script auth initialization race. The product now waits for DOMContentLoaded, disables submission during capability checks, and issues a new owned GET only for initial unchanged-token auth installation. Actual account switching and stale POST ownership remain enforced. Twenty-nine focused tests, six independent real-controller probes and the regenerated 1,246-test frontend aggregate pass; all 489 asset hashes match. The exact native capability/status/submission assertion remains unchanged. No incomplete run accepts this new source. The product also records eight successful current public readbacks for the later four published venues and forty-four exact-source offline PR85 tests; neither receipt enables an importer or scheduler.
 
 The subsequent native run exposed a second-session response-body timing issue in the test: its explicit reload could retire a matching real 401 response before CDP finished reading the body. The gate now revalidates through the real auth client, awaits the existing old-token 401 code, then reloads. Exact logout-all acknowledgements, DB version/write counts, cross-session rejection and fresh sign-in checks remain intact. This test-only revision requires a new full CI pass.
+
+The corrected browser baseline passed all fourteen product jobs (run47265813779, source233e2b0d) and all fourteen QA jobs (run47265901064, source61c1c0b). The subsequent exact product above also requires an explicit nonempty moderation approval before attaching user-uploaded photos. Missing/empty moderation retains verified ownership for durable cleanup and cannot attach; sixty-eight focused injected-provider tests passed. Hosted asynchronous moderation completion remains unimplemented. Upload flags and optional migrations remain off, and no real-provider acceptance is implied. Both final compositions require fresh full CI after this correction.
 
 ## Production boundary
 
