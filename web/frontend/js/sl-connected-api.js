@@ -13,7 +13,8 @@
   async function request(path, opts) {
     opts = opts || {};
     if (!/^\/[a-z]/i.test(path) || path.includes('://') || path.startsWith('//')) throw error('Invalid API path', 400);
-    const session = token(), method = opts.method || 'GET';
+    const session = token(), generation = root.SLAuth?.sessionEpoch?.(), method = opts.method || 'GET';
+    const ownsSession = () => session === token() && (generation === undefined || generation === root.SLAuth?.sessionEpoch?.());
     if (method !== 'GET' && !session) throw error('Sign in to save this change.', 401, 'AUTH_REQUIRED');
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 12000);
     const abort = () => controller.abort();
@@ -24,9 +25,17 @@
       if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
       const response = await root.fetch('/api' + path, {method, headers, credentials:'omit', cache:'no-store', signal:controller.signal,
         body: opts.body === undefined ? undefined : JSON.stringify(opts.body)});
-      let data;
-      try { data = await response.json(); } catch (_) { throw error('The service returned an unreadable response. Please retry.', response.status); }
-      if (session !== token()) throw error('Your session changed. Refresh before continuing.', 401, 'SESSION_CHANGED');
+      if (!ownsSession()) throw error('Your session changed. Refresh before continuing.', 401, 'SESSION_CHANGED');
+      // Inspect proof errors before deciding whether the bearer was rejected.
+      // Ordinary protected 401s still invalidate when the body is unreadable.
+      let data, unreadable = false;
+      try { data = await response.json(); } catch (_) { unreadable = true; }
+      if (!ownsSession()) throw error('Your session changed. Refresh before continuing.', 401, 'SESSION_CHANGED');
+      if (session && root.SLAuth?.isSessionRejection?.(path, method, response.status, data)) {
+        root.SLAuth?.invalidateSession?.(session, generation);
+        throw error('Your session expired or was signed out. Sign in again to continue.', 401, 'AUTH_REQUIRED');
+      }
+      if (unreadable) throw error('The service returned an unreadable response. Please retry.', response.status);
       if (!response.ok || data && data.ok === false) throw error(data && (data.error || data.message) || 'The service could not complete this request.', response.status, data && data.code);
       if (!data || typeof data !== 'object') throw error('The service did not confirm this request.', response.status);
       return data;

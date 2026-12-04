@@ -33,7 +33,7 @@
     if (!threads.has(id)) threads.set(id,{id, messages:new Map(), cursor:null, more:false, syncSeq:'0', receipts:[], loaded:false, loading:false, olderBusy:false, syncing:false, outbox:[], draft:'', edit:null, error:'', readId:null, failedReadId:null, readBusy:false, allowed:true, accessVersion:0, membersVersion:0});
     return threads.get(id);
   }
-  const currentThread = (t,gen,version) => current(gen) && t.accessVersion === version;
+  const currentThread = (t,gen,version) => current(gen) && threads.get(t.id) === t && t.accessVersion === version;
   function unavailable(t) {
     // Revoke cached content and any earlier response still in flight. Keep only
     // this account's unsent text; it cannot be retried while the thread is closed.
@@ -83,10 +83,13 @@
   function renderList() {
     const el=$('[data-conversations]');if(!el)return;
     const rows=Array.from(conversations.values()).sort((a,b)=>String(b.last_message_at||'').localeCompare(String(a.last_message_at||''))||String(b.id).localeCompare(String(a.id)));
-    el.innerHTML=rows.length?rows.map(c=>{const people=(c.participants||[]).filter(p=>!me||p.id!==me.id),title=c.title||people.map(name).join(', ')||'Conversation';
+    const focused=document.activeElement?.closest?.('[data-open-conversation]'),focusedId=focused&&el.contains(focused)?focused.dataset.openConversation:null;
+    const markup=rows.length?rows.map(c=>{const people=(c.participants||[]).filter(p=>!me||p.id!==me.id),title=c.title||people.map(name).join(', ')||'Conversation';
       const text=c.last_message_deleted?'Message deleted':typeof c.last_message==='string'?c.last_message:c.last_message&&c.last_message.body;
       return '<button class="slm-conversation '+(c.id===active?'is-active':'')+'" type="button" data-open-conversation="'+E(c.id)+'" aria-pressed="'+(c.id===active)+'">'+avatar(people.length===1?people[0]:null,title)+'<span class="slm-conversation-copy"><strong>'+E(title)+'</strong><span>'+E(text||'No visible message preview')+'</span></span>'+(Number(c.unread_count)>0?'<span class="slm-unread">'+E(c.unread_count)+' unread</span>':'')+'</button>';}).join(''):'<div class="slm-empty"><h3>No conversations yet</h3><p>Find a friend and start talking.</p></div>';
+    if(el.messageMarkup!==markup){el.innerHTML=markup;el.messageMarkup=markup;}
     el.querySelectorAll('[data-open-conversation]').forEach(b=>b.onclick=()=>open(b.dataset.openConversation));
+    if(focusedId&&!focused.isConnected){const replacement=[...el.querySelectorAll('[data-open-conversation]')].find(b=>b.dataset.openConversation===focusedId)||$('[data-new-message]');replacement?.focus({preventScroll:true});}
     $('[data-more-conversations]').hidden=!moreConversations;
     $('[data-more-conversations]').disabled=listBusy;
   }
@@ -107,7 +110,7 @@
       if(!more)conversations=new Map();for(const c of collected)conversations.set(c.id,c);
       conversationOffset=offset;moreConversations=hasMore;
       listStamp=Date.now();renderList();if(!quiet)status('Inbox refreshed.');
-    } catch(e){if(current(gen)){if(!quiet||!conversations.size)status(errorText(e),true);if(!conversations.size)$('[data-conversations]').textContent='Your inbox could not be loaded. Use Refresh inbox to retry.';}}
+    } catch(e){if(current(gen)&&version===listVersion){if(!quiet||!conversations.size)status(errorText(e),true);if(!conversations.size)$('[data-conversations]').textContent='Your inbox could not be loaded. Use Refresh inbox to retry.';}}
     finally{if(current(gen)){listBusy=false;if($('[data-more-conversations]'))$('[data-more-conversations]').disabled=false;}}
   }
   async function search() {
@@ -182,6 +185,8 @@
   function renderThread(t) {
     if(active!==t.id)return;
     const box=$('[data-thread]');if(!box)return;
+    const focused=box.contains(document.activeElement)?document.activeElement:null,field=focused?.matches?.('[data-compose]')?'[data-compose]':focused?.matches?.('[data-edit-body]')?'[data-edit-body]':null;
+    const selectionStart=field?focused.selectionStart:null,selectionEnd=field?focused.selectionEnd:null;
     const c=t.conversation||conversations.get(t.id)||{},people=(t.participants||c.participants||[]).filter(p=>p.id!==me.id),title=c.title||people.map(name).join(', ')||'Conversation';
     const peer=people.length===1?people[0]:null;
     box.innerHTML='<div class="slm-thread-head"><div><h2>'+E(title)+'</h2><p class="slm-muted">'+(c.is_group?'Existing group conversation':'Direct conversation')+'</p></div><div class="slm-row">'+(peer?'<a class="slm-text-button" href="/profile?u='+enc(peer.id)+'">View profile</a><button type="button" class="slm-text-button" data-block-person="'+E(peer.id)+'">Block</button>':'')+'<button type="button" class="slm-text-button" data-close-thread>‹ Inbox</button></div></div>'+
@@ -196,26 +201,34 @@
     $('[data-compose]').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.isComposing){e.preventDefault();send(t);}};
     $('[data-history]').onscroll=()=>markRead(t);
     renderMessages(t,true);renderOutbox(t);renderEditor(t);
+    if(field){const replacement=$(field);if(replacement&&!replacement.disabled){replacement.focus({preventScroll:true});replacement.setSelectionRange(selectionStart,selectionEnd);}}
   }
   function renderMessages(t,scrollBottom) {
     if(active!==t.id)return;const el=$('[data-message-list]'),history=$('[data-history]');if(!el)return;
     const nearBottom=history.scrollHeight-history.scrollTop-history.clientHeight<90,oldHeight=history.scrollHeight,oldTop=history.scrollTop;
-    const rows=sorted(t);
-    el.innerHTML=!t.loaded?'<p class="slm-empty">'+(t.loading?'Loading messages…':'Messages not loaded.')+'</p>':rows.length?rows.map(m=>{
+    const rows=sorted(t),focused=el.contains(document.activeElement)?document.activeElement:null;
+    const focusedId=focused?.closest('[data-message-id]')?.dataset.messageId,action=['data-edit','data-delete','data-report'].find(attr=>focused?.hasAttribute(attr));
+    let markup=!t.loaded?'<p class="slm-empty">'+(t.loading?'Loading messages…':'Messages not loaded.')+'</p>':rows.length?rows.map(m=>{
       const mine=m.sender_id===me.id,deleted=!!m.deleted_at;
       return '<article class="slm-message '+(mine?'is-mine':'')+' '+(deleted?'is-deleted':'')+'" data-message-id="'+E(m.id)+'"><div class="slm-bubble"><div class="slm-author">'+E(mine?'You':m.display_name||m.username||'Member')+'</div><p>'+E(deleted?'Message deleted':m.body||'')+'</p><div class="slm-message-meta"><time datetime="'+E(m.created_at)+'">'+E(time(m.created_at))+'</time>'+(m.edited_at&&!deleted?' · Edited':'')+(mine&&!deleted?' · Sent':'')+'</div></div>'+(!deleted?'<div class="slm-message-actions">'+(mine?'<button type="button" data-edit="'+E(m.id)+'">Edit</button><button type="button" data-delete="'+E(m.id)+'">Delete</button>':'<button type="button" data-report="'+E(m.id)+'">Report</button>')+'</div>':'')+'</article>';}).join(''):'<div class="slm-empty"><p>No messages yet. Say hello.</p></div>';
     const receiptText=(t.receipts||[]).map(r=>{
       const id=r.last_read_message_id||r.through_id,message=t.messages.get(id),person=(t.participants||[]).find(p=>p.id===(r.user_id||r.id));
       if(!message||!person||person.id===me.id)return '';
       return '<p class="slm-read-receipt">'+E(name(person))+' read through '+E(time(message.created_at))+'.</p>';
-    }).join('');if(receiptText)el.insertAdjacentHTML('beforeend',receiptText);
+    }).join('');markup+=receiptText;
+    if(el.messageMarkup!==markup){el.innerHTML=markup;el.messageMarkup=markup;}
     el.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{const m=t.messages.get(b.dataset.edit);t.edit={id:m.id,revision:m.revision,body:m.body,kind:'edit',busy:false};renderEditor(t);});
     el.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>{const m=t.messages.get(b.dataset.delete);t.edit={id:m.id,revision:m.revision,kind:'delete',busy:false};renderEditor(t);});
     el.querySelectorAll('[data-report]').forEach(b=>b.onclick=()=>{if(window.SLReportModal)window.SLReportModal.open('message',b.dataset.report,{label:'this message'});else{t.error='Reporting is unavailable. Please retry later.';setThreadStatus(t);}});
+    if(focusedId&&!focused.isConnected){const row=[...el.querySelectorAll('[data-message-id]')].find(node=>node.dataset.messageId===focusedId),replacement=action&&row?.querySelector('['+action+']');if(replacement)replacement.focus({preventScroll:true});else if(row){row.tabIndex=-1;row.focus({preventScroll:true});}else history.focus({preventScroll:true});}
     if(scrollBottom===true||nearBottom&&scrollBottom!==false)history.scrollTop=history.scrollHeight;
     else if(scrollBottom===false)history.scrollTop=oldTop+(history.scrollHeight-oldHeight);
     else history.scrollTop=oldTop;
   }
+  function ownConfirmation(t,message,id){
+    return message&&message.id===id&&message.conversation_id===t.id&&message.sender_id===me.id&&Number.isSafeInteger(message.revision)&&message.revision>0&&typeof message.created_at==='string'&&Number.isFinite(Date.parse(message.created_at))&&(message.deleted_at?message.body===null:typeof message.body==='string');
+  }
+  function setComposerPermission(t){if(active===t.id){const input=$('[data-compose]'),button=$('[data-send]');if(input)input.disabled=!t.loaded||!t.allowed;if(button)button.disabled=!t.loaded||!t.allowed;}}
   function setThreadStatus(t){if(active===t.id&&$('[data-thread-status]')){$('[data-thread-status]').textContent=t.error;$('[data-thread-status]').classList.toggle('slm-error',!!t.error);}}
   async function loadThread(t,older) {
     if(t.loading||t.olderBusy||older&&!t.cursor)return;const gen=epoch,version=t.accessVersion,membersVersion=t.membersVersion;
@@ -280,9 +293,9 @@
   async function transmit(t,o) {
     if(!o||o.sending||!t.loaded)return;o.sending=true;o.error='';renderOutbox(t);const gen=epoch,version=t.accessVersion;
     try{const data=await api('/conversations/'+enc(t.id)+'/messages',{method:'POST',body:{body:o.body,client_id:o.id}});if(!currentThread(t,gen,version))return;
-      if(!data.message||data.message.id!==o.id)throw new Error('The server did not confirm this message.');
+      if(!ownConfirmation(t,data.message,o.id)||data.replayed!==true&&(data.message.deleted_at||data.message.body!==o.body))throw new Error('The server did not confirm this message.');
       merge(t,[data.message]);t.error='';if(active===t.id){renderMessages(t,true);setThreadStatus(t);}loadConversations(false,true);markRead(t);
-    }catch(e){if(currentThread(t,gen,version)){o.error=(e.status===408||!e.status?'Not confirmed — it may already be saved. Retry uses the same message ID. ':'Not sent. ')+errorText(e);if(e.status===404&&e.code==='CONVERSATION_UNAVAILABLE'){t.error=errorText(e);unavailable(t);}else if(e.status===403)t.allowed=false;}}
+    }catch(e){if(currentThread(t,gen,version)){o.error=(e.status===408||e.status>=500||!e.status?'Not confirmed — it may already be saved. Retry uses the same message ID. ':'Not sent. ')+errorText(e);if(e.status===404&&e.code==='CONVERSATION_UNAVAILABLE'){t.error=errorText(e);unavailable(t);}else if(e.status===403){t.allowed=false;t.error=errorText(e);setThreadStatus(t);setComposerPermission(t);}}}
     finally{if(currentThread(t,gen,version)){o.sending=false;renderOutbox(t);}}
   }
   function renderEditor(t) {
@@ -297,14 +310,33 @@
     const edit=t.edit;if(!edit||edit.busy||!t.loaded)return;edit.busy=true;edit.error='';const gen=epoch,version=t.accessVersion;
     const payload={revision:edit.revision};if(edit.kind==='edit'){payload.body=edit.body.trim();if(!payload.body){edit.busy=false;edit.error='Write a message or cancel.';renderEditor(t);return;}}
     renderEditor(t);
-    try{const data=await api('/conversations/'+enc(t.id)+'/messages/'+enc(edit.id),{method:edit.kind==='delete'?'DELETE':'PATCH',body:payload});if(!currentThread(t,gen,version))return;if(!data.message||data.message.id!==edit.id)throw new Error('This change was not confirmed.');merge(t,[data.message]);t.edit=null;renderMessages(t);renderEditor(t);loadConversations(false,true);}
+    try{const data=await api('/conversations/'+enc(t.id)+'/messages/'+enc(edit.id),{method:edit.kind==='delete'?'DELETE':'PATCH',body:payload});if(!currentThread(t,gen,version))return;
+      if(!ownConfirmation(t,data.message,edit.id)||data.message.revision<edit.revision||(edit.kind==='delete'?!data.message.deleted_at||data.message.body!==null:data.message.deleted_at||data.message.body!==payload.body))throw new Error('This change was not confirmed.');
+      merge(t,[data.message]);t.edit=null;renderMessages(t);renderEditor(t);loadConversations(false,true);}
     catch(e){if(currentThread(t,gen,version)){edit.error=errorText(e);if(e.status===404&&e.code==='CONVERSATION_UNAVAILABLE'){t.error=errorText(e);unavailable(t);}else if(e.status===409){await sync(t);const fresh=t.messages.get(edit.id);if(fresh){edit.revision=fresh.revision;edit.error+=' Current server message: '+(fresh.deleted_at?'Deleted':fresh.body||'');}}}}
     finally{if(currentThread(t,gen,version)&&t.edit===edit){edit.busy=false;renderEditor(t);}}
   }
   function blockPrompt(t,peer) {
     const tools=$('[data-thread-tools]');tools.innerHTML='<div class="slm-editor"><h3>Block '+E(name(peer))+'?</h3><p>This removes your friendship and prevents messages and profile access between you. You can manage blocked accounts in your profile.</p><div class="slm-row"><button type="button" data-confirm-block class="slm-button">Block account</button><button type="button" data-cancel-block class="slm-button slm-secondary">Cancel</button></div><p role="status"></p></div>';
-    $('[data-cancel-block]').onclick=()=>{tools.innerHTML='';};
-    $('[data-confirm-block]').onclick=async function(){this.disabled=true;const gen=epoch;try{await api('/users/'+enc(peer.id)+'/block',{method:'POST'});if(!current(gen))return;threads.delete(t.id);conversations.delete(t.id);closeThread();renderList();status('Account blocked.');}catch(e){if(current(gen)){tools.querySelector('[role=status]').textContent=errorText(e);this.disabled=false;}}};
+    const trigger=$('[data-block-person]');
+    $('[data-cancel-block]').onclick=()=>{tools.innerHTML='';if(trigger?.isConnected)trigger.focus();};
+    $('[data-confirm-block]').onclick=async function(){
+      if(this.disabled)return;this.disabled=true;const cancel=tools.querySelector('[data-cancel-block]');if(cancel)cancel.disabled=true;const gen=epoch;
+      try{
+        const result=await api('/users/'+enc(peer.id)+'/block',{method:'POST'});if(!current(gen))return;
+        if(result.success!==true||result.blocked_id!==peer.id)throw new Error('Blocking was not confirmed. Retry to check the same account.');
+        preserveDraft();++listVersion;listStamp=0;++searchSeq;clearTimeout(searchTimer);
+        const affected=new Set([t.id]);
+        for(const [id,c] of conversations)if((c.participants||[]).some(p=>p.id===peer.id))affected.add(id);
+        for(const [id,cached] of threads)if((cached.participants||[]).some(p=>p.id===peer.id))affected.add(id);
+        const closeActive=affected.has(active);
+        for(const id of affected){const cached=threads.get(id);if(cached){cached.error='Conversation unavailable. This account is blocked.';unavailable(cached);}conversations.delete(id);}
+        const results=$('[data-search-results]');if(results)results.textContent='Search again to refresh available people.';
+        if(closeActive)closeThread(false,true);else renderList();
+        status('Account blocked.');loadConversations(false,true);
+      }catch(e){if(current(gen)){if(tools.isConnected){const note=tools.querySelector('[role=status]');if(note)note.textContent=errorText(e);}else status(errorText(e),true);if(this.isConnected)this.disabled=false;if(cancel?.isConnected)cancel.disabled=false;}}
+    };
+    $('[data-confirm-block]').focus();
   }
   function closeThread(fromHistory, restoreFocus) {
     const previous=active;
@@ -314,6 +346,10 @@
     $('[data-thread]').innerHTML='<div class="slm-empty"><h2>A conversation starts here</h2><p>Choose a conversation, or find someone to message.</p><a href="/profile#friends">Find friends</a></div>';
     if(restoreFocus){const target=[...host.querySelectorAll('[data-open-conversation]')].find(b=>b.dataset.openConversation===previous)||$('[data-new-message]');target?.focus();}
   }
+  function startPolling(){
+    clearInterval(pollTimer);
+    pollTimer=setInterval(()=>{if(C().token()!==session){boot();return;}if(document.hidden||!me)return;if(active)sync(thread(active));if(Date.now()-listStamp>15000)loadConversations(false,true);},5000);
+  }
   async function boot() {
     if(!C())return;const next=C().token();if(started&&next===session)return;started=true;session=next;++epoch;const gen=epoch;
     clearInterval(pollTimer);clearTimeout(searchTimer);++searchSeq;active=null;me=null;threads.clear();conversations.clear();listBusy=false;startBusy=false;conversationOffset=0;moreConversations=false;
@@ -321,14 +357,20 @@
     renderShell();status('Loading your account…');
     try{const data=await api('/users/me');if(!current(gen))return;me=data.user||data;if(!me.id)throw new Error('Your account could not be loaded.');await loadConversations(false,true);if(!current(gen))return;status('');
       route();
-      pollTimer=setInterval(()=>{if(C().token()!==session){boot();return;}if(document.hidden||!me)return;if(active)sync(thread(active));if(Date.now()-listStamp>15000)loadConversations(false,true);},5000);
+      startPolling();
     }catch(e){if(current(gen)){status(errorText(e),true);const retry=document.createElement('button');retry.type='button';retry.className='slm-button';retry.textContent='Retry account';retry.onclick=()=>{started=false;boot();};$('[data-inbox-status]').after(retry);}}
   }
   window.addEventListener('popstate',()=>{if(me)route();});
   window.addEventListener('online',()=>{if(me){if(active)sync(thread(active));loadConversations(false,true);}});
   document.addEventListener('visibilitychange',()=>{if(C()&&C().token()!==session)boot();else if(!document.hidden&&active)sync(thread(active));});
   ['sl-auth-change','sl-auth-changed','sl-auth-ready'].forEach(event=>{window.addEventListener(event,boot);document.addEventListener(event,boot);});
-  window.addEventListener('storage',e=>{if(e.key==='sl_jwt_token')boot();});
-  window.addEventListener('pagehide',()=>{clearInterval(pollTimer);clearTimeout(searchTimer);});
+  window.addEventListener('storage',e=>{if(e.key===null||e.key==='sl_jwt_token')boot();});
+  window.addEventListener('pagehide',()=>{clearInterval(pollTimer);pollTimer=null;clearTimeout(searchTimer);});
+  window.addEventListener('pageshow',event=>{
+    if(!event.persisted||!C())return;
+    if(C().token()!==session){boot();return;}
+    if(!me||!session)return;startPolling();
+    if(!document.hidden){if(active)sync(thread(active));loadConversations(false,true);}
+  });
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
 })();

@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [api, ingestion, upgrade, welcome, venue-intake, concierge, media-cleanup, media-provider-acceptance, apple-revocation]
+        suite: [api, ingestion, upgrade, welcome, venue-intake, concierge, media-cleanup, media-provider-acceptance, apple-revocation, account-sessions]
     services:
       postgres:
         image: postgres:18.3
@@ -96,6 +96,11 @@ jobs:
         env:
           APPLE_REVOCATION_TEST_DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
         run: node --unhandled-rejections=strict qa/apple-revocation-native.cjs
+      - name: Native account session revocation and lock contention
+        if: matrix.suite == 'account-sessions'
+        env:
+          ACCOUNT_SESSION_TEST_DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+        run: node --unhandled-rejections=strict --test qa/account-session.test.cjs
 
   acceptance_host:
     runs-on: ubuntu-latest
