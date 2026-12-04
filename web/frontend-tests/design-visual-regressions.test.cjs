@@ -46,30 +46,40 @@ test('newsletter arrow uses a decorative SVG rather than an unavailable text gly
 for(const file of ['messages.html','my-lists.html','social-feed.html']) test(`${file} keeps Concierge lazy and loads its styles only after intentional activation`,async()=>{
   const html=read(file);
   assert(!/<script[^>]*src=["'][^"']*ai-concierge-v5\.js/.test(html),'no eager widget script');
-  assert(html.includes('sl-phase8d-recovery.js'),'intentional Ask AI entry retains the existing lazy script-and-style owner');
+  assert(html.includes('sl-phase8d-recovery.js'),'intentional planning entry retains the existing lazy script-and-style owner');
   const d=new JSDOM(html,{url:`https://scenelink.test/${file}`,runScripts:'outside-only'}),cleanup=[];
   try {
-    const w=d.window,doc=w.document,drafts=[],asked=[];
+    const w=d.window,doc=w.document,drafts=[],asked=[];let opened=0;
     w.setTimeout=(fn,delay)=>{if(delay===20000)cleanup.push(fn);return 1;};
+    Object.defineProperty(doc,'readyState',{value:'complete',configurable:true});
     w.eval(read('js/sl-phase8d-recovery.js'));
-    doc.dispatchEvent(new w.Event('DOMContentLoaded'));
+    w.eval(read('js/sl-universal-search.js'));
     assert.equal(doc.querySelectorAll('.sl-concierge-fab,.sl-concierge-panel').length,0);
     assert.equal(doc.querySelectorAll('script[src*="ai-concierge-v5.js"]').length,0);
     assert.equal(doc.querySelectorAll('link[href*="ai-concierge"]').length,0);
-    const trigger=doc.querySelector('[data-ai-concierge-nav][data-sl-concierge]');
-    assert(trigger,'the existing Ask AI entry remains available');
+    const ai=doc.querySelector('header [data-sl-real-ai-link]');assert(ai,'real AI navigation remains available');
+    assert.equal(ai.tagName,'A');assert.equal(ai.getAttribute('href'),'/explore?ai=1');assert.equal(ai.textContent.trim(),'Ask SceneLink AI');
+    let aiPrevented;doc.addEventListener('click',event=>{if(event.target===ai){aiPrevented=event.defaultPrevented;event.preventDefault();}});ai.click();
+    assert.equal(aiPrevented,false,'real AI keeps its native destination');
+    assert.equal(doc.querySelectorAll('script[src*="ai-concierge-v5.js"]').length,0,'real AI does not load the planning widget');
+    assert.equal(doc.querySelectorAll('link[href*="ai-concierge"]').length,0);
+    const trigger=doc.querySelector('.sl-concierge-launcher');assert(trigger,'the planning entry remains available');
+    assert.equal(trigger.getAttribute('aria-label'),'Plan with Concierge');assert.equal(trigger.textContent.trim(),'Plan with Concierge');
     trigger.dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true}));
     const script=doc.querySelector('script[src*="ai-concierge-v5.js"]');
-    assert(script,'intentional Ask AI activation loads the widget');
+    assert(script,'intentional planning activation loads the widget');
     for(const name of ['ai-concierge.css','ai-concierge-v5.css']) {
       const style=doc.querySelector(`link[rel="stylesheet"][href*="${name}"]`);
       assert(style,`activation includes ${name}`);
       assert(style.compareDocumentPosition(script)&w.Node.DOCUMENT_POSITION_FOLLOWING,'styles are inserted before the widget script');
     }
-    w.SLConcierge={draft:q=>drafts.push(q),ask:q=>asked.push(q)};
+    w.SLConcierge={open:()=>opened++,draft:q=>drafts.push(q),ask:q=>asked.push(q)};
     script.dispatchEvent(new w.Event('load'));
     await Promise.resolve();
-    assert.deepEqual(drafts,[trigger.getAttribute('data-sl-concierge')]);
+    assert.equal(opened,1);assert.deepEqual(drafts,[],'opening the planner does not invent a draft');
+    w.dispatchEvent(new w.CustomEvent('sl-concierge-draft',{detail:{prompt:'TEST ONLY unsent plan'}}));await Promise.resolve();
+    assert.deepEqual(drafts,['TEST ONLY unsent plan'],'supported planning handoffs remain editable drafts');
+    assert.equal(doc.querySelectorAll('script[src*="ai-concierge-v5.js"]').length,1);
     assert.deepEqual(asked,[],'exterior activation must not submit');
   } finally {cleanup.forEach(fn=>fn());d.window.close();}
 });
@@ -82,7 +92,7 @@ test('mobile map search has two bounded rows and preserves readable named contro
  assert.match(mobile,/\.sl-map-search-btn \{ grid-column: 2; grid-row: 2/);
  assert.match(mobile,/\.sl-search-ai-btn \{ grid-column: 3; grid-row: 2/);
  assert.match(mobile,/\.sl-search-ai-label \{ display: inline; white-space: nowrap/);
- for(const file of ['explore.html','nightlife.html']) {
-  const dom=new JSDOM(read(file));try {const d=dom.window.document,input=d.querySelector('#slSearchInput');assert.equal(input.placeholder,'Venues or neighborhoods');assert.equal(input.getAttribute('aria-label'),'Search venues');assert.equal(d.querySelector('#slSearchBtn').textContent,'Search');assert.equal(d.querySelector('#slSearchLoc').title,'Use my location');} finally {dom.window.close();}
+ for(const [file,label] of [['explore.html','Search the venue directory'],['nightlife.html','Search venues']]) {
+  const dom=new JSDOM(read(file));try {const d=dom.window.document,input=d.querySelector('#slSearchInput');assert.equal(input.placeholder,'Venues or neighborhoods');assert.equal(input.getAttribute('aria-label'),label);assert.equal(d.querySelector('#slSearchBtn').textContent,'Search');assert.equal(d.querySelector('#slSearchLoc').title,'Use my location');} finally {dom.window.close();}
  }
 });

@@ -3,8 +3,8 @@
   'use strict';
   if (window.__SL_PHASE8D_RECOVERY__) return;
   window.__SL_PHASE8D_RECOVERY__ = true;
-  var AI_SCRIPT = 'js/ai-concierge-v5.js?v=connected-20261201-interactive';
-  var AI_CSS = ['css/ai-concierge.css?v=connected-20261201-interactive','css/ai-concierge-v5.css?v=connected-20261201-interactive'];
+  var AI_SCRIPT = 'js/ai-concierge-v5.js?v=connected-20261203-real-discovery';
+  var AI_CSS = ['css/ai-concierge.css?v=connected-20261203-real-discovery','css/ai-concierge-v5.css?v=connected-20261203-real-discovery'];
   function qs(s,r){ return (r||document).querySelector(s); }
   function qsa(s,r){ return Array.prototype.slice.call((r||document).querySelectorAll(s)); }
   function loadCss(href){
@@ -50,7 +50,7 @@
   function showConciergeLoadError(){
       var status=qs('#slConciergeLoadStatus');
       if(!status){status=document.createElement('div');status.id='slConciergeLoadStatus';status.setAttribute('role','status');document.body.appendChild(status);}
-      status.textContent='Concierge could not load. Select Ask AI to try again.';
+      status.textContent='Concierge could not load. Select Plan with Concierge to try again.';
   }
   function openConciergeDraft(prompt){
     // Keep only the latest draft while loading; never submit from an outside control.
@@ -73,7 +73,7 @@
     });
     document.addEventListener('click', function(e){
       var t = e.target && e.target.closest && e.target.closest('[data-sl-concierge], [data-ask-concierge], .tv2-ask-ai-btn, .sl-concierge-trigger, [data-concierge-ask], .ask-concierge-btn');
-      if (!t) return;
+      if (!t || t.hasAttribute('data-sl-real-ai-link')) return;
       e.preventDefault();
       var status=qs('#slConciergeLoadStatus');if(status)status.remove();
       var q = t.getAttribute('data-sl-concierge') || t.getAttribute('data-ask-concierge') || t.getAttribute('data-concierge-ask') || t.getAttribute('data-ask') || '';

@@ -181,19 +181,29 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
         await assertSaveTapTarget(guest.p,guestSave,'guest Explore list '+width);
       }
       await guest.p.setViewportSize({width:390,height:844});
-      const conciergeRequests=requests.length;
-      await guest.p.locator('.sl-explore-header .slus-ai').click();
-      await guest.p.locator('#slConciergePanel').waitFor({state:'visible'});
+      const entryRequests=requests.length;
+      const aiEntry=guest.p.locator('.sl-explore-header .slus-ai');
+      const aiTarget=new URL(await aiEntry.getAttribute('href'),origin);
+      assert(/^\/explore(?:\.html)?$/.test(aiTarget.pathname)&&aiTarget.searchParams.get('ai')==='1','Header AI entry targets the real Explore search');
+      await aiEntry.click();
+      await guest.p.locator('.sl-assistant-overlay .sl-assistant-dialog[role="dialog"]').waitFor({state:'visible'});
+      assert.match(await guest.p.locator('#slAISearchDisclosure').innerText(),/sends this prompt.*selected filters.*OpenAI/);
+      assert.equal(await guest.p.locator('#slAssistantInput').inputValue(),'','Opening real AI does not invent or submit a prompt');
+      assert.equal(await guest.p.locator('#slConciergePanel').count(),0,'Real AI does not load the separate planning widget');
       await guest.p.keyboard.press('Escape');
-      await guest.p.locator('#slConciergePanel').waitFor({state:'hidden'});
+      await guest.p.locator('.sl-assistant-overlay').waitFor({state:'hidden'});
+      assert.equal(await aiEntry.evaluate(el=>el===document.activeElement),true,'Closing real AI restores its header entry');
       await guest.p.locator('.sl-view-btn[data-view="map"]').click();
       const floatingAsk=guest.p.locator('.sl-concierge-launcher');
       await floatingAsk.waitFor({state:'visible'});
+      assert.equal(await floatingAsk.getAttribute('aria-label'),'Plan with Concierge');
       await floatingAsk.click();
       await guest.p.locator('#slConciergePanel').waitFor({state:'visible'});
+      assert.equal(await guest.p.locator('.slc-input').inputValue(),'','Planning opens an empty editable draft');
       await guest.p.keyboard.press('Escape');
       await guest.p.locator('#slConciergePanel').waitFor({state:'hidden'});
-      assert(!requests.slice(conciergeRequests).some(r=>r.method==='POST'&&r.path.includes('concierge')),'Opening either Concierge entry never submits a prompt');
+      assert.equal(await floatingAsk.evaluate(el=>el===document.activeElement),true,'Closing planning restores its launcher');
+      assert(!requests.slice(entryRequests).some(r=>r.method==='POST'&&(r.path.includes('concierge')||r.path==='/api/venues/ai-search')),'Opening real AI or planning never submits a prompt');
       await guest.p.locator('.sl-view-btn[data-view="list"]').click();
       await floatingAsk.waitFor({state:'hidden'});
       await assertSaveTapTarget(guest.p,guestSave,'guest Explore list after map return');
@@ -249,6 +259,40 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     await page.setViewportSize({width:1440,height:1100});
     await page.goto(origin+'/profile.html');
     await page.locator('#slSocialProfile .slsp-hero h1').waitFor();
+  });
+  await stage('Full venue page posts one keyboard-accessible community review and reads it back after reload',async()=>{
+    const venueID='b532045e-1a5f-4d78-950a-4daa0c802001',content='Native browser acceptance review for this fictional QA venue only.';
+    await page.goto(origin+'/venue?venue='+venueID,{waitUntil:'domcontentloaded'});
+    await page.getByRole('heading',{name:'QA Harbor Table',exact:true}).waitFor();
+    await page.waitForFunction(id=>window.SLAuth?.user()?.id===id,memberID);
+    assert.equal(await page.locator('#slVenuePage [role="dialog"]').count(),0,'A venue has a full page, not an automatic dialog');
+    assert.equal(await page.locator('#slMapCanvas').count(),0,'Attributed provider photos are not placed over a non-Google map');
+    assert.equal(await page.locator('header a[href="/business#business-access"]').count(),1,'Business access remains reachable from the header');
+    assert.equal(await page.locator('footer a[href="/business#business-access"]').count(),1,'Business access remains reachable from the footer');
+    assert.equal(await page.locator('a[href="/explore?ai=1"]').count(),2,'Both venue navigation entries use real AI search');
+    const before=requests.length;
+    await page.locator('[data-review-venue]').click();
+    const stars=page.locator('#slRatingStars input[name="sl-review-rating"]');
+    await stars.first().focus();await stars.first().press('End');
+    await stars.last().press('ArrowLeft');
+    assert.equal(await page.locator('#slRatingStars input:checked').inputValue(),'4');
+    await page.locator('#slReviewText').fill(content);
+    const posted=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/reviews');
+    await page.locator('#slReviewSubmit').click();
+    const response=await posted;assert.equal(response.status(),201);const receipt=await response.json();
+    assert.match(receipt.review.id,/^[0-9a-f-]{36}$/i);assert.equal(receipt.review.venue_id,venueID);assert.equal(receipt.review.user_id,memberID);assert.equal(receipt.review.rating,4);assert.equal(receipt.review.content,content);assert.equal(receipt.replayed,false);
+    await page.locator('[data-venue-reviews]').getByText(content,{exact:true}).waitFor();
+    assert.equal((await db('SELECT count(*)::int AS n FROM reviews WHERE id=$1 AND user_id=$2 AND venue_id=$3 AND rating=4 AND content=$4',[receipt.review.id,memberID,venueID,content]))[0].n,1);
+    assert.equal(requests.slice(before).filter(r=>r.method==='POST'&&r.path==='/api/reviews').length,1,'One submission creates one review');
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.locator('[data-venue-reviews]').getByText(content,{exact:true}).waitFor();
+    for(const width of [320,390,820]){
+      await page.setViewportSize({width,height:900});
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'The full venue page fits width '+width);
+      const target=await page.locator('[data-review-venue]').boundingBox();assert(target.width>=44&&target.height>=44,'Review entry remains touch sized');
+      await shot(page,'venue-page-'+width,true);
+    }
+    await page.setViewportSize({width:1440,height:1100});
   });
   await stage('A single real consumer session carries across discovery, social, RSVP and business header',async()=>{
     for(const route of ['/explore.html','/events.html','/messages.html','/social-feed.html','/my-lists.html','/plan-with-friends.html','/business.html','/contact.html']){
@@ -501,6 +545,80 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     await waitUntil(async()=>(await db('SELECT 1 FROM user_blocks WHERE blocker_id=$1 AND blocked_id=$2',[memberID,adminID])).length===0,'unblock persisted');
     assert.equal((await db("SELECT 1 FROM friendships WHERE (user_a_id=$1 OR user_b_id=$1) AND status IN ('accepted','pending')",[memberID])).length,0);
   });
+  await stage('Sign out everywhere revokes separate browser sessions and permits fresh sign-in',async()=>{
+    const other=await context({width:390,height:844});
+    try {
+      await login(other.p,'qa.member@example.invalid');
+      await other.p.locator('#slspTabSettings').click();await other.p.locator('#slAcctLogoutAll').waitFor({state:'visible'});
+      // Both credentials come from real password sign-ins in independent browser
+      // contexts. Keep them in fixture memory only; never log or persist them.
+      const oldTokens=await Promise.all([page.evaluate(()=>window.SLAuth.token()),other.p.evaluate(()=>window.SLAuth.token())]);
+      assert(oldTokens.every(token=>typeof token==='string'&&token.length>0)&&oldTokens[0]!==oldTokens[1],'Independent logins issue distinct real sessions');
+      const beforeVersions=await db('SELECT id,auth_version FROM users WHERE id=ANY($1::uuid[])',[[memberID,adminID]]);
+      assert.equal(beforeVersions.length,2);
+      await page.locator('#slspTabSettings').click();await page.setViewportSize({width:390,height:844});
+      const everywhere=page.getByRole('button',{name:'Sign out everywhere',exact:true});
+      await everywhere.scrollIntoViewIfNeeded();
+      const size=await everywhere.boundingBox();assert(size&&size.width>=44&&size.height>=44,'Sign out everywhere has a mobile 44px touch target');
+      await shot(page,'sign-out-everywhere-mobile');
+      // Observe real 401 revalidation even if the second browser notices the
+      // revocation before the explicit reload below. No session state is injected.
+      const otherDenied=other.p.waitForResponse(r=>r.status()===401&&new URL(r.url()).pathname.startsWith('/api/')&&r.request().headers().authorization==='Bearer '+oldTokens[1])
+        .then(response=>response.json());
+      otherDenied.catch(()=>{}); // The awaited assertion below still fails; keep earlier failures reportable.
+      // Observe the exact backend response before passing its unchanged bytes
+      // to Chromium. The app immediately navigates on success, which can retire
+      // a normal CDP response handle before even an eager body read completes.
+      // This is a real request with its real credentials and gate cookie, not a
+      // mocked reply. DB version/count assertions below also prove one write.
+      let capture, captureFailure;
+      const revocation=new Promise((resolve,reject)=>{capture=resolve;captureFailure=reject;});
+      const observeRevocation=async route=>{
+        try {
+          const response=await route.fetch();
+          const receipt={status:response.status(),body:await response.json()};
+          await route.fulfill({response});capture(receipt);
+        } catch(error) {captureFailure(error);await route.abort();}
+      };
+      await page.route(origin+'/api/auth/logout-all',observeRevocation);
+      const confirmed=page.waitForEvent('dialog');
+      const beforeRequests=requests.length;
+      const [dialog,response]=await Promise.all([confirmed,revocation,everywhere.click()]);
+      await page.unroute(origin+'/api/auth/logout-all',observeRevocation);
+      assert.match(dialog.message(),/every SceneLink session, including this browser/);
+      assert.equal(response.status,200);assert.deepEqual(response.body,{ok:true,revoked_all:true});
+      await page.waitForURL(origin+'/');await page.waitForFunction(()=>window.SLAuth&&!window.SLAuth.token());
+      assert.equal(await page.locator('#slAcctSettings').count(),0);
+      const afterVersions=await db('SELECT id,auth_version FROM users WHERE id=ANY($1::uuid[])',[[memberID,adminID]]);
+      assert.equal(afterVersions.find(row=>row.id===memberID).auth_version,beforeVersions.find(row=>row.id===memberID).auth_version+1,'The real account version advances once');
+      assert.equal(afterVersions.find(row=>row.id===adminID).auth_version,beforeVersions.find(row=>row.id===adminID).auth_version,'Another account is unchanged');
+      assert.equal(requests.slice(beforeRequests).filter(r=>r.method==='POST'&&r.path==='/api/auth/logout-all').length,1,'One explicit all-session revocation');
+      for(const oldToken of oldTokens){
+        const denied=await page.evaluate(async token=>{
+          const result=await fetch('/api/auth/me',{headers:{Authorization:'Bearer '+token},cache:'no-store'}),body=await result.json();
+          return {status:result.status,code:body.code,cacheControl:result.headers.get('cache-control')};
+        },oldToken);
+        assert.equal(denied.status,401);assert.equal(denied.code,'AUTH_SESSION_INVALID');assert.match(denied.cacheControl,/no-store/);
+      }
+      await other.p.reload();assert.equal((await otherDenied).code,'AUTH_SESSION_INVALID');
+      await other.p.waitForFunction(()=>window.SLAuth&&!window.SLAuth.token());
+      await other.p.locator('#slSocialProfile .slsp-hero h1').waitFor({state:'hidden'});
+      await other.p.locator('#slAcctSettings').waitFor({state:'hidden'});
+      await other.p.locator('#slSocialProfile .sl-auth-trigger').waitFor({state:'visible'});
+      await shot(other.p,'sign-out-everywhere-other-session-mobile');
+
+      await page.goto(origin+'/profile.html');await login(page,'qa.member@example.invalid');
+      assert(await page.evaluate(tokens=>!tokens.includes(window.SLAuth.token()),oldTokens),'Fresh sign-in issues a new session');
+      const fresh=page.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).pathname==='/api/auth/me');
+      await page.reload();const refreshed=await fresh;assert.equal(refreshed.status(),200);assert.equal((await refreshed.json()).user.id,memberID);
+      await page.locator('#slSocialProfile .slsp-hero h1').waitFor();
+      assert.equal(await page.locator('#slSocialProfile .slsp-hero h1').textContent(),'Casey · QA member');
+      const unaffected=friend.p.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).pathname==='/api/auth/me');
+      await friend.p.reload();const friendSession=await unaffected;assert.equal(friendSession.status(),200);assert.equal((await friendSession.json()).user.id,adminID);
+      await friend.p.locator('#slSocialProfile .slsp-hero h1').waitFor();
+      await page.setViewportSize({width:1440,height:1100});
+    } finally { await other.ctx.close(); }
+  });
   await stage('Cross-tab logout clears private state and revokes the session',async()=>{
     const second=await member.ctx.newPage();await second.goto(origin+'/profile');await second.locator('#slSocialProfile .slsp-hero h1').waitFor();
     const before=await page.evaluate(()=>window.SLAuth.token()); // Never recorded in logs/artifacts.
@@ -607,7 +725,9 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
   sourceFiles.push('web/frontend/js/ai-concierge-v5.js','web/frontend/js/sl-connected-plans.js','web/frontend/js/sl-onboarding.js','web/frontend/js/sl-bundle-7d-ui.js','src/launch/rooms.js','qa/account-browser-native.cjs');
   sourceFiles.push('web/frontend/js/explore-premium.js','web/frontend/js/product-evolution.js','web/frontend/js/production-pass.js','web/frontend/js/sl-connected-actions.js');
   sourceFiles.push('web/frontend/css/sl-recovery-layout.css','web/frontend/css/explore-premium.css','migrations/020_saved_itinerary_rooms.sql','src/launch/itinerary-copies.js','src/routes/plans.js','src/routes/business.js','web/frontend/js/sl-business-app.js','web/frontend/business.html');
-  sourceFiles.push('src/launch/profile.js','src/services/media-lifecycle.js','src/services/cloudinary-media.js','src/operations/media-cleanup.cjs','migrations/022_durable_media_cleanup.sql','qa/media-cleanup-native.cjs');
+  sourceFiles.push('src/launch/profile.js','src/launch/account-sessions.js','src/services/media-lifecycle.js','src/services/cloudinary-media.js','src/operations/media-cleanup.cjs','migrations/022_durable_media_cleanup.sql','qa/media-cleanup-native.cjs');
+  sourceFiles.push('web/frontend/js/sl-social-core.js','web/frontend/js/sl-connected-api.js','web/frontend/js/sl-api.js','web/frontend/js/sl-report-modal.js','web/frontend/css/sl-social-messages.css');
+  sourceFiles.push('web/frontend/venue.html','web/frontend/css/sl-venue-page.css','web/frontend/js/sl-venue-detail.js','web/frontend/js/sl-review-modal.js','web/frontend/js/sl-venue-events.js','web/frontend/js/sl-venue-photos.js','src/routes/reviews.js','src/services/google-place-photos.js','src/services/venue-ai-search.js');
   const receipt={scope:'isolated fictional browser acceptance; no real-provider or iOS certification',native_postgres:nativeVersion,browser:await browser.version(),tested_commit:sourceCommit,workflow_run_id:process.env.GITHUB_RUN_ID||null,
     source_sha256:Object.fromEntries(sourceFiles.map(file=>[file,crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT,file))).digest('hex')])),steps,mobile_save_targets:mobileSaveTargets,api_responses:requests,uncaught_errors:errors,
     limitations:['SMTP inbox delivery not tested','Real Apple/Google OAuth not tested','Cloudinary upload and external cleanup not tested','Physical iOS, native accessibility and signed App Store build not tested','Recovery token validation uses separate route/DOM tests; these screenshots do not certify email delivery']};

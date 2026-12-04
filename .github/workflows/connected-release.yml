@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [api, ingestion, upgrade, welcome, venue-intake, concierge, media-cleanup, media-provider-acceptance, apple-revocation]
+        suite: [api, ingestion, upgrade, welcome, venue-intake, concierge, media-cleanup, media-provider-acceptance, apple-revocation, account-sessions]
     services:
       postgres:
         image: postgres:18.3
@@ -96,6 +96,11 @@ jobs:
         env:
           APPLE_REVOCATION_TEST_DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
         run: node --unhandled-rejections=strict qa/apple-revocation-native.cjs
+      - name: Native account session revocation and lock contention
+        if: matrix.suite == 'account-sessions'
+        env:
+          ACCOUNT_SESSION_TEST_DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+        run: node --unhandled-rejections=strict --test qa/account-session.test.cjs
 
   acceptance_host:
     runs-on: ubuntu-latest
@@ -157,7 +162,8 @@ jobs:
         run: node --unhandled-rejections=strict --test --test-reporter=spec qa/analytics-account-deletion-native.cjs
 
   account_browser:
-    runs-on: ubuntu-latest
+    # Keep browser OS stable when ubuntu-latest moves to a new distribution.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
       postgres:
@@ -179,12 +185,16 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Clear historical browser evidence before setup
+        run: |
+          mkdir -p evidence/account-social
+          find evidence/account-social -maxdepth 1 -type f \( -name '*.png' -o -name '*.json' \) -delete
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version-file: .node-version
       - run: npm ci --ignore-scripts
       - name: Install pinned isolated browser QA runtime
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: |
           npm install --prefix "$RUNNER_TEMP/scenelink-browser" --no-save --ignore-scripts --package-lock=false playwright@1.62.1
           node "$RUNNER_TEMP/scenelink-browser/node_modules/playwright/cli.js" install --with-deps chromium

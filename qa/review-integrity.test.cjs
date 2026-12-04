@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {randomUUID, randomBytes} = require('node:crypto');
+const {randomUUID, randomBytes, createHash} = require('node:crypto');
 const {once} = require('node:events');
 const express = require('express');
 const jwt = require('jsonwebtoken');
@@ -12,7 +12,7 @@ test('review writes validate their contract and commit the review with its aggre
     // Actual HTTP, JWT middleware and route SQL on fictional embedded PostgreSQL.
     // Native multi-connection ordering is covered by review-integrity-integration.cjs.
     const db = new PGlite();
-    let server, failAggregate = false;
+    let server, failAggregate = false, loseCommit = false, beforeAccountLock = null;
     t.after(async () => {
         if (server) await new Promise(resolve => { server.closeAllConnections(); server.close(resolve); });
         await db.close();
@@ -29,9 +29,13 @@ test('review writes validate their contract and commit the review with its aggre
             created_at timestamptz DEFAULT now());
     `);
     const writes = [];
-    const query = (sql, values) => {
+    const query = async (sql, values) => {
         if (/^\s*(?:INSERT|UPDATE|DELETE)\b/i.test(sql)) writes.push(sql);
         if (failAggregate && /^\s*UPDATE venues SET/i.test(sql)) throw Error('Fictional aggregate failure');
+        if (beforeAccountLock && /FROM users u WHERE u.id = \$1 FOR UPDATE/.test(sql)) {
+            const hook = beforeAccountLock; beforeAccountLock = null; await hook(values[0]);
+        }
+        if (loseCommit && sql === 'COMMIT') { loseCommit = false; await db.query(sql, values); throw Error('Fictional lost commit acknowledgement'); }
         return db.query(sql, values);
     };
     const pool = {query, connect:async () => ({query, release(){}})};
@@ -129,6 +133,60 @@ test('review writes validate their contract and commit the review with its aggre
         assert.deepEqual(await state(id), before);
         assert.equal((await submit({venue_id:id, rating:2})).status, 201);
         assert.deepEqual(await state(id), {rating:'3.00', review_count:2, rows:2});
+    });
+
+    await t.test('a client ID returns one exact persisted receipt and retries do not rewrite aggregates', async () => {
+        const id=await venue(), client_id=randomUUID(), body={client_id,venue_id:id,rating:4.5,content:' A persisted review '};
+        const first=await submit(body);assert.equal(first.status,201);assert.equal(first.body.replayed,false);
+        assert.equal(first.body.review.id,client_id);assert.equal(first.body.review.user_id,author);assert.equal(first.body.review.venue_id,id);
+        assert.equal(first.body.review.rating,4.5);assert.equal(first.body.review.content,'A persisted review');assert(Number.isFinite(Date.parse(first.body.review.created_at)));
+        writes.length=0;const again=await submit(body);assert.equal(again.status,200);assert.equal(again.body.replayed,true);assert.deepEqual(again.body.review,first.body.review);
+        assert.deepEqual(writes,[]);assert.deepEqual(await state(id),{rating:'4.50',review_count:1,rows:1});
+        await db.query('UPDATE venues SET is_active=false WHERE id=$1',[id]);
+        const withdrawn=await submit(body);assert.equal(withdrawn.status,200);assert.equal(withdrawn.body.replayed,true);
+        assert.equal((await db.query('SELECT is_active FROM venues WHERE id=$1',[id])).rows[0].is_active,false);
+    });
+
+    await t.test('same ID with another payload or author cannot overwrite or disclose the earlier review', async () => {
+        const id=await venue(), otherVenue=await venue(), client_id=randomUUID(), original={client_id,venue_id:id,rating:4,content:'Original review'};
+        assert.equal((await submit(original)).status,201);
+        for (const changed of [{...original,rating:3},{...original,content:'Changed review'},{...original,venue_id:otherVenue}]) {
+            const result=await submit(changed);assert.equal(result.status,409);assert.equal(result.body.code,'REVIEW_REQUEST_CONFLICT');assert.equal(result.body.review,undefined);
+        }
+        const other=randomUUID();await db.query('INSERT INTO users(id,email,verified_email) VALUES($1,$2,$2)',[other,'other-reviewer@example.invalid']);tokens[other]=token(other);
+        const collision=await submit(original,other);assert.equal(collision.status,409);assert.equal(collision.body.review,undefined);assert(!JSON.stringify(collision.body).includes('Original review'));
+        assert.deepEqual(await state(id),{rating:'4.00',review_count:1,rows:1});assert.deepEqual(await state(otherVenue),{rating:'0.00',review_count:0,rows:0});
+    });
+
+    await t.test('a committed write whose HTTP acknowledgement fails is recovered by its existing client ID', async () => {
+        const id=await venue(), body={client_id:randomUUID(),venue_id:id,rating:5,content:'Commit receipt recovery'};
+        loseCommit=true;const uncertain=await submit(body);assert.equal(uncertain.status,500);assert.equal(uncertain.body.review,undefined);
+        assert.deepEqual(await state(id),{rating:'5.00',review_count:1,rows:1});
+        const retried=await submit(body);assert.equal(retried.status,200);assert.equal(retried.body.replayed,true);assert.equal(retried.body.review.id,body.client_id);
+        assert.deepEqual(await state(id),{rating:'5.00',review_count:1,rows:1});
+    });
+
+    await t.test('client IDs are validated and authenticated ownership ignores supplied author fields', async () => {
+        const id=await venue();
+        for(const client_id of ['','invalid',null,7,{}])assert.equal((await submit({client_id,venue_id:id,rating:4})).status,400);
+        const result=await submit({client_id:randomUUID(),venue_id:id,rating:4,user_id:fixture});assert.equal(result.status,201);assert.equal(result.body.review.user_id,author);
+    });
+
+    await t.test('session and verified-address changes after middleware are rechecked under the account lock', async () => {
+        const id=await venue();
+        const cases=[
+            [async actor=>db.query('UPDATE users SET auth_version=1 WHERE id=$1',[actor]),401,'AUTH_SESSION_INVALID'],
+            [async actor=>db.query('UPDATE users SET is_active=false WHERE id=$1',[actor]),401,'AUTH_SESSION_INVALID'],
+            [async actor=>db.query('UPDATE users SET is_suspended=true WHERE id=$1',[actor]),401,'AUTH_SESSION_INVALID'],
+            [async actor=>db.query('UPDATE users SET email_verified_at=NULL,verified_email=NULL WHERE id=$1',[actor]),403,'EMAIL_VERIFICATION_REQUIRED'],
+            [async()=>db.query("INSERT INTO auth_revocations VALUES($1,NOW()+INTERVAL '1 hour')",[createHash('sha256').update(tokens[author]).digest('hex')]),401,'AUTH_SESSION_INVALID']
+        ];
+        for(const [hook,status,code] of cases){
+            beforeAccountLock=hook;const response=await submit({client_id:randomUUID(),venue_id:id,rating:4});assert.equal(response.status,status);assert.equal(response.body.code,code);
+            await db.query('UPDATE users SET auth_version=0,is_active=true,is_suspended=false,email_verified_at=NOW(),verified_email=lower(email) WHERE id=$1',[author]);
+            await db.exec('DELETE FROM auth_revocations');
+        }
+        assert.deepEqual(await state(id),{rating:'0.00',review_count:0,rows:0});
     });
 
     await t.test('keeps verified fixture exclusion and authentication ahead of writes', async () => {

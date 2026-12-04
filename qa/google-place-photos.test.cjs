@@ -1,0 +1,82 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const G=require('../src/services/google-place-photos');
+const env={GOOGLE_PLACES_API_KEY:'fictional-photos-key'};
+const row={id:'11111111-1111-4111-8111-111111111111',name:'Harbor & Table',address:'24 Harbor Street',city:'Boston',state:'MA',google_place_id:'ChIJFictionalPlaceIdentity'};
+const name=suffix=>'places/'+row.google_place_id+'/photos/'+suffix;
+function place(extra={}){return {id:row.google_place_id,displayName:{text:'Harbor and Table'},formattedAddress:'24 Harbor St, Boston, MA 02110, USA',addressComponents:[{longText:'Boston',types:['locality']},{shortText:'MA',types:['administrative_area_level_1']}],businessStatus:'OPERATIONAL',googleMapsUri:'https://www.google.com/maps/place/Harbor',attributions:[{provider:'Provider credit',providerUri:'https://provider.example.com/credit'}],photos:[{name:name('fresh-photo'),authorAttributions:[{displayName:'Photo contributor',uri:'https://www.google.com/maps/contrib/123',photoUri:'https://lh3.googleusercontent.com/avatar'}],googleMapsUri:'https://www.google.com/maps/place/Harbor/photo/1'}],...extra};}
+const response=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json'}});
+function fixture(data=place(),media={photoUri:'https://lh3.googleusercontent.com/real-image'}){const calls=[];return {calls,fetchImpl:async(url,options)=>{calls.push({url,options});return response(url.includes('/media?')?media:data);}};}
+const matches=(status,code)=>error=>error.status===status&&error.code===code;
+test('fresh photo request verifies the place then retrieves current media with its full credits',async()=>{
+ const f=fixture(),out=await G.fetchPhoto(row,{env,...f,now:()=>new Date('2026-12-04T00:00:00Z')});
+ assert.equal(f.calls.length,2);assert.equal(out.venue_id,row.id);assert.equal(out.photo.url,'https://lh3.googleusercontent.com/real-image');assert.equal(out.photo.authors[0].name,'Photo contributor');assert.equal(out.photo.source_url,place().photos[0].googleMapsUri);assert.equal(out.attributions[0].name,'Provider credit');assert.equal(out.availability_confirmed,false);
+ assert.equal(f.calls[0].url,'https://places.googleapis.com/v1/places/'+row.google_place_id);assert.match(f.calls[1].url,/\/photos\/fresh-photo\/media\?maxWidthPx=1200&skipHttpRedirect=true$/);
+ for(const call of f.calls){assert.equal(call.options.redirect,'error');assert.equal(call.options.cache,'no-store');assert.equal(call.options.headers['X-Goog-Api-Key'],env.GOOGLE_PLACES_API_KEY);assert(!call.url.includes(env.GOOGLE_PLACES_API_KEY));}
+ assert(!JSON.stringify(out).includes('fresh-photo'));assert(!JSON.stringify(out).includes(env.GOOGLE_PLACES_API_KEY));
+});
+test('each read obtains a new photo name rather than replaying a stored or cached reference',async()=>{
+ let generation=0;const media=[];const fetchImpl=async url=>{if(!url.includes('/media?')){generation++;const p=place();p.photos[0].name=name('current-'+generation);return response(p);}media.push(url);return response({photoUri:'https://lh3.googleusercontent.com/current-'+generation});};
+ const input={...row,google_photo_names:[name('expired')]};await G.fetchPhoto(input,{env,fetchImpl});await G.fetchPhoto(input,{env,fetchImpl});
+ assert.equal(generation,2);assert.match(media[0],/current-1/);assert.match(media[1],/current-2/);assert(media.every(url=>!url.includes('expired')));
+});
+test('missing key, explicit disable and isolated acceptance never make provider requests',async()=>{
+ for(const config of [{},{GOOGLE_PLACES_API_KEY:' '},{...env,GOOGLE_PLACE_PHOTOS_ENABLED:'false'},{...env,ACCEPTANCE_MODE:'isolated-synthetic'}]){
+ let calls=0;assert.equal(G.enabled(config),false);await assert.rejects(G.fetchPhoto(row,{env:config,fetchImpl:()=>{calls++;throw Error('must not fetch');}}),matches(503,'GOOGLE_PHOTOS_DISABLED'));assert.equal(calls,0);
+ }
+});
+test('historical references supply only an unambiguous lookup hint, never identity proof',async()=>{
+ const input={...row,google_place_id:null,google_photo_names:[name('expired')]};assert.equal(G.linkedPlace(input),row.google_place_id);
+ const bad=place({displayName:{text:'Another restaurant'}}),f=fixture(bad);await assert.rejects(G.fetchPhoto(input,{env,...f}),matches(409,'GOOGLE_PLACE_IDENTITY_UNCONFIRMED'));assert.equal(f.calls.length,1);
+ assert.equal(G.linkedPlace({...input,google_photo_names:[name('old'),'places/ChIJOtherPlaceIdentity/photos/old']}),null);
+ assert.equal(G.linkedPlace({...input,google_place_id:'bad/id'}),null);
+});
+test('matching ID cannot authorize a different street, city, state or closed venue photo',async()=>{
+ for(const extra of [{formattedAddress:'25 Harbor St, Boston, MA'},{addressComponents:[{longText:'Quincy',types:['locality']},{shortText:'MA',types:['administrative_area_level_1']}]},{addressComponents:[{longText:'Boston',types:['locality']},{shortText:'NH',types:['administrative_area_level_1']}]},{businessStatus:'CLOSED_PERMANENTLY'}]){const f=fixture(place(extra));await assert.rejects(G.fetchPhoto(row,{env,...f}),matches(409,'GOOGLE_PLACE_IDENTITY_UNCONFIRMED'));assert.equal(f.calls.length,1);}
+});
+test('foreign photo resources, unsafe or missing credits and absent source links fail before media fetch',async()=>{
+ const changes=[p=>{p.name='places/ChIJOtherPlaceIdentity/photos/photo';},p=>{p.authorAttributions=null;},p=>{p.authorAttributions[0].uri='https://evil.example.com/user';},p=>{p.authorAttributions[0].photoUri='https://evil.example.com/photo';},p=>{delete p.googleMapsUri;}];
+ for(const change of changes){const p=place();change(p.photos[0]);const f=fixture(p);await assert.rejects(G.fetchPhoto(row,{env,...f}),matches(502,'GOOGLE_PHOTOS_UNAVAILABLE'));assert.equal(f.calls.length,1);}
+});
+test('no photos and index bounds are explicit and never borrow another venue image',async()=>{
+ const f=fixture(place({photos:[]}));await assert.rejects(G.fetchPhoto(row,{env,...f}),matches(404,'GOOGLE_PHOTOS_EMPTY'));assert.equal(f.calls.length,1);
+ for(const index of [-1,10,0.5,'0'])await assert.rejects(G.fetchPhoto(row,{env,index,fetchImpl:()=>{throw Error('unexpected network');}}),e=>e.status===400);
+});
+test('media destinations cannot leak keys or redirect to untrusted hosts',async()=>{
+ for(const url of ['http://lh3.googleusercontent.com/image','https://lh3.googleusercontent.com.evil.example.com/image','https://user:pass@lh3.googleusercontent.com/image','https://lh3.googleusercontent.com/image?key=secret','https://127.0.0.1/image'])await assert.rejects(G.fetchPhoto(row,{env,...fixture(place(),{photoUri:url})}),matches(502,'GOOGLE_PHOTOS_UNAVAILABLE'));
+});
+test('provider failures, malformed bodies and oversized JSON are sanitized',async()=>{
+ for(const make of [()=>response({error:'secret '+env.GOOGLE_PLACES_API_KEY},403),()=>new Response('not JSON',{headers:{'content-type':'text/plain'}}),()=>response({padding:'x'.repeat(140000)})]){
+  const error=await G.fetchPhoto(row,{env,fetchImpl:async()=>make()}).catch(e=>e);assert.equal(error.code,'GOOGLE_PHOTOS_UNAVAILABLE');assert(!error.message.includes(env.GOOGLE_PLACES_API_KEY));
+ }
+});
+test('rejected response bodies are cancelled without waiting on a broken cancellation',async()=>{
+ for(const status of [429,200]){let cancelled=0;const stream=new ReadableStream({cancel(){cancelled++;return new Promise(()=>{});}});
+  await assert.rejects(G.fetchPhoto(row,{env,fetchImpl:async()=>new Response(stream,{status,headers:{'content-type':'text/plain'}})}),matches(status===429?503:502,'GOOGLE_PHOTOS_UNAVAILABLE'));assert.equal(cancelled,1);
+ }
+});
+test('a provider reader that ignores abort cannot hold the photo operation past its deadline',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});let cancelled=0;
+ const pending=G.fetchPhoto(row,{env,fetchImpl:async()=>new Response(new ReadableStream({cancel(){cancelled++;return new Promise(()=>{});}}),{headers:{'content-type':'application/json'}})});
+ const check=assert.rejects(pending,matches(502,'GOOGLE_PHOTOS_UNAVAILABLE'));for(let i=0;i<12;i++)await Promise.resolve();t.mock.timers.tick(12000);await check;assert.equal(cancelled,1);
+});
+async function route(t,{active=true,found=true}={}){
+ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),{createRequire}=require('node:module'),{once}=require('node:events');
+ const express=require('express'),router=express.Router(),queries=[],calls=[];
+ const filename=path.resolve(__dirname,'../src/launch/provider-photos.js'),localRequire=createRequire(filename),module={exports:{}};
+ const injected={enabled:()=>active,fetchPhoto:(r,options)=>G.fetchPhoto(r,{...options,env,fetchImpl:async(url,opts)=>{calls.push({url,opts});return response(url.includes('/media?')?{photoUri:'https://lh3.googleusercontent.com/photo'}:place());}})};
+ vm.runInNewContext(fs.readFileSync(filename,'utf8'),{module,exports:module.exports,require:name=>name==='../services/google-place-photos'?injected:localRequire(name)},{filename});
+ module.exports.install({router,pool:{query:async(sql,params)=>{queries.push({sql,params});return{rows:found?[row]:[]};}}});
+ const app=express();app.use('/api',router);app.use((e,req,res,next)=>res.status(e.status||500).json({error:e.message,code:e.code}));
+ const server=app.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);}));
+ return{queries,calls,get:(id,suffix='')=>fetch('http://127.0.0.1:'+server.address().port+'/api/venues/'+id+'/photos'+suffix)};
+}
+test('photo HTTP route rejects malformed selections and excludes unavailable or hidden venues before provider fetch',async t=>{
+ const h=await route(t);for(const [id,query]of[['bad',''],[row.id,'?index=10'],[row.id,'?width=99']]){const r=await h.get(id,query);assert.equal(r.status,400);assert.match(r.headers.get('cache-control'),/no-store/);}assert.equal(h.queries.length,0);assert.equal(h.calls.length,0);
+ const r=await h.get(row.id,'?width=900');assert.equal(r.status,200);assert.match(r.headers.get('cache-control'),/private, no-store/);assert.equal(r.headers.get('vary'),'Authorization');assert.equal((await r.json()).venue_id,row.id);assert.match(h.queries[0].sql,/is_active IS TRUE/);assert.match(h.queries[0].sql,/permanently_closed/);assert.match(h.queries[0].sql,/reviewed_duplicate/);assert.deepEqual([...h.queries[0].params],[row.id]);assert.match(h.calls[1].url,/maxWidthPx=900/);
+});
+test('disabled and missing photo routes never call Google, and repeated requests are bounded',async t=>{
+ const off=await route(t,{active:false}),missing=await route(t,{found:false}),on=await route(t);
+ assert.equal((await off.get(row.id)).status,503);assert.equal(off.queries.length,0);assert.equal(off.calls.length,0);assert.equal((await missing.get(row.id)).status,404);assert.equal(missing.calls.length,0);
+ for(let i=0;i<12;i++)assert.equal((await on.get(row.id)).status,200);const blocked=await on.get(row.id);assert.equal(blocked.status,429);assert.match(blocked.headers.get('cache-control'),/no-store/);assert.equal(on.calls.length,24);assert(blocked.headers.get('retry-after'));
+});

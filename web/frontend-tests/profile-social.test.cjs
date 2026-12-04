@@ -9,7 +9,7 @@ async function make(t,{url='https://scenelink.test/profile',token='test-session'
  let current=structuredClone(user);const calls=[],d=new JSDOM('<!doctype html><html><head></head><body data-sl-social-profile><main id="slSocialProfile"></main></body></html>',{url,runScripts:'outside-only'}),w=d.window;t.after(()=>w.close());
  w.AbortController=AbortController;w.confirm=()=>true;if(token)w.localStorage.setItem('sl_jwt_token',token);
  w.fetch=async(input,options={})=>{const request={url:String(input),method:options.method||'GET',body:options.body?JSON.parse(options.body):undefined};calls.push(request);const reply=handle&&await handle(request,{get user(){return current;},setUser:u=>current=u});let status=200,body;
-  if(reply){status=reply.status||200;body=reply.body;}else if(request.url==='/api/users/me')body={user:current};else if(request.url==='/api/users/me/achievements')body=achievement;else if(request.url==='/api/media/capability')body={enabled:false,contract:'server-upload-v1'};else if(request.url.startsWith('/api/friends?'))body={friends:[]};else if(request.url==='/api/friends/pending')body={incoming:[],outgoing:[]};else if(request.url==='/api/users/blocked')body={blocked:[]};else if(request.url.startsWith('/api/users/search'))body={results:[]};else{status=404;body={error:'No test fixture for '+request.url};}
+  if(reply){status=reply.status||200;body=reply.body;}else if(request.url==='/api/users/me')body={user:current};else if(request.url==='/api/users/me/achievements')body=achievement;else if(request.url==='/api/media/capability')body={enabled:false,contract:'server-upload-v1'};else if(request.url.startsWith('/api/friends?'))body={friends:[]};else if(request.url.startsWith('/api/friends/pending?'))body={incoming:[],outgoing:[],direction:new URL(request.url,'https://scenelink.test').searchParams.get('direction'),has_more:false,next_cursor:null};else if(request.url.startsWith('/api/users/blocked?'))body={blocked:[],has_more:false,next_cursor:null};else if(request.url.startsWith('/api/users/search'))body={results:[]};else{status=404;body={error:'No test fixture for '+request.url};}
   return new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json'}});
  };
  w.eval(fs.readFileSync(path.join(root,'js/sl-connected-api.js'),'utf8'));w.eval(fs.readFileSync(path.join(root,'js/sl-social-profile.js'),'utf8'));await tick();
@@ -273,7 +273,7 @@ test('pending friend action suppresses duplicate clicks and old-session confirma
 });
 for(const reply of [{success:true,unblocked_id:PEER},{success:true,unblocked_id:ID}])test('unblock checks identity and never restores friendship '+reply.unblocked_id,async t=>{
  const m=await make(t,{url:'https://scenelink.test/profile#settings',handle:r=>{
-  if(r.url==='/api/users/blocked')return{body:{blocked:[{id:PEER,display_name:'Blocked peer'}]}};
+  if(r.url.startsWith('/api/users/blocked?'))return{body:{blocked:[{id:PEER,display_name:'Blocked peer'}],has_more:false,next_cursor:null}};
   if(r.method==='DELETE')return{body:reply};
  }});
  m.click('[data-action=unblock]');await tick();await tick();
@@ -283,20 +283,20 @@ for(const reply of [{success:true,unblocked_id:PEER},{success:true,unblocked_id:
 
 for(const body of [{ok:true},{blocked:{}},{blocked:[null]},{blocked:[{display_name:'Unverified identity'}]}])
 test('blocked roster rejects malformed success '+JSON.stringify(body),async t=>{
- const m=await make(t,{url:'https://scenelink.test/profile#settings',handle:r=>r.url==='/api/users/blocked'?{body}:null});
+ const m=await make(t,{url:'https://scenelink.test/profile#settings',handle:r=>r.url.startsWith('/api/users/blocked?')?{body}:null});
  assert.match(m.$('slspBlocked').textContent,/could not be verified/);
  assert(!m.$('slspBlocked').textContent.includes('No blocked people'));assert(!m.$('slspBlocked').querySelector('[data-action=unblock]'));
  assert(m.$('slspBlocked').querySelector('[data-action=blocked]'));
 });
 test('blocked roster retries in place and displays empty only after valid response',async t=>{
- let attempt=0;const m=await make(t,{url:'https://scenelink.test/profile#settings',handle:r=>r.url==='/api/users/blocked'?(++attempt===1?{status:503,body:{error:'Unavailable'}}:{body:{blocked:[]}}):null});
+ let attempt=0;const m=await make(t,{url:'https://scenelink.test/profile#settings',handle:r=>r.url.startsWith('/api/users/blocked?')?(++attempt===1?{status:503,body:{error:'Unavailable'}}:{body:{blocked:[],has_more:false,next_cursor:null}}):null});
  m.$('slspSettingsForm').elements.discoverable.checked=false;
  m.click('[data-action=blocked]');await tick();
  assert.match(m.$('slspBlocked').textContent,/No blocked people/);assert.equal(attempt,2);assert.equal(m.$('slspSettingsForm').elements.discoverable.checked,false);
 });
 test('blocked roster clears failed retry UI and ignores late old-session identity',async t=>{
  let release,attempt=0;const m=await make(t,{url:'https://scenelink.test/profile#settings',handle:async r=>{
-  if(r.url==='/api/users/blocked'){if(++attempt===1)return{status:503,body:{error:'Unavailable'}};await new Promise(resolve=>release=resolve);return{body:{blocked:[{id:PEER,display_name:'OLD BLOCKED IDENTITY'}]}};}
+  if(r.url.startsWith('/api/users/blocked?')){if(++attempt===1)return{status:503,body:{error:'Unavailable'}};await new Promise(resolve=>release=resolve);return{body:{blocked:[{id:PEER,display_name:'OLD BLOCKED IDENTITY'}],has_more:false,next_cursor:null}};}
  }});
  m.click('[data-action=blocked]');await tick();assert.match(m.$('slspBlocked').textContent,/Loading blocked people/);
  m.w.localStorage.removeItem('sl_jwt_token');m.w.dispatchEvent(new m.w.Event('sl-auth-changed'));release();await tick();

@@ -4,6 +4,7 @@
  */
 const {fieldEvidence, generatedDescription} = require('./venue-facts');
 const {capability:googleRatingCapability} = require('./google-place-ratings');
+const {capability:googlePhotoCapability} = require('./google-place-photos');
 
 /** A stored URL is a navigation link, never evidence of inventory or a booking.
  * These helpers do not fetch URLs or claim that a provider currently accepts bookings.
@@ -49,6 +50,7 @@ function availableVenueSQL(alias = 'v') {
 }
 function publicVenue(row) {
   const venue = {...row};
+  venue.google_photos = googlePhotoCapability(row);
   // Operator review notes are not public venue content.
   delete venue.duplicate_review; delete venue.duplicate_of;
   const evidence = fieldEvidence(row, safePublicHttps);

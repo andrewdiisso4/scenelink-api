@@ -12,7 +12,9 @@ test('every page has one shared theme, only explicit workspace extensions after 
     'events.html': ['sl-interactions', 'sl-events-workspace'],
     'nightlife.html': ['sl-interactions', 'sl-night-out-workspace'],
     'tonight.html': ['sl-interactions', 'sl-night-out-workspace'],
-    'my-lists.html': ['sl-interactions', 'sl-lists-workspace']
+    'my-lists.html': ['sl-interactions', 'sl-lists-workspace'],
+    'venue.html': ['sl-venue-photos', 'sl-venue-page'],
+    'venue-photos.html': ['sl-venue-photos']
   };
   for (const file of pages) {
     const d = new JSDOM(read(file)), doc = d.window.document;

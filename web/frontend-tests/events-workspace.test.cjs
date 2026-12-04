@@ -31,6 +31,20 @@ test('calendar uses Boston today across UTC midnight and represents a leap-day m
   assert.equal(m.doc.querySelectorAll('[data-calendar-date="2040-02-29"]').length, 1);
   assert.match(m.doc.getElementById('slCalendarHelp').textContent, /loaded results/);
 });
+test('reviewed organizer information can link to a distinct explicit ticket provider without weakening confirmation checks', async t => {
+  const source = 'https://organizer.example.org/program', tickets = 'https://tickets.example.org/show';
+  const booking = {status:'external_link',url:tickets,reservation_confirmed:false,requires_external_confirmation:true};
+  const rows = [event({source_url:source,event_url:tickets,booking_status:'not_booked',booking}),
+    event({id:secondID,source_url:source,event_url:tickets,booking_status:'not_booked',booking:{...booking,url:'https://other.example.org/show'}}),
+    event({id:'a0000001-0000-4000-8000-000000000003',source_url:source,event_url:tickets,booking_status:'not_booked',booking:{...booking,reservation_confirmed:true}})];
+  const m = await make(t,{handle:() => ({events:rows,has_more:false})});
+  const link = m.doc.querySelector('[data-external-event-page]');
+  assert.equal(m.doc.querySelectorAll('[data-external-event-page]').length,1);
+  assert.equal(link.href,tickets); assert.equal(link.target,'_blank'); assert.equal(link.rel,'noopener noreferrer');
+  assert.equal(m.doc.querySelector('.sl-event-source a').href,source);
+  assert.match(m.doc.querySelector('[data-event]').textContent,/does not reserve admission, book a table or buy a ticket/);
+  assert.equal(m.calls.filter(call => call.method !== 'GET').length,0);
+});
 test('calendar day, category and search filter the server and preserve sharable route state', async t => {
   const m = await make(t, {handle: () => ({events: [event()], has_more: false})});
   m.doc.getElementById('slEventQuery').value = 'jazz';

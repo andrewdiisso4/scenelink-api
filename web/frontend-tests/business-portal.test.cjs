@@ -43,6 +43,21 @@ async function mount(t, {handle,storage={},page='business.html',url='/business'}
     }
     return {w,el,calls,submit};
 }
+test('Business login hash opens the existing form without consumer credentials or a request and supports reopen and Back',async t=>{
+    const h=await mount(t,{url:'/business#business-access',storage:{sl_jwt_token:'consumer-fixture'}});
+    assert(h.el('bizLoginOverlay').classList.contains('active'));assert.equal(h.el('bzFormLogin').style.display,'block');
+    assert.equal(h.w.document.activeElement.id,'bzEmail');assert.equal(h.calls.length,0);
+    assert.equal(h.w.localStorage.getItem('sl_jwt_token'),'consumer-fixture');assert.equal(h.w.localStorage.getItem('sl_biz_token'),null);
+    h.el('bzPass').value='unsent-password';h.el('bizLoginClose').click();assert.equal(h.el('bzPass').value,'');
+    const entry=h.w.document.querySelector('header [data-sl-business-login]');entry.focus();entry.click();
+    assert(h.el('bizLoginOverlay').classList.contains('active'));assert.equal(h.calls.length,0);
+    h.w.history.replaceState(null,'','/business');h.w.dispatchEvent(new h.w.HashChangeEvent('hashchange'));
+    assert.equal(h.el('bizLoginOverlay').classList.contains('active'),false);assert.equal(h.w.document.activeElement,entry);
+    const click=new h.w.MouseEvent('click',{bubbles:true,cancelable:true,ctrlKey:true});
+    let prevented;h.w.document.addEventListener('click',event=>{if(event===click){prevented=event.defaultPrevented;event.preventDefault();}});entry.dispatchEvent(click);
+    assert.equal(prevented,false);assert.equal(h.el('bizLoginOverlay').classList.contains('active'),false);assert.equal(h.calls.length,0);
+    entry.click();assert.equal(h.w.location.hash,'#business-access');assert(h.el('bizLoginOverlay').classList.contains('active'));
+});
 test('claim acknowledgement keeps pending owners out and preserves password whitespace',async t=>{
     const h=await mount(t,{handle:c=>c.path.endsWith('/claim')?reply({ok:true,pending_review:true,user:{status:'pending'}},202):undefined});
     h.el('bizClaimBtn').click();

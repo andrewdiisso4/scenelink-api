@@ -13,7 +13,7 @@ async function harness(fetch){
 test('canonical universal response renders venues, authorized users, named areas and category links',async()=>{
  const calls=[],h=await harness(async(url)=>{calls.push(url);return reply({venues:[{id:'v1',slug:'test-venue',name:'Fixture Venue'}],users:[{id:'u1',username:'fixture',display_name:'Fixture Person'}],neighborhoods:[{name:'Back Bay'}],categories:[{name:'cocktail_bar'}]});});
  try{await h.search('fixture');const links=[...h.w.document.querySelectorAll('a.slus-item')];
- assert.deepEqual(links.map(a=>a.getAttribute('href')),['/explore.html?venue=test-venue','/profile.html?user=fixture','/explore.html?neighborhood=Back%20Bay','/explore.html?q=cocktail_bar']);
+ assert.deepEqual(links.map(a=>a.getAttribute('href')),['/venue?venue=v1','/profile.html?user=fixture','/explore.html?neighborhood=Back%20Bay','/explore.html?q=cocktail_bar']);
  assert.match(links[1].textContent,/Fixture Person/);assert.match(links[2].textContent,/Back Bay/);assert.match(links[3].textContent,/cocktail_bar/);assert.equal(calls.length,1);
  }finally{h.dom.window.close();}
 });

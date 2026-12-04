@@ -27,7 +27,10 @@ function slEsc(value){return window.SLConnected.esc(value);}
         function buildCard(v){
             var img = v.thumbnail_url || v.cover_image_url || v.image_url || v.img || (v.image_urls && v.image_urls[0]) ||
                       '/assets/img/placeholder-venue.svg';
+            if(!window.SLConnected.safeUrl(img,true)||/\/api\/photo(?:[/?]|$)|googleusercontent\.com|googleapis\.com|ggpht\.com|unsplash\.com|pexels\.com/i.test(img))img='/assets/img/placeholder-venue.svg';
             var licensed = window.SLVenueData.licensedPhotoMarkup ? window.SLVenueData.licensedPhotoMarkup(v) : '';
+            var photoMissing=!licensed&&img.includes('placeholder-');
+            var selected=data.getSelectedMapVenue&&data.getSelectedMapVenue();
             var name = v.name || 'Venue';
             var type = v.type || v.cat || 'Venue';
             // No imported ratings or derived attendance without provenance.
@@ -38,16 +41,19 @@ function slEsc(value){return window.SLConnected.esc(value);}
             var heartIcon = saved ? 'fas fa-heart' : 'far fa-heart';
 
             return '<div class="sl-rp-card" '+(licensed ? 'style="display:block" ' : '')+'data-venue-id="'+slEsc(v.id)+'">' +
-                (licensed || '<img class="sl-rp-card-img" src="'+slEsc(img)+'" alt="'+slEsc(name)+'" loading="lazy" onerror="SL_IMG_FALLBACK(this,\'venue\')">') +
+                (licensed || '<img class="sl-rp-card-img" src="'+slEsc(img)+'" alt="'+slEsc(photoMissing?'Venue photo unavailable':name)+'" loading="lazy">') +
                 '<div class="sl-rp-card-body">' +
-                    '<h3 class="sl-rp-card-name">'+slEsc(name)+'</h3>' +
+                    (selected&&selected.id===v.id?'<p class="sl-map-selected-label">Selected on map · outside this list page</p>':'')+
+                    (photoMissing?'<p class="sl-rp-photo-status">Photo unavailable</p>':'')+
+                    '<h3 class="sl-rp-card-name"><a href="/venue?venue='+encodeURIComponent(v.id)+'">'+slEsc(name)+'</a></h3>' +
                     '<div class="sl-rp-card-meta">' +
                         '<span>'+slEsc(hood)+'</span>' +
                     '</div>' +
                     '<div class="sl-rp-card-type">'+slEsc(type)+'</div>' +
                     (proof ? proof.ratingHTML(v) : '') +
                     '<div class="sl-rp-card-actions">' +
-                        '<button type="button" class="sl-rp-detail" data-id="'+slEsc(v.id)+'">View details</button>' +
+                        '<a class="sl-rp-detail" href="/venue?venue='+encodeURIComponent(v.id)+'" data-id="'+slEsc(v.id)+'">View details</a>' +
+                        (v.google_photos&&v.google_photos.source==='google_maps'&&v.google_photos.status==='available'?'<a href="/venue-photos?venue='+encodeURIComponent(v.id)+'" aria-label="View photos of '+slEsc(name)+'">Photos</a>':'')+
                         '<button type="button" data-sl-action="plan" data-sl-venue-id="'+slEsc(v.id)+'">Plan with friends</button>' +
                         '<button type="button" data-sl-action="add-to-list" data-sl-venue-id="'+slEsc(v.id)+'">Add to list</button>' +
                         (proof ? proof.bookingHTML(v) : '') +
@@ -70,9 +76,17 @@ function slEsc(value){return window.SLConnected.esc(value);}
                 html += buildCard(f[i]);
             }
             var state = data.getStatus ? data.getStatus() : {total:f.length};
-            var empty = state.loading ? 'Loading matching venues…' : state.error ? 'Venue service unavailable. Retry in the list.' : 'No venues match current filters';
-            cardsContainer.innerHTML = html || '<p role="status" style="padding:20px;text-align:center;color:#b8b8c1;font-size:13px;">'+empty+'</p>';
-            if(countEl) countEl.textContent = state.loading ? 'Loading…' : f.length + ' of ' + state.total + ' matching venues';
+            var empty = state.mode==='ai'?(state.loading?'Searching the catalog with AI…':state.message||'No AI-matched catalog venues') : state.loading ? 'Loading matching venues…' : state.error ? 'Venue service unavailable. Retry in the list.' : 'No venues match current filters';
+            cardsContainer.innerHTML = html || '<p role="status" style="padding:20px;text-align:center;color:#b8b8c1;font-size:13px;">'+slEsc(empty)+'</p>';
+            if(countEl) countEl.textContent = state.loading ? 'Loading…' : state.mode==='ai'?(state.error?'AI search unavailable':f.length+' AI-ranked catalog matches') : (f.length-(state.selectedOutsidePage?1:0)) + ' of ' + state.total + ' matching venues'+(state.selectedOutsidePage?' · selected map venue shown':'');
+            cardsContainer.querySelectorAll('img.sl-rp-card-img').forEach(function(image){
+                image.addEventListener('error',function(){
+                    if(!image.src.includes('placeholder-venue.svg'))image.src='/assets/img/placeholder-venue.svg';
+                    image.alt='Venue photo unavailable';
+                    var card=image.closest('.sl-rp-card');
+                    if(card&&!card.querySelector('.sl-rp-photo-status')){var label=document.createElement('p');label.className='sl-rp-photo-status';label.textContent='Photo unavailable';card.querySelector('.sl-rp-card-body').prepend(label);}
+                });
+            });
 
             // Highlight active card if any
             var aid = typeof data.getActiveId === 'function' ? data.getActiveId() : null;

@@ -1632,7 +1632,7 @@
                 '[data-sl-concierge], [data-ask-concierge], .tv2-ask-ai-btn, ' +
                 '.sl-concierge-trigger, [data-concierge-ask], .ask-concierge-btn'
             );
-            if (!trigger) return;
+            if (!trigger || trigger.hasAttribute('data-sl-real-ai-link')) return;
             e.preventDefault();
             e.stopPropagation();
             var q = trigger.getAttribute('data-sl-concierge') ||

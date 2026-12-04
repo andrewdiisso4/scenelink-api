@@ -139,7 +139,7 @@ for (const status of [200,401,403]) {
     assert.equal(f.w.SLAuth.token(),'fictional-session-B');
     assert.equal(f.w.SLAuth.user().id,userB.id);
     assert.equal(JSON.parse(f.storage.getItem('sl_user_cache')).user.id,userB.id);
-    assert.equal(f.w.SL_USER,undefined,'Old identity is not published to legacy consumers');
+    assert.equal(f.w.SL_USER.id,userB.id,'Legacy consumers keep the current successful sign-in, never the old bootstrap identity');
     assert.equal(f.ready().length,0);
     assert.equal(f.changes().length,changes);
   });
@@ -169,7 +169,7 @@ for (const status of [200,401]) {
     await settle();
     assert.equal(f.w.SLAuth.token(),'fictional-session-A');
     assert.equal(f.w.SLAuth.user().display_name,'Newer A');
-    assert.equal(f.w.SL_USER,undefined);
+    assert.equal(f.w.SL_USER.display_name,'Newer A','Legacy consumers keep the current account after an observed switch away and back');
     assert.equal(f.ready().length,0);
     assert.equal(f.changes().length,changes);
   });

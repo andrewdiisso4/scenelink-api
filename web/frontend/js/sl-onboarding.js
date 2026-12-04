@@ -207,7 +207,7 @@
                 <div class="sl-ob-sub">Discover Boston restaurants, bars, and nightlife. Confirm current details with each venue.</div>
                 <ul class="sl-ob-feature-list">
                     <li><i class="fas fa-map-marker-alt"></i> Search the Boston venue directory; confirm details with each venue</li>
-                    <li><i class="fas fa-magic"></i> Ask AI Concierge for venue ideas.</li>
+                    <li><i class="fas fa-magic"></i> Ask SceneLink AI for venue ideas.</li>
                     <li><i class="fas fa-users"></i> Plan nights with friends, vote on venues</li>
                     <li><i class="fas fa-heart"></i> Save, list, and track your favorites</li>
                 </ul>

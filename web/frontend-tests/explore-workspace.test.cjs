@@ -26,48 +26,15 @@ test('four filter groups send combined features to canonical paginated search an
   d.querySelector('[data-remove-filter="features"]').click();await tick();q=new URL(calls.at(-1),'https://scenelink.test').searchParams;assert.equal(q.get('features'),null);assert.equal(q.get('cuisine'),'italian');
   assert(!d.querySelector('.sl-list-card-rating'),'legacy stars never become provider ratings');assert.deepEqual(errors,[]);
 });
-test('simulated conversation is explicit and no request is made until user applies filters',async t=>{
-  const {w,calls}=setup(t);await tick();const d=w.document,initial=calls.length,opener=d.querySelector('[data-open-assistant-preview]');opener.click();
-  assert.match(d.querySelector('.sl-assistant-disclosure').textContent,/Simulated responses/);
-  const input=d.getElementById('slAssistantInput');input.value='Italian date night in the North End';d.querySelector('[data-assistant-form]').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick();
-  assert.equal(calls.length,initial);assert.match(d.querySelector('[role="log"]').textContent,/Suggested search: italian · North End · romantic/);
-  d.querySelector('[data-assistant-apply]').click();await tick();assert.equal(d.querySelector('.sl-assistant-overlay'),null);
-  const q=new URL(calls.at(-1),'https://scenelink.test').searchParams;assert.equal(q.get('cuisine'),'italian');assert.equal(q.get('neighborhood'),'North End');assert.equal(q.get('vibe'),'romantic');assert.equal(d.activeElement.id,'slSearchInput');
-});
-test('conversation close cancels pending state, escapes text and retains no messages after reopening',async t=>{
-  const {w,calls}=setup(t);await tick();const d=w.document,opener=d.querySelector('[data-open-assistant-preview]');opener.click();const input=d.getElementById('slAssistantInput');
-  input.value='<img src=x onerror="window.pwned=1">';d.querySelector('[data-assistant-form]').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick();assert.equal(d.querySelector('.sl-assistant-log img'),null);assert.equal(w.pwned,undefined);
-  const n=calls.length;d.querySelector('.sl-assistant-dialog').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));assert.equal(d.activeElement,opener);opener.click();assert.equal(d.querySelectorAll('.sl-assistant-user').length,0);assert.equal(calls.length,n);
-});
+
+
 test('preset toggles reflect edited draft but cancel never applies it',async t=>{
   const {w,calls}=setup(t,'?features=Live+Music');await tick();const d=w.document,before=calls.length;d.getElementById('slFilterBtn').click();const preset=d.querySelector('[data-filter-value="Live Music"]');assert.equal(preset.getAttribute('aria-pressed'),'true');preset.click();assert.equal(preset.getAttribute('aria-pressed'),'false');d.getElementById('slFilterClose').click();assert.equal(calls.length,before);d.getElementById('slFilterBtn').click();assert.equal(preset.getAttribute('aria-pressed'),'true');
 });
 
-test('simulated exclusions require clarification without mutating the previous suggestion',async t=>{
-  const {w}=setup(t);await tick();const interpret=w.SLExploreAssistant.interpret;
-  const previous=interpret('Italian dinner with outdoor seating').filters;
-  for(const request of ['Italian but not Japanese','Italian, not in the North End','No outdoor seating','without live music','avoid bars','anything except Italian',"don't suggest Japanese",'remove outdoor seating','clear outdoor seating']){
-    const result=interpret(request,previous);assert.match(result.clarification,/cannot apply exclusions/);assert.equal(result.found.length,0);assert.equal(JSON.stringify(result.filters),JSON.stringify(previous),request);
-  }
-  const noBudget=interpret('Italian with no budget',Object.assign({},previous,{price_level:'2'}));
-  assert.equal(noBudget.clarification,undefined);assert.equal(noBudget.filters.price_level,'');assert.equal(noBudget.filters.cuisine,'italian');
-  const reset=interpret('start over',previous);assert.equal(reset.filters.features,'');assert.equal(reset.filters.cuisine,'');
-});
-test('a negated follow-up offers clarification and live Concierge but cannot Apply stale filters',async t=>{
-  const {w,calls}=setup(t);await tick();const d=w.document,initial=calls.length;d.querySelector('[data-open-assistant-preview]').click();
-  const ask=async text=>{d.getElementById('slAssistantInput').value=text;d.querySelector('[data-assistant-form]').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick();};
-  await ask('Italian dinner');assert.equal(d.querySelector('[data-assistant-apply]').hidden,false);
-  await ask('but not Japanese');const apply=d.querySelector('[data-assistant-apply]');
-  assert.equal(apply.hidden,true);assert.equal(d.querySelector('.sl-assistant-next').hidden,false);assert.match(d.querySelector('[role="log"]').lastElementChild.textContent,/cannot apply exclusions/);
-  apply.click();await tick();assert.equal(calls.length,initial);assert(d.querySelector('.sl-assistant-overlay'),'a stale or synthetic Apply click is rejected');
-});
-test('positive feature follow-ups accumulate without duplicates before the explicit search',async t=>{
-  const {w,calls}=setup(t);await tick();const d=w.document,initial=calls.length;d.querySelector('[data-open-assistant-preview]').click();
-  for(const text of ['outdoor seating','and live music','live music']){d.getElementById('slAssistantInput').value=text;d.querySelector('[data-assistant-form]').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick();}
-  assert.equal(calls.length,initial);d.querySelector('[data-assistant-apply]').click();await tick();
-  const q=new URL(calls.at(-1),'https://scenelink.test').searchParams;
-  assert.equal(q.get('features'),'Outdoor Seating, Live Music');
-});
+
+
+
 test('a lowercase applied cuisine can be deselected with its selected title-case preset',async t=>{
   const {w,calls}=setup(t,'?cuisine=italian');await tick();const d=w.document;d.getElementById('slFilterBtn').click();
   const preset=d.querySelector('[data-filter-field="cuisine"][data-filter-value="Italian"]');
@@ -90,7 +57,7 @@ for(const initial of ['empty','loading','error'])test('sidebar subscribes during
 test('automatic list-to-map selection keeps the selected view accessible state synchronized',async t=>{
   const {w,errors}=setup(t,'',{map:true,coordinates:true});await tick();const d=w.document;
   d.querySelector('[data-view="list"]').click();assert.equal(d.querySelector('[data-view="list"]').getAttribute('aria-pressed'),'true');
-  d.querySelector('.sl-list-card-name').click();
+  d.querySelector('.sl-list-card-detail').click();
   assert.equal(d.querySelector('[data-view="map"]').getAttribute('aria-pressed'),'true');assert.equal(d.querySelector('[data-view="list"]').getAttribute('aria-pressed'),'false');
   assert.equal(d.getElementById('slListView').classList.contains('active'),false);assert.deepEqual(errors,[]);
 });
@@ -121,7 +88,7 @@ test('map preview is absent from list mode and closed previews cannot receive ta
   d.getElementById('slCardClose').click();
   assert.equal(style().visibility,'hidden');assert.equal(style().pointerEvents,'none');
   assert.equal(w.getComputedStyle(cardSave).visibility,'hidden');
-  d.querySelector('[data-view="list"]').click();d.querySelector('.sl-list-card-name').click();
+  d.querySelector('[data-view="list"]').click();d.querySelector('.sl-list-card-detail').click();
   assert.equal(d.getElementById('slListView').classList.contains('active'),false);
   assert.equal(style().visibility,'visible');assert.notEqual(style().display,'none');assert.deepEqual(errors,[]);
 });
