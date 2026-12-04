@@ -2,6 +2,23 @@
 const Lists=require('../services/list-membership');
 const H=require('./shared'),Profile=require('./profile'),Achievements=require('./achievements');
 const FIELDS='u.id,u.username,u.display_name,u.avatar_url,u.neighborhood,u.city,u.bio,u.created_at,u.is_private,u.allow_messages,u.social_links,u.show_achievements';
+function hasPageQuery(query,keys){return keys.some(key=>Object.prototype.hasOwnProperty.call(query,key));}
+function relationPageOptions(query,scope,kind){
+  if(query.limit!==undefined&&(typeof query.limit!=='string'||query.limit===''))throw new H.HttpError(400,'Invalid limit');
+  const limit=H.integer(query.limit,50,1,100);
+  let after=null;
+  if(query.cursor!==undefined){
+    if(typeof query.cursor!=='string'||!query.cursor)throw new H.HttpError(400,'Invalid or expired pagination cursor','INVALID_CURSOR');
+    after=H.cursor(query.cursor,scope);
+    if(after.k!==kind)throw new H.HttpError(400,'Invalid or expired pagination cursor','INVALID_CURSOR');
+  }
+  return{limit,after,scope,kind};
+}
+function relationPage(rows,{limit,scope,kind}){
+  const selected=rows.slice(0,limit),last=selected[selected.length-1],has_more=rows.length>limit;
+  return{rows:selected.map(({cursor_id,cursor_at,...row})=>row),has_more,
+    next_cursor:has_more?H.encodeCursor({id:last.cursor_id,cursor_at:last.cursor_at,kind},scope):null};
+}
 function install({router,pool,auth,write}) {
   const secured=[auth.requireAuth,H.noStore];
   const profileRoute=H.wrap(async(req,res)=>{
@@ -26,9 +43,9 @@ function install({router,pool,auth,write}) {
   router.get('/users/me/achievements',...secured,H.wrap(async(req,res)=>res.json(await Achievements.summary(pool,req.user.id))));
   router.get('/users/search',...secured,H.wrap(async(req,res)=>{
     const q=H.text(req.query.q,'search',80).replace(/^@/,''),limit=H.integer(req.query.limit,20,1,50),offset=H.integer(req.query.offset,0,0,10000,'offset');
-    if(q.length<2)return res.json({results:[],has_more:false,offset});
+    if(q.length<2)return res.json({results:[],has_more:false,offset,next_offset:offset});
     const rows=await searchPeople(pool,req.user.id,q,limit+1,offset);
-    res.json({results:rows.slice(0,limit),has_more:rows.length>limit,offset});
+    const results=rows.slice(0,limit);res.json({results,has_more:rows.length>limit,offset,next_offset:offset+results.length});
   }));
   router.get('/users/suggestions',...secured,H.wrap(async(req,res)=>{
     const me=req.user.id,limit=H.integer(req.query.limit,8,1,30);
@@ -39,6 +56,14 @@ function install({router,pool,auth,write}) {
     res.json({suggestions:r.rows});
   }));
   router.get('/users/blocked',...secured,H.wrap(async(req,res)=>{
+    if(hasPageQuery(req.query,['limit','cursor'])){
+      const options=relationPageOptions(req.query,'blocked:'+req.user.id,'block'),{after,limit}=options;
+      const r=await pool.query(`SELECT u.id,u.username,u.display_name,u.avatar_url,b.created_at AS blocked_at,b.id AS cursor_id,${H.timeSQL('b')}
+        FROM user_blocks b JOIN users u ON u.id=b.blocked_id WHERE b.blocker_id=$1
+        AND ($2::timestamptz IS NULL OR (b.created_at,b.id)<($2::timestamptz,$3::uuid))
+        ORDER BY b.created_at DESC,b.id DESC LIMIT $4`,[req.user.id,after?.t||null,after?.i||null,limit+1]);
+      const page=relationPage(r.rows,options);return res.json({blocked:page.rows,has_more:page.has_more,next_cursor:page.next_cursor});
+    }
     const r=await pool.query(`SELECT u.id,u.username,u.display_name,u.avatar_url,b.created_at AS blocked_at
       FROM user_blocks b JOIN users u ON u.id=b.blocked_id WHERE b.blocker_id=$1 ORDER BY b.created_at DESC,u.id LIMIT 200`,[req.user.id]);res.json({blocked:r.rows});
   }));
@@ -70,9 +95,23 @@ function install({router,pool,auth,write}) {
       COALESCE(u.allow_messages='everyone' OR (u.allow_messages='friends' AND f.status='accepted'),false) AS can_message FROM friendships f
       JOIN users u ON u.id=CASE WHEN f.user_a_id=$1 THEN f.user_b_id ELSE f.user_a_id END
       WHERE f.status='accepted' AND (f.user_a_id=$1 OR f.user_b_id=$1) AND ${H.actorSQL()}
-      ORDER BY lower(u.display_name),u.id LIMIT $2 OFFSET $3`,[req.user.id,limit+1,offset]);res.json({friends:r.rows.slice(0,limit),has_more:r.rows.length>limit,offset});
+      ORDER BY lower(u.display_name),u.id LIMIT $2 OFFSET $3`,[req.user.id,limit+1,offset]);
+    const friends=r.rows.slice(0,limit);res.json({friends,has_more:r.rows.length>limit,offset,next_offset:offset+friends.length});
   }));
   router.get('/friends/pending',...secured,H.wrap(async(req,res)=>{
+    if(hasPageQuery(req.query,['direction','limit','cursor'])){
+      const direction=req.query.direction;
+      if(!['incoming','outgoing'].includes(direction))throw new H.HttpError(400,'Direction must be incoming or outgoing');
+      const options=relationPageOptions(req.query,'pending:'+req.user.id+':'+direction,'friendship'),{after,limit}=options;
+      const r=await pool.query(`SELECT f.id AS friendship_id,f.status,f.requester_id,f.created_at,u.id AS other_user_id,u.username,u.display_name,u.avatar_url,
+        CASE WHEN f.requester_id=$1 THEN 'outgoing' ELSE 'incoming' END AS direction,f.id AS cursor_id,${H.timeSQL('f')}
+        FROM friendships f JOIN users u ON u.id=CASE WHEN f.user_a_id=$1 THEN f.user_b_id ELSE f.user_a_id END
+        WHERE f.status='pending' AND (f.user_a_id=$1 OR f.user_b_id=$1) AND ${H.actorSQL()}
+        AND (f.requester_id=$1)=($2::text='outgoing')
+        AND ($3::timestamptz IS NULL OR (f.created_at,f.id)<($3::timestamptz,$4::uuid))
+        ORDER BY f.created_at DESC,f.id DESC LIMIT $5`,[req.user.id,direction,after?.t||null,after?.i||null,limit+1]);
+      const page=relationPage(r.rows,options);return res.json({incoming:direction==='incoming'?page.rows:[],outgoing:direction==='outgoing'?page.rows:[],direction,has_more:page.has_more,next_cursor:page.next_cursor});
+    }
     const r=await pool.query(`SELECT f.id AS friendship_id,f.status,f.requester_id,f.created_at,u.id AS other_user_id,u.username,u.display_name,u.avatar_url,
       CASE WHEN f.requester_id=$1 THEN 'outgoing' ELSE 'incoming' END AS direction FROM friendships f
       JOIN users u ON u.id=CASE WHEN f.user_a_id=$1 THEN f.user_b_id ELSE f.user_a_id END

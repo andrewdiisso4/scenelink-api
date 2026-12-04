@@ -27,6 +27,15 @@ async function page(t,{signedIn=false,legacy='broken legacy JSON',state=server()
       assert.equal(method,'POST');assert.match(JSON.parse(opts.body).browser_verifier,/^[a-f0-9]{64}$/);
       return response({mode:'legacy'});
     }
+    // The real header and unread poller run on this full route. Their protected
+    // reads must represent the same valid fictional session as /auth/me: a 401
+    // means revoked authentication, not an unimplemented fixture endpoint.
+    if(['/api/social/summary','/api/notifications/unread-count','/api/conversations/unread-count'].includes(url.pathname)){
+      const bearer=new Headers(opts.headers||{}).get('Authorization');
+      if(!signedIn||bearer!=='Bearer fictional-session-A')return response({error:'Guest fixture'},401);
+      if(url.pathname==='/api/social/summary')return response({friends:0,pending_friend_requests:0,unread_notifications:0,unread_messages:0,posts:0,lists:0,saved_venues:Number(state.saved),plans:0});
+      return response({unread:0});
+    }
     if(url.pathname==='/api/venues')return response({venues:[venue],total:1,has_more:false});
     if(url.pathname==='/api/venues/'+venue.id||url.pathname==='/api/venues/slug/'+venue.slug)return response(venue);
     if(url.pathname==='/api/favorites'){
@@ -42,7 +51,7 @@ async function page(t,{signedIn=false,legacy='broken legacy JSON',state=server()
     if(url.pathname==='/api/checkins')return response({checkins:[]});
     if(url.pathname==='/api/health')return response({ok:true});
     if(url.pathname==='/version.json')return response(JSON.parse(fs.readFileSync(path.join(root,'version.json'))));
-    return response({error:'Unsupported isolated fixture request'},401);
+    return response({error:'Unsupported isolated fixture request'},404);
   };
   // Evaluate every shipped local script in HTML order, including the legacy
   // visual helpers whose delayed capture listeners caused the original bug.
@@ -60,6 +69,10 @@ async function page(t,{signedIn=false,legacy='broken legacy JSON',state=server()
   assert.equal(card.querySelectorAll('.sl-save-btn').length,0);
   assert.equal(w.document.getElementById('slEvoSaveModal'),null);
   assert.equal(button.dataset.slVenueId,venue.id);
+  if(signedIn){
+    assert.equal(w.SLAuth.token(),'fictional-session-A','Unrelated route fixtures must not revoke the authenticated Save actor');
+    assert.equal(w.SLAuth.user()?.id,user.id,'The Save journey must still belong to its authenticated fictional member');
+  }
   return{w,d,calls,button,state,errors,success:()=>[...w.document.querySelectorAll('.sl-toast-success')].map(x=>x.textContent)};
 }
 

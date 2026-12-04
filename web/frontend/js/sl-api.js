@@ -26,17 +26,32 @@
     opts = opts || {};
     var headers = Object.assign({'Content-Type':'application/json'}, opts.headers || {});
     var tok = getToken();
+    var epoch = window.SLAuth && typeof window.SLAuth.sessionEpoch === 'function' ? window.SLAuth.sessionEpoch() : undefined;
+    var method = opts.method || 'GET';
+    function ownsSession(){ return tok === getToken() && (epoch === undefined || window.SLAuth && epoch === window.SLAuth.sessionEpoch()); }
+    function invalidSession(data){
+      return tok && ownsSession() && window.SLAuth && typeof window.SLAuth.isSessionRejection === 'function' &&
+        window.SLAuth.isSessionRejection(path, method, res.status, data);
+    }
+    function rejectSession(){
+      window.SLAuth.invalidateSession(tok, epoch);
+      var err = new Error('Your session expired or was signed out. Sign in again to continue.');
+      err.status = 401; err.code = 'AUTH_REQUIRED'; throw err;
+    }
     if (tok) headers['Authorization'] = 'Bearer ' + tok;
     var body = opts.body;
     if (body && typeof body !== 'string') body = JSON.stringify(body);
     var res = await fetch(BASE + path, {
-      method: opts.method || 'GET',
+      method: method,
       headers: headers,
       body: body,
       credentials: 'omit', signal: opts.signal, keepalive: !!opts.keepalive
     });
-    var txt = await res.text();
+    var txt;
+    try { txt = await res.text(); }
+    catch (error) { if (invalidSession(null)) rejectSession(); throw error; }
     var data; try { data = txt ? JSON.parse(txt) : null; } catch(e){ data = { raw: txt }; }
+    if (invalidSession(data)) rejectSession();
     if (!res.ok) {
       var err = new Error((data && data.error) || ('HTTP ' + res.status));
       err.status = res.status; err.data = data;

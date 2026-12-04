@@ -107,17 +107,32 @@ if (typeof module !== 'undefined' && module.exports) {
     opts = opts || {};
     var headers = Object.assign({'Content-Type':'application/json'}, opts.headers || {});
     var tok = getToken();
+    var epoch = window.SLAuth && typeof window.SLAuth.sessionEpoch === 'function' ? window.SLAuth.sessionEpoch() : undefined;
+    var method = opts.method || 'GET';
+    function ownsSession(){ return tok === getToken() && (epoch === undefined || window.SLAuth && epoch === window.SLAuth.sessionEpoch()); }
+    function invalidSession(data){
+      return tok && ownsSession() && window.SLAuth && typeof window.SLAuth.isSessionRejection === 'function' &&
+        window.SLAuth.isSessionRejection(path, method, res.status, data);
+    }
+    function rejectSession(){
+      window.SLAuth.invalidateSession(tok, epoch);
+      var err = new Error('Your session expired or was signed out. Sign in again to continue.');
+      err.status = 401; err.code = 'AUTH_REQUIRED'; throw err;
+    }
     if (tok) headers['Authorization'] = 'Bearer ' + tok;
     var body = opts.body;
     if (body && typeof body !== 'string') body = JSON.stringify(body);
     var res = await fetch(BASE + path, {
-      method: opts.method || 'GET',
+      method: method,
       headers: headers,
       body: body,
       credentials: 'omit', signal: opts.signal, keepalive: !!opts.keepalive
     });
-    var txt = await res.text();
+    var txt;
+    try { txt = await res.text(); }
+    catch (error) { if (invalidSession(null)) rejectSession(); throw error; }
     var data; try { data = txt ? JSON.parse(txt) : null; } catch(e){ data = { raw: txt }; }
+    if (invalidSession(data)) rejectSession();
     if (!res.ok) {
       var err = new Error((data && data.error) || ('HTTP ' + res.status));
       err.status = res.status; err.data = data;
@@ -429,6 +444,7 @@ if (typeof module !== 'undefined' && module.exports) {
      SLAuth.login(email, pw)    → Promise<user>
      SLAuth.signup({...})       → Promise<user>
      SLAuth.logout()            → clears state, dispatches sl-auth-changed, reloads
+     SLAuth.logoutAll()         → revokes every session, then clears this account
      SLAuth.requireAuth(label)  → Promise<user> (opens modal if logged out)
      SLAuth.openLogin(tab)      → opens the auth modal ('login'|'signup')
    
@@ -451,6 +467,23 @@ if (typeof module !== 'undefined' && module.exports) {
   // A response belongs to the sign-in/session that started it, even if storage
   // later returns to the same token after an account switch.
   var sessionEpoch = 0;
+  // Request attempts can supersede one another without creating a new signed-in
+  // account. Authoritative logout/deletion receipts instead follow the actual
+  // credential incarnation, including its own server-driven invalidation.
+  var accountSessionGeneration = 0;
+  var invalidatedAccountSession = null;
+  var pendingLogoutAll = null;
+
+  function replaceAccountSession(){
+    accountSessionGeneration++;
+    invalidatedAccountSession = null;
+  }
+  function ownsAccountSession(expectedToken, generation){
+    if (!expectedToken || generation !== accountSessionGeneration) return false;
+    var current = readToken();
+    return current === expectedToken || !current && !!invalidatedAccountSession &&
+      invalidatedAccountSession.token === expectedToken && invalidatedAccountSession.generation === generation;
+  }
 
   function beginSignIn(){
     return { epoch: ++sessionEpoch, token: readToken() };
@@ -472,8 +505,10 @@ if (typeof module !== 'undefined' && module.exports) {
     if (readToken() !== data.token) {
       throw new Error('Your browser could not save this sign-in. Allow site storage for SceneLink and try again.');
     }
+    replaceAccountSession();
     writeCache(data.user);
     state.user = data.user;
+    window.SL_USER = data.user;
     if (window.SLApi && window.SLApi.setToken) window.SLApi.setToken(data.token);
     emit();
     return data.user;
@@ -521,6 +556,40 @@ if (typeof module !== 'undefined' && module.exports) {
         detail: { user: state.user, authed: isAuthed() }
       }));
     } catch(e){}
+  }
+
+  function clearLocalSession(){
+    writeToken(null); writeCache(null); state.user = null;
+    state.loading = false; state.lastRefresh = 0;
+    window.SL_USER = null;
+    try { ['sl_token','sl_current_user','sl_auth_token','auth_token','jwt','sl_user'].forEach(function(k){ localStorage.removeItem(k); }); } catch(e){}
+    emit();
+  }
+  // A server 401 invalidates the request's session only. The generation also
+  // rejects a delayed response after an observed A → B → A account switch.
+  // This does not call logout: the server has already rejected the credential.
+  function invalidateSession(expectedToken, expectedEpoch){
+    if (!expectedToken || expectedToken !== readToken() ||
+        expectedEpoch !== undefined && expectedEpoch !== sessionEpoch) return false;
+    sessionEpoch++;
+    // Keep this marker only in memory. It is never returned, stored or emitted.
+    invalidatedAccountSession = {token:expectedToken,generation:accountSessionGeneration};
+    clearLocalSession();
+    return true;
+  }
+  function isSessionRejection(path, method, status, data){
+    if (status !== 401) return false;
+    if (data && data.code === 'AUTH_SESSION_INVALID') return true;
+    // A failed password/provider proof does not invalidate an existing bearer.
+    // Older releases use an uncoded 401 for incorrect deletion passwords.
+    // Those routes need explicit session authority from the current server.
+    var route = String(path || '').split('?')[0].replace(/\/+$/,'').toLowerCase();
+    if (!route || /(?:^|\/)(?:[^/]*password[^/]*|reauthenticate|reauth)(?:\/|$)/.test(route) || /^\/business(?:\/|$)/.test(route)) return false;
+    if (/^\/auth(?:\/|$)/.test(route) &&
+        !['/auth/me','/auth/logout','/auth/logout-all'].includes(route) &&
+        !(route === '/auth/account/deletion' && String(method || 'GET').toUpperCase() === 'GET')) return false;
+    // Preserve compatibility with ordinary protected routes on older servers.
+    return !data || !data.code || data.code === 'AUTH_REQUIRED';
   }
 
   // ---------- api ----------
@@ -588,6 +657,7 @@ if (typeof module !== 'undefined' && module.exports) {
       var u = j && j.user;
       if (!u || typeof u.id !== 'string' || !u.id) throw new Error('Account refresh could not be confirmed');
       state.user = u;
+      window.SL_USER = u;
       writeCache(u);
       if (window.SLApi && window.SLApi.setToken) {
         var t = readToken(); if (t) window.SLApi.setToken(t);
@@ -599,10 +669,7 @@ if (typeof module !== 'undefined' && module.exports) {
       state.loading = false;
       if (err.status === 401 || err.status === 403) {
         // token dead → clean logout
-        writeToken(null);
-        writeCache(null);
-        state.user = null;
-        emit();
+        invalidateSession(refreshingSession.token, refreshingSession.epoch);
       }
       return null;
     });
@@ -666,14 +733,13 @@ if (typeof module !== 'undefined' && module.exports) {
   function logout(opts){
     opts = opts || {};
     var logoutEpoch = ++sessionEpoch;
+    replaceAccountSession();
     var hadToken = !!readToken(), timer, controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     // Start with the existing bearer token, then immediately end local authentication.
     var request;
     try { request = hadToken ? apiCall('/auth/logout', {method:'POST',body:{},signal:controller && controller.signal,keepalive:true,timeoutMs:0}) : Promise.resolve({revoked:false}); }
     catch(err) { request = Promise.reject(err); }
-    writeToken(null); writeCache(null); state.user = null;
-    try { ['sl_token','sl_current_user','sl_auth_token','auth_token','jwt','sl_user'].forEach(function(k){ localStorage.removeItem(k); }); } catch(e){}
-    emit();
+    clearLocalSession();
     var timeout = new Promise(function(resolve){
       timer = setTimeout(function(){ if(controller) controller.abort(); resolve({ok:true,revoked:false,error:'Session revocation timed out'}); }, 8000);
     });
@@ -683,6 +749,34 @@ if (typeof module !== 'undefined' && module.exports) {
       if(opts.reload !== false && logoutEpoch === sessionEpoch && !readToken()) window.location.href = '/';
       return result;
     });
+  }
+
+  function logoutAll(opts){
+    opts = opts || {};
+    if (pendingLogoutAll && ownsAccountSession(pendingLogoutAll.session.token, pendingLogoutAll.session.generation)) return pendingLogoutAll.promise;
+    if (!readToken()) {
+      var absent = new Error('Sign in again before signing out other sessions.');
+      absent.status = 401; absent.code = 'AUTH_REQUIRED';
+      return Promise.reject(absent);
+    }
+    var session = {epoch: ++sessionEpoch, token: readToken(), generation:accountSessionGeneration};
+    var pending = {session: session};
+    pendingLogoutAll = pending;
+    pending.promise = apiCall('/auth/logout-all', {method:'POST',body:{}}).then(function(result){
+      if (!result || result.ok !== true || result.revoked_all !== true) {
+        throw new Error('Sign-out from other sessions could not be confirmed. Please try again.');
+      }
+      var owned = ownsAccountSession(session.token, session.generation);
+      // Positive server revocation still ends this credential when a newer
+      // sign-in attempt failed. A committed replacement session is protected.
+      if (owned && readToken() === session.token) invalidateSession(session.token);
+      if (owned && opts.reload !== false && !readToken()) window.location.href = '/';
+      return {ok:true,revoked_all:true,sessionChanged:!owned};
+    }).catch(function(error){
+      if (error.status === 401 && ownsAccountSession(session.token, session.generation)) invalidateSession(session.token);
+      throw error;
+    }).finally(function(){ if (pendingLogoutAll === pending) pendingLogoutAll = null; });
+    return pending.promise;
   }
 
   // ---------- modal gate ----------
@@ -748,6 +842,12 @@ if (typeof module !== 'undefined' && module.exports) {
     prepareAppleChallenge: prepareAppleChallenge,
     forgotPassword: forgotPassword,
     logout: logout,
+    logoutAll: logoutAll,
+    invalidateSession: invalidateSession,
+    isSessionRejection: isSessionRejection,
+    sessionEpoch: function(){ return sessionEpoch; },
+    accountSessionGeneration: function(){ return accountSessionGeneration; },
+    ownsAccountSession: ownsAccountSession,
     requireAuth: requireAuth,
     openLogin: openLogin
   };
@@ -767,8 +867,9 @@ if (typeof module !== 'undefined' && module.exports) {
   // Cross-tab sync
   window.addEventListener('storage', function(e){
     if (e.key === TOKEN_KEY || e.key === USER_KEY || e.key === null) {
-      if (e.key === TOKEN_KEY || e.key === null) sessionEpoch++;
+      if (e.key === TOKEN_KEY || e.key === null) { sessionEpoch++; replaceAccountSession(); }
       state.user = isAuthed() ? readCache() : null;
+      window.SL_USER = state.user;
       emit();
     }
   });
@@ -6320,14 +6421,32 @@ if (typeof module !== 'undefined' && module.exports) {
     try { console.log('[report]', kind || '', msg); } catch(_){}
   }
 
+  var activeDialog = null;
+  function currentToken(){
+    try { return window.SLAuth && typeof window.SLAuth.token === 'function' ? window.SLAuth.token() : localStorage.getItem('sl_jwt_token') || ''; } catch (_) { return ''; }
+  }
+  function currentGeneration(){
+    if (window.SLAuth && typeof window.SLAuth.accountSessionGeneration === 'function') return window.SLAuth.accountSessionGeneration();
+    if (window.SLAuth && typeof window.SLAuth.sessionEpoch === 'function') return window.SLAuth.sessionEpoch();
+    return null;
+  }
+  function accountChanged(){
+    if (activeDialog && !activeDialog.current()) activeDialog.close();
+  }
+  ['sl-auth-changed','sl-auth-change','sl-auth-ready'].forEach(function(type){
+    window.addEventListener(type,accountChanged);
+    document.addEventListener(type,accountChanged);
+  });
+  window.addEventListener('storage',function(event){if(event.key === null || event.key === 'sl_jwt_token')accountChanged();});
+
   function open(targetType, targetId, opts) {
     opts = opts || {};
     if (!targetType || !targetId) return;
 
     // Require login
-    var tok = null;
-    try { tok = localStorage.getItem('sl_jwt_token'); } catch(_) {}
+    var tok = currentToken(), generation = currentGeneration();
     if (!tok) {
+      if (activeDialog) activeDialog.close();
       if (window.SLAuthOpen) window.SLAuthOpen();
       else toast('Sign in to report content', 'error');
       return;
@@ -6336,8 +6455,11 @@ if (typeof module !== 'undefined' && module.exports) {
     injectStyle();
 
     // Remove any existing modal
+    if (activeDialog) activeDialog.close();
     var prev = document.getElementById('slReportOverlay');
     if (prev) prev.remove();
+    var previousOverflow = document.body.style.overflow;
+    var closed = false, pending = false, context;
 
     var subject = opts.label || (targetType + ' content');
 
@@ -6367,10 +6489,24 @@ if (typeof module !== 'undefined' && module.exports) {
     document.body.appendChild(ov);
     document.body.style.overflow = 'hidden';
 
-    function close() {
-      try { ov.remove(); } catch(_) {}
-      document.body.style.overflow = '';
+    function current(){
+      return !closed && activeDialog === context && ov.isConnected && tok === currentToken() &&
+        (generation === null || generation === currentGeneration());
     }
+
+    function close() {
+      if (closed) return;
+      closed = true;
+      // A report can contain private context. Wipe even detached references;
+      // ending a session must not leave its draft in a later account's dialog.
+      ov.querySelectorAll('textarea,input').forEach(function(input){ input.value=''; if(input.type==='radio')input.checked=false; });
+      try { ov.remove(); } catch(_) {}
+      if (activeDialog === context) {
+        activeDialog = null;
+        document.body.style.overflow = previousOverflow;
+      }
+    }
+    context = {current:current,close:close};activeDialog = context;
 
     ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
     document.getElementById('slRepCancel').addEventListener('click', close);
@@ -6378,6 +6514,8 @@ if (typeof module !== 'undefined' && module.exports) {
     var chosen = null;
     ov.querySelectorAll('.sl-rep-row').forEach(function (row) {
       row.addEventListener('click', function () {
+        if (!current()) { close(); return; }
+        if (pending) return;
         chosen = row.dataset.k;
         ov.querySelectorAll('.sl-rep-row').forEach(function (r) { r.classList.remove('sel'); });
         row.classList.add('sel');
@@ -6388,7 +6526,9 @@ if (typeof module !== 'undefined' && module.exports) {
     });
 
     document.getElementById('slRepSubmit').addEventListener('click', function () {
-      if (!chosen) return;
+      if (!current()) { close(); return; }
+      if (!chosen || pending) return;
+      pending = true;
       var err = document.getElementById('slRepErr');
       err.style.display = 'none';
       var btn = this;
@@ -6396,7 +6536,11 @@ if (typeof module !== 'undefined' && module.exports) {
       btn.textContent = 'Submitting…';
       var details = (document.getElementById('slRepDetails').value || '').trim().slice(0, 1000);
 
-      window.SLApi.reportContent(targetType, targetId, chosen, details).then(function (r) {
+      var request;
+      try { request = window.SLApi.reportContent(targetType, targetId, chosen, details); }
+      catch (error) { request = Promise.reject(error); }
+      Promise.resolve(request).then(function (r) {
+        if (!current()) return;
         close();
         if (r && r.already_reported) {
           toast('Already reported — thanks for letting us know.', 'success');
@@ -6404,6 +6548,8 @@ if (typeof module !== 'undefined' && module.exports) {
           toast('Report submitted. Our team will review it shortly.', 'success');
         }
       }).catch(function (e) {
+        if (!current()) return;
+        pending = false;
         err.textContent = (e && e.message) || 'Could not submit report';
         err.style.display = 'block';
         btn.disabled = false;
@@ -6465,6 +6611,8 @@ if (typeof module !== 'undefined' && module.exports) {
       '.sl-acct-btn:hover{background:rgba(229,57,53,0.1);border-color:#e53935;color:#fff;}',
       '.sl-acct-btn.neutral{color:rgba(255,255,255,0.7);border-color:rgba(255,255,255,0.2);}',
       '.sl-acct-btn.neutral:hover{color:#fff;border-color:#D4AF37;}',
+      '.sl-acct-btn:disabled{opacity:0.5;cursor:not-allowed;}',
+      '.sl-acct-session-actions{display:flex;flex-wrap:wrap;gap:10px;}',
       '#slspPanelSettings .sl-acct-btn{background:transparent;color:#ff8a80;border-color:rgba(229,57,53,0.4);}',
       '#slspPanelSettings .sl-acct-btn:hover{background:rgba(229,57,53,0.1);color:#fff;border-color:#e53935;}',
       '#slspPanelSettings .sl-acct-btn.neutral{color:var(--sl-ui-text,#f5f6f7);border-color:var(--sl-ui-border,#49535e);}',
@@ -6497,12 +6645,19 @@ if (typeof module !== 'undefined' && module.exports) {
     document.head.appendChild(s);
   }
 
-  var closeDialog = null, pendingOwners = new Set();
+  var closeDialog = null, pendingOwners = new Set(), pendingSessionOwners = new Set();
   function sessionKey(){
     try { return localStorage.getItem('sl_jwt_token') || ''; } catch (_) { return ''; }
   }
 
   var observedSession = sessionKey(), sessionGeneration = 0;
+
+  function updateSessionButtons(){
+    var pending = pendingSessionOwners.has(sessionKey());
+    var single = document.getElementById('slAcctLogout'), all = document.getElementById('slAcctLogoutAll');
+    if (single) single.disabled = pending;
+    if (all) { all.disabled = pending; all.textContent = pending ? 'Signing out everywhere…' : 'Sign out everywhere'; }
+  }
 
   function updateDeleteButton(){
     var button = document.getElementById('slAcctDeleteBtn');
@@ -6517,7 +6672,15 @@ if (typeof module !== 'undefined' && module.exports) {
     var returnFocus = document.activeElement;
     var oldOverflow = document.body.style.overflow;
     var closed = false, generation = sessionGeneration, requirementsTimer = null, requirementsRequest = 0, cancelRequirements = null;
+    var accountGeneration = window.SLAuth && typeof window.SLAuth.accountSessionGeneration === 'function' ? window.SLAuth.accountSessionGeneration() : null;
     function ownsSession(){ return sessionKey() === owner && sessionGeneration === generation; }
+    function ownsDeletionReceipt(){
+      // A protected read may observe deletion and invalidate this session before
+      // DELETE's committed receipt arrives. Preserve its cleanup instructions,
+      // while a genuine account replacement or explicit logout still wins.
+      return accountGeneration !== null && window.SLAuth && typeof window.SLAuth.ownsAccountSession === 'function'
+        ? window.SLAuth.ownsAccountSession(owner, accountGeneration) : ownsSession();
+    }
     function ownsDialog(){ return !closed && ownsSession(); }
     var status = document.getElementById('slAcctStatus');
     if (status) status.textContent = '';
@@ -6699,7 +6862,7 @@ if (typeof module !== 'undefined' && module.exports) {
       // Once the deadline wins, later completion must never claim success or
       // clear a session, even if the same person has opened a new request.
       Promise.race([Promise.resolve(request),deadline]).then(function (result) {
-        if (!ownsSession()) return;
+        if (!ownsDeletionReceipt()) return;
         if(!result || result.deleted !== true) throw new Error('Deletion was not confirmed. Please try again.');
         var manualAppleRevocation = result.apple_revocation_required === true;
         var pendingAppleRevocation = !!(result.apple_cleanup && Number(result.apple_cleanup.pending) > 0);
@@ -6823,8 +6986,12 @@ if (typeof module !== 'undefined' && module.exports) {
     section.innerHTML =
       '<div class="sl-acct-card">' +
         '<h3>Account</h3>' +
-        '<p>Manage your SceneLink account preferences.</p>' +
-        '<button class="sl-acct-btn neutral" id="slAcctLogout">Sign out</button>' +
+        '<p>Sign out of this browser, or end every SceneLink session on your devices. Signing out everywhere includes this browser.</p>' +
+        '<div class="sl-acct-session-actions">' +
+          '<button type="button" class="sl-acct-btn neutral" id="slAcctLogout">Sign out</button>' +
+          '<button type="button" class="sl-acct-btn neutral" id="slAcctLogoutAll">Sign out everywhere</button>' +
+        '</div>' +
+        '<p id="slAcctSessionStatus" role="status" aria-live="polite"></p>' +
       '</div>' +
       '<div class="sl-acct-card sl-acct-danger" style="margin-top:14px;">' +
         '<h3>Danger zone</h3>' +
@@ -6834,6 +7001,7 @@ if (typeof module !== 'undefined' && module.exports) {
       '</div>';
     main.appendChild(section);
     updateDeleteButton();
+    updateSessionButtons();
 
     document.getElementById('slAcctLogout').addEventListener('click', function () {
       if (!confirm('Sign out of SceneLink?')) return;
@@ -6846,6 +7014,28 @@ if (typeof module !== 'undefined' && module.exports) {
 
     document.getElementById('slAcctDeleteBtn').addEventListener('click', function () {
       openDeleteModal();
+    });
+    document.getElementById('slAcctLogoutAll').addEventListener('click', function () {
+      var owner = sessionKey(), generation = sessionGeneration;
+      if (!owner || pendingSessionOwners.has(owner)) return;
+      if (!confirm('Sign out of every SceneLink session, including this browser? You will need to sign in again on each device.')) return;
+      pendingSessionOwners.add(owner); updateSessionButtons();
+      var status = document.getElementById('slAcctSessionStatus');
+      if (status) status.textContent = 'Confirming sign-out on all your devices…';
+      var request;
+      try {
+        if (!window.SLAuth || typeof window.SLAuth.logoutAll !== 'function') throw new Error('Sign-out everywhere is unavailable. Reload the page and try again.');
+        // The canonical operation redirects only after explicit server success,
+        // and only if a newer sign-in has not replaced this session.
+        request = window.SLAuth.logoutAll();
+      } catch (error) { request = Promise.reject(error); }
+      Promise.resolve(request).catch(function(error){
+        if (owner !== sessionKey() || generation !== sessionGeneration) return;
+        var currentStatus = document.getElementById('slAcctSessionStatus');
+        if (currentStatus) currentStatus.textContent = error && error.status === 429
+          ? 'Too many account actions. Wait a minute, then try again.'
+          : 'Sign-out on your other devices could not be confirmed. Check your connection and try again. If this session has expired, sign in again first.';
+      }).finally(function(){ pendingSessionOwners.delete(owner); updateSessionButtons(); });
     });
   }
 

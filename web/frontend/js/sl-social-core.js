@@ -6,13 +6,10 @@
  *   - times out (default 12s) and never hangs
  *   - catches errors and returns a normalized { ok, status, data, error } shape
  *   - never throws into the app shell
- *   - treats 401 as logged-out (ok:false, status:401, loggedOut:true)
+ *   - clears a rejected bearer session without discarding valid password retries
  *
- * Realtime: SSE (/api/events/stream) for unread badges, with:
- *   - exponential backoff reconnect
- *   - pause while document.hidden
- *   - polling fallback every 45s if SSE fails
- *   - single connection per tab
+ * Unread badges use visible-page polling every 45 seconds. JWTs are never
+ * placed in event-stream URLs, and a session change invalidates older reads.
  *
  * This file MUST NOT break the homepage, nav, search, auth, AI Concierge,
  * lists, or venue discovery if any social call fails.
@@ -41,6 +38,11 @@
     var to = setTimeout(function () { controller.abort(); }, opts.timeout || DEFAULT_TIMEOUT);
     var headers = { 'Content-Type': 'application/json' };
     var tok = token();
+    var epoch = window.SLAuth && typeof window.SLAuth.sessionEpoch === 'function' ? window.SLAuth.sessionEpoch() : null;
+    function currentSession() {
+      return tok === token() && (epoch === null || !window.SLAuth || typeof window.SLAuth.sessionEpoch !== 'function' || epoch === window.SLAuth.sessionEpoch());
+    }
+    function changedSession() { return { ok: false, status: 401, sessionChanged: true, data: null, error: 'Your session changed. Please retry.' }; }
     if (tok) headers['Authorization'] = 'Bearer ' + tok;
 
     return fetch(BASE + path, {
@@ -50,24 +52,41 @@
       credentials: 'omit',
       signal: controller.signal,
     }).then(function (res) {
-      clearTimeout(to);
-      return res.text().then(function (txt) {
-        var data = null;
-        try { data = txt ? JSON.parse(txt) : null; } catch (_) { data = { raw: txt }; }
-        if (tok !== token()) return { ok: false, status: 401, sessionChanged: true, data: null, error: 'Your session changed. Please retry.' };
-        if (res.status === 401) return { ok: false, status: 401, loggedOut: true, data: data, error: 'Not logged in' };
+      if (!currentSession()) return changedSession();
+      function result(data, unreadable) {
+        if (!currentSession()) return changedSession();
+        // Incorrect credential proof can also use 401. Only the shared auth
+        // policy can revoke a session; legacy social-only pages keep their
+        // normalized logged-out result on ordinary protected endpoints.
+        var rejected = res.status === 401 && (window.SLAuth && typeof window.SLAuth.isSessionRejection === 'function'
+          ? window.SLAuth.isSessionRejection(path, method, res.status, data)
+          : data && data.code === 'AUTH_SESSION_INVALID' ||
+            /^\/(?:users|friends|social|posts|checkins|conversations|notifications|lists|plans|media)(?:[/?]|$)/.test(path) &&
+            !/(?:password|reauth)/i.test(path) && (!data || !data.code || data.code === 'AUTH_REQUIRED'));
+        if (rejected) {
+          if (tok && window.SLAuth && typeof window.SLAuth.invalidateSession === 'function') window.SLAuth.invalidateSession(tok, epoch === null ? undefined : epoch);
+          return { ok: false, status: 401, loggedOut: true, data: null, error: 'Your session expired. Sign in again.' };
+        }
+        if (unreadable) return { ok: false, status: res.status, data: null, error: 'The service returned an unreadable response. Please retry.' };
         if (res.status === 403) return { ok: false, status: 403, forbidden: true, data: data, error: (data && data.error) || 'Forbidden' };
         if (res.status === 404) return { ok: false, status: 404, notFound: true, data: data, error: (data && data.error) || 'Not found' };
         if (res.status === 429) return { ok: false, status: 429, rateLimited: true, data: data, error: 'Slow down a moment' };
         if (!res.ok) return { ok: false, status: res.status, data: data, error: (data && data.error) || ('HTTP ' + res.status) };
         return { ok: true, status: res.status, data: data };
+      }
+      return Promise.resolve().then(function () { return res.text(); }).then(function (txt) {
+        var data = null;
+        try { data = txt ? JSON.parse(txt) : null; } catch (_) { data = { raw: txt }; }
+        return result(data, false);
+      }, function () {
+        return result(null, true);
       });
     }).catch(function (e) {
-      clearTimeout(to);
+      if (!currentSession()) return changedSession();
       var aborted = e && (e.name === 'AbortError');
       return { ok: false, status: 0, networkError: true, timeout: aborted, data: null,
                error: aborted ? 'Request timed out' : 'Network error' };
-    });
+    }).finally(function () { clearTimeout(to); });
   }
 
   var GET = function (p, o) { return request('GET', p, null, o); };
@@ -170,8 +189,8 @@
     // or browser-supplied asset registrations, and never continue across accounts.
     uploadMedia: function (file, kind) {
       kind=kind || 'post';
-      var captured=token(), maxBytes=4*1024*1024;
-      var changed=function(){return captured!==token();};
+      var captured=token(), capturedEpoch=window.SLAuth && typeof window.SLAuth.sessionEpoch==='function'?window.SLAuth.sessionEpoch():null, maxBytes=4*1024*1024;
+      var changed=function(){return captured!==token() || capturedEpoch!==null && capturedEpoch!==window.SLAuth.sessionEpoch();};
       var sessionError=function(){return {ok:false,status:401,sessionChanged:true,error:'Your session changed. Choose the photo again in your current account.'};};
       if(!captured)return Promise.resolve({ok:false,status:401,loggedOut:true,error:'Sign in before uploading a photo.'});
       if(!['avatar','post'].includes(kind))return Promise.resolve({ok:false,error:'Unsupported photo type.'});
@@ -209,7 +228,7 @@
   };
 
   // ─────────────────────────────────────────────────────────────────────────
-  // Realtime (SSE) — unread badge sync. Pause when hidden, backoff reconnect.
+  // Unread badge polling. Pause network reads while hidden.
   // ─────────────────────────────────────────────────────────────────────────
   var rt = (function () {
     var es = null, backoff = 1000, MAXB = 30000, pollTimer = null, listeners = [];

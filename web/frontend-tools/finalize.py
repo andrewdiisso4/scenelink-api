@@ -9,7 +9,7 @@ epoch=os.environ.get('SOURCE_DATE_EPOCH')
 built=(datetime.fromtimestamp(int(epoch),timezone.utc) if epoch is not None else datetime.now(timezone.utc)).isoformat()
 root=Path(__file__).resolve().parent.parent/'frontend'
 sync_auth_css(root)
-tag='connected-20261201-interactive'
+tag='connected-20261203-social'
 business_tag=tag+'-business-'+hashlib.sha256((root/'js/sl-business-app.js').read_bytes()).hexdigest()[:12]
 for name in ['sl-bundle-7d.js','sl-bundle-7d-ui.js']:
  p=root/'js'/name;s=p.read_text();matches=list(re.finditer(r'/\* === (js/[^ ]+) === \*/',s));header=s[:matches[0].start()]
@@ -45,6 +45,8 @@ metadata['interactive_candidate_base']='6a1c8148a0d15300d10cf2fb7b4f011bccc0a896
 metadata['interactive_candidate_reconciled_source']='34409c6f925eadbe1f89f93712c854567edcfa59'
 metadata['summary'] += ' Adds four-group catalog filtering, an explicitly simulated Explore chat preview, an accessible reviewed-event calendar, Nightlife and Tonight private-planning paths, and an account-backed collection workspace. Google ratings are an on-demand, default-off provider capability with identity checks and a separate attributed display; reservation links remain external and never confirm bookings.'
 metadata['summary'] += ' Preserves the parallel PR84 map keyboard targets, unsent zero-result Concierge draft, Boston date shortcuts, canonical venue links, Unicode collection search and Profile-owned friendship controls.'
+metadata['social_account_candidate_base']='3562bc47576b02220414a639296d85e52b933f3c'
+metadata['summary'] += ' Adds paginated incoming/sent friend requests and blocked-account management, account-owned retries and keyboard focus, confirmed message actions, session rejection clearing, and sign-out everywhere with a locked server authority check. Account deletion retains the current proof and provider-cleanup requirements. Real OAuth, mail, provider operation, hosted signed-in journeys and physical devices retain their separate acceptance gates.'
 (root/'version.json').write_text(json.dumps(metadata,indent=2)+'\n')
 evidence=root.parent/'frontend-evidence';evidence.mkdir(exist_ok=True)
 (evidence/'candidate-sha256.json').write_text(json.dumps({str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(root.rglob('*')) if p.is_file()},indent=2)+'\n')
