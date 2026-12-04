@@ -116,3 +116,55 @@ class ScheduleGuard(unittest.TestCase):
                 with contextlib.redirect_stderr(err),patch('sys.argv',['refresh','--release','2026-11-18.0','--boundary',str(b),'--out',str(out)]):
                     self.assertEqual(job.main(),2)
             self.assertFalse(out.exists()); self.assertEqual(list(p.iterdir()),[b]); self.assertNotIn('raw data',err.getvalue())
+
+    def test_source_license_review_count_explains_dropped_eligible_place(self):
+        import argparse
+
+        def feature(i, sources):
+            return {'id':uid(i),'geometry':{'type':'Point','coordinates':[-71.06,42.36]},
+                    'properties':{'basic_category':'restaurant','operating_status':'open',
+                                  'confidence':0.95,'names':{'primary':f'Synthetic Restaurant {i}'},
+                                  'addresses':[{'freeform':f'{i} Main St','country':'US','region':'MA','locality':'Boston'}],
+                                  'sources':sources}}
+
+        valid=[{'dataset':'Foursquare','license':'Apache-2.0'}]
+        unknown=[{'dataset':'Foursquare','license':'unmapped-fixture-license'}]
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d); boundary=p/'scope.json'; boundary.write_text('{}')
+            candidates=[]
+            def snapshot_for(args):
+                args.out.mkdir()
+                (args.out/'active-food-current.jsonl').write_text('')
+                (args.out/f'overture-boston-{args.release}.geojsonseq').write_text(
+                    ''.join(json.dumps(f)+'\n' for f in candidates))
+                (args.out/'extract-metadata.json').write_text(json.dumps(
+                    {'duplicate_normalization':{'identical_duplicates_collapsed':0}}))
+                return {'mode':'synthetic_test','city_permit_rows':0}
+
+            def refresh(out, previous=None):
+                return job.run(argparse.Namespace(release='2026-11-18.0',boundary=boundary,
+                               out=p/out,previous_state=previous,known_identities=None,replay=p))
+
+            with patch.object(job.prepare,'prepare_boundary',return_value=None), \
+                 patch.object(job.prepare,'in_city',return_value=True), \
+                 patch.object(job.acquire,'write_review_snapshot',side_effect=snapshot_for):
+                candidates.extend([feature(1,valid),feature(2,valid)])
+                initial=refresh('first')
+                self.assertEqual(initial['eligible_source_records'],2)
+                self.assertEqual(initial['source_license_mapping_review'],0)
+                for index, changed in enumerate((unknown, [], [{}])):
+                    with self.subTest(sources=changed):
+                        candidates[:]=[feature(1,changed),feature(2,valid)]
+                        out='later'+str(index)
+                        summary=refresh(out,p/'first'/'next-state.private.json')
+                        self.assertEqual(summary['source_license_mapping_review'],1)
+                        self.assertEqual(summary['eligible_source_records'],1)
+                        self.assertEqual(summary['changes']['not_in_current_scope'],1)
+                        self.assertEqual(summary['queue_rows'],1)
+                        self.assertFalse(summary['catalog_mutations'])
+                        self.assertFalse(summary['production_writes'])
+                        self.assertFalse(summary['publication_ready'])
+                        queue=json.loads((p/out/'review-queue.private.json').read_text())
+                        self.assertEqual([(r['source_id'],r['status']) for r in queue],
+                                         [(uid(1),'not_in_current_scope')])
+                        self.assertNotIn('unmapped-fixture-license',json.dumps(summary))

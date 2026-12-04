@@ -51,6 +51,7 @@ def city_index(path):
 def source_state(directory, release, boundary, mapping):
     matches=city_index(directory/'active-food-current.jsonl')
     features={}
+    provenance_rejections=0
     seen=set()
     for f in prepare.lines(directory/f'overture-boston-{release}.geojsonseq'):
         if f['id'] in seen:
@@ -63,9 +64,6 @@ def source_state(directory, release, boundary, mapping):
         xy=f['geometry']['coordinates']
         if not prepare.in_city(xy[0],xy[1],boundary):
             continue
-        sources=p.get('sources') or []
-        if not sources or any(not isinstance(s,dict) or prepare.DATASET_LICENSES.get(s.get('dataset')) != s.get('license') or not s.get('license') for s in sources):
-            continue
         name=prepare.name_key((p.get('names') or {}).get('primary'))
         addresses={(prepare.address_key(a.get('freeform')),prepare.norm(a.get('locality'))) for a in (p.get('addresses') or [])
                    if isinstance(a,dict) and a.get('country')=='US' and a.get('region') in ('MA','US-MA')
@@ -75,6 +73,17 @@ def source_state(directory, release, boundary, mapping):
         address,_=next(iter(addresses))
         if not address:
             continue
+        # Count only otherwise eligible records, one per source ID, never
+        # reporting the source strings, and never relaxing qualification.
+        sources=p.get('sources')
+        if not isinstance(sources,list) or not sources or any(
+            not isinstance(source,dict) or not isinstance(source.get('dataset'),str)
+            or not source.get('license')
+            or prepare.DATASET_LICENSES.get(source['dataset']) != source['license']
+            for source in sources
+        ):
+            provenance_rejections+=1
+            continue
         key=review.fingerprint([name,address])
         supports=sorted(matches.get((name,address),()))
         features[f['id']]={'identity':key,'fingerprint':review.fingerprint([review.normalized_feature(f),supports]),
@@ -83,7 +92,7 @@ def source_state(directory, release, boundary, mapping):
             raise ValueError('Qualified source state exceeded cap')
     if not features:
         raise ValueError('No eligible features; do not advance the review baseline')
-    return features
+    return features,provenance_rejections
 
 def state_file(path):
     v=bounded_json(path,16*1024*1024)
@@ -193,7 +202,7 @@ def run(args):
         snapshot=temp/'raw'
         receipt=acquire.write_review_snapshot(argparse.Namespace(release=args.release,out=snapshot,azure=not args.replay,
                                                                  replay=args.replay,cli=None,normalize_duplicates=True))
-        entries=source_state(snapshot,args.release,boundary,bounded_json(MAPPING,256*1024))
+        entries,provenance_rejections=source_state(snapshot,args.release,boundary,bounded_json(MAPPING,256*1024))
         previous_history=previous['history'] if previous else None
         queue,stats=holds_and_queue(previous['entries'] if previous else None,entries,known_ids,known_identities,previous_history)
         history=extend_history(entries,previous_history)
@@ -201,6 +210,7 @@ def run(args):
         write_json(out/'next-state.private.json',{'version':2,'release':args.release,'entries':entries,'history':history,**pins})
         write_json(out/'review-queue.private.json',queue)
         report={'release':args.release,'source_mode':receipt['mode'],'eligible_source_records':len(entries),
+                'source_license_mapping_review':provenance_rejections,
                 'city_permit_rows':receipt['city_permit_rows'],'queue_rows':len(queue),'changes':stats,
                 'identical_provider_duplicates_collapsed':bounded_json(snapshot/'extract-metadata.json',4*1024*1024)['duplicate_normalization']['identical_duplicates_collapsed'],
                 'catalog_identity_ledger_used':args.known_identities is not None,
