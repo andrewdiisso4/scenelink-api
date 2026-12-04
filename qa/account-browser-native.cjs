@@ -519,13 +519,18 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
       await shot(page,'sign-out-everywhere-mobile');
       // Observe real 401 revalidation even if the second browser notices the
       // revocation before the explicit reload below. No session state is injected.
-      const otherDenied=other.p.waitForResponse(r=>r.status()===401&&new URL(r.url()).pathname.startsWith('/api/')&&r.request().headers().authorization==='Bearer '+oldTokens[1]);
+      const otherDenied=other.p.waitForResponse(r=>r.status()===401&&new URL(r.url()).pathname.startsWith('/api/')&&r.request().headers().authorization==='Bearer '+oldTokens[1])
+        .then(response=>response.json());
       otherDenied.catch(()=>{}); // The awaited assertion below still fails; keep earlier failures reportable.
-      const confirmed=page.waitForEvent('dialog'),revocation=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/auth/logout-all');
+      // Capture the body as soon as it arrives. The app deliberately navigates
+      // after confirmation; waiting for click() to finish can retire Chromium's
+      // response handle even though the real revocation succeeded.
+      const confirmed=page.waitForEvent('dialog'),revocation=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/auth/logout-all')
+        .then(async response=>({status:response.status(),body:await response.json()}));
       const beforeRequests=requests.length;
       const [dialog,response]=await Promise.all([confirmed,revocation,everywhere.click()]);
       assert.match(dialog.message(),/every SceneLink session, including this browser/);
-      assert.equal(response.status(),200);assert.deepEqual(await response.json(),{ok:true,revoked_all:true});
+      assert.equal(response.status,200);assert.deepEqual(response.body,{ok:true,revoked_all:true});
       await page.waitForURL(origin+'/');await page.waitForFunction(()=>window.SLAuth&&!window.SLAuth.token());
       assert.equal(await page.locator('#slAcctSettings').count(),0);
       const afterVersions=await db('SELECT id,auth_version FROM users WHERE id=ANY($1::uuid[])',[[memberID,adminID]]);
@@ -539,7 +544,7 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
         },oldToken);
         assert.equal(denied.status,401);assert.equal(denied.code,'AUTH_SESSION_INVALID');assert.match(denied.cacheControl,/no-store/);
       }
-      await other.p.reload();assert.equal((await (await otherDenied).json()).code,'AUTH_SESSION_INVALID');
+      await other.p.reload();assert.equal((await otherDenied).code,'AUTH_SESSION_INVALID');
       await other.p.waitForFunction(()=>window.SLAuth&&!window.SLAuth.token());
       await other.p.locator('#slSocialProfile .slsp-hero h1').waitFor({state:'hidden'});
       await other.p.locator('#slAcctSettings').waitFor({state:'hidden'});
