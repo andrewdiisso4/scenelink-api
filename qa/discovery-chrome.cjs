@@ -3,12 +3,13 @@ const moduleRoot=process.env.SCENELINK_BROWSER_MODULE_ROOT;
 const {chromium}=require(moduleRoot?path.join(moduleRoot,'playwright'):'playwright');
 const root=path.resolve(__dirname,'../web/frontend');
 const eventId='12abcdef-1234-5678-9012-123456789abc';
+const aiCapabilities={enabled:false,source:null,requires_opt_in:true};
 const types={'.js':'application/javascript','.html':'text/html','.css':'text/css','.json':'application/json','.webp':'image/webp','.png':'image/png','.svg':'image/svg+xml'};
 const server=http.createServer((req,res)=>{
  const u=new URL(req.url,'http://localhost');
  if(u.pathname.startsWith('/api/')){
  const data=u.pathname==='/api/search/universal'?{venues:[{id:'qa-1',name:'Harbor Test Kitchen',slug:'harbor-qa',neighborhood:'South Boston',cuisine:'American'}],events:[{id:eventId,title:'Harbor Review Night',date:'2099-01-02',venue_name:'Harbor Test Kitchen'}]} :
-  u.pathname==='/api/venues/ai-search/capabilities'?{enabled:false,source:null,requires_opt_in:true} :
+  u.pathname==='/api/venues/ai-search/capabilities'?aiCapabilities :
   u.pathname==='/api/events/'+eventId?{event:{id:eventId,title:'Harbor Review Night',date:'2099-01-02',venue_name:'Harbor Test Kitchen',source_review_status:'reviewed',rsvp_is_reservation:false}} : [];
  res.setHeader('Content-Type','application/json');return res.end(JSON.stringify(data));
  }
@@ -108,14 +109,27 @@ const server=http.createServer((req,res)=>{
     assert(/^\/explore(?:\.html)?$/.test(target.pathname),prefix+' AI points to Explore');
     assert.equal(target.searchParams.get('ai'),'1',prefix+' AI destination opens its disclosure');
     const navigation=page.waitForRequest(request=>{const url=new URL(request.url());return request.isNavigationRequest()&&url.origin===origin&&/^\/explore(?:\.html)?$/.test(url.pathname)&&url.searchParams.get('ai')==='1';});
+    const capabilityResponse=page.waitForResponse(response=>{const url=new URL(response.url());return url.origin===origin&&url.pathname==='/api/venues/ai-search/capabilities'&&response.request().method()==='GET';});
     await ai.click({timeout:6000});await navigation;
     await page.waitForURL(url=>/^\/explore(?:\.html)?$/.test(url.pathname),{waitUntil:'domcontentloaded'});
     const dialog=page.locator('.sl-assistant-overlay .sl-assistant-dialog');await dialog.waitFor({state:'visible',timeout:6000});
     assert.equal(await dialog.getAttribute('role'),'dialog');assert.equal(await dialog.getAttribute('aria-modal'),'true');
     assert.match(await page.locator('#slAISearchDisclosure').innerText(),/sends this prompt.*selected filters.*OpenAI/);
     assert.equal(await page.locator('#slAssistantInput').inputValue(),'','a navigation entry does not copy the other-page draft');
-    await page.locator('.sl-assistant-status').getByText('AI search is not enabled on this service. You can still use the directory and manual filters.',{exact:true}).waitFor();
-    assert.equal(await page.locator('[data-assistant-form] [type=submit]').isDisabled(),true);
+    const capabilityReply=await capabilityResponse,capabilityBody=await capabilityReply.json();
+    assert.equal(capabilityReply.status(),200,prefix+' capability fixture responds successfully');
+    assert.deepEqual(capabilityBody,aiCapabilities,prefix+' capability fixture explicitly disables AI');
+    const disabledStatus='AI search is not enabled on this service. You can still use the directory and manual filters.';
+    const status=dialog.locator('.sl-assistant-status');
+    try{
+      await page.waitForFunction(expected=>document.querySelector('.sl-assistant-overlay .sl-assistant-status')?.textContent===expected,disabledStatus,{timeout:8000});
+      assert.equal(await status.textContent(),disabledStatus,prefix+' disabled status remains exact');
+      assert.equal(await status.isVisible(),true,prefix+' disabled status is visible');
+      assert.equal(await page.locator('[data-assistant-form] [type=submit]').isDisabled(),true,prefix+' disabled capability prevents submission');
+    }catch(error){
+      const state=await page.evaluate(()=>({url:location.href,dialogs:document.querySelectorAll('.sl-assistant-overlay').length,statuses:[...document.querySelectorAll('.sl-assistant-status')].map(el=>el.textContent),submitDisabled:document.querySelector('[data-assistant-form] [type=submit]')?.disabled}));
+      throw new Error(prefix+' AI capability/UI mismatch '+JSON.stringify({capability:{url:capabilityReply.url(),status:capabilityReply.status(),body:capabilityBody},state}),{cause:error});
+    }
     assert.equal(new URL(page.url()).searchParams.has('ai'),false,'the entry flag is consumed without submitting');
     assert.equal(posts.filter(url=>url.includes('/api/concierge')||url.includes('/api/venues/ai-search')).length,0,prefix+' neither entry auto-submits');
     assert.equal(await page.locator('script[src*="ai-concierge-v5.js"]').count(),0,'real AI does not load the planning widget');

@@ -1,0 +1,39 @@
+{
+  "source_commit": "624c600f9566a37081e57dec38369fca3a5b0ea3",
+  "source_tree": "ae17948377de2406dec9abdb422c3bb76ab30f6c",
+  "recorded_at_utc": "2026-12-04T03:58:33.096769+00:00",
+  "python": "3.12.16",
+  "operator_path_count": 11,
+  "source_sha256": {
+    "docs/FREE_BOSTON_VENUE_REFRESH.md": "bb6c11b4c0f875c6e44a8af7dc0498358e4c9463d67ed45f9e75680ae434af09",
+    "qa/tools/overture_azure_mirror.py": "1b59c02f0478061a414d37b3e6590f6bab8ff9ee22626cb682c60e2811208112",
+    "qa/tools/overture_release_review.py": "18d6d34fb491cd2e462d8ea281d9466605a3ae16b5776d1a4331c5e92c3e0c56",
+    "qa/tools/refresh-venue-sources.py": "0fac7ada22f511b1137b97a11efa062e1dab52732e66ddde0ae43bc811f30eb8",
+    "qa/tools/requirements-venue-mirror.txt": "794b44a6e1272a11a488f751463752caee0331ae35f1bd94281326d9026e4a95",
+    "qa/tools/run_owned_venue_refresh.sh": "f649dc9c387f01b4d8ad28351aa8425637c8eb6c8f589772a99065954c5dcfb3",
+    "qa/tools/scheduled_venue_refresh.py": "4a8397b874f26823d32184884462d6ecdb3408864c979c934f9f8256709b6234",
+    "qa/tools/test_overture_azure_mirror.py": "99d6df9ca4eca0571f37adce1a20657729f5b7b4873786a70c0e45f76609c80a",
+    "qa/tools/test_overture_release_review.py": "3a7f37e0c1551c42499c404cd2dca0af786c8bf3a44cec234e91ee4e5d052d40",
+    "qa/tools/test_refresh_venue_sources.py": "981b731a7425ccf89da1647baf59054af7721c58dcc8caa5abca8db596f28813",
+    "qa/tools/test_scheduled_venue_refresh.py": "0cec23c1f6d8506c1375c3e1a94c5375a7c5ac3f75ec6bad2e0c7f70acdee25a"
+  },
+  "test_counts_by_module": {
+    "prepare_real_venues_test": 16,
+    "test_overture_azure_mirror": 4,
+    "test_overture_release_review": 5,
+    "test_refresh_venue_sources": 7,
+    "test_scheduled_venue_refresh": 12
+  },
+  "tests_run": 44,
+  "failures": 0,
+  "errors": 0,
+  "skips": 0,
+  "expected_failures": 0,
+  "unexpected_successes": 0,
+  "elapsed_seconds": 0.0995,
+  "external_operations_attempted": [],
+  "all_operator_bytes_unchanged": true,
+  "environment": "empty except PATH and LANG; isolated Python; bytecode disabled",
+  "scope": "offline unit/regression fixtures only; no source acquisition, database, scheduler, import or publication",
+  "passed": true
+}

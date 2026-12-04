@@ -6,9 +6,10 @@ This is the QA-only composition of the real discovery, venue, account and social
 
 | Identity | Value |
 | --- | --- |
-| Product source | `d6ba7fe77a71c4a75b363003f3a931e6a55b70fc` |
-| Product tree | `22fcef304a161092400a8fdbdc10507cd722dac3` |
-| Existing hosted QA / first parent | `cd9555bac3e3840cfb496693959dde36956cb739` |
+| Product source | `60a2389545cb4390a6862b2965a1edbb47b9cb72` |
+| Product tree | `2e173c92006d49f429eed945c7de3eb1432acd4c` |
+| Existing hosted QA | `cd9555bac3e3840cfb496693959dde36956cb739` |
+| First parent | `fc9037781a1ac079bf9d4cf5cfaa590c00579699` (previous QA composition) |
 | Second parent | The exact product source above |
 | Prior hosted deploy | `dep-dc7q0767bikc73eldg50` |
 
@@ -64,7 +65,7 @@ The outer gate remains distinct from consumer, business and admin sign-in. Prese
 4. Through genuine gated browser access, record `/__acceptance/status` for the same source. Complete consumer sign-in, profile/save/private list, friend request/accept, send/receive messaging, private plan invitation/vote/decision, blocking/unblocking and owner sign-in/role boundaries with exact acknowledgements and reload readbacks. Existing state is not proof of a new transition; use distinct run labels and preserve account identities.
 5. Exercise the new full venue page, keyboard review and matching review readback, restored Business login, real-AI disclosure and separate Plan with Concierge entry. Do not represent disabled provider responses as real-provider acceptance.
 
-The first PR90 run stopped during slow system package downloads. Pinning the browser job to supported Ubuntu 24.04 resolved that setup failure. The next run exposed an obsolete test expectation that Ask AI opened the planner; the exact product source above updates the journey to verify the real AI disclosure and the separate planner entry while preserving favorites/persistence assertions. Both earlier runs passed the other thirteen jobs. Neither earlier incomplete run accepts this source.
+The first PR90 run stopped during slow system package downloads. Pinning the browser job to supported Ubuntu 24.04 resolved that setup failure. The next run exposed an obsolete test expectation that Ask AI opened the planner; the exact product source above updates the journey to verify the real AI disclosure and the separate planner entry while preserving favorites/persistence assertions. Both earlier runs passed the other thirteen jobs. The following product and QA runs each passed all fifteen account/social/full-venue browser stages but stopped on the disabled-AI discovery status locator. The revised gate now captures the same-origin capability response, asserts its exact disabled payload and independently verifies exact visible status and disabled submission. No incomplete run accepts this new source. The product also records eight successful current public readbacks for the later four published venues and forty-four exact-source offline PR85 tests; neither receipt enables an importer or scheduler.
 
 ## Production boundary
 

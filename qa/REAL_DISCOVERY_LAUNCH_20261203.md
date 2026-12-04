@@ -16,6 +16,18 @@ Read-only production catalog queries returned 1,730 total venues: 1,637 active a
 
 The live Explore map loaded real OpenStreetMap tiles. Searching Atlantic Fish returned its real public record and matching pin. Its stored Google photo reference returned 404. Existing production credentials include OpenAI, Google Places and SMTP configuration; credential presence is not a delivery or provider-operation result. The production media capability was disabled.
 
+### Reviewed venue publication and fresh public readback
+
+The original twenty-record inactive intake and bounded three-venue publication are complete. The [dated PR #78 operation receipt](https://github.com/andrewdiisso4/scenelink-api/blob/06d26b2d482cab2156c3437de65890445a5ff7b5/qa/PUBLICATION_OPERATION_20261130.md) records recovery reconciliation, deliberate migration 021, the exact fresh preview/apply and six public readbacks for Comfort Kitchen, Antico Forno and The Square Root. Its final dated execution record supersedes older preparation-time statements. Do not rerun those completed mutations.
+
+Later reviewed receipts published Lenox Sophia, Green Haus Cafe, Irish Village and Charlie's Pizza & Cafe. Read-only reconciliation records seven active and thirteen inactive venues in that original batch. At December 3, **10:56:26–10:56:30 p.m. Eastern** (December 4, **03:56:26–03:56:30 UTC**), all eight public HTTPS detail/list checks for those later four passed. Each list returned exactly one expected persisted UUID. Detail and list responses matched the stored name, address, website and field provenance, with `reviewed_fields` exactly `address`, `name`, `website` and manual-review flags cleared.
+
+The responses preserved truthful unknowns: hours, phone, prices, ratings, review counts and open-now were null; no real photo or reservation confirmation was claimed; booking remained unavailable. This verifies live publication and field scope, not fresh operating-hours, photo-provider or booking acceptance. The exact URLs, timestamps, IDs and observed response fields are retained in [the current public readback receipt](evidence/reviewed-venue-readback-20261203.json). No new import, activation or publication occurred during these checks.
+
+The separate 435 preliminary candidates and recurring-refresh scheduler remain a later review/operation lane. PR #85 does not install a running schedule or establish an applied 435-row packet. Preserve its complete eleven-file dependency contribution and require source-specific offline tests plus a protected-host online acquisition receipt before enabling that optional schedule.
+
+The exact PR #85 head `624c600f9566a37081e57dec38369fca3a5b0ea3`, tree `ae17948377de2406dec9abdb422c3bb76ab30f6c`, passed **44/44 offline Python checks** on December 3: twelve scheduler, four Azure mirror, five release-review, seven source-refresh and sixteen preparer tests. All eleven operator paths stayed hash-identical in the detached checkout. The isolated process denied network, database and child-process operations; none was attempted. The [source-hash and test receipt](evidence/pr85-offline-624c600-20261203.json) records this local result. The earlier generic connected-release CI did not run the four new operator modules; a live acquisition and installed monitored schedule remain unaccepted.
+
 ### Netlify badge: completed live configuration change
 
 The production page contained the edge-injected `/.netlify/scripts/hud?variant=public` script and `nl-badge-frame`. There was no matching source-code footer to remove. After the user selected Google sign-in, the project setting **Show the badge on this project** was switched off and saved on the existing SceneLink Netlify project. The settings readback said **The badge is not shown on this project**. A refreshed production page had neither the badge iframe nor the injected script. This did not publish a different source or change the hosting plan.
@@ -95,6 +107,8 @@ The connected inbox contained historical plain delivery-test messages from Novem
 
 Run `47260365120` on initial PR #90 passed thirteen jobs. The account-browser job stopped in the system-package installation step when slow Ubuntu 26.04 mirror downloads exceeded its five-minute setup limit; no browser journey ran. Its early evidence cleanup left only the README for artifact upload, with no historical success receipt. The composed candidate pins the browser job to the supported Ubuntu 24.04 runner and allows ten bounded minutes for setup while retaining the twenty-minute job limit, pinned Playwright runtime and every acceptance assertion. A new complete fourteen-job pass is still required.
 
+The next product and matching QA compositions each passed all fifteen native account/social/full-venue stages, including the new keyboard review and PostgreSQL readback. The discovery journey then stopped on its disabled-AI status locator. Its corrected check captures the same-origin capability GET, requires HTTP 200 and the exact disabled fixture payload, and separately checks the status element's own exact text, visibility and disabled submit control. Navigation, zero automatic submissions, focus and geometry assertions remain. Two focused assistant regressions pass; full native CI on the corrected composition remains required.
+
 ## Paired rollout and outstanding launch evidence
 
 The core rollout must accept one exact source, deploy its backend first, verify startup/health and the saved-itinerary schema, then publish the matching frontend artifact and verify version/cache/readback. Optional migrations 022/023 remain separate; do not use `RUN_ALL_SQL_MIGRATIONS=true` as a shortcut. Preserve the existing reviewed venue publication and intake receipts.
@@ -108,7 +122,7 @@ Veylo's refreshed operator branch was observed at `624c600f9566a37081e57dec38369
 | Verification, welcome and recovery | Current inbox receipts, correct links, one-use/replay outcomes and session consequences. |
 | User-upload photo provider | Actual storage credentials/configuration, ownership, moderation, upload/delete/retry acceptance and monitored cleanup worker operation. |
 | Google/Apple sign-in | Configured-origin sign-in and session behavior; Apple lifecycle configuration, operational revocation and remaining notification/native state work. |
-| Reviewed venue publication | Preserve and complete Veylo's recovery, inactive intake and deliberate preview/apply/readback workflow. |
+| Reviewed venue publication | The original inactive intake and bounded publication are complete, including fresh public readback for the four later published venues. Further candidates require their own reviewed packet and fresh preview/apply/readback; the optional recurring scheduler remains separate. |
 | Physical devices | Actual intended mobile-browser devices; desktop Chromium viewport checks are not this evidence. |
 | Production release | Matching backend/frontend source, migration receipt, health, cache/version/readback and post-deploy monitoring. |
 
