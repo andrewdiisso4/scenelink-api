@@ -522,13 +522,25 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
       const otherDenied=other.p.waitForResponse(r=>r.status()===401&&new URL(r.url()).pathname.startsWith('/api/')&&r.request().headers().authorization==='Bearer '+oldTokens[1])
         .then(response=>response.json());
       otherDenied.catch(()=>{}); // The awaited assertion below still fails; keep earlier failures reportable.
-      // Capture the body as soon as it arrives. The app deliberately navigates
-      // after confirmation; waiting for click() to finish can retire Chromium's
-      // response handle even though the real revocation succeeded.
-      const confirmed=page.waitForEvent('dialog'),revocation=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/auth/logout-all')
-        .then(async response=>({status:response.status(),body:await response.json()}));
+      // Observe the exact backend response before passing its unchanged bytes
+      // to Chromium. The app immediately navigates on success, which can retire
+      // a normal CDP response handle before even an eager body read completes.
+      // This is a real request with its real credentials and gate cookie, not a
+      // mocked reply. DB version/count assertions below also prove one write.
+      let capture, captureFailure;
+      const revocation=new Promise((resolve,reject)=>{capture=resolve;captureFailure=reject;});
+      const observeRevocation=async route=>{
+        try {
+          const response=await route.fetch();
+          const receipt={status:response.status(),body:await response.json()};
+          await route.fulfill({response});capture(receipt);
+        } catch(error) {captureFailure(error);await route.abort();}
+      };
+      await page.route(origin+'/api/auth/logout-all',observeRevocation);
+      const confirmed=page.waitForEvent('dialog');
       const beforeRequests=requests.length;
       const [dialog,response]=await Promise.all([confirmed,revocation,everywhere.click()]);
+      await page.unroute(origin+'/api/auth/logout-all',observeRevocation);
       assert.match(dialog.message(),/every SceneLink session, including this browser/);
       assert.equal(response.status,200);assert.deepEqual(response.body,{ok:true,revoked_all:true});
       await page.waitForURL(origin+'/');await page.waitForFunction(()=>window.SLAuth&&!window.SLAuth.token());
