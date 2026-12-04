@@ -97,3 +97,76 @@ go to identity review and do not imply a venue is closed. A resurfacing ID that
 still exists in SceneLink's source ledger must not be treated as a fresh insert.
 Use the [Overture changelog](https://docs.overturemaps.org/gers/changelog/) to
 prioritize large lists, not as the authority for provenance or confidence.
+
+## Scheduler-ready, review-only change queue (not installed)
+
+The public-source links above are the automatic feed inputs: official pinned
+Overture Azure byte ranges and the municipal CKAN active-license resource.
+The new `scheduled_venue_refresh.py` wraps the same acquisition and replay
+guards. It evaluates the operator-verified Boston boundary and checked-in
+taxonomy; checks provider license, confidence, canonical street, explicit source
+status and identity; and fingerprints source records plus matching active
+permit identities. A permit is corroboration, not live opening proof.
+
+    /trusted/venv/bin/python -I qa/tools/scheduled_venue_refresh.py \
+      --release 2026-11-18.0 --boundary /private/reviewed-boston-boundary.geojson \
+      --out /private/refresh/run-first
+
+Initial run primes, adding no candidate records. This does not replace,
+consume, or track the earlier **435 reviewed intake candidates**; keep their
+existing digest-bound packet and reconciliation/readback as a separate lane.
+Nothing in this job reads, updates or overwrites its approval artifact or DB.
+Identical duplicate GERS rows collapse only after original-source hash
+validation; conflicting records sharing a GERS ID stop the refresh. The private
+source metadata records pre-normalization SHA-256 and counts. On further runs pass
+`--previous-state /private/refresh/run-first/next-state.private.json`.
+Use `--replay` for verified captures without external downloads.
+Use `--known-identities` for a protected ledger JSON with exactly two keys:
+`source_ids` contains public GERS IDs already reviewed/in use;
+`identity_hashes` contains SHA-256 from canonical JSON of the normalized
+`[name_key(name), address_key(address)]` pair (normalizers are in
+`prepare-real-venues.py`). Keep this ledger private and refresh it after
+reviewed inactive intake/publication changes. Matching known source IDs never
+become new leads, probable same identity across IDs goes to duplicate review,
+and missing IDs go to identity review instead of inferring closure. Public-name
+fuzzy matching and live catalog completeness are not established by this
+approximation. Exact and possible duplicate rows still require human review.
+
+Queue and state files are owner-only, with public source IDs, hashes and
+aggregate/boolean indicators, but no contact, customer, coordinates or raw
+catalog fields. The hashes are not a guarantee of anonymization; do not publish
+them. Only `summary.json` is suitable for wider sharing. Source copies are
+discarded on success/failure. If changes exceed 250, the run refuses instead
+of exhausting the queue or silently dropping changes; review and split the
+batch before advancing. Do not hand this output to any importer. It is not an
+intake, publication, activation, or external photo workflow.
+
+For a persistent owner-controlled Linux scheduler, prepare mode-0700
+state and mode-0600 ledger, then first run the reusable wrapper manually:
+
+    /bin/bash --noprofile --norc /trusted/checked-out-default/qa/tools/run_owned_venue_refresh.sh \
+      /trusted/venv/bin/python /trusted/checked-out-default 2026-11-18.0 \
+      /private/refresh-state /private/reviewed-boston-boundary.geojson /private/identity-ledger.json
+
+Weekly proposed schedule: `17 13 * * 1` (UTC). Run the same absolute command
+only from a protected, reviewed default-branch checkout, never a pull request
+head or fork. The wrapper avoids overlap with flock and only promotes private
+state after the queue and full report have been written. Pin the reviewed release in
+the scheduler; release discovery only notifies of newer candidates, and never
+advances it. Operator owns retention: remove old run directories after review
+according to the source policies; retain the latest comparison baseline. Do not
+store the state or ledger in Git or a public job artifact. Ephemeral GitHub
+runners without trusted private state cannot do this safely. A possible GitHub
+alternative is a separately reviewed default-branch schedule protected by exact
+repository/ref/event checks using a vetted private state backend; do not enable
+PR workflows, secret-bearing pull_request_target, or wide write permissions.
+No schedule is presently installed by this patch.
+
+Offline CI:
+
+    python3 -m unittest discover -s qa/tools -p 'test_*venue_refresh.py'
+    python3 -m unittest discover -s qa/tools -p 'test_refresh_venue_sources.py'
+
+This adds zero live venues. Before releasing queued records, use the separate
+digest-bound inactive intake and authorized public publication, with live
+source/identity checks and deliberate approval.
