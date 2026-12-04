@@ -82,7 +82,7 @@
       b.addEventListener('click', function () { close(); });
     });
 
-    var rating = 0;
+    var rating = 0, revision = 0, pending = false, previousOverflow, previousFocus;
     var labels = ['', 'Poor', 'Fair', 'Good', 'Great', 'Excellent'];
     m.querySelectorAll('#slRatingStars i').forEach(function (star) {
       star.addEventListener('mouseenter', function () {
@@ -94,7 +94,7 @@
         rating = parseInt(this.dataset.rating, 10);
         paintStars(rating);
         document.getElementById('slRatingLabel').textContent = labels[rating] || '';
-        document.getElementById('slReviewSubmit').disabled = rating < 1;
+        document.getElementById('slReviewSubmit').disabled = pending || rating < 1;
       });
     });
 
@@ -113,27 +113,40 @@
       var btn = this;
       var venueId = m.dataset.venueId;
       var content = document.getElementById('slReviewText').value.trim();
-      if (!venueId || rating < 1) return;
+      if (!venueId || rating < 1 || pending) return;
+      var attempt = revision;
+      pending = true;
       btn.disabled = true;
       btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Posting…';
       window.SLApi.postReview({
         venue_id: venueId,
         rating: rating,
         content: content
-      }).then(function () {
-        if (window.SLToast) window.SLToast('Review posted 🎉', 2800, 'success');
-        close();
-        // Notify other scripts (venue detail page) to refresh
+      }).then(function (result) {
+        if (!result || !result.review || !result.review.id) throw new Error('Review could not be confirmed');
+        if (attempt === revision) {
+          if (window.SLToast) window.SLToast('Review posted 🎉', 2800, 'success');
+          close();
+        }
+        // A durable acknowledgement can refresh its own venue, not a different draft.
         window.dispatchEvent(new CustomEvent('sl-review-posted', { detail: { venue_id: venueId }}));
       }).catch(function (err) {
+        if (attempt !== revision) return;
+        pending = false;
         if (window.SLToast) window.SLToast(err.message || 'Could not post review', 2800, 'error');
-        btn.disabled = false;
+        btn.disabled = rating < 1;
         btn.innerHTML = '<i class="fas fa-check"></i> Post Review';
       });
     });
 
     // Expose close helper
     m._reset = function (venueId, venueName) {
+      if (!m.classList.contains('active')) {
+        previousFocus = document.activeElement;
+        previousOverflow = document.body.style.overflow;
+      }
+      revision++;
+      pending = false;
       m.dataset.venueId = venueId || '';
       document.getElementById('slReviewVenueLabel').textContent =
         venueName ? 'Reviewing ' + venueName : '';
@@ -147,8 +160,12 @@
     };
 
     function close() {
+      if (!m.classList.contains('active')) return;
+      revision++;
+      pending = false;
       m.classList.remove('active');
-      document.body.style.overflow = '';
+      document.body.style.overflow = previousOverflow || '';
+      if (previousFocus && previousFocus.isConnected) previousFocus.focus();
     }
   }
 

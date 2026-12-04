@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const{JSDOM}=require('jsdom'),root=path.resolve(__dirname,'../frontend');
 function dom(fetch){const d=new JSDOM('<!doctype html><html><head></head><body><button id="origin">Open</button></body></html>',{url:'https://scenelink.test/explore',runScripts:'outside-only'});const w=d.window;w.fetch=fetch;w.AbortController=AbortController;for(const name of ['sl-connected-api','sl-venue-detail'])w.eval(fs.readFileSync(path.join(root,'js/'+name+'.js'),'utf8'));return d;}
-const reply=d=>({ok:true,status:200,json:async()=>d}),tick=()=>new Promise(r=>setTimeout(r,20));
+const reply=d=>({ok:true,status:200,json:async()=>d,text:async()=>JSON.stringify(d)}),tick=()=>new Promise(r=>setTimeout(r,20));
 const fixture=id=>({id,name:'Venue '+id,lat:null,lng:null,booking:{status:'not_available'}});
 test('slow earlier venue cannot overwrite a later venue; closing suppresses in-flight details',{timeout:5000},async()=>{const wait={};const d=dom(url=>url.includes('/reviews')?Promise.resolve(reply({reviews:[]})):new Promise(r=>wait[url]=r)),w=d.window;const a=w.SLVenueDetail.open('one'),b=w.SLVenueDetail.open('two');wait['/api/venues/two'](reply(fixture('two')));await b;wait['/api/venues/one'](reply(fixture('one')));await a;assert.match(w.document.querySelector('.sl-vd-content').textContent,/Venue two/);assert(!w.document.querySelector('.sl-vd-content').textContent.includes('Venue one'));const c=w.SLVenueDetail.open('three');const back=new Promise(resolve=>w.addEventListener('popstate',resolve,{once:true}));w.SLVenueDetail.close();wait['/api/venues/three'](reply(fixture('three')));await c;assert(!w.document.getElementById('sl-venue-detail').classList.contains('sl-open'));await back;assert.equal(w.location.hash,'');d.window.close();});
 test('malicious venue fields render literally, unsafe links never become anchors, unknown facts explicit',async()=>{const bad='<img src=x onerror="window.pwned=1">';const d=dom(async url=>reply(url.includes('reviews')?{reviews:[{display_name:bad,content:bad,rating:5}]}:{...fixture('safe'),name:bad,description:bad,website:'javascript:alert(1)',booking:{status:'external_link',url:'data:text/html,pwn'}}));await d.window.SLVenueDetail.open('safe');await tick();const content=d.window.document.querySelector('.sl-vd-content');assert(content.textContent.includes(bad));assert(!content.querySelector('[onerror]'));assert(!content.querySelector('a[href^="javascript:"]'));assert.match(content.textContent,/Not provided/);assert.match(content.textContent,/No reservation has been made/);assert.equal(d.window.pwned,undefined);d.window.close();});
@@ -268,4 +268,75 @@ test('malformed history does not claim no prior visit; a recent match with bogus
  one.click('[data-mark-been]');assert.match(one.$('[data-visit-status]').textContent,/Could not verify recent visits/);assert.equal(one.writes.length,0);
  const two=visitHarness(t,{history:()=>reply({checkins:[recentRow('safe','everywhere')]})});
  await two.w.SLVenueDetail.open('safe');await tick();assert.equal(two.$('[data-mark-been]').textContent,'Mark Been');
+});
+
+function reviewDom(fetch) {
+  const d=dom(fetch),w=d.window;
+  w.localStorage.setItem('sl_jwt_token','fictional-account');
+  for(const n of ['sl-api','sl-review-modal']) w.eval(fs.readFileSync(path.join(root,'js/'+n+'.js'),'utf8'));
+  return d;
+}
+function enterReview(w, venueId, name='Review venue') {
+  w.SLReviewModal.open(venueId,name);
+  w.document.querySelector('#slRatingStars [data-rating="4"]').click();
+  w.document.querySelector('#slReviewText').value='A real review in this synthetic fixture';
+  return w.document.querySelector('#slReviewSubmit');
+}
+test('acknowledged review refreshes the open venue and ignores its old read',async t=>{
+  const id='00000000-0000-4000-8000-000000000101';
+  let reads=0,writes=0,completeOld;
+  const d=reviewDom((url,options)=>{
+    if(url.includes('/reviews?')){
+      reads++;
+      if(reads===1)return new Promise(resolve=>{completeOld=resolve;});
+      return Promise.resolve(reply({reviews:[{display_name:'Visitor',content:'Persisted review',rating:4}]}));
+    }
+    if(url.endsWith('/reviews')&&options.method==='POST'){
+      writes++;
+      assert.equal(JSON.parse(options.body).venue_id,id);
+      assert.equal(JSON.parse(options.body).rating,4);
+      return Promise.resolve({...reply({review:{id:'saved-review'}}),status:201});
+    }
+    return Promise.resolve(reply(fixture(id)));
+  }),w=d.window;t.after(()=>w.close());
+  await w.SLVenueDetail.open(id);
+  const b=enterReview(w,id);b.click();
+  w.document.querySelector('#slRatingStars [data-rating="5"]').click();
+  b.click();
+  await tick();
+  assert.equal(writes,1);assert.equal(reads,2);assert.equal(w.document.body.style.overflow,'hidden');
+  assert.match(w.document.querySelector('[data-venue-reviews]').textContent,/Persisted review/);
+  completeOld(reply({reviews:[]}));await tick();
+  assert.match(w.document.querySelector('[data-venue-reviews]').textContent,/Persisted review/);
+});
+test('late first-venue acknowledgement does not close a second-venue review draft',async t=>{
+  const a='00000000-0000-4000-8000-000000000101',b='00000000-0000-4000-8000-000000000102';
+  let complete;
+  const reads=[];
+  const d=reviewDom((url,options)=>{
+    if(url.includes('/reviews?')){reads.push(url);return Promise.resolve(reply({reviews:[]}));}
+    if(options&&options.method==='POST')return new Promise(resolve=>{complete=resolve;});
+    return Promise.resolve(reply(fixture(url.split('/').pop())));
+  }),w=d.window;t.after(()=>w.close());
+  await w.SLVenueDetail.open(a);
+  enterReview(w,a).click();
+  await w.SLVenueDetail.open(b);
+  enterReview(w,b,'Second venue');
+  w.document.querySelector('#slReviewText').value='Keep this draft';
+  complete({...reply({review:{id:'saved-review'}}),status:201});await tick();
+  assert.equal(reads.length,2);assert.equal(w.document.querySelector('#slReviewText').value,'Keep this draft');
+  assert(w.document.getElementById('slReviewModal').classList.contains('active'));
+});
+test('review response without persisted acknowledgement keeps draft and reports no success',async t=>{
+  const id='00000000-0000-4000-8000-000000000101';let reads=0;const signals=[];
+  const d=reviewDom((url,options)=>{
+    if(url.includes('/reviews?')){reads++;return Promise.resolve(reply({reviews:[]}));}
+    if(options&&options.method==='POST')return Promise.resolve(reply({ok:true}));
+    return Promise.resolve(reply(fixture(id)));
+  }),w=d.window;t.after(()=>w.close());w.SLToast=(...args)=>signals.push(args);
+  await w.SLVenueDetail.open(id);enterReview(w,id).click();await tick();
+  assert.equal(reads,1);assert.match(signals[0][0],/could not be confirmed/);
+  assert(w.document.getElementById('slReviewModal').classList.contains('active'));
+  assert.equal(w.document.querySelector('#slReviewText').value,'A real review in this synthetic fixture');
+  assert.equal(w.document.querySelector('#slReviewSubmit').disabled,false);
 });
