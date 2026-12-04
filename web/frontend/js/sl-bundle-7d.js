@@ -3555,7 +3555,7 @@ if (typeof module !== 'undefined' && module.exports) {
       b.addEventListener('click', function () { close(); });
     });
 
-    var rating = 0;
+    var rating = 0, revision = 0, pending = false, previousOverflow, previousFocus;
     var labels = ['', 'Poor', 'Fair', 'Good', 'Great', 'Excellent'];
     m.querySelectorAll('#slRatingStars i').forEach(function (star) {
       star.addEventListener('mouseenter', function () {
@@ -3567,7 +3567,7 @@ if (typeof module !== 'undefined' && module.exports) {
         rating = parseInt(this.dataset.rating, 10);
         paintStars(rating);
         document.getElementById('slRatingLabel').textContent = labels[rating] || '';
-        document.getElementById('slReviewSubmit').disabled = rating < 1;
+        document.getElementById('slReviewSubmit').disabled = pending || rating < 1;
       });
     });
 
@@ -3586,27 +3586,40 @@ if (typeof module !== 'undefined' && module.exports) {
       var btn = this;
       var venueId = m.dataset.venueId;
       var content = document.getElementById('slReviewText').value.trim();
-      if (!venueId || rating < 1) return;
+      if (!venueId || rating < 1 || pending) return;
+      var attempt = revision;
+      pending = true;
       btn.disabled = true;
       btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Posting…';
       window.SLApi.postReview({
         venue_id: venueId,
         rating: rating,
         content: content
-      }).then(function () {
-        if (window.SLToast) window.SLToast('Review posted 🎉', 2800, 'success');
-        close();
-        // Notify other scripts (venue detail page) to refresh
+      }).then(function (result) {
+        if (!result || !result.review || !result.review.id) throw new Error('Review could not be confirmed');
+        if (attempt === revision) {
+          if (window.SLToast) window.SLToast('Review posted 🎉', 2800, 'success');
+          close();
+        }
+        // A durable acknowledgement can refresh its own venue, not a different draft.
         window.dispatchEvent(new CustomEvent('sl-review-posted', { detail: { venue_id: venueId }}));
       }).catch(function (err) {
+        if (attempt !== revision) return;
+        pending = false;
         if (window.SLToast) window.SLToast(err.message || 'Could not post review', 2800, 'error');
-        btn.disabled = false;
+        btn.disabled = rating < 1;
         btn.innerHTML = '<i class="fas fa-check"></i> Post Review';
       });
     });
 
     // Expose close helper
     m._reset = function (venueId, venueName) {
+      if (!m.classList.contains('active')) {
+        previousFocus = document.activeElement;
+        previousOverflow = document.body.style.overflow;
+      }
+      revision++;
+      pending = false;
       m.dataset.venueId = venueId || '';
       document.getElementById('slReviewVenueLabel').textContent =
         venueName ? 'Reviewing ' + venueName : '';
@@ -3620,8 +3633,12 @@ if (typeof module !== 'undefined' && module.exports) {
     };
 
     function close() {
+      if (!m.classList.contains('active')) return;
+      revision++;
+      pending = false;
       m.classList.remove('active');
-      document.body.style.overflow = '';
+      document.body.style.overflow = previousOverflow || '';
+      if (previousFocus && previousFocus.isConnected) previousFocus.focus();
     }
   }
 
@@ -5274,7 +5291,7 @@ if (typeof module !== 'undefined' && module.exports) {
 /* One canonical venue detail on every page. API data is escaped; newer navigation wins. */
 (function () {
   'use strict';
-  let overlay, generation = 0, previousFocus, previousOverflow, openedId;
+  let overlay, generation = 0, previousFocus, previousOverflow, openedId, renderedVenueId, reviewRevision = 0;
   const C = () => window.SLConnected, E = value => C().esc(value);
   const visits = new Map(), uuidShape = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
   let visitSession = '', visitView;
@@ -5305,7 +5322,7 @@ if (typeof module !== 'undefined' && module.exports) {
     return overlay;
   }
   function hide() {
-    ++generation; openedId = null;
+    ++generation; openedId = null; renderedVenueId = null;
     if (overlay) overlay.classList.remove('sl-open');
     document.body.style.overflow = previousOverflow || '';
     if (previousFocus && previousFocus.isConnected) previousFocus.focus();
@@ -5321,7 +5338,7 @@ if (typeof module !== 'undefined' && module.exports) {
   async function open(id, fromUrl) {
     if (!id || !window.SLVenueData) return;
     window.dispatchEvent(new CustomEvent('sl:explicit-modal'));
-    const seq = ++generation; openedId = String(id); build();
+    const seq = ++generation; openedId = String(id); renderedVenueId = null; build();
     if (!overlay.classList.contains('sl-open')) { previousFocus = document.activeElement; previousOverflow = document.body.style.overflow; }
     overlay.classList.add('sl-open'); document.body.style.overflow = 'hidden';
     overlay.querySelector('.sl-vd-close').focus();
@@ -5333,7 +5350,7 @@ if (typeof module !== 'undefined' && module.exports) {
     }
     try {
       const v = await window.SLVenueData.detail(id); if (seq !== generation) return;
-      render(v, content); loadReviews(v.id, seq);
+      render(v, content); renderedVenueId = String(v.id); loadReviews(renderedVenueId, seq);
     } catch (e) {
       if (seq !== generation) return;
       content.innerHTML = '<h2>Venue details unavailable</h2><p>' + E(e.message) + '</p><button type="button" data-retry-venue>Retry</button>';
@@ -5539,14 +5556,20 @@ if (typeof module !== 'undefined' && module.exports) {
       else content.querySelector('[data-venue-status]').textContent = 'Reviews are unavailable. Please retry later.';
     };
   }
+  window.addEventListener('sl-review-posted', event => {
+    const id = event.detail && event.detail.venue_id;
+    if (id && String(id) === renderedVenueId) loadReviews(renderedVenueId, generation);
+  });
   async function loadReviews(id, seq) {
+    const revision = ++reviewRevision;
+    const current = () => seq === generation && revision === reviewRevision && id === renderedVenueId;
     try {
-      const data = await C().request('/reviews?venue_id=' + encodeURIComponent(id)); if (seq !== generation) return;
+      const data = await C().request('/reviews?venue_id=' + encodeURIComponent(id)); if (!current()) return;
       const reviews = data.reviews || data.items; if (!Array.isArray(reviews)) throw new Error('Reviews unavailable');
       const host = overlay.querySelector('[data-venue-reviews]');
       host.innerHTML = reviews.length ? reviews.map(r => '<article class="sl-item"><strong>' + E(r.display_name || r.username || 'SceneLink member') + '</strong>' +
         (Number(r.rating)>=1 && Number(r.rating)<=5 ? '<span> · ' + E(r.rating) + '/5</span>' : '') + '<p>' + E(r.content || r.body || '') + '</p></article>').join('') : '<p>No community reviews have been submitted.</p>';
-    } catch (_) { if(seq===generation){const host=overlay.querySelector('[data-venue-reviews]');if(host)host.textContent='Community reviews are unavailable. No substitute reviews are shown.';} }
+    } catch (_) { if(current()){const host=overlay.querySelector('[data-venue-reviews]');if(host)host.textContent='Community reviews are unavailable. No substitute reviews are shown.';} }
   }
   function fromLocation() {
     const url = new URL(location.href), match = url.hash.match(/^#venue=(.+)$/);
