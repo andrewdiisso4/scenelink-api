@@ -368,7 +368,7 @@
   "js/sl-discovery-map.js": "ce3e23202aae35d929555dbe1b9317192fdb34e3f5150a0774254ebe2ce37375",
   "js/sl-email-verification.js": "747f0006d54d9173d5002f51143a3d1405a7b8d8ae2992872a4966e3424bd80b",
   "js/sl-events.js": "4f935db749b703188794810595e905c4523c19599f310cfe6156b254b66d4f59",
-  "js/sl-explore-assistant.js": "3b06aa438cbf6676fe9b6cabe2a3fd8d9f604120902aada1912b0c2205a5761e",
+  "js/sl-explore-assistant.js": "8cd024052445d4bda970d22f20da0f0464e8a04036337b503a3d297ad45ac5c3",
   "js/sl-feature-flags.js": "1d97d71955c388c252d819da7aa916e323d034157f332ba89ce100839890cbd3",
   "js/sl-fetch-guard.js": "07e99f5514f6e19059254c7f1682c56a3490acb22390e6aab519f4e725b6c1f7",
   "js/sl-global-overrides.js": "2b8186b6f297c5d052765abd35acba3d17cf0e77d97627b6f0ea01d2def65bc0",
