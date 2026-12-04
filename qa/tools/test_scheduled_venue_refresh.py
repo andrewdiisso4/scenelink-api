@@ -49,6 +49,39 @@ class ScheduleGuard(unittest.TestCase):
         self.assertEqual([x['status'] for x in q],['not_in_current_scope','new_unreviewed'])
         self.assertEqual(set(q[1]),{'source_id','review_key','status','city_permit_corroboration'})
 
+    def test_return_after_gap_and_replacement_are_never_new(self):
+        first={uid(1):row(1),uid(2):row(2)}
+        middle={uid(2):row(2)}
+        history=job.extend_history(middle,job.extend_history(first))
+        after={uid(1):row(8),uid(2):row(2),uid(3):row(1),uid(4):row(4)}
+        q,stats=job.holds_and_queue(middle,after,set(),set(),history)
+        self.assertEqual([(x['source_id'],x['status']) for x in q],
+                         [(uid(1),'possible_duplicate'),(uid(3),'possible_duplicate'),(uid(4),'new_unreviewed')])
+        self.assertEqual(stats['new_unreviewed'],1)
+
+    def test_v1_state_upgrades_and_rejects_noncanonical_or_incomplete_history(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/'state.json'
+            rows={uid(1):row(1)}
+            v={'version':1,'release':'2026-11-18.0','entries':rows,'scope_sha256':'a'*64,'mapping_sha256':'b'*64}
+            path.write_text(json.dumps(v))
+            valid=job.state_file(path)['history']
+            self.assertEqual(valid,job.extend_history(rows))
+            v.update(version=2,history=valid)
+            path.write_text(json.dumps(v))
+            self.assertEqual(job.state_file(path)['history'],valid)
+            for forged in ({'source_ids':[uid(4)],'identity_hashes':valid['identity_hashes']},
+                           {'source_ids':[uid(1),uid(1)],'identity_hashes':valid['identity_hashes']},
+                           {**valid,'name':'must not persist'}):
+                v.update(history=forged)
+                path.write_text(json.dumps(v))
+                with self.assertRaises(ValueError): job.state_file(path)
+
+    def test_history_cap_refuses_to_silently_forget_prior_identity(self):
+        with patch.object(job,'MAX_HISTORY',1):
+            with self.assertRaisesRegex(ValueError,'exceeded cap'):
+                job.extend_history({uid(2):row(2)},job.extend_history({uid(1):row(1)}))
+
     def test_queue_cap_fails_rather_than_advancing_and_losing_matches(self):
         with self.assertRaisesRegex(ValueError,'exceeded cap'):
             job.holds_and_queue({}, {uid(i):row(i) for i in range(1,job.MAX_QUEUE+2)},set(),set())

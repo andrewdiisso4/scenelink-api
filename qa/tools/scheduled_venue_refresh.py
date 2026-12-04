@@ -19,6 +19,7 @@ SHA = re.compile(r'[0-9a-f]{64}')
 ID = re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 MAX_QUEUE = 250
 MAX_STATE = 30_000
+MAX_HISTORY = 60_000
 
 def load_script(name):
     spec = importlib.util.spec_from_file_location(name, HERE/(name+'.py'))
@@ -85,8 +86,8 @@ def source_state(directory, release, boundary, mapping):
     return features
 
 def state_file(path):
-    v=bounded_json(path,8*1024*1024)
-    if v.get('version')!=1 or not isinstance(v.get('entries'),dict) or not 0 < len(v['entries'])<=MAX_STATE:
+    v=bounded_json(path,16*1024*1024)
+    if not isinstance(v,dict) or type(v.get('version')) is not int or v['version'] not in (1,2) or not isinstance(v.get('entries'),dict) or not 0 < len(v['entries'])<=MAX_STATE:
         raise ValueError('Invalid previous state')
     review.release_key(v['release'])
     for id,x in v['entries'].items():
@@ -94,16 +95,44 @@ def state_file(path):
             raise ValueError('Invalid state entry')
     if not all(isinstance(v.get(k),str) and SHA.fullmatch(v[k]) for k in ('scope_sha256','mapping_sha256')):
         raise ValueError('Missing scope pin')
+    if v['version']==1:
+        if 'history' in v:
+            raise ValueError('Unexpected history in v1 state')
+        v['history']=extend_history(v['entries'])
+    else:
+        h=v.get('history')
+        if not isinstance(h,dict) or set(h)!={'source_ids','identity_hashes'}:
+            raise ValueError('Missing private source history')
+        for key,pattern in (('source_ids',ID),('identity_hashes',SHA)):
+            values=h[key]
+            if (not isinstance(values,list) or not 0<len(values)<=MAX_HISTORY
+                    or any(not isinstance(x,str) or not pattern.fullmatch(x) for x in values)
+                    or values!=sorted(set(values))):
+                raise ValueError('Invalid private source history')
+        if h!=extend_history(v['entries'],h):
+            raise ValueError('Private source history omits current entries')
     return v
 
-def holds_and_queue(old, current, known_ids, known_identities):
+def extend_history(entries, previous=None):
+    # Seen once means keep it as review evidence across future scoped snapshots.
+    # Exact hashes are not proof of the same business or permission to publish.
+    previous=previous or {}
+    ids=set(previous.get('source_ids',()))|entries.keys()
+    hashes=set(previous.get('identity_hashes',()))|{x['identity'] for x in entries.values()}
+    if max(len(ids),len(hashes))>MAX_HISTORY:
+        raise ValueError('Private source history exceeded cap; previous state retained')
+    return {'source_ids':sorted(ids),'identity_hashes':sorted(hashes)}
+
+def holds_and_queue(old, current, known_ids, known_identities, history=None):
     if old is None:
         return [],{'primed':len(current),'new_unreviewed':0,'modified':0,'not_in_current_scope':0,'possible_duplicate':0}
     stats=collections.Counter(primed=0,new_unreviewed=0,modified=0,not_in_current_scope=0,possible_duplicate=0,known_source_identity=0)
     counts=collections.Counter(x['identity'] for x in current.values())
     # Upstream IDs can change on a split/merge with no successor map.
     # Previous-only hashes are review evidence, not a match or closure.
-    previous_identities={x['identity'] for x in old.values()}
+    history=history or {}
+    previous_ids=old.keys()|set(history.get('source_ids',()))
+    previous_identities={x['identity'] for x in old.values()}|set(history.get('identity_hashes',()))
     queue=[]
     for id in sorted(set(old)|set(current)):
         before,after=old.get(id),current.get(id)
@@ -114,7 +143,7 @@ def holds_and_queue(old, current, known_ids, known_identities):
         elif id in known_ids:
             status='known_source_identity'
         elif (counts[after['identity']]>1 or after['identity'] in known_identities
-              or (before is None and after['identity'] in previous_identities)):
+              or (before is None and (id in previous_ids or after['identity'] in previous_identities))):
             status='possible_duplicate'
         elif before is None:
             status='new_unreviewed'
@@ -165,9 +194,11 @@ def run(args):
         receipt=acquire.write_review_snapshot(argparse.Namespace(release=args.release,out=snapshot,azure=not args.replay,
                                                                  replay=args.replay,cli=None,normalize_duplicates=True))
         entries=source_state(snapshot,args.release,boundary,bounded_json(MAPPING,256*1024))
-        queue,stats=holds_and_queue(previous['entries'] if previous else None,entries,known_ids,known_identities)
+        previous_history=previous['history'] if previous else None
+        queue,stats=holds_and_queue(previous['entries'] if previous else None,entries,known_ids,known_identities,previous_history)
+        history=extend_history(entries,previous_history)
         out=temp/'final';out.mkdir(mode=0o700)
-        write_json(out/'next-state.private.json',{'version':1,'release':args.release,'entries':entries,**pins})
+        write_json(out/'next-state.private.json',{'version':2,'release':args.release,'entries':entries,'history':history,**pins})
         write_json(out/'review-queue.private.json',queue)
         report={'release':args.release,'source_mode':receipt['mode'],'eligible_source_records':len(entries),
                 'city_permit_rows':receipt['city_permit_rows'],'queue_rows':len(queue),'changes':stats,
