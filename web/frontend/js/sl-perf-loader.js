@@ -39,14 +39,16 @@
       if (!css) {
         css = document.createElement('link');
         css.rel = 'stylesheet'; css.dataset.slLeaflet = 'true';
-        css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+        css.href = '/vendor/leaflet/1.9.4/leaflet.css';
+        css.integrity = 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=';
       }
       css.onload = function () { cssReady = true; css.dataset.slLeafletState = 'ready'; finish(); };
       css.onerror = function () { finish(new Error('Map stylesheet unavailable.')); };
       if (!css.isConnected) document.head.appendChild(css);
       if (!jsReady) {
         script = document.createElement('script');
-        script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+        script.src = '/vendor/leaflet/1.9.4/leaflet.js';
+        script.integrity = 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=';
         script.async = true; script.dataset.slLeaflet = 'true';
         script.onload = function () {
           jsReady = !!(window.L && window.L.map);
