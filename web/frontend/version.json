@@ -17,6 +17,7 @@
   },
   "admin_controller_cache_key": "connected-20261203-real-discovery",
   "business_controller_cache_key": "connected-20261203-real-discovery-business-bc53474375ed",
+  "map_loader_cache_key": "connected-20261203-real-discovery-map-9ff44ec5872d",
   "optional_media_migration": "022_durable_media_cleanup.sql",
   "media_uploads_enabled_by_default": false,
   "optional_apple_migration": "023_apple_authorization_lifecycle.sql",
