@@ -225,6 +225,57 @@ test('markers retain supplied coordinates, touch size and single keyboard activa
   assert.deepEqual(h.errors, []);
 });
 
+test('pointer focus does not pan a marker before its click, while keyboard focus remains visible', t => {
+  const h = harness(t);
+  let selected=0, keyboardFocus=false;
+  const marker=h.w.SLDiscoveryMap.createVenueMarker(h.map,[42.35,-71.06],'<span class="sl-pin"></span>','Supplied venue',() => {selected++;});
+  const element=marker.getElement(), matches=element.matches.bind(element);
+  // JSDOM has no native input-modality heuristic. Supply the browser's
+  // :focus-visible result while dispatching the real focus/activation events.
+  element.matches=selector => selector===':focus-visible' ? keyboardFocus : matches(selector);
+  element.dispatchEvent(new h.w.MouseEvent('mousedown',{bubbles:true,button:0}));
+  element.focus();
+  assert.equal(h.state.pans.length,0,'pointer focus cannot move the pending click target');
+  assert.equal(selected,0,'focus alone never selects');
+  element.dispatchEvent(new h.w.MouseEvent('mouseup',{bubbles:true,button:0}));element.click();
+  assert.equal(selected,1,'the pointer click selects exactly once');
+  element.blur();keyboardFocus=true;element.focus();
+  assert.equal(h.state.pans.length,1,'keyboard focus still brings an off-screen marker into view');
+  assert.equal(h.state.pans[0].options.animate,false,'reduced-motion preference remains respected');
+  assert.equal(selected,1,'keyboard focus itself does not select');
+  element.dispatchEvent(new h.w.KeyboardEvent('keypress',{key:'Enter',bubbles:true}));
+  assert.equal(selected,2,'Enter keeps Leaflet-owned single activation');
+  assert.deepEqual(h.errors,[]);
+});
+
+test('real Leaflet pointer focus cannot scroll the nested map area before mouse-up', async t => {
+  const h=harness(t), canvas=h.d.getElementById('slMapCanvas'), scroller=h.d.querySelector('.sl-map-area');
+  Object.defineProperty(canvas,'clientWidth',{value:983});Object.defineProperty(canvas,'clientHeight',{value:320});
+  h.w.scrollTo=() => {};
+  h.w.eval(fs.readFileSync(path.join(frontend,'vendor/leaflet/1.9.4/leaflet.js'),'utf8'));
+  h.w.SLLeaflet={load:() => Promise.resolve(h.w.L)};
+  const lifecycle=h.w.SLDiscoveryMap.mount(() => {});
+  await tick();await tick();
+  const map=lifecycle.getMap();assert(map,'the shipped Leaflet map initialized');
+  const focus=h.w.HTMLElement.prototype.focus, focusOptions=[];
+  scroller.scrollTop=43;
+  canvas.focus=function(options) {
+    focusOptions.push(options);
+    // Model the native nested-scroll side effect JSDOM cannot lay out. The
+    // shipped Leaflet keyboard handler still owns the actual mousedown path.
+    if(!options?.preventScroll)scroller.scrollTop+=102;
+    focus.call(this,options);
+  };
+  try {
+    canvas.dispatchEvent(new h.w.MouseEvent('mousedown',{bubbles:true,cancelable:true,button:0}));
+    assert.equal(h.d.activeElement,canvas,'pointer interaction retains map keyboard access');
+    assert.equal(scroller.scrollTop,43,'focusing the map cannot shift its pending pointer target');
+    assert.equal(focusOptions.length,1,'Leaflet recognizes the already focused canvas');
+    assert.equal(focusOptions[0].preventScroll,true);
+    assert.deepEqual(h.errors,[]);
+  } finally {map.remove();}
+});
+
 test('full-map result descriptions replace list pagination copy without triggering searches or losing area state', t => {
   const h = harness(t, {search:'?bbox=42.3,-71.2,42.4,-71'});
   let searches = 0;

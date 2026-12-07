@@ -134,6 +134,16 @@ async function runExploreLayoutChecks(browser) {
         await reachable(page,'#slCardClose',label+' retained preview close after return to Map');
         await page.locator('#slCardClose').click();
         assert.equal(await page.locator('#slVenueWrap').isVisible(),false,label+' closing the preview removes its hit targets');
+        await page.locator('#slMapCanvas').focus();
+        await page.keyboard.press('Tab');
+        assert.equal(await page.locator('.sl-discovery-marker').evaluate(el => el===document.activeElement),true,label+' Tab reaches the venue marker');
+        assert.equal(await page.evaluate(() => window.__slExploreData.getActiveId()),null,label+' keyboard focus alone does not select');
+        await reachable(page,'.sl-discovery-marker',label+' keyboard-focused marker');
+        await page.keyboard.press('Enter');
+        await page.locator('#slVenueWrap.visible').waitFor({state:'visible'});
+        assert.equal(await page.locator('.sl-discovery-marker').getAttribute('aria-pressed'),'true',label+' Enter selects the focused venue');
+        await page.keyboard.press('Escape');
+        assert.equal(await page.locator('#slVenueWrap').isVisible(),false,label+' Escape closes the keyboard-selected preview');
         await reachable(page,'[data-map-list]',label+' recovery after view change');
         console.log('PASS',label,'toolbar, recovery, map controls, filters and list targets');
       } catch(error) {
