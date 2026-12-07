@@ -21,6 +21,7 @@ test('native verification requests retain the QA origin without relaxing the gat
     if(req.path.startsWith('/api/')) {
       const record={method:req.method,path:req.originalUrl,
         origin:req.get('origin') || null,referer:req.get('referer') || null,
+        mode:req.get('sec-fetch-mode') || null,
         gateCookie:validCookie(config,req.headers.cookie),bearer:req.get('authorization')==='Bearer synthetic-browser-account'};
       observed.push(record);
       const json=res.json;
@@ -37,6 +38,11 @@ test('native verification requests retain the QA origin without relaxing the gat
     '<script src="/env.js"></script><script src="/js/sl-fetch-guard.js"></script>'+
     '<script>window.SLAuth={user:function(){return {id:"synthetic",email_verified:false};},getToken:function(){return "synthetic-browser-account";}};</script>'+
     '<script src="/js/sl-verification-banner.js"></script>')));
+  app.get('/opaque-origin.html',(req,res)=>res.set('Content-Security-Policy',
+    "default-src 'none'; script-src 'unsafe-inline'; form-action "+config.origin+verificationPath+
+    "; base-uri 'none'; sandbox allow-scripts allow-forms").type('html').send(
+      '<!doctype html><title>Opaque origin control</title><form method="post" action="'+config.origin+verificationPath+'">'+
+      '<input type="hidden" name="control" value="opaque-origin"><button id="opaqueSubmit">Submit local control</button></form>'));
   app.post(verificationPath,(req,res,next)=>{
     if(req.originalUrl!==verificationPath)return next();
     admitted++;
@@ -50,8 +56,8 @@ test('native verification requests retain the QA origin without relaxing the gat
     headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--disable-background-networking']});
   t.after(()=>browser.close());
   const context = await browser.newContext({serviceWorkers:'block'});
-  // The real gate's same-origin CSP fences egress without request interception,
-  // which can affect the browser Origin header this test needs to observe.
+  // The real gate's same-origin CSP fences egress. Observe passively without
+  // request interception or browser header overrides.
   context.on('request',request=>{
     const url=new URL(request.url());
     if(url.origin!==config.origin&&!['data:','blob:'].includes(url.protocol))externalRequests++;
@@ -67,28 +73,56 @@ test('native verification requests retain the QA origin without relaxing the gat
   await page.getByRole('button',{name:'Unlock test environment'}).click();
   await page.locator('#slVerificationBanner button').waitFor();
 
-  await t.test('no-referrer reproduces Origin:null and is refused even with a valid gate cookie',async()=>{
+  await t.test('legacy no-referrer fetch: record native engine behavior behind the unchanged gate',async subtest=>{
+    const before=admitted,start=observed.length;
     const status = await page.evaluate(async path=>{
       const response=await fetch(path,{method:'POST',mode:'same-origin',credentials:'omit',
         referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json'},body:'{}'});
       await response.json();
       return response.status;
     },verificationPath);
-    assert.equal(status,403);
-    assert.equal(observed.at(-1).origin,'null');
+    assert.equal(observed.length,start+1,'one legacy-policy request');
+    const request=observed.at(-1);
+    assert.equal(request.referer,null);assert.equal(request.gateCookie,true);
+    assert.equal(request.path,verificationPath);assert.equal(request.mode,'same-origin');assert.equal(request.bearer,false);
+    assert([config.origin,'null'].includes(request.origin),'only the local or opaque origin is possible');
+    assert.equal(status,request.origin==='null'?403:503);
+    assert.equal(admitted,before+(request.origin==='null'?0:1));
+    subtest.diagnostic('Chromium '+browser.version()+' legacy no-referrer Fetch Origin='+request.origin+'; status='+status);
+  });
+
+  await t.test('opaque-origin native form: the unchanged gate refuses null before the protected handler',async subtest=>{
+    const opaquePage=await context.newPage();
+    opaquePage.setDefaultTimeout(5000);
+    await opaquePage.goto(config.origin+'/opaque-origin.html?private=control#private-fragment');
+    assert.equal(await opaquePage.evaluate(()=>window.origin),'null','the source document has an opaque security origin');
+    const before=admitted,start=observed.length;
+    const pending=opaquePage.waitForResponse(response=>response.url()===config.origin+verificationPath&&response.request().method()==='POST');
+    await opaquePage.locator('#opaqueSubmit').click();
+    const response=await pending;
+    assert.equal(observed.length,start+1,'one native form submission');
+    assert.equal(observed.at(-1).origin,'null','the browser serializes the sandboxed document origin');
+    assert.equal(observed.at(-1).path,verificationPath);assert.equal(observed.at(-1).mode,'navigate');
     assert.equal(observed.at(-1).referer,null);
-    assert.equal(observed.at(-1).gateCookie,true);
-    assert.equal(admitted,0);
+    assert.equal(response.status(),403,'origin refusal occurs before the separate cookie check');
+    assert.equal(observed.at(-1).reply.status,403);
+    assert.equal(admitted,before,'the rejected form cannot enter the protected handler');
+    // An opaque initiator may omit SameSite=Strict cookies; do not inject one
+    // or pretend this form proves the valid-cookie path covered by the banner.
+    subtest.diagnostic('Opaque form gate cookie present='+observed.at(-1).gateCookie+'; status='+response.status());
+    assert.deepEqual(await opaquePage.evaluate(()=>window.__qaOriginPolicyViolations),[]);
+    await opaquePage.close();
   });
 
   await t.test('the shipped banner reaches the closed mail probe with only an origin referrer',async()=>{
+    const before=admitted;
     const pending=page.waitForResponse(response=>response.request().method()==='POST'&&response.url()===config.origin+verificationPath);
     await page.locator('#slVerificationBanner button').click();
     const response=await pending;
     assert.equal(response.status(),503,'The banner must pass the origin gate and reach mail-disabled handling');
     assert.deepEqual(observed.at(-1),{method:'POST',path:verificationPath,origin:config.origin,
-      referer:config.origin+'/',gateCookie:true,bearer:true,reply:{status:503,code:'ACCEPTANCE_MAIL_DISABLED'}});
-    assert.equal(admitted,1);
+      referer:config.origin+'/',mode:'same-origin',gateCookie:true,bearer:true,reply:{status:503,code:'ACCEPTANCE_MAIL_DISABLED'}});
+    assert.equal(admitted,before+1);
     await page.waitForFunction(()=>document.querySelector('#slVerificationBanner [role=status]')?.textContent.includes('temporarily unavailable'));
     assert.equal(response.headers()['referrer-policy'],'no-referrer','The private document/response policy remains unchanged');
     assert.match(response.headers()['cache-control'],/private, no-store/);
