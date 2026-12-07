@@ -45,7 +45,7 @@ async function runExploreLayoutChecks(browser) {
     if(url.pathname.startsWith('/api/')) {
       res.setHeader('Content-Type','application/json');
       if(url.pathname==='/api/venues/map' && failMapSource) {res.statusCode=503;return res.end('{"error":"Layout fixture source failure"}');}
-      const data = ['/api/venues/search','/api/venues/map'].includes(url.pathname) ? {venues:[fixture],total:1,has_more:false,offset:0} :
+      const data = ['/api/venues','/api/venues/map'].includes(url.pathname) ? {venues:[fixture],total:1,has_more:false,offset:0} :
         url.pathname==='/api/venues/ai-search/capabilities' ? {enabled:false,requires_opt_in:true} : [];
       return res.end(JSON.stringify(data));
     }
@@ -61,13 +61,21 @@ async function runExploreLayoutChecks(browser) {
   try {
     for(const [width,height] of [[1363,936],[1363,600],[1024,500],[844,390],[390,640],[320,568]]) {
       const label = 'Explore '+width+'x'+height;
+      console.log('CHECK',label,'layout and recovery targets');
       failMapSource = true;
       const context = await browser.newContext({viewport:{width,height},serviceWorkers:'block',reducedMotion:'reduce'});
+      let page;
+      const pageErrors = [];
       try {
         await context.route('**/*',route => route.request().url().startsWith(origin+'/') ? route.continue() : route.abort('blockedbyclient'));
-        const page = await context.newPage();
+        page = await context.newPage();
+        page.on('pageerror',error => pageErrors.push(error.message));
         page.setDefaultTimeout(8000);
         await page.goto(origin+'/explore.html',{waitUntil:'domcontentloaded'});
+        await page.waitForFunction(() => {
+          const status = window.__slExploreData?.getStatus();
+          return status && !status.loading && !status.error && status.total===1 && document.querySelector('#slListCards .sl-list-card');
+        });
         await page.waitForFunction(() => document.querySelector('.sl-map-status')?.dataset.mapState==='error' && document.querySelector('.sl-map-status')?.dataset.sourceState==='error');
         await separated(page,label+' with independent tile and venue failures');
         for(const selector of ['#slSearchInput','#slSearchBtn','#slFilterBtn','[data-area-search]','[data-map-retry]','[data-map-source-retry]','[data-map-list]','#slZoomIn','#slZoomOut','#slFitAll']) {
@@ -80,6 +88,10 @@ async function runExploreLayoutChecks(browser) {
         await page.locator('#slFilterPrice').selectOption('2');
         await reachable(page,'#slFilterApply',label+' filter submit');
         await page.locator('#slFilterApply').click();
+        await page.waitForFunction(() => {
+          const status = window.__slExploreData?.getStatus();
+          return status && !status.loading && !status.error && status.total===1 && document.querySelector('#slListCards .sl-list-card');
+        });
         await page.waitForFunction(() => document.querySelector('.sl-map-status')?.dataset.sourceState==='error');
         await separated(page,label+' after applied filters grow');
         await reachable(page,'[data-map-retry]',label+' tile retry after filters');
@@ -90,6 +102,20 @@ async function runExploreLayoutChecks(browser) {
         await page.locator('[data-map-source-retry]').click();
         await page.waitForFunction(() => document.querySelector('.sl-map-status')?.dataset.sourceState==='ready' && document.querySelectorAll('.sl-discovery-marker').length===1);
         await separated(page,label+' after venue recovery retains tile error');
+        // Observe the native pointer sequence without replacing or dispatching
+        // it. A failed selection must distinguish lost clicks from hidden UI.
+        await page.evaluate(() => {
+          window.__slLayoutPointerEvents = [];
+          for(const type of ['pointerdown','mousedown','focusin','pointerup','mouseup','click']) document.addEventListener(type,event => {
+            if(!event.target.closest?.('#slMapCanvas')) return;
+            const marker = document.querySelector('.sl-discovery-marker'), r=marker?.getBoundingClientRect();
+            const record = {type,target:event.target.id||event.target.className,x:event.clientX,y:event.clientY,
+              marker:r?{x:r.x,y:r.y,width:r.width,height:r.height}:null};
+            window.__slLayoutPointerEvents.push(record);
+            window.__slLayoutPointerEvents.splice(0,Math.max(0,window.__slLayoutPointerEvents.length-20));
+            queueMicrotask(() => {record.selected=window.__slExploreData?.getActiveId();record.previewClass=document.querySelector('#slVenueWrap')?.className;});
+          },true);
+        });
         await page.locator('.sl-discovery-marker').click();
         await page.locator('#slVenueWrap.visible').waitFor({state:'visible'});
         await reachable(page,'#slCardSaveBtn',label+' selected venue save');
@@ -110,6 +136,26 @@ async function runExploreLayoutChecks(browser) {
         assert.equal(await page.locator('#slVenueWrap').isVisible(),false,label+' closing the preview removes its hit targets');
         await reachable(page,'[data-map-list]',label+' recovery after view change');
         console.log('PASS',label,'toolbar, recovery, map controls, filters and list targets');
+      } catch(error) {
+        if(page) {
+          const state = await page.evaluate(() => {
+            const describe = selector => {
+              const el=document.querySelector(selector);if(!el)return null;
+              const r=el.getBoundingClientRect(),style=getComputedStyle(el);
+              return {class:el.className,display:style.display,visibility:style.visibility,opacity:style.opacity,
+                box:{x:r.x,y:r.y,width:r.width,height:r.height},scrollTop:el.scrollTop,scrollHeight:el.scrollHeight,clientHeight:el.clientHeight};
+            };
+            return {active:window.__slExploreData?.getActiveId(),directory:window.__slExploreData?.getStatus(),
+              focus:document.activeElement?.id||document.activeElement?.className,
+              marker:describe('.sl-discovery-marker'),preview:describe('#slVenueWrap'),viewport:describe('.sl-map-viewport'),
+              canvas:describe('#slMapCanvas'),scroller:describe('.sl-map-area'),list:describe('#slListView'),
+              pointerEvents:window.__slLayoutPointerEvents||[]};
+          }).catch(snapshotError => ({snapshotError:snapshotError.message}));
+          console.error('EXPLORE_LAYOUT_FAILURE',JSON.stringify({label,pageErrors,state}));
+          const directory=path.resolve(__dirname,'../evidence/account-social/discovery');fs.mkdirSync(directory,{recursive:true});
+          await page.screenshot({path:path.join(directory,'explore-layout-'+width+'x'+height+'-failure.png'),animations:'disabled'}).catch(() => {});
+        }
+        throw error;
       } finally {await context.close();}
     }
   } finally {await new Promise(resolve => server.close(resolve));}
