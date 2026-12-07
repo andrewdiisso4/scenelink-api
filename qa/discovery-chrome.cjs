@@ -140,5 +140,6 @@ const server=http.createServer((req,res)=>{
   }
   await ctx.close();
  }
+ await require('./explore-layout-checks.cjs')(browser);
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1;});

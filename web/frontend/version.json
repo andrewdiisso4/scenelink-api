@@ -1,7 +1,7 @@
 {
   "phase": "release-acceptance",
-  "sw_version": "sl-connected-20261203-real-discovery",
-  "timestamp": "2026-12-07T00:28:29.565300+00:00",
+  "sw_version": "sl-connected-20261207-explore-layout",
+  "timestamp": "2026-12-07T01:42:11.455411+00:00",
   "status": "versioned_build",
   "requires_paired_backend": true,
   "required_migration": "020_saved_itinerary_rooms.sql",
@@ -15,9 +15,9 @@
     "pull_request": 40,
     "scope": "administrator authentication and session handling"
   },
-  "admin_controller_cache_key": "connected-20261203-real-discovery",
-  "business_controller_cache_key": "connected-20261203-real-discovery-business-bc53474375ed",
-  "map_loader_cache_key": "connected-20261203-real-discovery-map-9ff44ec5872d",
+  "admin_controller_cache_key": "connected-20261207-explore-layout",
+  "business_controller_cache_key": "connected-20261207-explore-layout-business-bc53474375ed",
+  "map_loader_cache_key": "connected-20261207-explore-layout-map-9ff44ec5872d",
   "optional_media_migration": "022_durable_media_cleanup.sql",
   "media_uploads_enabled_by_default": false,
   "optional_apple_migration": "023_apple_authorization_lifecycle.sql",
@@ -29,5 +29,5 @@
   "real_discovery_candidate_base": "8998384fc1ab465504528501c4ad8a86778f9a94",
   "venue_ai_search_enabled_by_default": false,
   "google_place_photos_require_configured_key": true,
-  "verification_banner_cache_key": "connected-20261203-real-discovery-verification-e80f8ce012ec"
+  "verification_banner_cache_key": "connected-20261207-explore-layout-verification-e80f8ce012ec"
 }
