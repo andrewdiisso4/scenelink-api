@@ -146,6 +146,80 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     assert(contrast>=4.5,'Auth error text retains at least 4.5:1 contrast');await shot(page,'recovery-error-mobile');
     await page.locator('.sl-auth-close').click();await page.setViewportSize({width:1440,height:1100});
   });
+  await stage('Business entry preserves the QA origin, pending ownership review and disabled recovery',async()=>{
+    const owner=await context({width:390,height:844}), p=owner.p;
+    try {
+      // Header evidence must use Chromium without Fetch interception. The real
+      // QA CSP still blocks external assets and connections on this context.
+      await owner.ctx.unrouteAll({behavior:'wait'});
+      const externalBusinessRequests=[];
+      owner.ctx.on('request',request=>{
+        if(['fetch','xhr'].includes(request.resourceType())&&new URL(request.url()).origin!==origin)externalBusinessRequests.push(request.resourceType());
+      });
+      await p.addInitScript(()=>{
+        window.__qaBusinessConnectionViolations=[];
+        document.addEventListener('securitypolicyviolation',event=>{
+          if(['connect-src','form-action'].includes(event.effectiveDirective))window.__qaBusinessConnectionViolations.push(event.effectiveDirective);
+        });
+      });
+      const businessPage=await p.goto(origin+'/business.html#business-access');
+      assert.equal(businessPage.headers()['referrer-policy'],'no-referrer','The private business document keeps the strict QA default');
+      await p.locator('#bizLoginOverlay.active').waitFor();
+      async function submit(path,selector){
+        const pending=p.waitForResponse(r=>r.request().method()==='POST'&&r.url()===origin+'/api/business/'+path);
+        await p.locator(selector).click();
+        const response=await pending, headers=await response.request().allHeaders();
+        assert.equal(headers.origin,origin,path+' preserves the actual browser origin');
+        assert.equal(headers.referer,origin+'/',path+' sends no page path, query or fragment in Referer');
+        return response;
+      }
+      await p.locator('#bzForgotLink').click();
+      await p.locator('#bzForgotEmail').fill('qa.owner@example.invalid');
+      const recovery=await submit('forgot-password','#bzForgotSubmit');
+      assert.equal(recovery.status(),503);
+      assert.equal((await recovery.json()).code,'ACCEPTANCE_MAIL_DISABLED');
+      await p.waitForFunction(()=>document.getElementById('bzForgotError').textContent.includes('disabled'));
+      assert.equal(await p.locator('#bzForgotSuccess').isVisible(),false);
+      assert.equal((await db("SELECT reset_token IS NULL AND reset_token_expires IS NULL AS reset_absent FROM business_users WHERE email='qa.owner@example.invalid'"))[0].reset_absent,true);
+
+      await p.locator('#bzFormForgot [data-form-switch=login]').click();
+      await p.locator('#bizLoginOverlay [data-form=claim]').click();
+      await p.locator('#bzClaimName').fill('QA Browser Claim');
+      await p.locator('#bzClaimEmail').fill('qa.browser.claim@example.invalid');
+      await p.locator('#bzClaimPass').fill(password);
+      const claim=await submit('claim','#bzClaimSubmit');
+      assert.equal(claim.status(),202);
+      const claimed=await claim.json();
+      assert.equal(claimed.pending_review,true);assert.equal(claimed.user.status,'pending');assert.equal(claimed.user.venue_id,null);
+      await p.waitForFunction(()=>document.getElementById('bizAccessStatus').textContent.includes('awaiting ownership review'));
+      assert.equal(await p.locator('#bizDashboard.active').count(),0);
+      assert.equal((await db("SELECT count(*)::int AS n FROM business_venues WHERE business_user_id IN (SELECT id FROM business_users WHERE email='qa.browser.claim@example.invalid')"))[0].n,0);
+
+      await p.locator('#bizLoginBtn').click();
+      await p.locator('#bzEmail').fill('qa.browser.claim@example.invalid');
+      await p.locator('#bzPass').fill(password);
+      const pendingOwner=await submit('login','#bzLoginSubmit');
+      assert.equal(pendingOwner.status(),403);
+      assert.match((await pendingOwner.json()).error,/approved, active account/,'The business approval check, not the outer Origin gate, denies pending owners');
+      await p.waitForFunction(()=>document.getElementById('bzLoginError').textContent.includes('approved'));
+      assert.equal(await p.locator('#bizDashboard.active').count(),0);
+
+      await p.locator('#bzEmail').fill('qa.owner@example.invalid');
+      await p.locator('#bzPass').fill(password);
+      const approvedOwner=await submit('login','#bzLoginSubmit');
+      assert.equal(approvedOwner.status(),200);
+      assert.equal((await approvedOwner.json()).user.status,'active');
+      await p.locator('#bizDashboard.active').waitFor();
+      assert.equal(await p.locator('#bdVName').innerText(),'QA Harbor Table');
+      assert.deepEqual(await p.evaluate(()=>window.__qaBusinessConnectionViolations),[]);
+      await p.reload();await p.locator('#bizDashboard.active').waitFor();
+      assert.equal(await p.locator('#bdVName').innerText(),'QA Harbor Table');
+      assert.equal(await p.evaluate(()=>localStorage.getItem('sl_jwt_token')),null,'Business access remains separate from a consumer session');
+      assert.deepEqual(await p.evaluate(()=>window.__qaBusinessConnectionViolations),[]);
+      assert.deepEqual(externalBusinessRequests,[]);
+      assert.equal((await db("SELECT to_regclass('public.scenelink_acceptance_mail_attempt') AS ledger"))[0].ledger,null);
+    } finally { await owner.ctx.close(); }
+  });
   await stage('Real password sign-in and profile customization persist through reload',async()=>{
     await login(page,'qa.member@example.invalid');
     await page.locator('[data-action=edit]').click();
@@ -648,6 +722,54 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     await page.locator('#slAcctSettings').evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));await shot(page,'account-settings-mobile');
     newUser=(await db("SELECT id FROM users WHERE email='qa.signup@example.invalid'"))[0];assert(newUser);
     const queued=await db('SELECT status FROM signup_welcome_emails WHERE user_id=$1',[newUser.id]);assert.deepEqual(queued,[{status:'pending'}]);
+  });
+  await stage('Verification banner reaches the real mail-disabled guard without issuing a token',async()=>{
+    const requestStart=requests.length;
+    // Observe a clone without changing the canonical request or consuming the
+    // response used by the banner. The body read is bounded and records no token.
+    await page.evaluate(()=>{
+      const request=window.fetch.bind(window);
+      window.__qaVerificationReply=null;
+      window.fetch=function(input,options){
+        const pending=request(input,options);
+        if(input!=='/api/auth/verification/request'||options?.method!=='POST')return pending;
+        window.fetch=request;
+        return pending.then(response=>{
+          const timer=setTimeout(()=>{if(window.__qaVerificationReply===null)window.__qaVerificationReply={error:'response-body-timeout'};},3000);
+          let bodyRead;
+          try{bodyRead=response.clone().json();}
+          catch(_){clearTimeout(timer);window.__qaVerificationReply={error:'response-body-unavailable'};return response;}
+          bodyRead.then(body=>{
+            if(window.__qaVerificationReply===null)window.__qaVerificationReply={status:response.status,code:body?.code};
+          },()=>{if(window.__qaVerificationReply===null)window.__qaVerificationReply={error:'response-body-unavailable'};}).finally(()=>clearTimeout(timer));
+          return response;
+        });
+      };
+    });
+    const pending=page.waitForResponse(r=>r.request().method()==='POST'&&r.url()===origin+'/api/auth/verification/request');
+    await page.locator('#slVerificationBanner button').click();
+    const response=await pending;
+    assert.equal(response.status(),503);
+    await page.waitForFunction(()=>window.__qaVerificationReply!==null);
+    assert.deepEqual(await page.evaluate(()=>window.__qaVerificationReply),{status:503,code:'ACCEPTANCE_MAIL_DISABLED'});
+    assert.equal(requests.slice(requestStart).filter(r=>r.method==='POST'&&r.path==='/api/auth/verification/request').length,1);
+    const headers=await response.request().allHeaders();
+    assert.equal(headers.origin,origin);
+    assert.equal(headers.referer,origin+'/');
+    await page.waitForFunction(()=>document.querySelector('#slVerificationBanner [role=status]')?.textContent.includes('temporarily unavailable'));
+    const refusals=await page.evaluate(async()=>{
+      const results=[];
+      for(const [path,method] of [['/api/auth/verification/request?probe=1','POST'],['/api/auth/verification/request/','POST'],['/api/auth/verification/request','GET'],['/api/auth/verification/request','PUT']]){
+        const response=await fetch(path,{method,mode:'same-origin',referrerPolicy:'strict-origin',
+          headers:{'Content-Type':'application/json'},...(method==='GET'?{}:{body:'{}'})});
+        results.push({status:response.status,code:(await response.json()).code});
+      }
+      return results;
+    });
+    assert(refusals.every(r=>r.status===503&&r.code==='ACCEPTANCE_MAIL_DISABLED'));
+    assert.equal((await db('SELECT count(*)::int AS n FROM email_verification_tokens WHERE user_id=$1',[newUser.id]))[0].n,0);
+    assert.equal((await db("SELECT to_regclass('public.scenelink_acceptance_mail_attempt') AS ledger"))[0].ledger,null);
+    assert.deepEqual(await db('SELECT status FROM signup_welcome_emails WHERE user_id=$1',[newUser.id]),[{status:'pending'}]);
   });
   await stage('Newly signed-up member can sign out and sign back in with the same credentials',async()=>{
     const logoutResponse=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/auth/logout');

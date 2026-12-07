@@ -65,7 +65,9 @@
     if (token) headers.Authorization = 'Bearer ' + token;
     if (body) headers['Content-Type'] = 'application/json';
     const r = await fetch('/api/business/' + path, {method: body ? 'POST' : 'GET',
-      headers, body: body && JSON.stringify(body), cache: 'no-store', mode: 'same-origin'});
+      headers, body: body && JSON.stringify(body), cache: 'no-store', mode: 'same-origin',
+      // Preserve the POST Origin under a no-referrer page without exposing its path.
+      ...(body ? {referrerPolicy: 'strict-origin'} : {})});
     const data = await r.json().catch(() => null);
     if (!r.ok) throw Object.assign(new Error(data?.error || 'Service unavailable. Please try again.'), {status: r.status});
     if (!data) throw Error('The service returned an incomplete response. Please retry.');
