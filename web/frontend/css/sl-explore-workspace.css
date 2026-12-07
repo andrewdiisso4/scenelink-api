@@ -102,6 +102,11 @@ html[data-sl-design] #slFilterOverlay .sl-filter-modal{max-width:760px;width:cal
 body.sl-assistant-open #slBottomTabs,body.sl-assistant-open .sl-bottom-nav{visibility:hidden!important;}
 @media(min-width:1400px){html[data-sl-design] .sl-explore-app .sl-right-panel{width:420px;}}
 @media(max-width:1000px){html[data-sl-design] .sl-discovery-intro{padding:16px 20px;gap:16px;}.sl-discovery-intro-actions>a{display:none;}html[data-sl-design] .sl-discovery-intro p:not(.sl-eyebrow){font-size:14px;}html[data-sl-design] .sl-explore-app .sl-right-panel{min-width:300px;width:320px;}}
+@media(max-width:860px){
+  /* Body padding cannot reserve space inside this fixed app shell. Keep its
+     scrollport above the navigation injected by sl-bottom-tabs.js. */
+  html[data-sl-design] body.sl-has-tabs .sl-explore-app{bottom:calc(64px + env(safe-area-inset-bottom, 0px));}
+}
 @media(max-width:767px){
   html[data-sl-design] .sl-discovery-intro{display:block;padding:14px 16px 12px;}.sl-discovery-intro .sl-eyebrow{display:none;}html[data-sl-design] .sl-discovery-intro h1{font-size:25px;margin:0 0 5px;}html[data-sl-design] .sl-discovery-intro p:not(.sl-eyebrow){font-size:13px;}
   .sl-discovery-intro-actions{justify-content:flex-start;gap:8px;margin-top:12px;}html[data-sl-design] .sl-discovery-intro-actions :is(button,a){min-height:40px;padding:8px 13px;font-size:13px;}html[data-sl-design] .sl-discovery-intro-actions .sl-discovery-secondary{flex-direction:row;align-items:center;gap:7px;}.sl-discovery-secondary span{font-size:10px;}

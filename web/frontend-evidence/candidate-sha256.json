@@ -96,7 +96,7 @@
   "css/sl-consistency.css": "d0cb6e8e85c22dff6293ac0934dd59365f6d34b2e2f37d0368a28d543c123503",
   "css/sl-design-system.css": "d41fc1faffcaeddacfe9f83e3f75afc5076e2ec690e7e9159e0a1c17095cf032",
   "css/sl-events-workspace.css": "d37a4be3afb0634b3bd21d313c963bdf0427d751570d05fd2eddb89872c66897",
-  "css/sl-explore-workspace.css": "7215d08efad5186f47424473112e35ab435a0d90b2e550c79cfbd69fd4585719",
+  "css/sl-explore-workspace.css": "030f9bef9a9b2c293b2dec86399159017298a28568122f2dbd2f85bba5f459bb",
   "css/sl-global-overrides.css": "87b7caa1910093c2681230a2fa4a60f236de8cfd59716827dbfcb86fd43eed68",
   "css/sl-header-logo.css": "6825463612f4eb4536db124362d0d1b76d138198569d7b095efafccaf16a21b8",
   "css/sl-home-live-tonight.css": "3e84d8968e406b64a8ac13666e7201756e402abaec5f21199a9b32ab8a63567c",
@@ -432,7 +432,7 @@
   "js/sl-venue-photos.js": "d865abb80851cd71e0e274dbf6b79bfca51e3a76deedf7c32e8ffc39573be630",
   "js/sl-venue-proof.js": "637cc857cf0f33595e3d359448b42c2c7823f69673a3254ec82a214e5e7ecafa",
   "js/sl-verification-banner.js": "e80f8ce012ecd17e52c88e74a47efc757b5a29ebc26a0ac0dc282e0dd24bd237",
-  "js/sl-version-marker.js": "03349c9cddee0ccad2222fc9f4a10fa18747c6dd084c49c8a555c777f3bcd2cc",
+  "js/sl-version-marker.js": "5df6137b2ce7946e2e772b70502f2e1453bb2014329240eecd223016c6a2bd9e",
   "js/sl-x-icon-fix.js": "ec7e6dc64d4918b9053ed030316110ec0b7ba22e17b037f5b9abd257db8dde1c",
   "js/smart-filtering-system.js": "50e7d7682b6527759e791fb5b2d782a3ed4d1b8c18089252fff9c58bd6ba6b28",
   "js/smart-routing.js": "4b04619f5d74c0b798cb6238fdc73597b3f7820fdd177c5630dd59669300f362",
@@ -493,7 +493,7 @@
   "venue-photos.html": "fd7ae400df441a9f89d015b7b9f8085e3a8e65896d19eb248d01c8bea1df728d",
   "venue.html": "134edb01926a8e839147cefb7c10c06d92a60bdfd83ae47cecec70d26137127d",
   "verify-email.html": "a48f8eb1a609a02821654c1da1da066f6320224e5a2e701e0d025aa085cb56e1",
-  "version.json": "9c5232c18f4c6b6f2824d978cb40c36e352d1a94d23053808daa9489b207d8a1",
+  "version.json": "32910797dd7f2d05b77114715d5a0c57f57bf0c387212ca659c769dab1c8c968",
   "well-known-public/apple-app-site-association": "138006743408eaf7dc978ade07b7fce28acaaf489fe90ec40803418cab7022a1",
   "well-known-public/assetlinks.json": "3f072b8cdbd64d485f61b86b5931fe12dab74ba9d4d7aa132e8af27aa5d9b06d"
 }

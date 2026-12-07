@@ -30,12 +30,14 @@ async function reachable(page, selector, label) {
 async function separated(page, label) {
   const boxes = await page.evaluate(() => {
     const box = selector => {const r=document.querySelector(selector).getBoundingClientRect();return {top:r.top,bottom:r.bottom,width:r.width,height:r.height};};
-    return {toolbar:box('.sl-map-toolbar'), notice:box('.sl-map-status'), canvas:box('#slMapCanvas'), width:innerWidth, scroll:document.documentElement.scrollWidth};
+    return {toolbar:box('.sl-map-toolbar'), notice:box('.sl-map-status'), canvas:box('#slMapCanvas'), shell:box('.sl-explore-app'),
+      tabs:document.getElementById('slBottomTabs')?box('#slBottomTabs'):null, width:innerWidth, scroll:document.documentElement.scrollWidth};
   });
   assert(boxes.toolbar.bottom <= boxes.notice.top+1, label+' recovery begins after all toolbar rows: '+JSON.stringify(boxes));
   assert(boxes.notice.bottom <= boxes.canvas.top+1, label+' recovery actions do not cover the map: '+JSON.stringify(boxes));
   assert(boxes.canvas.width > 0 && boxes.canvas.height >= 200, label+' retains a usable map viewport: '+JSON.stringify(boxes));
   assert(boxes.scroll <= boxes.width+1, label+' has no page-wide horizontal overflow');
+  if(boxes.tabs?.height) assert(boxes.shell.bottom <= boxes.tabs.top+1, label+' app scrollport ends above visible bottom navigation: '+JSON.stringify(boxes));
 }
 
 async function runExploreLayoutChecks(browser) {
