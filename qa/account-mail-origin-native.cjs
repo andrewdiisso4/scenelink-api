@@ -14,6 +14,7 @@ const { chromium } = require(moduleRoot ? path.join(moduleRoot, 'playwright') : 
 const frontend = path.resolve(__dirname, '../web/frontend');
 const linkToken = 'c'.repeat(64); // Fictional; no corresponding stored token exists.
 const password = 'fictional-origin-test-password';
+const fixtureCsp = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'";
 
 test('account mail POSTs retain their trusted origin without revealing the referring page', { timeout: 60000 }, async t => {
   const browser = await chromium.launch({
@@ -23,12 +24,21 @@ test('account mail POSTs retain their trusted origin without revealing the refer
   const host = express(), requests = [], queries = [], unexpectedQueries = [];
   let productionApp, redirectPath, redirectHits = 0, mailCalls = 0;
   host.use((req, res, next) => {
-    requests.push({
+    res.setHeader('Content-Security-Policy', fixtureCsp);
+    const observed = {
       path: req.path, url: req.url, method: req.method,
       origin: req.headers.origin, referrer: req.headers.referer,
       cookie: req.headers.cookie, mode: req.headers['sec-fetch-mode'],
       authorized: Boolean(req.headers.authorization)
-    });
+    };
+    requests.push(observed);
+    // Observe only the real handler's safe error fields. The banner uses status
+    // and deliberately leaves its response body unread; CDP body reads can hang.
+    const json = res.json;
+    res.json = function(body) {
+      observed.reply = {status:this.statusCode,code:body?.code,error:body?.error};
+      return json.call(this,body);
+    };
     if (req.path === '/__forbidden-mail-redirect') { redirectHits++; return res.sendStatus(418); }
     if (redirectPath && req.path === redirectPath) return res.redirect(307, '/__forbidden-mail-redirect');
     next();
@@ -74,14 +84,23 @@ test('account mail POSTs retain their trusted origin without revealing the refer
   assert.equal(unexpectedQueries.length, 0, 'only expected in-memory startup operations');
 
   const context = await browser.newContext({ serviceWorkers: 'block' }), blocked = [];
-  await context.route('**/*', route => {
-    if (new URL(route.request().url()).origin === origin) return route.continue();
-    blocked.push(new URL(route.request().url()).origin); return route.abort();
+  context.setDefaultTimeout(5000);
+  // No request routing: Chromium's interception path can change the headers
+  // under examination. CSP fences page egress; observation stays passive.
+  context.on('request', request => {
+    const url = new URL(request.url());
+    if (url.origin !== origin && !['data:','blob:'].includes(url.protocol)) blocked.push(url.origin);
   });
   await context.addCookies([{ name: 'fictional_cookie', value: 'must-not-reach-account-post', url: origin }]);
   await context.addInitScript(({ id, token }) => {
     window.SLAuth = { user: () => ({ id, email_verified: false }), getToken: () => token };
+    window.__mailOriginPolicyViolations = [];
+    document.addEventListener('securitypolicyviolation', event => window.__mailOriginPolicyViolations.push(event.effectiveDirective));
   }, { id: user.id, token: sessionToken });
+  async function closePage(page) {
+    assert.deepEqual(await page.evaluate(()=>window.__mailOriginPolicyViolations),[], 'no unexpected page egress or CSP violation');
+    await page.close();
+  }
 
   await t.test('negative control: no-referrer creates Origin:null and unchanged CORS rejects it', async () => {
     const page = await context.newPage();
@@ -95,7 +114,7 @@ test('account mail POSTs retain their trusted origin without revealing the refer
     assert.equal(observed.origin, 'null'); assert.equal(observed.referrer, undefined);
     assert.equal(status, 500, 'production CORS rejects literal null; it is not allowlisted');
     assert.equal(queries.length, before, 'rejected Origin never reaches the account route');
-    await page.close();
+    await closePage(page);
   });
 
   for (const [pageName, endpoint] of [
@@ -133,11 +152,13 @@ test('account mail POSTs retain their trusted origin without revealing the refer
       assert.equal(observed.cookie, undefined, 'cookies remain omitted');
       assert.equal(observed.authorized, banner, 'only the signed-in banner sends its session');
       assert.equal(response.status(), banner ? 503 : 400, 'real handler rejects unconfigured mail or absent fictional token');
-      const body = await response.json();
-      if (banner) assert.equal(body.code, 'VERIFICATION_UNAVAILABLE');
-      else assert.match(body.error, /Invalid or expired/);
+      if (banner) {
+        assert.equal(observed.reply.status,503);
+        assert.equal(observed.reply.code,'VERIFICATION_UNAVAILABLE');
+        await page.waitForFunction(()=>document.querySelector('#slVerificationBanner [role=status]')?.textContent.includes('temporarily unavailable'));
+      } else assert.match((await response.json()).error, /Invalid or expired/);
       assert.equal((await response.allHeaders())['access-control-allow-origin'], origin);
-      await page.close();
+      await closePage(page);
     });
   }
 
@@ -148,7 +169,7 @@ test('account mail POSTs retain their trusted origin without revealing the refer
     await page.locator('#verifySubmit').click();
     await page.waitForFunction(() => document.querySelector('#verifyStatus').dataset.kind === 'error');
     assert.equal(redirectHits, 0); redirectPath = undefined;
-    await page.close();
+    await closePage(page);
   });
   assert.equal(unexpectedQueries.length, 0);
   assert.equal(mailCalls, 0, 'no email is sent');
