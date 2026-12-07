@@ -9,7 +9,7 @@ epoch=os.environ.get('SOURCE_DATE_EPOCH')
 built=(datetime.fromtimestamp(int(epoch),timezone.utc) if epoch is not None else datetime.now(timezone.utc)).isoformat()
 root=Path(__file__).resolve().parent.parent/'frontend'
 sync_auth_css(root)
-tag='connected-20261203-real-discovery'
+tag='connected-20261207-explore-layout'
 business_tag=tag+'-business-'+hashlib.sha256((root/'js/sl-business-app.js').read_bytes()).hexdigest()[:12]
 verification_tag=tag+'-verification-'+hashlib.sha256((root/'js/sl-verification-banner.js').read_bytes()).hexdigest()[:12]
 for name in ['sl-bundle-7d.js','sl-bundle-7d-ui.js']:

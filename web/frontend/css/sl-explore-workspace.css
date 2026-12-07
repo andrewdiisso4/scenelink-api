@@ -1,4 +1,30 @@
 /* Explore: a calm workspace for finding, saving and planning a night. */
+/* Search, recovery actions and results share a scrollport. Their heights can
+   change with filters, text wrapping and service failures; none floats over
+   the Leaflet viewport. A short window can also scroll the app shell. */
+html[data-sl-design] .sl-explore-app{overflow-y:auto;}
+html[data-sl-design] .sl-explore-app>.sl-split-layout{min-height:18rem!important;}
+html[data-sl-design] .sl-explore-app .sl-map-area{display:flex;flex-direction:column;overflow-y:auto!important;overscroll-behavior:contain;}
+html[data-sl-design] .sl-explore-app .sl-map-toolbar{position:relative!important;inset:auto!important;flex:0 0 auto;padding:12px;pointer-events:auto!important;}
+html[data-sl-design] .sl-explore-app .sl-map-viewport{position:relative;flex:1 0 20rem;min-height:20rem;isolation:isolate;overflow:hidden;}
+html[data-sl-design] .sl-map-viewport>#slMapCanvas{position:absolute;inset:0;width:100%;height:100%;}
+html[data-sl-design] .sl-explore-app .sl-map-area>.sl-map-status{position:relative;inset:auto;transform:none;flex:0 0 auto;align-self:stretch;width:auto;margin:0 12px 12px;padding:12px 16px;text-align:left;z-index:auto;}
+html[data-sl-design] .sl-map-area>.sl-map-status>div{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;}
+html[data-sl-design] .sl-map-area>.sl-map-status>div[hidden]{display:none;}
+html[data-sl-design] .sl-map-area>.sl-map-status p{flex:1 1 20rem;}
+html[data-sl-design] .sl-map-area>.sl-map-status button{flex:0 0 auto;margin-top:4px;}
+html[data-sl-design] .sl-map-viewport>.sl-map-ctrls{top:12px;bottom:auto;}
+html[data-sl-design] .sl-map-viewport>.sl-crowd-index{bottom:24px;max-width:calc(100% - 28px);flex-wrap:wrap;}
+/* Keep the selected preview inside this map, with a persistent close target
+   and a scrollable card when its content is taller than the viewport. */
+html[data-sl-design] .sl-map-viewport>#slVenueWrap{position:absolute!important;bottom:12px!important;width:calc(100% - 24px)!important;max-height:calc(100% - 24px);display:flex;flex-direction:column;}
+html[data-sl-design] .sl-map-viewport>#slVenueWrap>.sl-venue-card{min-height:0;overflow-y:auto!important;overscroll-behavior:contain;}
+html[data-sl-design] .sl-map-viewport>#slVenueWrap>#slCardClose{width:44px!important;height:44px!important;}
+html[data-sl-design] .sl-map-viewport>#slVenueWrap .sl-venue-card-info{padding-right:52px!important;}
+html[data-sl-design] .sl-map-area:has(>.sl-list-view.active)>.sl-map-viewport,
+html[data-sl-design] .sl-map-area:has(>.sl-list-view.active) #slVenueWrap{display:none;}
+html[data-sl-design] .sl-explore-app .sl-map-area>.sl-list-view.active{flex:1 0 auto;overflow:visible!important;max-height:none!important;}
+html[data-sl-design] .sl-explore-app .sl-list-view.active>.sl-list-header{position:static!important;}
 html[data-sl-design] .sl-discovery-intro{position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:22px 28px;background:#121418;border-bottom:1px solid #32353c;flex-shrink:0;}
 html[data-sl-design] .sl-discovery-intro h1{font-size:clamp(24px,2.5vw,38px);font-weight:700;letter-spacing:-.035em;line-height:1.15;margin:6px 0 9px;color:#f5f2e9;}
 html[data-sl-design] .sl-discovery-intro p:not(.sl-eyebrow){font-size:15px;color:#bcc1ca;line-height:1.5;}
@@ -77,18 +103,13 @@ body.sl-assistant-open #slBottomTabs,body.sl-assistant-open .sl-bottom-nav{visib
 @media(min-width:1400px){html[data-sl-design] .sl-explore-app .sl-right-panel{width:420px;}}
 @media(max-width:1000px){html[data-sl-design] .sl-discovery-intro{padding:16px 20px;gap:16px;}.sl-discovery-intro-actions>a{display:none;}html[data-sl-design] .sl-discovery-intro p:not(.sl-eyebrow){font-size:14px;}html[data-sl-design] .sl-explore-app .sl-right-panel{min-width:300px;width:320px;}}
 @media(max-width:767px){
-  /* Scroll the toolbar and results together on phones. A separate shrinking
-     list scrollport lets the sticky heading cover Save after scrollIntoView.
-     Override the delayed legacy inline overflow/height and sticky styles. */
-  html[data-sl-design] .sl-explore-app .sl-map-area:has(.sl-list-view.active){overflow-y:auto;overscroll-behavior:contain;}
-  html[data-sl-design] .sl-explore-app .sl-map-area>.sl-list-view.active{flex:0 0 auto;overflow:visible!important;max-height:none!important;}
-  html[data-sl-design] .sl-explore-app .sl-list-view.active>.sl-list-header{position:static!important;}
   html[data-sl-design] .sl-discovery-intro{display:block;padding:14px 16px 12px;}.sl-discovery-intro .sl-eyebrow{display:none;}html[data-sl-design] .sl-discovery-intro h1{font-size:25px;margin:0 0 5px;}html[data-sl-design] .sl-discovery-intro p:not(.sl-eyebrow){font-size:13px;}
   .sl-discovery-intro-actions{justify-content:flex-start;gap:8px;margin-top:12px;}html[data-sl-design] .sl-discovery-intro-actions :is(button,a){min-height:40px;padding:8px 13px;font-size:13px;}html[data-sl-design] .sl-discovery-intro-actions .sl-discovery-secondary{flex-direction:row;align-items:center;gap:7px;}.sl-discovery-secondary span{font-size:10px;}
-  html[data-sl-design] .sl-explore-app .sl-map-toolbar{left:8px;right:8px;top:8px;gap:6px;}html[data-sl-design] .sl-explore-app .sl-map-chips{overflow:auto;flex-wrap:nowrap;padding-bottom:4px;}html[data-sl-design] .sl-explore-app .sl-chip-btn{flex-shrink:0;min-height:40px;padding:8px 11px;}
+  html[data-sl-design] .sl-explore-app .sl-map-toolbar{padding:8px;gap:6px;}html[data-sl-design] .sl-explore-app .sl-map-chips{overflow:auto;flex-wrap:nowrap;padding-bottom:4px;}html[data-sl-design] .sl-explore-app .sl-chip-btn{flex-shrink:0;min-height:40px;padding:8px 11px;}
   .sl-applied-filters{flex-wrap:nowrap;overflow:auto;padding-bottom:3px;}.sl-applied-filters>*{flex-shrink:0;}.sl-applied-filters>span{font-size:12px;}
   html[data-sl-design] .sl-explore-app .sl-area-search [data-area-status]{max-height:36px;overflow:auto;line-height:1.5;}
   html[data-sl-design] .sl-explore-app .sl-list-card-name{font-size:19px;}.sl-filter-categories{grid-template-columns:1fr;}.sl-assistant-overlay{padding:10px;align-items:flex-end;}.sl-assistant-dialog{max-height:calc(100dvh - 20px);padding:20px;border-radius:18px;}.sl-assistant-heading h2{font-size:25px;}.sl-assistant-log{max-height:32dvh;}.sl-assistant-message{max-width:94%;}
   .sl-assistant-dialog form>div{flex-direction:column;}.sl-assistant-dialog form button{width:100%;}.sl-ai-search-state{padding:10px 14px;align-items:flex-start;flex-wrap:wrap;}.sl-ai-search-state p{font-size:12px;max-height:44px;overflow:auto;}.sl-ai-search-state>div:last-child{flex-shrink:1;flex-wrap:wrap;}.sl-search-method{font-size:11px;gap:6px;}.sl-search-method button{padding:8px 10px;}
 }
+@media(max-height:700px){html[data-sl-design] .sl-explore-app .sl-right-panel{overflow-y:auto;}html[data-sl-design] .sl-explore-app #slRightPanelCards{overflow:visible;flex-shrink:0;}}
 @media(max-height:680px) and (max-width:767px){html[data-sl-design] .sl-discovery-intro>div>p:not(.sl-eyebrow){display:none;}.sl-discovery-intro-actions{margin-top:8px;}.sl-discovery-intro h1{font-size:22px!important;}}

@@ -7,7 +7,7 @@ const crypto=require('node:crypto');
 const vm=require('node:vm');
 const root=path.join(__dirname,'../frontend');
 const read=file=>fs.readFileSync(path.join(root,file),'utf8');
-const release='connected-20261203-real-discovery';
+const release='connected-20261207-explore-layout';
 const digest=crypto.createHash('sha256').update(fs.readFileSync(path.join(root,'js/sl-verification-banner.js'))).digest('hex').slice(0,12);
 const expected=release+'-verification-'+digest;
 function files(dir,prefix=''){

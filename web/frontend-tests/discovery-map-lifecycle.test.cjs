@@ -19,7 +19,7 @@ function harness(t, options = {}) {
   {url:'https://scenelink.test/explore' + (options.search || ''), runScripts:'outside-only', pretendToBeVisual:true, virtualConsole:vc});
   t.after(() => dom.window.close());
   const w = dom.window, d = w.document, mapEvents = {}, tileEvents = {};
-  const state = {markers:[], mapOptions:null, tileOptions:null, redraws:0, maps:0, pans:[], fits:[], deadlines:new Map()};
+  const state = {markers:[], mapOptions:null, tileOptions:null, redraws:0, maps:0, pans:[], fits:[], resizes:[], deadlines:new Map()};
   const nativeTimeout = w.setTimeout.bind(w);
   let timerId = 100000;
   w.setTimeout = (fn, ms, ...args) => {
@@ -31,7 +31,7 @@ function harness(t, options = {}) {
   w.matchMedia = () => ({matches:options.reducedMotion !== false});
   const map = {
     on(name, fn) { mapEvents[name] = fn; return this; },
-    invalidateSize() {}, remove() {},
+    invalidateSize(options) {state.resizes.push(options);}, remove() {},
     panInside(point, opts) { state.pans.push({point:Array.from(point), options:opts}); },
     fitBounds(points, opts) { state.fits.push({points, options:opts}); },
     getBounds() { return {getSouth:() => 42.3, getWest:() => -71.2, getNorth:() => 42.4, getEast:() => -71}; }
@@ -160,6 +160,32 @@ test('unconfirmed tile loading offers an explicit retry, and map notices leave L
   assert.equal(h.d.activeElement, h.d.querySelector('[data-view="list"]'));
   assert.equal(h.d.querySelector('[data-map-source-retry]').style.minHeight, '44px');
   assert.deepEqual(h.errors, []);
+});
+
+test('toolbar and recovery size changes refresh Leaflet without an animated pan, refit or venue reload', async t => {
+  const h = harness(t), canvas = h.d.getElementById('slMapCanvas');
+  let resized, observed;
+  h.w.ResizeObserver = class {constructor(callback) {resized=callback;} observe(element) {observed=element;} disconnect() {}};
+  let size = {width:800,height:400};
+  Object.defineProperty(canvas,'clientWidth',{get:() => size.width});
+  Object.defineProperty(canvas,'clientHeight',{get:() => size.height});
+  let ready = 0;
+  h.w.SLDiscoveryMap.mount(() => {ready++;});
+  await tick();await tick();
+  assert.equal(observed,canvas);
+  h.state.resizes.length=0;
+  resized();
+  assert.equal(h.state.resizes.length,1);
+  assert.equal(h.state.resizes[0].pan,false);
+  resized();assert.equal(h.state.resizes.length,1,'an unchanged layout does not invalidate again');
+  size = {width:0,height:0};resized();
+  assert.equal(h.state.resizes.length,1,'a hidden List canvas cannot reset map dimensions');
+  size = {width:800,height:320};resized();
+  assert.equal(h.state.resizes.length,2,'the visible resized viewport is measured again');
+  assert.equal(h.state.resizes[1].pan,false);
+  assert.equal(ready,1,'layout changes never remount or reload the directory');
+  assert.equal(h.state.maps,1);assert.equal(h.state.redraws,0);
+  assert.deepEqual(h.state.pans,[]);assert.deepEqual(h.state.fits,[]);assert.deepEqual(h.errors,[]);
 });
 
 test('markers retain supplied coordinates, touch size and single keyboard activation with visible reduced-motion focus', t => {
