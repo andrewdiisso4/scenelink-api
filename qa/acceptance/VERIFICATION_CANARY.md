@@ -1,21 +1,30 @@
 # SceneLink signed-in verification canary
 
-This QA-only overlay now targets the exact PR #80 integrated product build, commit
-`6a1c8148a0d15300d10cf2fb7b4f011bccc0a896`, retaining the deployed PR #74
-gate and mail controls. See `docs/QA_CORE_REFRESH_20261130.md`. It changes no application source,
-built frontend or production migration. Never merge or deploy it to production.
+This QA-only overlay composes the reviewed product release with the existing
+gate and mail controls. This document does not pin a product commit or establish
+which revision is deployed. Never merge or deploy the overlay to production.
 It composes a narrow verification adapter in the isolated startup process; the
 ordinary mailer remains disabled for welcome, recovery, newsletter, support and
 admin. This is evidence only about account-verification mail on a synthetic
 test instance, not production email or full release readiness.
 
+- Before arming, compare the exact full QA commit in the approved deployment
+  receipt, the selected Render deployment's source commit, and the running
+  `/__acceptance/status` `sourceCommit` (derived from `RENDER_GIT_COMMIT`). They
+  must agree. Record the reviewed product source and CI evidence from that
+  composition's receipt as well. A branch name, old PR reference, this file's
+  presence or a successful health check does not identify the deployed build.
 - Target is the existing private PR55-named Render QA service with exact checked
   revision, its dedicated fictional-only QA database, one service instance and
   auto-deploy off. Check the deployed overlay SHA and the gated QA status; use an
   exact SHA deploy if staging this overlay, not Deploy latest or a proxy to prod.
 - Stage default-off first; check access, exact revision and all provider flags.
-  Use only a disposable QA account whose email is the previously nominated
-  mailbox. Obtain fresh short-lived, send-only credentials restricted to the
+  Use only a disposable QA account whose email is the exact allowlisted
+  `info@scenelink.app` mailbox. If this address is restored as an alias to a
+  monitored inbox, confirm actual delivery to that inbox before arming; the
+  account and envelope recipient still remain `info@scenelink.app`. A different
+  recipient requires a separately reviewed guard/test change, not an environment
+  substitution. Obtain fresh short-lived, send-only credentials restricted to the
   verified SceneLink sender domain through the approved secret route. Never
   reuse a production key, enter one in chat, or store it in the repository.
 - Set the `ACCEPTANCE_RESEND_` variables MODE (`one-verification`), RECIPIENT
