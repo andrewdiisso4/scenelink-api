@@ -21,7 +21,9 @@ current_reviewed_events AS (
   WHERE e.is_active IS TRUE AND e.source_review_status = 'reviewed' AND e.source_reviewed_at IS NOT NULL
     AND e.source IN ('official_venue','organizer','ticketmaster','eventbrite')
     AND e.source_url ~ '^https://[^[:space:]]+$' AND e.date IS NOT NULL
-    AND COALESCE(e.end_date,e.date) >= d.day
+    -- Match the default public event list, discovery search and new RSVP rule.
+    -- The current product selects upcoming start dates, not ongoing end dates.
+    AND e.date >= d.day
     AND (e.venue_id IS NULL OR EXISTS (SELECT 1 FROM public_catalog v WHERE v.id=e.venue_id))
 ),
 metrics(domain, metric, classification, observed) AS (
@@ -69,7 +71,8 @@ metrics(domain, metric, classification, observed) AS (
   UNION ALL SELECT 'events','current_reviewed_catalog_candidates','inventory',count(*) FROM current_reviewed_events
   UNION ALL SELECT 'events','current_reviewed_without_venue_link','review',count(*) FROM current_reviewed_events WHERE venue_id IS NULL
   UNION ALL SELECT 'events','past_rows_with_active_flag','inventory',count(*) FROM public.events e CROSS JOIN current_boston_day d
-    WHERE e.is_active IS TRUE AND COALESCE(e.end_date,e.date)<d.day
+    -- end_date exists on historical databases but not the canonical fresh schema.
+    WHERE e.is_active IS TRUE AND COALESCE(NULLIF(to_jsonb(e)->>'end_date','')::date,e.date)<d.day
   UNION ALL SELECT 'events','orphan_rsvps','integrity',count(*) FROM public.event_rsvps r
     WHERE NOT EXISTS (SELECT 1 FROM public.events e WHERE e.id=r.event_id)
       OR NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id=r.user_id)

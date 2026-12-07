@@ -20,7 +20,7 @@
     phase: 'release-acceptance',
     sw_version: 'sl-connected-20261203-real-discovery',
     deploy: 'connected-20261203-real-discovery',
-    built: '2026-12-04T03:18:00+00:00',
+    built: '2026-12-07T00:28:29.565300+00:00',
     backend_change: 'paired-release-candidate'
   };
   // Always-available global
