@@ -57,8 +57,6 @@ function harness(t, options = {}) {
         setZIndexOffset(value) { marker.zIndexOffset = value; }
       };
       element.addEventListener('click', event => marker.fire('click', {originalEvent:event}));
-      // Leaflet, rather than our marker helper, owns Enter's click translation.
-      element.addEventListener('keypress', event => { if (event.key === 'Enter') marker.fire('click', {originalEvent:event}); });
       return marker;
     }
   };
@@ -210,8 +208,13 @@ test('markers retain supplied coordinates, touch size and single keyboard activa
   element.dispatchEvent(new h.w.KeyboardEvent('keyup', {key:' ', bubbles:true, cancelable:true}));
   element.dispatchEvent(new h.w.KeyboardEvent('keyup', {key:' ', bubbles:true, cancelable:true}));
   assert.equal(selected, 1);
+  const enter = new h.w.KeyboardEvent('keydown', {key:'Enter', bubbles:true, cancelable:true});
+  element.dispatchEvent(enter);assert.equal(enter.defaultPrevented,true);
+  element.dispatchEvent(new h.w.KeyboardEvent('keydown', {key:'Enter', repeat:true, bubbles:true, cancelable:true}));
   element.dispatchEvent(new h.w.KeyboardEvent('keypress', {key:'Enter', bubbles:true}));
-  assert.equal(selected, 2, 'Enter remains owned by Leaflet without duplicate activation');
+  element.dispatchEvent(new h.w.KeyboardEvent('keyup', {key:'Enter', bubbles:true}));
+  for(const modifier of ['altKey','ctrlKey','metaKey','shiftKey']) element.dispatchEvent(new h.w.KeyboardEvent('keydown',{key:'Enter',[modifier]:true,bubbles:true,cancelable:true}));
+  assert.equal(selected, 2, 'Enter activates once, ignoring repeat, keypress, release and modified shortcuts');
   element.click(); assert.equal(selected, 3);
   element.dispatchEvent(new h.w.KeyboardEvent('keydown', {key:' ', bubbles:true, cancelable:true}));
   element.blur(); element.dispatchEvent(new h.w.KeyboardEvent('keyup', {key:' ', bubbles:true, cancelable:true}));
@@ -243,12 +246,12 @@ test('pointer focus does not pan a marker before its click, while keyboard focus
   assert.equal(h.state.pans.length,1,'keyboard focus still brings an off-screen marker into view');
   assert.equal(h.state.pans[0].options.animate,false,'reduced-motion preference remains respected');
   assert.equal(selected,1,'keyboard focus itself does not select');
-  element.dispatchEvent(new h.w.KeyboardEvent('keypress',{key:'Enter',bubbles:true}));
-  assert.equal(selected,2,'Enter keeps Leaflet-owned single activation');
+  element.dispatchEvent(new h.w.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+  assert.equal(selected,2,'Enter selects the keyboard-focused marker once');
   assert.deepEqual(h.errors,[]);
 });
 
-test('real Leaflet pointer focus cannot scroll the nested map area before mouse-up', async t => {
+test('real Leaflet preserves pointer focus and activates a custom marker once on Enter', async t => {
   const h=harness(t), canvas=h.d.getElementById('slMapCanvas'), scroller=h.d.querySelector('.sl-map-area');
   Object.defineProperty(canvas,'clientWidth',{value:983});Object.defineProperty(canvas,'clientHeight',{value:320});
   h.w.scrollTo=() => {};
@@ -272,6 +275,18 @@ test('real Leaflet pointer focus cannot scroll the nested map area before mouse-
     assert.equal(scroller.scrollTop,43,'focusing the map cannot shift its pending pointer target');
     assert.equal(focusOptions.length,1,'Leaflet recognizes the already focused canvas');
     assert.equal(focusOptions[0].preventScroll,true);
+    let selected=0, bubbled=0;
+    const marker=h.w.SLDiscoveryMap.createVenueMarker(map,[42.35,-71.06],'<span class="sl-pin"></span>','Supplied venue',() => {selected++;});
+    const element=marker.getElement();element.focus();
+    canvas.addEventListener('keydown',() => {bubbled++;});
+    const enter=new h.w.KeyboardEvent('keydown',{key:'Enter',keyCode:13,which:13,bubbles:true,cancelable:true});
+    element.dispatchEvent(enter);
+    element.dispatchEvent(new h.w.KeyboardEvent('keydown',{key:'Enter',keyCode:13,repeat:true,bubbles:true,cancelable:true}));
+    element.dispatchEvent(new h.w.KeyboardEvent('keypress',{key:'Enter',keyCode:13,which:13,bubbles:true,cancelable:true}));
+    element.dispatchEvent(new h.w.KeyboardEvent('keyup',{key:'Enter',keyCode:13,bubbles:true}));
+    assert.equal(enter.defaultPrevented,true);
+    assert.equal(bubbled,0,'Enter never reaches map keyboard navigation');
+    assert.equal(selected,1,'the shipped unbound divIcon activates exactly once for Enter');
     assert.deepEqual(h.errors,[]);
   } finally {map.remove();}
 });

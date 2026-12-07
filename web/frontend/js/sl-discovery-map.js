@@ -11,7 +11,7 @@
       var icon = L.divIcon({ html: html, className: 'sl-discovery-marker', iconSize: [44,48], iconAnchor: [22,46] });
       var marker = L.marker(point, { icon: icon, keyboard: true, title: label, alt: label, autoPanOnFocus: false, bubblingMouseEvents: false }).addTo(map);
       var element = marker.getElement && marker.getElement();
-      marker.on('click', onSelect); // Leaflet already converts Enter to a marker click.
+      marker.on('click', onSelect); // Pointer and keyboard activation share one selection path.
       if (element) {
         var spaceDown = false;
         element.setAttribute('role', 'button');
@@ -25,6 +25,12 @@
         });
         element.addEventListener('blur', function () { spaceDown = false; });
         element.addEventListener('keydown', function (event) {
+          if (event.key === 'Enter') {
+            if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            event.preventDefault(); event.stopPropagation();
+            if (!event.repeat) marker.fire('click', {originalEvent:event});
+            return;
+          }
           if (event.key !== ' ' || event.altKey || event.ctrlKey || event.metaKey) return;
           spaceDown = true;
           event.preventDefault(); // Do not scroll the page or pan the map.

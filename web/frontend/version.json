@@ -1,7 +1,7 @@
 {
   "phase": "release-acceptance",
   "sw_version": "sl-connected-20261207-explore-layout",
-  "timestamp": "2026-12-07T01:59:24.209124+00:00",
+  "timestamp": "2026-12-07T02:04:57.222976+00:00",
   "status": "versioned_build",
   "requires_paired_backend": true,
   "required_migration": "020_saved_itinerary_rooms.sql",
