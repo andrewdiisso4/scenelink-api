@@ -11,7 +11,7 @@
       var icon = L.divIcon({ html: html, className: 'sl-discovery-marker', iconSize: [44,48], iconAnchor: [22,46] });
       var marker = L.marker(point, { icon: icon, keyboard: true, title: label, alt: label, autoPanOnFocus: false, bubblingMouseEvents: false }).addTo(map);
       var element = marker.getElement && marker.getElement();
-      marker.on('click', onSelect); // Leaflet already converts Enter to a marker click.
+      marker.on('click', onSelect); // Pointer and keyboard activation share one selection path.
       if (element) {
         var spaceDown = false;
         element.setAttribute('role', 'button');
@@ -19,11 +19,18 @@
         element.setAttribute('aria-pressed', 'false');
         element.style.touchAction = 'manipulation';
         element.addEventListener('focus', function () {
-          // Keep keyboard focus visible without selecting a venue or issuing a search.
-          if (map.panInside) map.panInside(point, {padding: [44,48], animate: !window.SLDiscoveryMap.prefersReducedMotion()});
+          // A pointer target must stay still between down and up. Bring a pin
+          // into view for keyboard focus, without selecting or searching.
+          if (element.matches(':focus-visible') && map.panInside) map.panInside(point, {padding: [44,48], animate: !window.SLDiscoveryMap.prefersReducedMotion()});
         });
         element.addEventListener('blur', function () { spaceDown = false; });
         element.addEventListener('keydown', function (event) {
+          if (event.key === 'Enter') {
+            if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            event.preventDefault(); event.stopPropagation();
+            if (!event.repeat) marker.fire('click', {originalEvent:event});
+            return;
+          }
           if (event.key !== ' ' || event.altKey || event.ctrlKey || event.metaKey) return;
           spaceDown = true;
           event.preventDefault(); // Do not scroll the page or pan the map.
@@ -56,17 +63,20 @@
     mount: function (onReady) {
       var canvas = document.getElementById('slMapCanvas');
       if (!canvas) return;
-      var map = null, tiles = null, loading = false, tileTimer, resetTileBatch;
+      var map = null, tiles = null, loading = false, tileTimer, resetTileBatch, sizeObserver;
       var baseState = 'loading', baseMessage = 'Loading map… Venue search and details are available in the list.';
       var source = {state: 'ready', message: '', retry: null}, sourceBusy = false;
       var controls = document.querySelectorAll('#slZoomIn,#slZoomOut,#slFitAll');
       var notice = document.createElement('div');
       notice.className = 'sl-map-status';
-      // Keep this a direct child: the shared layout hides map notices in List view.
+      // Explore gives recovery actions their own flow row above the viewport.
+      // The shared List-view rule still hides this direct map-area child.
       notice.innerHTML = '<div data-map-base-status><p role="status" aria-live="polite" aria-atomic="true"></p><button type="button" data-map-retry hidden>Retry map</button></div>' +
         '<div data-map-source-status hidden><p role="status" aria-live="polite" aria-atomic="true"></p><button type="button" data-map-source-retry hidden>Retry venue loading</button></div>' +
         '<button type="button" data-map-list>Browse venue list</button>';
-      canvas.parentNode.appendChild(notice);
+      var viewport = canvas.parentNode;
+      if (viewport.classList.contains('sl-map-viewport')) viewport.parentNode.insertBefore(notice, viewport);
+      else viewport.appendChild(notice);
       var baseNotice = notice.querySelector('[data-map-base-status]'), message = baseNotice.querySelector('p'), retry = notice.querySelector('[data-map-retry]');
       var sourceNotice = notice.querySelector('[data-map-source-status]'), sourceMessage = sourceNotice.querySelector('p'), sourceRetry = notice.querySelector('[data-map-source-retry]');
       var labels = {slZoomIn:'Zoom in',slZoomOut:'Zoom out',slFitAll:'Fit loaded venues on the map'};
@@ -78,6 +88,10 @@
       });
       notice.querySelectorAll('button').forEach(function (button) { button.style.minWidth = '44px'; button.style.minHeight = '44px'; });
       canvas.setAttribute('tabindex', '0');
+      // Leaflet 1.9 focuses the canvas on mousedown and restores only window
+      // scroll. Focus it first without scrolling our nested results area, so
+      // Leaflet's keyboard handler sees it focused and leaves the target still.
+      canvas.addEventListener('mousedown', function () { canvas.focus({preventScroll:true}); }, true);
       function setEnabled(enabled) { controls.forEach(function (button) { button.disabled = !enabled; }); }
       function renderStatus() {
         message.textContent = baseMessage;
@@ -126,6 +140,18 @@
           map = L.map(canvas, { center: [42.3555, -71.0655], zoom: 14, zoomControl: false, attributionControl: true,
             zoomAnimation: animate, fadeAnimation: animate, markerZoomAnimation: animate, inertia: animate });
           var currentMap = map, batchFailed = false;
+          if (window.ResizeObserver) {
+            var lastWidth = 0, lastHeight = 0;
+            sizeObserver = new ResizeObserver(function () {
+              var width = canvas.clientWidth, height = canvas.clientHeight;
+              // Filters and recovery rows can resize the map without a window
+              // resize. Ignore a hidden List canvas; never animate or refit here.
+              if (map !== currentMap || !width || !height || width === lastWidth && height === lastHeight) return;
+              lastWidth = width; lastHeight = height;
+              currentMap.invalidateSize({pan:false, debounceMoveend:true});
+            });
+            sizeObserver.observe(canvas);
+          }
           resetTileBatch = function () { batchFailed = false; };
           baseState = 'loading'; baseMessage = 'Loading map tiles… Venue pins and the venue list remain available.';
           // Standard OSM is best-effort. Only request the visible viewport; no offline/prefetch cache.
@@ -157,6 +183,7 @@
           setTimeout(function () { if (map) map.invalidateSize(); }, 0);
         }).catch(function () {
           clearTimeout(tileTimer);
+          if (sizeObserver) { sizeObserver.disconnect(); sizeObserver = null; }
           if (map) { try { map.remove(); } catch (_) {} map = null; }
           tiles = null; resetTileBatch = null; baseState = 'error';
           baseMessage = 'Map unavailable. You can still search venues, open details and browse the list.';

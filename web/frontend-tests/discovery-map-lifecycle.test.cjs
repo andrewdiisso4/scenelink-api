@@ -19,7 +19,7 @@ function harness(t, options = {}) {
   {url:'https://scenelink.test/explore' + (options.search || ''), runScripts:'outside-only', pretendToBeVisual:true, virtualConsole:vc});
   t.after(() => dom.window.close());
   const w = dom.window, d = w.document, mapEvents = {}, tileEvents = {};
-  const state = {markers:[], mapOptions:null, tileOptions:null, redraws:0, maps:0, pans:[], fits:[], deadlines:new Map()};
+  const state = {markers:[], mapOptions:null, tileOptions:null, redraws:0, maps:0, pans:[], fits:[], resizes:[], deadlines:new Map()};
   const nativeTimeout = w.setTimeout.bind(w);
   let timerId = 100000;
   w.setTimeout = (fn, ms, ...args) => {
@@ -31,7 +31,7 @@ function harness(t, options = {}) {
   w.matchMedia = () => ({matches:options.reducedMotion !== false});
   const map = {
     on(name, fn) { mapEvents[name] = fn; return this; },
-    invalidateSize() {}, remove() {},
+    invalidateSize(options) {state.resizes.push(options);}, remove() {},
     panInside(point, opts) { state.pans.push({point:Array.from(point), options:opts}); },
     fitBounds(points, opts) { state.fits.push({points, options:opts}); },
     getBounds() { return {getSouth:() => 42.3, getWest:() => -71.2, getNorth:() => 42.4, getEast:() => -71}; }
@@ -57,8 +57,6 @@ function harness(t, options = {}) {
         setZIndexOffset(value) { marker.zIndexOffset = value; }
       };
       element.addEventListener('click', event => marker.fire('click', {originalEvent:event}));
-      // Leaflet, rather than our marker helper, owns Enter's click translation.
-      element.addEventListener('keypress', event => { if (event.key === 'Enter') marker.fire('click', {originalEvent:event}); });
       return marker;
     }
   };
@@ -162,6 +160,32 @@ test('unconfirmed tile loading offers an explicit retry, and map notices leave L
   assert.deepEqual(h.errors, []);
 });
 
+test('toolbar and recovery size changes refresh Leaflet without an animated pan, refit or venue reload', async t => {
+  const h = harness(t), canvas = h.d.getElementById('slMapCanvas');
+  let resized, observed;
+  h.w.ResizeObserver = class {constructor(callback) {resized=callback;} observe(element) {observed=element;} disconnect() {}};
+  let size = {width:800,height:400};
+  Object.defineProperty(canvas,'clientWidth',{get:() => size.width});
+  Object.defineProperty(canvas,'clientHeight',{get:() => size.height});
+  let ready = 0;
+  h.w.SLDiscoveryMap.mount(() => {ready++;});
+  await tick();await tick();
+  assert.equal(observed,canvas);
+  h.state.resizes.length=0;
+  resized();
+  assert.equal(h.state.resizes.length,1);
+  assert.equal(h.state.resizes[0].pan,false);
+  resized();assert.equal(h.state.resizes.length,1,'an unchanged layout does not invalidate again');
+  size = {width:0,height:0};resized();
+  assert.equal(h.state.resizes.length,1,'a hidden List canvas cannot reset map dimensions');
+  size = {width:800,height:320};resized();
+  assert.equal(h.state.resizes.length,2,'the visible resized viewport is measured again');
+  assert.equal(h.state.resizes[1].pan,false);
+  assert.equal(ready,1,'layout changes never remount or reload the directory');
+  assert.equal(h.state.maps,1);assert.equal(h.state.redraws,0);
+  assert.deepEqual(h.state.pans,[]);assert.deepEqual(h.state.fits,[]);assert.deepEqual(h.errors,[]);
+});
+
 test('markers retain supplied coordinates, touch size and single keyboard activation with visible reduced-motion focus', t => {
   const h = harness(t), mapAPI = h.w.SLDiscoveryMap;
   for (const point of [[null,-71],['',-71],[false,-71],[NaN,-71],[42,Infinity],[91,-71],[42,-181]]) {
@@ -184,8 +208,13 @@ test('markers retain supplied coordinates, touch size and single keyboard activa
   element.dispatchEvent(new h.w.KeyboardEvent('keyup', {key:' ', bubbles:true, cancelable:true}));
   element.dispatchEvent(new h.w.KeyboardEvent('keyup', {key:' ', bubbles:true, cancelable:true}));
   assert.equal(selected, 1);
+  const enter = new h.w.KeyboardEvent('keydown', {key:'Enter', bubbles:true, cancelable:true});
+  element.dispatchEvent(enter);assert.equal(enter.defaultPrevented,true);
+  element.dispatchEvent(new h.w.KeyboardEvent('keydown', {key:'Enter', repeat:true, bubbles:true, cancelable:true}));
   element.dispatchEvent(new h.w.KeyboardEvent('keypress', {key:'Enter', bubbles:true}));
-  assert.equal(selected, 2, 'Enter remains owned by Leaflet without duplicate activation');
+  element.dispatchEvent(new h.w.KeyboardEvent('keyup', {key:'Enter', bubbles:true}));
+  for(const modifier of ['altKey','ctrlKey','metaKey','shiftKey']) element.dispatchEvent(new h.w.KeyboardEvent('keydown',{key:'Enter',[modifier]:true,bubbles:true,cancelable:true}));
+  assert.equal(selected, 2, 'Enter activates once, ignoring repeat, keypress, release and modified shortcuts');
   element.click(); assert.equal(selected, 3);
   element.dispatchEvent(new h.w.KeyboardEvent('keydown', {key:' ', bubbles:true, cancelable:true}));
   element.blur(); element.dispatchEvent(new h.w.KeyboardEvent('keyup', {key:' ', bubbles:true, cancelable:true}));
@@ -197,6 +226,69 @@ test('markers retain supplied coordinates, touch size and single keyboard activa
   assert.equal(element.getAttribute('aria-current'), null); assert.equal(element.getAttribute('aria-pressed'), 'false');
   assert(!element.querySelector('.sl-pin').classList.contains('active'));
   assert.deepEqual(h.errors, []);
+});
+
+test('pointer focus does not pan a marker before its click, while keyboard focus remains visible', t => {
+  const h = harness(t);
+  let selected=0, keyboardFocus=false;
+  const marker=h.w.SLDiscoveryMap.createVenueMarker(h.map,[42.35,-71.06],'<span class="sl-pin"></span>','Supplied venue',() => {selected++;});
+  const element=marker.getElement(), matches=element.matches.bind(element);
+  // JSDOM has no native input-modality heuristic. Supply the browser's
+  // :focus-visible result while dispatching the real focus/activation events.
+  element.matches=selector => selector===':focus-visible' ? keyboardFocus : matches(selector);
+  element.dispatchEvent(new h.w.MouseEvent('mousedown',{bubbles:true,button:0}));
+  element.focus();
+  assert.equal(h.state.pans.length,0,'pointer focus cannot move the pending click target');
+  assert.equal(selected,0,'focus alone never selects');
+  element.dispatchEvent(new h.w.MouseEvent('mouseup',{bubbles:true,button:0}));element.click();
+  assert.equal(selected,1,'the pointer click selects exactly once');
+  element.blur();keyboardFocus=true;element.focus();
+  assert.equal(h.state.pans.length,1,'keyboard focus still brings an off-screen marker into view');
+  assert.equal(h.state.pans[0].options.animate,false,'reduced-motion preference remains respected');
+  assert.equal(selected,1,'keyboard focus itself does not select');
+  element.dispatchEvent(new h.w.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+  assert.equal(selected,2,'Enter selects the keyboard-focused marker once');
+  assert.deepEqual(h.errors,[]);
+});
+
+test('real Leaflet preserves pointer focus and activates a custom marker once on Enter', async t => {
+  const h=harness(t), canvas=h.d.getElementById('slMapCanvas'), scroller=h.d.querySelector('.sl-map-area');
+  Object.defineProperty(canvas,'clientWidth',{value:983});Object.defineProperty(canvas,'clientHeight',{value:320});
+  h.w.scrollTo=() => {};
+  h.w.eval(fs.readFileSync(path.join(frontend,'vendor/leaflet/1.9.4/leaflet.js'),'utf8'));
+  h.w.SLLeaflet={load:() => Promise.resolve(h.w.L)};
+  const lifecycle=h.w.SLDiscoveryMap.mount(() => {});
+  await tick();await tick();
+  const map=lifecycle.getMap();assert(map,'the shipped Leaflet map initialized');
+  const focus=h.w.HTMLElement.prototype.focus, focusOptions=[];
+  scroller.scrollTop=43;
+  canvas.focus=function(options) {
+    focusOptions.push(options);
+    // Model the native nested-scroll side effect JSDOM cannot lay out. The
+    // shipped Leaflet keyboard handler still owns the actual mousedown path.
+    if(!options?.preventScroll)scroller.scrollTop+=102;
+    focus.call(this,options);
+  };
+  try {
+    canvas.dispatchEvent(new h.w.MouseEvent('mousedown',{bubbles:true,cancelable:true,button:0}));
+    assert.equal(h.d.activeElement,canvas,'pointer interaction retains map keyboard access');
+    assert.equal(scroller.scrollTop,43,'focusing the map cannot shift its pending pointer target');
+    assert.equal(focusOptions.length,1,'Leaflet recognizes the already focused canvas');
+    assert.equal(focusOptions[0].preventScroll,true);
+    let selected=0, bubbled=0;
+    const marker=h.w.SLDiscoveryMap.createVenueMarker(map,[42.35,-71.06],'<span class="sl-pin"></span>','Supplied venue',() => {selected++;});
+    const element=marker.getElement();element.focus();
+    canvas.addEventListener('keydown',() => {bubbled++;});
+    const enter=new h.w.KeyboardEvent('keydown',{key:'Enter',keyCode:13,which:13,bubbles:true,cancelable:true});
+    element.dispatchEvent(enter);
+    element.dispatchEvent(new h.w.KeyboardEvent('keydown',{key:'Enter',keyCode:13,repeat:true,bubbles:true,cancelable:true}));
+    element.dispatchEvent(new h.w.KeyboardEvent('keypress',{key:'Enter',keyCode:13,which:13,bubbles:true,cancelable:true}));
+    element.dispatchEvent(new h.w.KeyboardEvent('keyup',{key:'Enter',keyCode:13,bubbles:true}));
+    assert.equal(enter.defaultPrevented,true);
+    assert.equal(bubbled,0,'Enter never reaches map keyboard navigation');
+    assert.equal(selected,1,'the shipped unbound divIcon activates exactly once for Enter');
+    assert.deepEqual(h.errors,[]);
+  } finally {map.remove();}
 });
 
 test('full-map result descriptions replace list pagination copy without triggering searches or losing area state', t => {
