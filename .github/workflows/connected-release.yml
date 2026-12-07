@@ -25,8 +25,8 @@ jobs:
       - name: Offline venue preparation regression
         run: python3 qa/prepare-real-venues.test.py
       - run: npm ci --ignore-scripts --prefix web
-      - name: Isolated acceptance host guard and gate regressions
-        run: node --test qa/acceptance/runtime.test.cjs
+      - name: Isolated acceptance host guard, gate and mail readiness regressions
+        run: node --test qa/acceptance/runtime.test.cjs qa/acceptance/mail-readiness.test.cjs
       - run: npm test --prefix web && npm run test:social --prefix web
   postgres:
     runs-on: ubuntu-latest

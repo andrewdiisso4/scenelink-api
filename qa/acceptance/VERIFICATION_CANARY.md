@@ -27,6 +27,20 @@ test instance, not production email or full release readiness.
   substitution. Obtain fresh short-lived, send-only credentials restricted to the
   verified SceneLink sender domain through the approved secret route. Never
   reuse a production key, enter one in chat, or store it in the repository.
+- With the existing gate unlocked, read `GET /__acceptance/mail-readiness` before
+  choosing a run ID. This private diagnostic uses a bounded, read-only database
+  transaction and returns only target/marker checks, ledger presence/count/times,
+  the fixed recipient's account counts, and verification-token counts/times. It
+  creates no tables, changes no records and cannot send. Missing tables have
+  unknown (`null`) counts; an absent ledger is valid before the first arm. A
+  mismatched or incomplete target returns unavailable without reading accounts
+  or ledger rows. Reconcile any prior claim with its approval/provider receipt.
+  Require exactly one matching account and one eligible password account; do
+  not reset a verified account or retry a spent attempt under a new run ID.
+  Token counts cover the database's 60-second/five-per-hour limits, not the
+  process-local ten-request-per-hour limiter. This is diagnostic evidence, not
+  a claim that sending or inbox delivery is ready. If staging only a credential,
+  also set `ACCEPTANCE_RESEND_MODE=off`; a lone key is invalid partial config.
 - Set the `ACCEPTANCE_RESEND_` variables MODE (`one-verification`), RECIPIENT
   (the single preapproved SceneLink mailbox), UNTIL (UTC, at most one hour),
   RUN (new unpredictable 32 lowercase hex characters), and KEY on this exact

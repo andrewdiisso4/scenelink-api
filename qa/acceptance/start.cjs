@@ -10,6 +10,7 @@ const {script:browserScript} = require('./browser-bootstrap.cjs');
 const {configure:configureVerificationMail} = require('./resend-verification.cjs');
 const {makeVerificationLanding} = require('./verification-landing.cjs');
 const {VERIFICATION_PATH, installMailScope, prepareAttemptLedger, bindAttempt} = require('./verification-mail-scope.cjs');
+const {installMailReadiness} = require('./mail-readiness.cjs');
 
 const ROOT = path.resolve(__dirname, '../..');
 const FRONTEND = path.join(ROOT, 'web/frontend');
@@ -80,6 +81,7 @@ async function start() {
       catch { return false; }
       finally { clearTimeout(timer); }
     }});
+    installMailReadiness(app,config,pool);
     app.use('/api', (req, res, next) => {
       if (/\/forgot-password\/*$/i.test(req.path) ||
           (/\/verification\/request\/*$/i.test(req.path) && (!mailScope || req.method!=='POST' || req.originalUrl!==VERIFICATION_PATH || !verificationMail.ready()))) return res.status(503).json({error:'Email delivery is disabled in this isolated acceptance environment',code:'ACCEPTANCE_MAIL_DISABLED'});
