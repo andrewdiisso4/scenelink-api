@@ -6,7 +6,7 @@ dir="$(cd -- "$(dirname -- "$0")" && pwd)"
 temp="$(mktemp -d)"
 trap 'rm -rf -- "$temp"' EXIT
 export LC_ALL=C
-psql -XqAt -v ON_ERROR_STOP=1 -F '|' -f "$dir/launch-database-integrity.fixture.sql" > "$temp/observed"
+psql -XqAt -v ON_ERROR_STOP=1 -v with_legacy_end_date=false -F '|' -f "$dir/launch-database-integrity.fixture.sql" > "$temp/observed"
 cat > "$temp/expected" <<'ROWS'
 accounts|active_accounts|inventory|3
 accounts|active_verified_email|readiness|1
@@ -23,7 +23,7 @@ businesses|orphan_location_assignments|integrity|1
 events|current_reviewed_catalog_candidates|inventory|2
 events|current_reviewed_without_venue_link|review|1
 events|orphan_rsvps|integrity|1
-events|past_rows_with_active_flag|inventory|1
+events|past_rows_with_active_flag|inventory|2
 venues|orphan_source_provenance|integrity|1
 venues|public_catalog_rows|inventory|3
 venues|public_exact_name_address_collision_groups|review|1
@@ -34,4 +34,11 @@ venues|public_without_street_address|review|1
 venues|total_rows|inventory|5
 ROWS
 diff -u <(sort "$temp/expected") <(sort "$temp/observed")
-echo "24 SceneLink database integrity fixture checks passed."
+psql -XqAt -v ON_ERROR_STOP=1 -v with_legacy_end_date=true -F '|' -f "$dir/launch-database-integrity.fixture.sql" > "$temp/observed-legacy"
+sed 's/events|past_rows_with_active_flag|inventory|2/events|past_rows_with_active_flag|inventory|1/' "$temp/expected" > "$temp/expected-legacy"
+diff -u <(sort "$temp/expected-legacy") <(sort "$temp/observed-legacy")
+psql -XqAt -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'" > "$temp/remaining-tables"
+printf '0\n' > "$temp/empty-schema"
+diff -u "$temp/empty-schema" "$temp/remaining-tables"
+echo "48 SceneLink database integrity checks passed: 24 canonical-schema and 24 legacy-schema metrics."
+echo "Fixture rollback confirmed: no public tables remain."

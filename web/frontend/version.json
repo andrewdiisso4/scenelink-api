@@ -1,7 +1,7 @@
 {
   "phase": "release-acceptance",
   "sw_version": "sl-connected-20261203-real-discovery",
-  "timestamp": "2026-12-04T03:18:00+00:00",
+  "timestamp": "2026-12-07T00:28:29.565300+00:00",
   "status": "versioned_build",
   "requires_paired_backend": true,
   "required_migration": "020_saved_itinerary_rooms.sql",
@@ -28,5 +28,6 @@
   "social_account_candidate_base": "3562bc47576b02220414a639296d85e52b933f3c",
   "real_discovery_candidate_base": "8998384fc1ab465504528501c4ad8a86778f9a94",
   "venue_ai_search_enabled_by_default": false,
-  "google_place_photos_require_configured_key": true
+  "google_place_photos_require_configured_key": true,
+  "verification_banner_cache_key": "connected-20261203-real-discovery-verification-e80f8ce012ec"
 }

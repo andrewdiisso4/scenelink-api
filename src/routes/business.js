@@ -5,6 +5,8 @@ const { generateBusinessToken: generateToken, requireBusinessAuth: requireAuth }
 const H = require('../launch/shared');
 const identity = require('../launch/identity');
 const {businessVenue} = require('../services/business-venue-dto');
+const {availableVenueSQL} = require('../services/venue-helpers');
+const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discovery');
 
 const router = express.Router();
 
@@ -140,12 +142,12 @@ async function requireVenueSlot(db, id, tier) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// POST /api/business/claim — create business account + link/create venue
+// POST /api/business/claim — record an unassigned ownership-review request
 // ═══════════════════════════════════════════════════════════════════
 router.post('/claim', authLimiter, async (req, res) => {
     try {
         const body = req.body || {};
-        const venue_name = body.venue_name || body.venueName;
+        const venue_name = H.text(body.venue_name || body.venueName, 'venue name', 255, {required:true});
         const email = identity.email(body.email);
         const password = body.password;
         const tier = body.tier;
@@ -155,7 +157,6 @@ router.post('/claim', authLimiter, async (req, res) => {
             return res.status(400).json({ error: 'venue_name, email, and password are required' });
         }
         identity.password(password);
-        H.text(venue_name, 'venue name', 255, {required:true});
 
         const existing = await pool.query('SELECT id FROM business_users WHERE LOWER(email)=LOWER($1)', [email]);
         if (existing.rows.length) {
@@ -164,25 +165,14 @@ router.post('/claim', authLimiter, async (req, res) => {
 
         const password_hash = await bcrypt.hash(password, 12);
 
-        // Best-effort: match existing venue by name
-        let venue_id = null;
-        let matchedVenue = null;
-        try {
-            const match = await pool.query(
-                `SELECT id, name, neighborhood, type FROM venues WHERE name ILIKE $1 LIMIT 1`,
-                [venue_name]
-            );
-            if (match.rows.length) {
-                venue_id = match.rows[0].id;
-                matchedVenue = match.rows[0];
-            }
-        } catch (_) {}
-
+        // A name, a submitted venue ID, or a search result is claimant intent,
+        // not ownership evidence. Keep the access-bearing link empty until a
+        // separate review verifies the operator and the exact location.
         const insert = await pool.query(
             `INSERT INTO business_users (email, password_hash, venue_name, venue_id, tier, phone, website, status)
              VALUES ($1,$2,$3,$4,$5,$6,$7,'pending')
              RETURNING id, email, venue_name, venue_id, tier, status, created_at`,
-            [email, password_hash, venue_name, venue_id, tier || 'starter', phone || null, website || null]
+            [email, password_hash, venue_name, null, tier || 'starter', phone || null, website || null]
         );
 
         const user = insert.rows[0];
@@ -199,7 +189,7 @@ router.post('/claim', authLimiter, async (req, res) => {
                 tier: user.tier,
                 status: user.status,
                 role: 'business',
-                matched_venue: businessVenue(matchedVenue)
+                matched_venue: null
             }
         });
     } catch (err) {
@@ -929,17 +919,25 @@ router.post('/reset-password', passwordResetLimiter, H.noStore, H.wrap(async (re
 // ══════════════════════════════════════════════════════════════════════════
 router.get('/venues/search', async (req, res) => {
     try {
-        const q = String(req.query.q || '').trim();
+        const q = H.text(req.query.q, 'search', 160);
         if (q.length < 2) return res.json({ venues: [] });
         const result = await pool.query(
             `SELECT v.id, v.slug, v.name, v.type, v.neighborhood, v.address,
-                    EXISTS(SELECT 1 FROM business_users bu WHERE bu.venue_id=v.id AND bu.status='active') AS claimed
+                    EXISTS(
+                        SELECT 1 FROM business_users bu
+                        WHERE bu.status='active' AND (
+                            bu.venue_id=v.id OR EXISTS (
+                                SELECT 1 FROM business_venues bv
+                                WHERE bv.business_user_id=bu.id AND bv.venue_id=v.id
+                            )
+                        )
+                    ) AS claimed
                FROM venues v
-              WHERE v.name ILIKE $1
-                 OR v.neighborhood ILIKE $1
-              ORDER BY (v.name ILIKE $2) DESC, v.name ASC
+              WHERE ${availableVenueSQL('v')} AND ${visibleDiscoveryVenueSQL('v')}
+                AND (v.name ILIKE $1 OR v.neighborhood ILIKE $1)
+              ORDER BY (v.name ILIKE $2) DESC, v.name ASC, v.id ASC
               LIMIT 20`,
-            [`%${q}%`, `${q}%`]
+            [`%${H.like(q)}%`, `${H.like(q)}%`]
         );
         res.json({ venues: result.rows.map(businessVenue) });
     } catch (err) {

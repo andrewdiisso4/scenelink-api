@@ -2,7 +2,6 @@
 const rateLimit = require('express-rate-limit');
 const H = require('./shared');
 const {availableVenueSQL} = require('../services/venue-helpers');
-const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discovery');
 const {fetchPhoto, enabled} = require('../services/google-place-photos');
 function install({router,pool}) {
   const limit = rateLimit({windowMs:60000,max:12,standardHeaders:true,legacyHeaders:false,
@@ -11,7 +10,10 @@ function install({router,pool}) {
     if (!enabled()) throw new H.HttpError(503,'Venue photos are not connected yet.','GOOGLE_PHOTOS_DISABLED');
     const id = H.id(req.params.identifier,'venue');
     const index = H.integer(req.query.index,0,0,9,'photo'), width = H.integer(req.query.width,1200,100,1600,'photo width');
-    const found = await pool.query(`SELECT id,name,address,city,state,google_place_id,google_photo_names FROM venues v WHERE id=$1 AND ${availableVenueSQL('v')} AND ${visibleDiscoveryVenueSQL('v')}`,[id]);
+    // A reviewed duplicate is hidden from discovery, but existing saves and
+    // direct venue links retain that exact ID. Match detail/rating availability
+    // here; fetchPhoto still independently verifies the provider place identity.
+    const found = await pool.query(`SELECT id,name,address,city,state,google_place_id,google_photo_names FROM venues v WHERE id=$1 AND ${availableVenueSQL('v')}`,[id]);
     if (!found.rows.length) throw new H.HttpError(404,'Venue not found');
     res.json(await fetchPhoto(found.rows[0],{index,width}));
   }));
