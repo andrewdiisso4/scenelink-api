@@ -55,6 +55,40 @@ test('disabled Apple configuration never loads SDK',async()=>{const x=setup({sdk
 test('Google exchange failure creates new callback; late success cannot alter reopened modal',async()=>{const x=setup();try{x.w.SLAuthUI.open();await tick();const cb=x.callbacks[0];cb.callback({credential:x.credential()});await tick();x.calls[0].reject(new Error('Network unavailable'));await tick();assert.equal(x.callbacks.length,2);assert.match(x.q('[data-sl-error]').textContent,/Network/);x.callbacks[1].callback({credential:x.credential()});await tick();assert.equal(x.calls[1].options.isCurrent(),true);x.w.SLAuthUI.close();x.w.SLAuthUI.open();await tick();assert.equal(x.calls[1].options.isCurrent(),false);x.calls[1].resolve({username:'old'});await tick();assert.equal(x.q('[data-sl-success]').classList.contains('show'),false);}finally{x.close();}});
 for(const provider of ['Google','Apple'])test(provider+' core supports legacy calls and rejects cancelled completion',async()=>{const x=setup({core:true});try{const arg=provider==='Google'?'fictional-token':{id_token:'fictional-token',user:appleResult.user};let current=true;const old=x.w.SLAuth['loginWith'+provider](arg,{isCurrent:()=>current});current=false;respond(x.calls[0],'old');await assert.rejects(old,/superseded/);assert.equal(x.w.SLAuth.token(),'');const fresh=x.w.SLAuth['loginWith'+provider](arg);respond(x.calls[1]);assert.equal((await fresh).display_name,'Test Person');assert.equal(x.w.SLAuth.token(),'session');}finally{x.close();}});
 test('popup result cannot replace newer pre-exchange session',async()=>{const x=setup();try{let token='';x.w.SLAuth.token=()=>token;x.w.SLAuthUI.open();await tick();x.q('[data-oauth="apple"]').click();token='new';x.apple[0].resolve(appleResult);await tick();assert.equal(x.calls.length,0);}finally{x.close();}});
+for(const provider of ['Google','Apple'])for(const startingToken of ['', 'restored-session'])test(provider+' popup cannot survive a queued account switch back to '+(startingToken?'the same token':'signed out'),async()=>{
+ const x=setup({core:true});try{
+  if(startingToken){x.w.localStorage.setItem('sl_jwt_token',startingToken);x.w.localStorage.setItem('sl_user_cache',JSON.stringify({user:{id:'restored-user'}}));x.w.dispatchEvent(new x.w.StorageEvent('storage',{key:'sl_jwt_token',newValue:startingToken}));}
+  x.w.SLAuthUI.open();await tick();
+  if(provider==='Google')x.q('[data-google-host] button').click();else x.q('[data-oauth="apple"]').click();
+  const oldGoogle=x.callbacks.at(-1),oldApple=x.apple.at(-1),generation=x.w.SLAuth.accountSessionGeneration();
+  // Cross-tab events can arrive after storage has already returned to its final
+  // value. Exercise the real auth-core generation, not a synthetic token getter.
+  x.w.dispatchEvent(new x.w.StorageEvent('storage',{key:'sl_jwt_token',oldValue:startingToken||null,newValue:'intermediate-session'}));
+  assert.equal(x.w.SLAuth.token(),startingToken);assert(x.w.SLAuth.accountSessionGeneration()>generation);
+  if(provider==='Google')oldGoogle.callback({credential:x.credential(oldGoogle)});else oldApple.resolve(appleResult);
+  await tick();assert.equal(x.calls.length,0,'an obsolete popup must not start a backend exchange');assert.equal(x.w.SLAuth.token(),startingToken);
+  assert.equal(x.q('[data-sl-oauth-slot]').inert,false);assert.match(x.q('[data-sl-error]').textContent,/sign-in changed/i);
+  if(provider==='Google'){x.q('[data-google-host] button').click();const fresh=x.callbacks.at(-1);fresh.callback({credential:x.credential(fresh)});}
+  else{x.q('[data-oauth="apple"]').click();x.apple.at(-1).resolve(appleResult);}
+  await tick();assert.equal(x.calls.length,1,'a new deliberate sign-in remains available');respond(x.calls[0],'fresh-session');await tick();assert.equal(x.w.SLAuth.token(),'fresh-session');
+ }finally{x.close();}
+});
+for(const provider of ['Google','Apple'])test(provider+' popup remains valid across a same-session profile refresh',async()=>{
+ const x=setup({core:true});try{
+  x.w.SLAuthUI.open();await tick();if(provider==='Google')x.q('[data-google-host] button').click();else x.q('[data-oauth="apple"]').click();
+  const generation=x.w.SLAuth.accountSessionGeneration();x.w.dispatchEvent(new x.w.StorageEvent('storage',{key:'sl_user_cache',newValue:null}));assert.equal(x.w.SLAuth.accountSessionGeneration(),generation);
+  if(provider==='Google'){const callback=x.callbacks.at(-1);callback.callback({credential:x.credential(callback)});}else x.apple.at(-1).resolve(appleResult);
+  await tick();assert.equal(x.calls.length,1);respond(x.calls[0]);await tick();assert.equal(x.w.SLAuth.token(),'session');assert.match(x.q('[data-sl-success]').textContent,/Welcome/);
+ }finally{x.close();}
+});
+test('duplicate Google callback after a committed sign-in preserves its success state',async()=>{
+ const x=setup({core:true});try{
+  x.w.SLAuthUI.open();await tick();x.q('[data-google-host] button').click();const callback=x.callbacks.at(-1),credential=x.credential(callback);
+  callback.callback({credential});await tick();respond(x.calls[0]);await tick();assert.equal(x.w.SLAuth.token(),'session');
+  callback.callback({credential});await tick();assert.equal(x.calls.length,1);assert.equal(x.callbacks.length,1);
+  assert.match(x.q('[data-sl-success]').textContent,/Welcome/);assert.equal(x.q('[data-sl-error]').classList.contains('show'),false);
+ }finally{x.close();}
+});
 test('provider iframe boundary is inert while pending; cancel remains keyboard accessible',async()=>{const x=setup();try{x.w.SLAuthUI.open();await tick();const slot=x.q('[data-sl-oauth-slot]'),cancel=x.q('[data-oauth-cancel]');x.q('[data-google-host] button').click();assert.equal(slot.inert,true);assert.equal(slot.hasAttribute('inert'),true);assert.equal(slot.getAttribute('aria-busy'),'true');assert.equal(slot.contains(cancel),false);cancel.focus();assert.equal(x.w.document.activeElement,cancel);cancel.click();await tick();assert.equal(slot.inert,false);assert.equal(slot.hasAttribute('aria-busy'),false);assert.equal(x.callbacks.length,2);}finally{x.close();}});
 for(const formName of ['login','signup'])for(const valid of [false,true])test(formName+' '+(valid?'failed':'invalid')+' submission leaves Google usable',async()=>{const x=setup();try{x.w.SLAuth[formName]=()=>Promise.reject(new Error('Request failed'));x.w.SLAuthUI.open(formName);await tick();const form=x.q('[data-form="'+formName+'"]');for(const name of ['email','password','display_name','username'])if(form.elements.namedItem(name))Object.defineProperty(form,name,{value:form.elements.namedItem(name)});if(valid){form.email.value='test@example.invalid';form.password.value='fictional-password';if(formName==='signup'){form.display_name.value='Test Person';form.username.value='test_person';}}form.dispatchEvent(new x.w.Event('submit',{cancelable:true}));await tick();assert.equal(x.callbacks.length,valid?2:1);x.callbacks.at(-1).callback({credential:x.credential()});await tick();assert.equal(x.calls.length,1);}finally{x.close();}});
 test('core provider response cannot write session after modal close',async()=>{const x=setup({core:true});try{x.w.SLAuthUI.open();await tick();x.callbacks[0].callback({credential:x.credential()});await tick();assert.equal(x.calls.length,1);x.w.SLAuthUI.close();respond(x.calls[0]);await tick();assert.equal(x.w.SLAuth.token(),'');assert.equal(x.w.localStorage.getItem('sl_user_cache'),null);}finally{x.close();}});

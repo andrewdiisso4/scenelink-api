@@ -80,7 +80,7 @@ test('SQL-backed saved duplicate photo access preserves its ID without reopening
  const {visibleDiscoveryVenueSQL}=require('../src/services/venue-duplicate-discovery');
  const db=await PGlite.create();t.after(()=>db.close());
  await db.exec(`CREATE TABLE venues(id uuid PRIMARY KEY,name text,address text,city text,state text,
-  google_place_id text,google_photo_names jsonb,is_active boolean,business_status text,
+  google_place_id text,google_photo_names jsonb,image_url text,is_active boolean,business_status text,
   duplicate_of uuid,duplicate_review jsonb)`);
  const alias='22222222-2222-4222-8222-222222222222',inactive='33333333-3333-4333-8333-333333333333',
   closed='44444444-4444-4444-8444-444444444444',changed='55555555-5555-4555-8555-555555555555';
@@ -109,6 +109,35 @@ test('SQL-backed saved duplicate photo access preserves its ID without reopening
  assert.equal((await mismatch.json()).code,'GOOGLE_PLACE_IDENTITY_UNCONFIRMED');
  assert.equal(h.calls.length,5,'identity mismatch can fetch place details but never media');
  assert.equal((await db.query('SELECT duplicate_of FROM venues WHERE id=$1',[alias])).rows[0].duplicate_of,row.id);
+});
+test('SQL-backed gallery honors its legacy image hint while refreshing and checking the exact place identity',async t=>{
+ const {PGlite}=require('@electric-sql/pglite');
+ const db=await PGlite.create();t.after(()=>db.close());
+ await db.exec(`CREATE TABLE venues(id uuid PRIMARY KEY,name text,address text,city text,state text,
+  google_place_id text,google_photo_names jsonb,image_url text,is_active boolean,business_status text)`);
+ const historical='/api/photo?name='+name('expired-thumbnail')+'&w=600';
+ await db.query(`INSERT INTO venues(id,name,address,city,state,google_place_id,google_photo_names,image_url,is_active)
+  VALUES($1,$2,$3,$4,$5,NULL,'[]',$6,true)`,[row.id,row.name,row.address,row.city,row.state,historical]);
+ // Discovery derives thumbnail_url from image_url when the photo-name list is
+ // empty. The gallery must resolve the same lookup hint it advertises there.
+ const advertised=(await db.query('SELECT id,name,address,city,state,google_place_id,image_url AS thumbnail_url FROM venues WHERE id=$1',[row.id])).rows[0];
+ assert.equal(G.capability(advertised,env).status,'available');
+ const h=await route(t,{database:db}),response=await h.get(row.id);
+ assert.equal(response.status,200);const result=await response.json();
+ assert.equal(result.venue_id,row.id);assert.equal(result.photo.url,'https://lh3.googleusercontent.com/photo');
+ assert.match(response.headers.get('cache-control'),/private, no-store/);
+ assert.equal(h.calls.length,2);assert.equal(h.calls[0].url,'https://places.googleapis.com/v1/places/'+row.google_place_id);
+ assert.match(h.calls[1].url,/\/photos\/fresh-photo\/media\?/);
+ assert(h.calls.every(call=>!call.url.includes('expired-thumbnail')),'historical media references are never replayed');
+ await db.query('UPDATE venues SET address=$2 WHERE id=$1',[row.id,'25 Harbor Street']);
+ const changed=await h.get(row.id);assert.equal(changed.status,409);
+ assert.equal((await changed.json()).code,'GOOGLE_PLACE_IDENTITY_UNCONFIRMED');
+ assert.equal(h.calls.length,3,'changed identity cannot proceed to photo media');
+ await db.query('UPDATE venues SET address=$2,google_photo_names=$3 WHERE id=$1',[row.id,row.address,JSON.stringify(['places/ChIJOtherPlaceIdentity/photos/conflict'])]);
+ const ambiguous=await h.get(row.id);assert.equal(ambiguous.status,404);
+ assert.equal((await ambiguous.json()).code,'GOOGLE_PLACE_UNLINKED');
+ assert.equal(h.calls.length,3,'conflicting stored place hints never call a provider');
+ assert.equal((await db.query('SELECT image_url FROM venues WHERE id=$1',[row.id])).rows[0].image_url,historical);
 });
 test('disabled and missing photo routes never call Google, and repeated requests are bounded',async t=>{
  const off=await route(t,{active:false}),missing=await route(t,{found:false}),on=await route(t);

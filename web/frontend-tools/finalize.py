@@ -9,7 +9,7 @@ epoch=os.environ.get('SOURCE_DATE_EPOCH')
 built=(datetime.fromtimestamp(int(epoch),timezone.utc) if epoch is not None else datetime.now(timezone.utc)).isoformat()
 root=Path(__file__).resolve().parent.parent/'frontend'
 sync_auth_css(root)
-tag='connected-20261207-explore-layout'
+tag='connected-20261207-launch-checks'
 business_tag=tag+'-business-'+hashlib.sha256((root/'js/sl-business-app.js').read_bytes()).hexdigest()[:12]
 verification_tag=tag+'-verification-'+hashlib.sha256((root/'js/sl-verification-banner.js').read_bytes()).hexdigest()[:12]
 for name in ['sl-bundle-7d.js','sl-bundle-7d-ui.js']:
@@ -43,6 +43,9 @@ metadata['optional_apple_migration']='023_apple_authorization_lifecycle.sql'
 metadata['apple_token_lifecycle_enabled_by_default']=False
 metadata['summary'] += ' Adds default-off Apple authorization-code capture, encrypted revocation obligations and pending/manual deletion status. Requires explicit migration023, approved signing/encryption configuration, monitored worker operation and real-provider acceptance; Apple server notifications and native credential-state acceptance remain open.'
 metadata['summary'] += ' Adds default-off durable media ownership and cleanup obligations, with honest pending/manual deletion status. Requires separate migration022, operational setup and real-provider acceptance before photo uploads are enabled.'
+metadata['required_migration']='024_business_ownership_review.sql'
+metadata['launch_acceptance_candidate_base']='b08638bce707ec726b472cb339c8840a411b5634'
+metadata['summary'] += ' Adds an audited administrator ownership review with an exact location preview, recorded evidence and session revocation; real ownership must be verified before approval. Preserves full password-recovery links in plain-text email, rejects OAuth results after the starting account session changes, and supports fresh identity-checked photos for legacy stored image hints.'
 metadata['google_place_ratings_enabled_by_default']=False
 metadata['interactive_candidate_base']='6a1c8148a0d15300d10cf2fb7b4f011bccc0a896'
 metadata['interactive_candidate_reconciled_source']='34409c6f925eadbe1f89f93712c854567edcfa59'

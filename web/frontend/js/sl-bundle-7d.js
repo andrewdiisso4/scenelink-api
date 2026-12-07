@@ -1200,6 +1200,16 @@ if (typeof module !== 'undefined' && module.exports) {
   // SDK loads are shared; modal lifetimes and sign-in attempts are not.
   var emailSequence = 0, oauthEpoch = 0, oauthAttempt = null, appleReady = false, appleChallenge = null, sdkLoads = {};
   function sessionToken(){ return window.SLAuth && window.SLAuth.token ? window.SLAuth.token() : ''; }
+  function accountSession(){
+    var auth = window.SLAuth;
+    return {token: sessionToken(), generation: auth && typeof auth.accountSessionGeneration === 'function' ? auth.accountSessionGeneration() : null};
+  }
+  function sameAccountSession(session){
+    var current = accountSession();
+    // A popup starts before auth-core's exchange request. Token equality alone
+    // misses queued cross-tab changes whose final token has returned to A.
+    return current.token === session.token && current.generation === session.generation;
+  }
   function isCurrent(epoch){ return epoch === oauthEpoch && overlay && overlay.classList.contains('open'); }
   function restoreOAuth(){
     var slot = overlay.querySelector('[data-sl-oauth-slot]');
@@ -1251,11 +1261,12 @@ if (typeof module !== 'undefined' && module.exports) {
       if (!isCurrent(epoch)) return;
       // Reject old popups even when GIS delivers them to its latest callback.
       var bytes = new Uint32Array(4); window.crypto.getRandomValues(bytes);
-      var nonce = Array.from(bytes).map(function(n){ return n.toString(16); }).join('-'), startingToken = sessionToken();
+      var nonce = Array.from(bytes).map(function(n){ return n.toString(16); }).join('-'), startingSession = accountSession();
       googleSDK().initialize({client_id: config.GOOGLE_CLIENT_ID, ux_mode: 'popup', auto_select: false, nonce: nonce,
         callback: function(response){
-          if (!isCurrent(epoch) || sessionToken() !== startingToken || oauthAttempt && oauthAttempt.provider !== 'google') return;
+          if (!isCurrent(epoch) || oauthAttempt && oauthAttempt.provider !== 'google') return;
           if (oauthAttempt && oauthAttempt.exchanging) return;
+          if (!sameAccountSession(startingSession)) { failOAuth(epoch, 'Your sign-in changed while this popup was open. Start a new sign-in.'); return; }
           if (!response || !response.credential) { failOAuth(epoch, 'Google did not return a credential. Please retry.'); return; }
           try {
             var payload = JSON.parse(atob(response.credential.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
@@ -1305,7 +1316,7 @@ if (typeof module !== 'undefined' && module.exports) {
     if (!isCurrent(epoch) || oauthAttempt) return null;
     setMessage();
     emailSequence++;
-    var attempt = {provider: provider, epoch: epoch, exchanging: false, startingToken: sessionToken()};
+    var attempt = {provider: provider, epoch: epoch, exchanging: false, startingSession: accountSession()};
     oauthAttempt = attempt; overlay.querySelector('[data-oauth-cancel]').hidden = false;
     var slot = overlay.querySelector('[data-sl-oauth-slot]');
     slot.inert = true; slot.setAttribute('inert', ''); slot.setAttribute('aria-busy', 'true'); slot.style.pointerEvents = 'none';
@@ -1320,8 +1331,9 @@ if (typeof module !== 'undefined' && module.exports) {
   }
   function exchange(attempt, request){
     Promise.resolve().then(function(){
-      if (!currentAttempt(attempt) || sessionToken() !== attempt.startingToken) return null;
-      return request({isCurrent: function(){ return currentAttempt(attempt) && sessionToken() === attempt.startingToken; }});
+      if (!currentAttempt(attempt)) return null;
+      if (!sameAccountSession(attempt.startingSession)) { failOAuth(attempt.epoch, 'Your sign-in changed while this popup was open. Start a new sign-in.'); return null; }
+      return request({isCurrent: function(){ return currentAttempt(attempt) && sameAccountSession(attempt.startingSession); }});
     }).then(function(user){
       if (!currentAttempt(attempt) || !user) return;
       clearTimeout(attempt.timer);
@@ -1341,7 +1353,8 @@ if (typeof module !== 'undefined' && module.exports) {
     // Preserve user activation: signIn is synchronous within this ready-button click.
     try { result = window.AppleID.auth.signIn(); } catch (error) { result = Promise.reject(error); }
     Promise.resolve(result).then(function(data){
-      if (!currentAttempt(attempt) || sessionToken() !== attempt.startingToken) return;
+      if (!currentAttempt(attempt)) return;
+      if (!sameAccountSession(attempt.startingSession)) { failOAuth(attempt.epoch, 'Your sign-in changed while this popup was open. Start a new sign-in.'); return; }
       if (!data || !data.authorization || !data.authorization.id_token) throw new Error('Apple did not return an ID token.');
       var payload = {id_token:data.authorization.id_token,user:data.user||undefined};
       if (!challenge.legacy) {

@@ -13,7 +13,10 @@ function install({router,pool}) {
     // A reviewed duplicate is hidden from discovery, but existing saves and
     // direct venue links retain that exact ID. Match detail/rating availability
     // here; fetchPhoto still independently verifies the provider place identity.
-    const found = await pool.query(`SELECT id,name,address,city,state,google_place_id,google_photo_names FROM venues v WHERE id=$1 AND ${availableVenueSQL('v')}`,[id]);
+    // Discovery can derive a legacy thumbnail hint from image_url when no
+    // photo-name list exists. Preserve that hint for the same fresh identity
+    // check; it never authorizes replaying the historical media URL.
+    const found = await pool.query(`SELECT id,name,address,city,state,google_place_id,google_photo_names,image_url AS thumbnail_url FROM venues v WHERE id=$1 AND ${availableVenueSQL('v')}`,[id]);
     if (!found.rows.length) throw new H.HttpError(404,'Venue not found');
     res.json(await fetchPhoto(found.rows[0],{index,width}));
   }));

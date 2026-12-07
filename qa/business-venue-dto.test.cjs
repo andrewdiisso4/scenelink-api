@@ -25,12 +25,13 @@ test('every business venue response sanitizes a sentinel driver row, including c
  const express=require('express'),ownerId='33333333-3333-4333-8333-333333333333';
  let mode='';const queries=[];const restores=[];
  function mock(path,exports){const id=require.resolve(path);restores.push([id,require.cache[id]]);require.cache[id]={id,filename:id,loaded:true,exports};}
- const owner={id:ownerId,email:'owner@example.invalid',password_hash:'local-test-hash',venue_name:venue.name,venue_id:venue.id,tier:'enterprise',status:'active'};
+ const owner={id:ownerId,email:'owner@example.invalid',password_hash:'local-test-hash',venue_name:venue.name,venue_id:venue.id,tier:'enterprise',status:'active',auth_version:0};
  const fixturePool={query:async(sql,values)=>{
   queries.push({sql,values});
   if(/^(?:BEGIN|COMMIT|ROLLBACK|SET LOCAL)/.test(sql))return{rows:[]};
   if(/SELECT id FROM business_users WHERE LOWER\(email\)/.test(sql))return{rows:[]};
   if(/COUNT\(\*\)::int AS n/.test(sql))return{rows:[{n:0}]};
+  if(/FROM business_auth_revocations/.test(sql))return{rows:[]};
   if(/WITH all_ids|FROM venues|(?:INSERT INTO|UPDATE) venues[\s\S]*RETURNING \*/.test(sql))return{rows:[structuredClone(venue)]};
   if(/INSERT INTO business_users/.test(sql))return{rows:[{...owner,status:'pending',venue_id:values[3]}]};
   if(/FROM business_users/.test(sql))return{rows:[{...owner,venue_id:mode==='create'?null:venue.id}]};
@@ -39,7 +40,7 @@ test('every business venue response sanitizes a sentinel driver row, including c
  }};
  fixturePool.connect=async()=>({query:fixturePool.query,release(){}});
  mock('../src/config/database',fixturePool);
- mock('../src/middleware/auth',{generateBusinessToken:()=> 'local-fixture-token',requireBusinessAuth:(req,res,next)=>{req.user={id:ownerId,role:'business'};next();}});
+ mock('../src/middleware/auth',{generateBusinessToken:()=> 'local-fixture-token',requireBusinessAuth:(req,res,next)=>{req.user={id:ownerId,role:'business',auth_version:0};req.authExpires=Math.floor(Date.now()/1000)+60;req.authTokenHash='fixture-token-hash';next();}});
  mock('bcryptjs',{hash:async()=> 'local-test-hash',compare:async()=>true});
  mock('../src/middleware/rateLimits',{authLimiter:(req,res,next)=>next(),passwordResetLimiter:(req,res,next)=>next(),contactLimiter:(req,res,next)=>next()});
  mock('../src/services/mailer',{});

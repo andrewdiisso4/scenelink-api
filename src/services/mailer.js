@@ -11,12 +11,12 @@
  *   SMTP_HOST            smtpout.secureserver.net | smtp.office365.com | etc.
  *   SMTP_PORT            465 | 587
  *   SMTP_SECURE          true (port 465) | false (port 587 STARTTLS)
- *   SMTP_USER            info@scenelink.app
+ *   SMTP_USER            transport login (not necessarily an email address)
  *   SMTP_PASS            (Render env only, never committed)
- *   FROM_EMAIL           info@scenelink.app
+ *   FROM_EMAIL           permitted visible sender; legacy fallback: SMTP_USER
  *   FROM_NAME            SceneLink
- *   SUPPORT_EMAIL        info@scenelink.app
- *   CONTACT_FORWARD_TO   info@scenelink.app
+ *   SUPPORT_EMAIL        public support address and default Reply-To
+ *   CONTACT_FORWARD_TO   private contact/sales destination; defaults to support
  *   APP_BASE_URL         https://scenelink.app
  *
  * EMAIL_PROVIDER=godaddy preset (Professional Email / Titan via GoDaddy):
@@ -32,10 +32,12 @@ try { nodemailer = require('nodemailer'); }
 catch (e) { console.warn('[mailer] nodemailer not installed:', e.message); }
 
 const APP_BASE_URL = process.env.APP_BASE_URL || 'https://scenelink.app';
-const FROM_EMAIL   = process.env.FROM_EMAIL   || process.env.SMTP_USER || 'info@scenelink.app';
-const FROM_NAME    = process.env.FROM_NAME    || 'SceneLink';
-const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || 'info@scenelink.app';
-const CONTACT_FORWARD_TO = process.env.CONTACT_FORWARD_TO || SUPPORT_EMAIL;
+const mailIdentity = require('./mail-identity');
+const identity = mailIdentity.resolve();
+const FROM_EMAIL = identity.fromEmail;
+const FROM_NAME = identity.fromName;
+const SUPPORT_EMAIL = identity.supportEmail;
+const CONTACT_FORWARD_TO = identity.contactForwardTo;
 
 // ── Transport selection (preset-aware) ──────────────────────────────────────
 function buildTransportOptions() {
@@ -194,8 +196,12 @@ async function sendMail(opts) {
   if (!isReady()) {
     return { ok: false, skipped: true, reason: 'mailer-not-ready' };
   }
-  const fromEmail = opts.from || FROM_EMAIL;
+  const fromEmail = mailIdentity.mailbox(opts.from || FROM_EMAIL);
   const fromName  = opts.fromName || FROM_NAME;
+  const replyTo = mailIdentity.replyTo(identity, opts.replyTo);
+  if (!fromEmail || !replyTo || typeof fromName !== 'string' || /[\x00-\x1f\x7f]/.test(fromName)) {
+    return { ok: false, error: 'Mail identity is invalid' };
+  }
 
   // Acquire concurrency slot (Phase 5G — caps M365 outbound parallelism).
   await _acquireSlot();
@@ -207,12 +213,12 @@ async function sendMail(opts) {
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
         const info = await transport.sendMail({
-          from: `"${fromName}" <${fromEmail}>`,
+          from: { name: fromName, address: fromEmail },
           to: opts.to,
           subject: opts.subject,
           html: opts.html,
           text: opts.text || stripHtml(opts.html || ''),
-          replyTo: opts.replyTo || undefined,
+          replyTo,
         });
         if (Array.isArray(info.accepted) && info.accepted.length === 0) {
           if (opts.privateLog) console.error('[mailer] transactional-email-not-accepted');
@@ -456,6 +462,17 @@ function passwordResetEmail({ name, resetUrl }) {
   const safeName = escapeHtml(name || 'friend');
   return {
     subject: 'Reset your SceneLink password',
+    // HTML-to-text stripping removes anchor destinations. Keep the complete
+    // fragment-bearing link available to plain-text and accessibility clients.
+    text: [
+      'Reset your SceneLink password',
+      '',
+      'A password reset was requested for your SceneLink account.',
+      'Use this link to set a new password. The link expires in 1 hour:',
+      resetUrl,
+      '',
+      "If you didn't request this, you can safely ignore this email.",
+    ].join('\n'),
     html: brandedLayout({
       title: 'Reset your password',
       bodyHtml: `
