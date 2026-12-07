@@ -42,6 +42,7 @@ async function separated(page, label) {
 
 async function runExploreLayoutChecks(browser) {
   let failMapSource = true;
+  const failures=[];
   const server = http.createServer((req,res) => {
     const url = new URL(req.url,'http://localhost');
     if(url.pathname.startsWith('/api/')) {
@@ -83,6 +84,14 @@ async function runExploreLayoutChecks(browser) {
         for(const selector of ['#slSearchInput','#slSearchBtn','#slFilterBtn','[data-area-search]','[data-map-retry]','[data-map-source-retry]','[data-map-list]','#slZoomIn','#slZoomOut','#slFitAll']) {
           await reachable(page,selector,label+' '+selector);
         }
+        await reachable(page,'.sl-map-viewport > .sl-concierge-launcher',label+' contained Concierge entry');
+        const floating=await page.evaluate(() => {
+          const box=selector => {const r=document.querySelector(selector).getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};};
+          return {launcher:box('.sl-map-viewport > .sl-concierge-launcher'),viewport:box('.sl-map-viewport'),controls:box('.sl-map-ctrls'),count:box('.sl-crowd-index')};
+        });
+        assert(floating.launcher.top>=floating.viewport.top && floating.launcher.bottom<=floating.viewport.bottom && floating.launcher.left>=floating.viewport.left && floating.launcher.right<=floating.viewport.right,label+' Concierge remains inside the map viewport');
+        assert(floating.launcher.top>=floating.controls.bottom,label+' Concierge is clear of all four map controls');
+        assert(floating.count.right<=floating.launcher.left || floating.count.left>=floating.launcher.right || floating.count.bottom<=floating.launcher.top || floating.count.top>=floating.launcher.bottom,label+' count badge and Concierge have separate space');
         await page.locator('#slFilterBtn').click();
         await page.locator('#slFilterCuisine').fill('Italian');
         await page.locator('#slFilterVibe').fill('A relaxed night with friends');
@@ -167,9 +176,10 @@ async function runExploreLayoutChecks(browser) {
           const directory=path.resolve(__dirname,'../evidence/account-social/discovery');fs.mkdirSync(directory,{recursive:true});
           await page.screenshot({path:path.join(directory,'explore-layout-'+width+'x'+height+'-failure.png'),animations:'disabled'}).catch(() => {});
         }
-        throw error;
+        failures.push(new Error(label+': '+error.message,{cause:error}));
       } finally {await context.close();}
     }
+    if(failures.length)throw new AggregateError(failures,'Explore layout failed at '+failures.length+' viewport(s)');
   } finally {await new Promise(resolve => server.close(resolve));}
 }
 

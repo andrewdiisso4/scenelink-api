@@ -199,7 +199,9 @@
       launch.setAttribute('aria-expanded','false'); launch.setAttribute('aria-label','Plan with Concierge');
     });
     document.body.classList.add('sl-has-concierge-launcher');
-    document.body.appendChild(launch);
+    // Explore owns a bounded map workspace. Keep its floating entry there so
+    // it cannot cover search/recovery rows or escape over a venue preview.
+    (qs('.sl-explore-app .sl-map-viewport') || document.body).appendChild(launch);
   }
   function boot(){
     var root=ensureHeaderSearch();
