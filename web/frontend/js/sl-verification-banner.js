@@ -90,7 +90,8 @@
     activeRequest = request;
     try {
       var response = await Promise.race([fetch('/api/auth/verification/request', {
-        method: 'POST', mode: 'same-origin', credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer',
+        // An origin-only referrer preserves CORS without exposing this page's path.
+        method: 'POST', mode: 'same-origin', credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'strict-origin',
         signal: controller && controller.signal,
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + request.owner.token }, body: '{}'
       }), timeout, cancelled]);

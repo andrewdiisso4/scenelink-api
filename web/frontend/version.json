@@ -29,6 +29,9 @@
   "real_discovery_candidate_base": "8998384fc1ab465504528501c4ad8a86778f9a94",
   "venue_ai_search_enabled_by_default": false,
   "google_place_photos_require_configured_key": true,
-  "verification_banner_cache_key": "connected-20261207-launch-checks-verification-e80f8ce012ec",
-  "launch_acceptance_candidate_base": "b08638bce707ec726b472cb339c8840a411b5634"
+  "verification_banner_cache_key": "connected-20261207-launch-checks-verification-37908482d5a1",
+  "launch_acceptance_candidate_base": "b08638bce707ec726b472cb339c8840a411b5634",
+  "email_verification_controller_cache_key": "connected-20261207-launch-checks-email-verification-7fc7a9409604",
+  "password_reset_controller_cache_key": "connected-20261207-launch-checks-password-reset-0774cef147e4",
+  "business_access_cache_key": "connected-20261207-launch-checks-business-access-8cba01d8f746"
 }

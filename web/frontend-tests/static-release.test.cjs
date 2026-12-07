@@ -11,8 +11,11 @@ test('every local HTML execution asset exists and has current cache marker',()=>
  assert.equal(metadata.verification_banner_cache_key,bannerKey);
  const assetKeys={
   'js/sl-business-app.js':metadata.business_controller_cache_key,
+  'js/sl-business-access.js':metadata.business_access_cache_key,
   'js/sl-perf-loader.js':metadata.map_loader_cache_key,
-  'js/sl-verification-banner.js':bannerKey
+  'js/sl-verification-banner.js':bannerKey,
+  'js/sl-email-verification.js':metadata.email_verification_controller_cache_key,
+  'js/sl-reset-password.js':metadata.password_reset_controller_cache_key
  };
  let pages=0;
  for(const name of fs.readdirSync(root).filter(x=>x.endsWith('.html'))){

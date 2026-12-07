@@ -17,7 +17,8 @@ async function mount(t, {handle,storage={},page='business.html',url='/business'}
     Object.entries(storage).forEach(([k,v])=>w.localStorage.setItem(k,v));
     const calls=[];
     w.fetch=async (path,opts={})=>{
-        const c={path,method:opts.method||'GET',token:opts.headers?.Authorization,body:opts.body?JSON.parse(opts.body):null};
+        const c={path,method:opts.method||'GET',token:opts.headers?.Authorization,body:opts.body?JSON.parse(opts.body):null,
+            mode:opts.mode,referrerPolicy:opts.referrerPolicy};
         calls.push(c);
         const intercepted=handle?.(c);
         if(intercepted!==undefined)return intercepted;
@@ -63,6 +64,8 @@ test('claim acknowledgement keeps pending owners out and preserves password whit
     h.el('bizClaimBtn').click();
     await h.submit('bzFormClaim',{bzClaimName:'Fixture Café',bzClaimEmail:owner.email,bzClaimPass:' password '});
     assert.equal(h.calls.length,1);
+    assert.equal(h.calls[0].path,'/api/business/claim');assert.equal(h.calls[0].method,'POST');
+    assert.equal(h.calls[0].mode,'same-origin');assert.equal(h.calls[0].referrerPolicy,'strict-origin');
     assert.equal(h.calls[0].body.password,' password ');
     assert.match(h.el('bizAccessStatus').textContent,/awaiting ownership review/i);
     assert.equal(h.el('bizDashboard').classList.contains('active'),false);
@@ -73,7 +76,10 @@ test('approved login verifies the business session, opens the owned venue and re
     h.el('bizLoginBtn').click();
     await h.submit('bzFormLogin',{bzEmail:owner.email,bzPass:' password '});
     assert.equal(h.calls[0].body.password,' password ');
+    assert.equal(h.calls[0].path,'/api/business/login');assert.equal(h.calls[0].method,'POST');
+    assert.equal(h.calls[0].mode,'same-origin');assert.equal(h.calls[0].referrerPolicy,'strict-origin');
     assert.equal(h.calls[1].path,'/api/business/me');
+    assert.equal(h.calls[1].method,'GET');assert.equal(h.calls[1].referrerPolicy,undefined,'GET retains the document policy');
     assert(h.calls.slice(1).every(c=>c.token==='Bearer owner-token'));
     assert(h.el('bizDashboard').classList.contains('active'));
     assert.equal(h.el('bdEditHours').value,owner.venue.hours_display);
@@ -107,6 +113,8 @@ test('forgot password distinguishes accepted, unavailable and offline responses'
         const h=await mount(t,{handle:()=>result==='offline'?Promise.reject(Error('Offline')):reply({ok:result===202},result)});
         h.el('bizLoginBtn').click();h.el('bzForgotLink').click();
         await h.submit('bzFormForgot',{bzForgotEmail:owner.email});
+        assert.equal(h.calls[0].path,'/api/business/forgot-password');assert.equal(h.calls[0].method,'POST');
+        assert.equal(h.calls[0].mode,'same-origin');assert.equal(h.calls[0].referrerPolicy,'strict-origin');
         assert.equal(h.el('bzForgotSuccess').style.display==='block',result===202);
         if(result!==202)assert(h.el('bzForgotError').textContent);
     }
