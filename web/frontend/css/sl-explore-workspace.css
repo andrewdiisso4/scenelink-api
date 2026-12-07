@@ -15,6 +15,7 @@ html[data-sl-design] .sl-map-area>.sl-map-status p{flex:1 1 20rem;}
 html[data-sl-design] .sl-map-area>.sl-map-status button{flex:0 0 auto;margin-top:4px;}
 html[data-sl-design] .sl-map-viewport>.sl-map-ctrls{top:12px;bottom:auto;}
 html[data-sl-design] .sl-map-viewport>.sl-crowd-index{bottom:24px;max-width:calc(100% - 28px);flex-wrap:wrap;}
+html[data-sl-design] body .sl-explore-app .sl-map-viewport>.sl-concierge-launcher{position:absolute;right:14px;bottom:20px!important;z-index:500;}
 /* Keep the selected preview inside this map, with a persistent close target
    and a scrollable card when its content is taller than the viewport. */
 html[data-sl-design] .sl-map-viewport>#slVenueWrap{position:absolute!important;bottom:12px!important;width:calc(100% - 24px)!important;max-height:calc(100% - 24px);display:flex;flex-direction:column;}
@@ -106,6 +107,8 @@ body.sl-assistant-open #slBottomTabs,body.sl-assistant-open .sl-bottom-nav{visib
   /* Body padding cannot reserve space inside this fixed app shell. Keep its
      scrollport above the navigation injected by sl-bottom-tabs.js. */
   html[data-sl-design] body.sl-has-tabs .sl-explore-app{bottom:calc(64px + env(safe-area-inset-bottom, 0px));}
+  /* Leave the 48px floating button, 14px edge margins and a 12px gap clear. */
+  html[data-sl-design] .sl-map-viewport:has(>.sl-concierge-launcher)>.sl-crowd-index{max-width:calc(100% - 88px);}
 }
 @media(max-width:767px){
   html[data-sl-design] .sl-discovery-intro{display:block;padding:14px 16px 12px;}.sl-discovery-intro .sl-eyebrow{display:none;}html[data-sl-design] .sl-discovery-intro h1{font-size:25px;margin:0 0 5px;}html[data-sl-design] .sl-discovery-intro p:not(.sl-eyebrow){font-size:13px;}

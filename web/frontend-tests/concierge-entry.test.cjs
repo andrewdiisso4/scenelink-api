@@ -111,11 +111,12 @@ test('header AI is a real search destination and does not opt in or load the pla
  assert.equal(section(read('js/sl-bundle-7d-ui.js')),section(read('js/sl-search-ai-bridge.js')));
 });
 
-for (const route of ['index.html','events.html','profile.html','messages.html','business.html']) test(route+' has one independent floating Concierge entry; opening is not an AI request',async t=>{
+for (const route of ['index.html','events.html','profile.html','messages.html','business.html','nightlife.html']) test(route+' has one independent floating Concierge entry; opening is not an AI request',async t=>{
  const {w,d,calls}=setup(t,route);
  w.eval(read('js/sl-phase8d-recovery.js')); w.eval(read('js/sl-universal-search.js')); await tick(0);
  const launcher=d.querySelector('.sl-concierge-launcher');
  assert(launcher); assert.equal(d.querySelectorAll('.sl-concierge-launcher').length,1);
+ assert.equal(launcher.parentElement,d.body,'pages without an Explore viewport retain their page-level launcher');
  assert.equal(d.querySelectorAll('script[src*="ai-concierge-v5.js"]').length,0);
  launcher.focus(); launcher.click();
  const script=d.querySelector('script[src*="ai-concierge-v5.js"]'); assert(script);
@@ -129,6 +130,28 @@ for (const route of ['index.html','events.html','profile.html','messages.html','
  assert.equal(d.querySelector('#slConciergePanel').hidden,true);
  assert.equal(launcher.getAttribute('aria-expanded'),'false');
  assert.equal(d.activeElement,launcher);
+});
+
+test('Explore contains its usable Concierge entry below the selected venue preview',async t=>{
+ const {w,d,calls}=setup(t,'explore.html');
+ d.body.classList.add('sl-has-tabs');
+ for(const file of ['explore-premium.css','sl-venue-popup-premium-5da.css','sl-design-system.css','sl-explore-workspace.css']){
+  const style=d.createElement('style');style.textContent=read('css/'+file);d.head.appendChild(style);
+ }
+ w.eval(read('js/sl-phase8d-recovery.js'));w.eval(read('js/sl-universal-search.js'));await tick(0);
+ const launcher=d.querySelector('.sl-concierge-launcher'),viewport=d.querySelector('.sl-map-viewport');
+ assert.equal(launcher.parentElement,viewport);assert.equal(d.querySelectorAll('.sl-concierge-launcher').length,1);
+ const style=w.getComputedStyle(launcher);
+ assert.equal(style.position,'absolute');assert.equal(style.bottom,'20px');
+ assert(Number(style.zIndex)>0&&Number(style.zIndex)<Number(w.getComputedStyle(d.querySelector('#slVenueWrap')).zIndex),'preview actions paint above the launcher');
+ launcher.focus();launcher.click();
+ const script=d.querySelector('script[src*="ai-concierge-v5.js"]');assert(script);
+ w.eval(read('js/ai-concierge-v5.js'));script.dispatchEvent(new w.Event('load'));await tick(340);
+ assert.equal(launcher.getAttribute('aria-expanded'),'true');assert.equal(d.querySelector('#slConciergePanel').hidden,false);
+ assert.equal(calls.filter(c=>c.opts.method==='POST').length,0);
+ w.SLConcierge.close();assert.equal(d.activeElement,launcher);
+ d.getElementById('slListView').classList.add('active');
+ assert.equal(w.getComputedStyle(viewport).display,'none','List hides the map and its contained floating control together');
 });
 
 test('the floating launcher mounts when the recovery bridge runs after the header defer script',async t=>{
