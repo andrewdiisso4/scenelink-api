@@ -113,13 +113,18 @@ function requireBusiness(req, res, next) {
 // Both creation routes share this lock so simultaneous requests cannot create
 // unlinked listings or race the account's venue limit. Ownership approval does
 // not publish newly submitted venue facts.
-async function lockBusinessOwner(db, id) {
+async function lockBusinessOwner(db, req) {
     const result = await db.query(
-        'SELECT venue_id, venue_name, tier, status FROM business_users WHERE id=$1 FOR UPDATE', [id]
+        'SELECT venue_id, venue_name, tier, status, auth_version FROM business_users WHERE id=$1 FOR UPDATE', [req.user.id]
     );
     if (!result.rows.length) throw new H.HttpError(404, 'User not found');
     const owner = result.rows[0];
     if (owner.status !== 'active') throw new H.HttpError(403, 'Venue access requires an approved, active account');
+    // Approval/revocation may commit after middleware authenticates this request
+    // but before its owner lock is acquired. Never let that old session write.
+    if (owner.auth_version !== req.user.auth_version || !Number.isInteger(req.authExpires) || req.authExpires * 1000 <= Date.now() ||
+        (await db.query('SELECT 1 FROM business_auth_revocations WHERE token_hash=$1 AND expires_at>NOW()', [req.authTokenHash])).rows.length)
+        throw new H.HttpError(401, 'Business session expired or revoked. Sign in again.');
     return owner;
 }
 
@@ -335,7 +340,7 @@ router.post('/venue', H.noStore, requireAuth, requireBusiness, async (req, res) 
         else if (typeof tags === 'string' && tags.trim()) tagsJson = JSON.stringify(tags.split(',').map(s => s.trim()).filter(Boolean));
 
         const venue = await H.transaction(pool, async db => {
-            const owner = await lockBusinessOwner(db, req.user.id);
+            const owner = await lockBusinessOwner(db, req);
             if (owner.venue_id) {
                 throw new H.HttpError(409, 'You already have a linked venue. Use the edit endpoint to update it.');
             }
@@ -423,7 +428,7 @@ async function handleVenueUpdate(req, res) {
         }
         if (!updates.length) return res.status(400).json({ error: 'No valid fields to update' });
         const venue = await H.transaction(pool, async db => {
-            const owner = await lockBusinessOwner(db, req.user.id);
+            const owner = await lockBusinessOwner(db, req);
             requireExpectedLocation(owner.venue_id, expected);
             const venueId = await resolveActiveVenueId(req, db);
             if (!venueId) throw new H.HttpError(404, 'No linked venue. Create a listing first.');
@@ -548,7 +553,7 @@ async function resolveActiveVenueId(req, db = pool) {
 async function mutateVenueAsset(req, operation) {
     const expected = expectedActiveVenueId(req);
     return H.transaction(pool, async db => {
-        const owner = await lockBusinessOwner(db, req.user.id);
+        const owner = await lockBusinessOwner(db, req);
         requireExpectedLocation(owner.venue_id, expected);
         const venueId = await resolveActiveVenueId(req, db);
         if (!venueId) throw new H.HttpError(404, 'No linked venue');
@@ -593,7 +598,7 @@ router.post('/venues/add', H.noStore, requireAuth, requireBusiness, async (req, 
         const { name, description, address, neighborhood, city, type, price_level, phone, website, cover_image_url, image_url, existing_venue_id } = req.body || {};
         const venueName = existing_venue_id ? null : H.text(name, 'name', 255, {required: true});
         const venue = await H.transaction(pool, async db => {
-            const owner = await lockBusinessOwner(db, req.user.id);
+            const owner = await lockBusinessOwner(db, req);
             let selected;
             if (existing_venue_id) {
                 // Existing approved associations stay idempotent, including at
@@ -660,7 +665,7 @@ router.post('/venues/switch', H.noStore, requireAuth, requireBusiness, async (re
         const venue_id = H.id(req.body?.venue_id, 'venue_id');
         const expected = expectedActiveVenueId(req);
         const activeVenueId = await H.transaction(pool, async db => {
-            const owner = await lockBusinessOwner(db, req.user.id);
+            const owner = await lockBusinessOwner(db, req);
             const previous = owner.venue_id;
             requireExpectedLocation(previous, expected);
             if (previous !== venue_id) {
