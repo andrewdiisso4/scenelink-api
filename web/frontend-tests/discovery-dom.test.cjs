@@ -42,8 +42,6 @@ function leaflet(w) {
         setZIndexOffset(value) { marker.zIndexOffset = value; }
       };
       element.addEventListener('click', () => marker.fire('click'));
-      // Leaflet's DOM bridge translates Enter activation to a click event.
-      element.addEventListener('keypress', e => { if(e.key === 'Enter') marker.fire('click'); });
       return marker;
     },
     latLngBounds: x => x
@@ -654,7 +652,7 @@ for (const page of ['explore', 'nightlife']) test(page + ': accessible pins sele
     assert.equal(doc.querySelector('.sl-pin.active').getAttribute('data-id'), 'normal');
     assert.equal(h.fake.state.panOptions.at(-1).animate, false);
     assert.equal(markers[0].zIndexOffset, 1000);
-    second.dispatchEvent(new h.w.KeyboardEvent('keypress', {key:'Enter',bubbles:true}));
+    second.dispatchEvent(new h.w.KeyboardEvent('keydown', {key:'Enter',bubbles:true,cancelable:true}));
     assert.equal(first.getAttribute('aria-current'), null);
     assert.equal(second.getAttribute('aria-current'), 'true');
     assert.equal(doc.querySelector('#slCardName').textContent, 'Second venue');
