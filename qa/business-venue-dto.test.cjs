@@ -32,7 +32,7 @@ test('every business venue response sanitizes a sentinel driver row, including c
   if(/SELECT id FROM business_users WHERE LOWER\(email\)/.test(sql))return{rows:[]};
   if(/COUNT\(\*\)::int AS n/.test(sql))return{rows:[{n:0}]};
   if(/WITH all_ids|FROM venues|(?:INSERT INTO|UPDATE) venues[\s\S]*RETURNING \*/.test(sql))return{rows:[structuredClone(venue)]};
-  if(/INSERT INTO business_users/.test(sql))return{rows:[{...owner,status:'pending'}]};
+  if(/INSERT INTO business_users/.test(sql))return{rows:[{...owner,status:'pending',venue_id:values[3]}]};
   if(/FROM business_users/.test(sql))return{rows:[{...owner,venue_id:mode==='create'?null:venue.id}]};
   if(/UPDATE business_users|INSERT INTO business_venues|UPDATE venues/.test(sql))return{rows:[]};
   throw Error('Unexpected fixture query: '+sql);
@@ -51,7 +51,6 @@ test('every business venue response sanitizes a sentinel driver row, including c
   const cases=[
    ['GET','/me',null,d=>d.user.venue],['GET','/venue',null,d=>d.venue],['GET','/venues',null,d=>d.venues[0]],
    ['POST','/login',{email:owner.email,password:'Local fixture password123'},d=>d.user.venue],
-   ['POST','/claim',{venue_name:venue.name,email:'claim@example.invalid',password:'Local fixture password123'},d=>d.user.matched_venue],
    ['POST','/venue',{name:venue.name},d=>d.venue,'create'],
    ['PATCH','/venue',{description:venue.description},d=>d.venue],['PUT','/venue',{phone:venue.phone},d=>d.venue],
    ['POST','/venues/add',{existing_venue_id:venue.id},d=>d.venue],['POST','/venues/add',{name:venue.name},d=>d.venue],
@@ -61,6 +60,11 @@ test('every business venue response sanitizes a sentinel driver row, including c
    mode=fixtureMode||'';const response=await fetch(base+path,{method,headers:{'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
    const data=await response.json();assert(response.ok,method+' '+path+': '+JSON.stringify(data));assert(!JSON.stringify(data).includes(sentinel),method+' '+path);clean(pick(data));
   }
+  const claimResponse=await fetch(base+'/claim',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({venue_name:venue.name,email:'claim@example.invalid',password:'Local fixture password123',venue_id:venue.id})});
+  const claim=await claimResponse.json();assert.equal(claimResponse.status,202);
+  assert.equal(claim.user.venue_id,null);assert.equal(claim.user.matched_venue,null);
+  assert(!JSON.stringify(claim).includes(sentinel));
   assert(queries.length>cases.length);
  }finally{
   if(server)await new Promise(resolve=>server.close(resolve));

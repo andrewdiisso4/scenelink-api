@@ -34,12 +34,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [api, ingestion, upgrade, welcome, venue-intake, concierge, media-cleanup, media-provider-acceptance, apple-revocation, account-sessions]
+        suite: [api, ingestion, upgrade, welcome, venue-intake, concierge, media-cleanup, media-provider-acceptance, apple-revocation, account-sessions, launch-integrity]
     services:
       postgres:
         image: postgres:18.3
         env:
-          POSTGRES_DB: ${{ matrix.suite == 'media-provider-acceptance' && 'scenelink_media_acceptance_ci' || 'scenelink_test_ci' }}
+          POSTGRES_DB: ${{ matrix.suite == 'media-provider-acceptance' && 'scenelink_media_acceptance_ci' || matrix.suite == 'launch-integrity' && 'scenelink_integrity_fixture' || 'scenelink_test_ci' }}
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: scenelink_ci_disposable_only
         ports:
@@ -48,7 +48,7 @@ jobs:
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      TEST_DATABASE_URL: postgresql://postgres:scenelink_ci_disposable_only@127.0.0.1:5432/${{ matrix.suite == 'media-provider-acceptance' && 'scenelink_media_acceptance_ci' || 'scenelink_test_ci' }}
+      TEST_DATABASE_URL: postgresql://postgres:scenelink_ci_disposable_only@127.0.0.1:5432/${{ matrix.suite == 'media-provider-acceptance' && 'scenelink_media_acceptance_ci' || matrix.suite == 'launch-integrity' && 'scenelink_integrity_fixture' || 'scenelink_test_ci' }}
       SCENELINK_TEST_ALLOW_SCHEMA_INIT: 'yes'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -101,6 +101,21 @@ jobs:
         env:
           ACCOUNT_SESSION_TEST_DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
         run: node --unhandled-rejections=strict --test qa/account-session.test.cjs
+      - name: Native launch database integrity fixture and rollback
+        if: matrix.suite == 'launch-integrity'
+        env:
+          SCENELINK_INTEGRITY_CONTAINER: ${{ job.services.postgres.id }}
+          PGPASSWORD: scenelink_ci_disposable_only
+        # Run inside the disposable service so inet_server_addr() is literal
+        # loopback. A host-published Docker port is a forwarded target and the
+        # fixture intentionally rejects it before creating any tables.
+        run: |
+          docker exec "$SCENELINK_INTEGRITY_CONTAINER" mkdir -p /tmp/scenelink-integrity
+          for fixture_file in launch-database-integrity.sql launch-database-integrity.fixture.sql test-launch-database-integrity.sh; do
+            docker cp "qa/$fixture_file" "$SCENELINK_INTEGRITY_CONTAINER:/tmp/scenelink-integrity/$fixture_file"
+          done
+          docker exec -e PGHOST=127.0.0.1 -e PGPORT=5432 -e PGDATABASE=scenelink_integrity_fixture -e PGUSER=postgres -e PGPASSWORD \
+            "$SCENELINK_INTEGRITY_CONTAINER" bash /tmp/scenelink-integrity/test-launch-database-integrity.sh
 
   acceptance_host:
     runs-on: ubuntu-latest

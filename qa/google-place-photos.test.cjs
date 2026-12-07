@@ -60,20 +60,55 @@ test('a provider reader that ignores abort cannot hold the photo operation past 
  const pending=G.fetchPhoto(row,{env,fetchImpl:async()=>new Response(new ReadableStream({cancel(){cancelled++;return new Promise(()=>{});}}),{headers:{'content-type':'application/json'}})});
  const check=assert.rejects(pending,matches(502,'GOOGLE_PHOTOS_UNAVAILABLE'));for(let i=0;i<12;i++)await Promise.resolve();t.mock.timers.tick(12000);await check;assert.equal(cancelled,1);
 });
-async function route(t,{active=true,found=true}={}){
+async function route(t,{active=true,found=true,database=null}={}){
  const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),{createRequire}=require('node:module'),{once}=require('node:events');
  const express=require('express'),router=express.Router(),queries=[],calls=[];
  const filename=path.resolve(__dirname,'../src/launch/provider-photos.js'),localRequire=createRequire(filename),module={exports:{}};
  const injected={enabled:()=>active,fetchPhoto:(r,options)=>G.fetchPhoto(r,{...options,env,fetchImpl:async(url,opts)=>{calls.push({url,opts});return response(url.includes('/media?')?{photoUri:'https://lh3.googleusercontent.com/photo'}:place());}})};
  vm.runInNewContext(fs.readFileSync(filename,'utf8'),{module,exports:module.exports,require:name=>name==='../services/google-place-photos'?injected:localRequire(name)},{filename});
- module.exports.install({router,pool:{query:async(sql,params)=>{queries.push({sql,params});return{rows:found?[row]:[]};}}});
+ module.exports.install({router,pool:{query:async(sql,params)=>{queries.push({sql,params});return database?database.query(sql,params):{rows:found?[row]:[]};}}});
  const app=express();app.use('/api',router);app.use((e,req,res,next)=>res.status(e.status||500).json({error:e.message,code:e.code}));
  const server=app.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);}));
  return{queries,calls,get:(id,suffix='')=>fetch('http://127.0.0.1:'+server.address().port+'/api/venues/'+id+'/photos'+suffix)};
 }
-test('photo HTTP route rejects malformed selections and excludes unavailable or hidden venues before provider fetch',async t=>{
+test('photo HTTP route rejects malformed selections and excludes unavailable venues before provider fetch',async t=>{
  const h=await route(t);for(const [id,query]of[['bad',''],[row.id,'?index=10'],[row.id,'?width=99']]){const r=await h.get(id,query);assert.equal(r.status,400);assert.match(r.headers.get('cache-control'),/no-store/);}assert.equal(h.queries.length,0);assert.equal(h.calls.length,0);
- const r=await h.get(row.id,'?width=900');assert.equal(r.status,200);assert.match(r.headers.get('cache-control'),/private, no-store/);assert.equal(r.headers.get('vary'),'Authorization');assert.equal((await r.json()).venue_id,row.id);assert.match(h.queries[0].sql,/is_active IS TRUE/);assert.match(h.queries[0].sql,/permanently_closed/);assert.match(h.queries[0].sql,/reviewed_duplicate/);assert.deepEqual([...h.queries[0].params],[row.id]);assert.match(h.calls[1].url,/maxWidthPx=900/);
+ const r=await h.get(row.id,'?width=900');assert.equal(r.status,200);assert.match(r.headers.get('cache-control'),/private, no-store/);assert.equal(r.headers.get('vary'),'Authorization');assert.equal((await r.json()).venue_id,row.id);assert.match(h.queries[0].sql,/is_active IS TRUE/);assert.match(h.queries[0].sql,/permanently_closed/);assert.doesNotMatch(h.queries[0].sql,/reviewed_duplicate/);assert.deepEqual([...h.queries[0].params],[row.id]);assert.match(h.calls[1].url,/maxWidthPx=900/);
+});
+test('SQL-backed saved duplicate photo access preserves its ID without reopening inactive or closed venues',async t=>{
+ const {PGlite}=require('@electric-sql/pglite');
+ const {visibleDiscoveryVenueSQL}=require('../src/services/venue-duplicate-discovery');
+ const db=await PGlite.create();t.after(()=>db.close());
+ await db.exec(`CREATE TABLE venues(id uuid PRIMARY KEY,name text,address text,city text,state text,
+  google_place_id text,google_photo_names jsonb,is_active boolean,business_status text,
+  duplicate_of uuid,duplicate_review jsonb)`);
+ const alias='22222222-2222-4222-8222-222222222222',inactive='33333333-3333-4333-8333-333333333333',
+  closed='44444444-4444-4444-8444-444444444444',changed='55555555-5555-4555-8555-555555555555';
+ for(const [id,active,status,address] of [[row.id,true,null,row.address],[alias,true,null,row.address],
+  [inactive,false,null,row.address],[closed,true,'permanently_closed',row.address],[changed,true,null,'25 Harbor Street']]){
+  await db.query(`INSERT INTO venues(id,name,address,city,state,google_place_id,is_active,business_status)
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,[id,row.name,address,row.city,row.state,row.google_place_id,active,status]);
+ }
+ const identity={name:row.name,address:row.address,city:row.city};
+ await db.query('UPDATE venues SET duplicate_of=$2,duplicate_review=$3 WHERE id=$1',[alias,row.id,
+  JSON.stringify({status:'reviewed_duplicate',canonical_id:row.id,alias_identity:identity,canonical_identity:identity})]);
+ assert.deepEqual((await db.query(`SELECT id FROM venues v WHERE id=$1 AND ${visibleDiscoveryVenueSQL('v')}`,[alias])).rows,[],
+  'the fixture alias must actually be suppressed from discovery');
+ const h=await route(t,{database:db});
+ for(const id of [alias,row.id]){
+  const r=await h.get(id);assert.equal(r.status,200);const body=await r.json();assert.equal(body.venue_id,id);
+  assert.equal(body.source,'google_maps');assert.equal(body.photo.url,'https://lh3.googleusercontent.com/photo');
+  assert.equal(body.photo.authors[0].name,'Photo contributor');assert.match(r.headers.get('cache-control'),/private, no-store/);
+ }
+ assert.equal(h.calls.length,4);
+ const priorQueries=h.queries.length;
+ assert.equal((await h.get('invalid-id')).status,400);assert.equal(h.queries.length,priorQueries);
+ for(const id of [inactive,closed,'66666666-6666-4666-8666-666666666666'])assert.equal((await h.get(id)).status,404);
+ assert.equal(h.calls.length,4,'unavailable records cannot request provider data');
+ const mismatch=await h.get(changed);assert.equal(mismatch.status,409);
+ assert.equal((await mismatch.json()).code,'GOOGLE_PLACE_IDENTITY_UNCONFIRMED');
+ assert.equal(h.calls.length,5,'identity mismatch can fetch place details but never media');
+ assert.equal((await db.query('SELECT duplicate_of FROM venues WHERE id=$1',[alias])).rows[0].duplicate_of,row.id);
 });
 test('disabled and missing photo routes never call Google, and repeated requests are bounded',async t=>{
  const off=await route(t,{active:false}),missing=await route(t,{found:false}),on=await route(t);

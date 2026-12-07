@@ -5,6 +5,13 @@ const ID='00000000-0000-4000-8000-000000000001',PEER='00000000-0000-4000-8000-00
 const baseUser={id:ID,username:'test_member',display_name:'TEST member',bio:'',profile_revision:1,avatar_url:null,social_links:[],is_private:true,allow_messages:'friends',discoverable:true,show_achievements:false,share_read_receipts:false};
 const achievement={source:'persisted_scenelink_activity',counts:{saved_venues:1,friends:0,shared_posts:0,collaborative_plans:0},badges:[{id:'first_save',title:'First find',description:'Save one venue',metric:'saved_venues',threshold:1,progress:1,earned:true},{id:'first_friend',title:'First friend',description:'Accepted friendship',metric:'friends',threshold:1,progress:0,earned:false}],points:null,real_world_attendance_verified:false};
 const tick=()=>new Promise(r=>setTimeout(r,15));
+async function waitFor(predicate,label){
+ const deadline=Date.now()+2000;
+ while(!predicate()){
+  assert(Date.now()<deadline,'Timed out waiting for '+label);
+  await new Promise(resolve=>setTimeout(resolve,5));
+ }
+}
 async function make(t,{url='https://scenelink.test/profile',token='test-session',user=baseUser,handle}={}){
  let current=structuredClone(user);const calls=[],d=new JSDOM('<!doctype html><html><head></head><body data-sl-social-profile><main id="slSocialProfile"></main></body></html>',{url,runScripts:'outside-only'}),w=d.window;t.after(()=>w.close());
  w.AbortController=AbortController;w.confirm=()=>true;if(token)w.localStorage.setItem('sl_jwt_token',token);
@@ -393,8 +400,16 @@ test('photo upload disables file replacement while pending then reenables after 
   if(r.url==='/api/media/capability')return{body:{enabled:true,contract:'server-upload-v1'}};
   if(r.url==='/api/media/upload'){await new Promise(resolve=>release=resolve);ctx.setUser({...ctx.user,avatar_url:'https://assets.example.test/new.webp',profile_revision:2});return{body:{asset:{kind:'avatar',url:'https://assets.example.test/new.webp'}}};}
  }});
- m.click('[data-action=edit]');await tick();const {input}=choosePhoto(m);m.click('[data-action=upload-avatar]');await tick();assert.equal(input.disabled,true);
- m.click('[data-action=cancel-edit]');m.click('[data-action=edit]');assert.equal(m.$('slspAvatarFile'),input);release();await tick();await tick();
+ m.click('[data-action=edit]');await waitFor(()=>m.$('slspAvatarFile'),'the photo input');const {input}=choosePhoto(m);
+ // Keep the real FileReader and upload path, but make reading take longer than
+ // the former 15 ms sleep. Disabled controls alone do not prove the POST began.
+ const read=m.w.FileReader.prototype.readAsDataURL;
+ m.w.FileReader.prototype.readAsDataURL=function(file){m.w.setTimeout(()=>read.call(this,file),75);};
+ m.click('[data-action=upload-avatar]');assert.equal(input.disabled,true);
+ await waitFor(()=>typeof release==='function','the avatar upload request');
+ assert.equal(m.calls.filter(r=>r.url==='/api/media/upload').length,1);assert.equal(input.disabled,true);
+ m.click('[data-action=cancel-edit]');m.click('[data-action=edit]');assert.equal(m.$('slspAvatarFile'),input);release();
+ await waitFor(()=>input.disabled===false,'confirmed upload controls to reenable');
  assert.equal(input.disabled,false);assert.match(m.$('slspAvatarStatus').textContent,/Photo saved and read back/);
 });
 

@@ -54,8 +54,10 @@ test('owner claim, session, reporting, listing edit and emailed recovery use the
     assert.equal((await api('/login','POST',{...credentials,password:'incorrect'})).status,401);
     assert.equal((await api('/me')).status,401);
 
-    // Separate review decision, only inside this disposable fixture.
-    await db.query("UPDATE business_users SET status='active' WHERE id=$1",[claim.data.user.id]);
+    assert.equal(claim.data.user.venue_id,null);
+    assert.equal(claim.data.user.matched_venue,null);
+    // Separate exact-location ownership review, only inside this disposable fixture.
+    await db.query("UPDATE business_users SET status='active', venue_id=$2 WHERE id=$1",[claim.data.user.id,venueId]);
     await db.query('INSERT INTO business_venues(business_user_id,venue_id) VALUES ($1,$2)',[claim.data.user.id,second]);
     const login=await api('/login','POST',credentials);assert.equal(login.status,200);token=login.data.token;
     assert.equal((await api('/me')).data.user.venue_id,venueId);
