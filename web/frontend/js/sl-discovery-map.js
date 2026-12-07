@@ -19,8 +19,9 @@
         element.setAttribute('aria-pressed', 'false');
         element.style.touchAction = 'manipulation';
         element.addEventListener('focus', function () {
-          // Keep keyboard focus visible without selecting a venue or issuing a search.
-          if (map.panInside) map.panInside(point, {padding: [44,48], animate: !window.SLDiscoveryMap.prefersReducedMotion()});
+          // A pointer target must stay still between down and up. Bring a pin
+          // into view for keyboard focus, without selecting or searching.
+          if (element.matches(':focus-visible') && map.panInside) map.panInside(point, {padding: [44,48], animate: !window.SLDiscoveryMap.prefersReducedMotion()});
         });
         element.addEventListener('blur', function () { spaceDown = false; });
         element.addEventListener('keydown', function (event) {
@@ -81,6 +82,10 @@
       });
       notice.querySelectorAll('button').forEach(function (button) { button.style.minWidth = '44px'; button.style.minHeight = '44px'; });
       canvas.setAttribute('tabindex', '0');
+      // Leaflet 1.9 focuses the canvas on mousedown and restores only window
+      // scroll. Focus it first without scrolling our nested results area, so
+      // Leaflet's keyboard handler sees it focused and leaves the target still.
+      canvas.addEventListener('mousedown', function () { canvas.focus({preventScroll:true}); }, true);
       function setEnabled(enabled) { controls.forEach(function (button) { button.disabled = !enabled; }); }
       function renderStatus() {
         message.textContent = baseMessage;
