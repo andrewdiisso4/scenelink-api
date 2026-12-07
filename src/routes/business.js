@@ -487,13 +487,19 @@ router.get('/reviews', H.noStore, requireAuth, requireBusiness, async (req, res)
         const venue_id = await resolveActiveVenueId(req);
         if (!venue_id) return res.json({reviews:[], linked:false});
         const limit = H.integer(req.query.limit, 20, 1, 50, 'limit');
+        // A business session is not a consumer identity, even if an email or
+        // UUID matches. Ownership grants public-review access, not private
+        // profile/friend access or permission to read moderated content.
         const result = await pool.query(
             `SELECT r.id, r.rating, r.content, r.created_at,
                     u.display_name AS user_display_name, u.username
              FROM reviews r
-             LEFT JOIN users u ON u.id = r.user_id
+             JOIN users u ON u.id = r.user_id
              WHERE r.venue_id = $1 AND ${H.nonFixtureSQL()}
-             ORDER BY r.created_at DESC
+               AND u.is_active IS TRUE AND COALESCE(u.is_suspended,false)=false
+               AND COALESCE(u.is_private,false)=false
+               AND COALESCE(to_jsonb(r)->>'is_hidden','false') <> 'true'
+             ORDER BY r.created_at DESC,r.id DESC
              LIMIT $2`,
             [venue_id, limit]
         );

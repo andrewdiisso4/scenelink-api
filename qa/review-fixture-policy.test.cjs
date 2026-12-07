@@ -145,4 +145,42 @@ test('mounted review routes exclude documented fixtures while preserving real us
         assert.deepEqual(inventory.users.map(user => user.id).sort(),[...fixtures,...real,admin].map(user => user.id).sort());
         assert.equal(inventory.total,fixtures.length + real.length + 1);
     });
+
+    await t.test('business review reads cannot expose private, suspended, inactive, hidden or orphaned authors', async () => {
+        const reviewVenue=randomUUID(), unrelated=randomUUID();
+        await db.query("INSERT INTO venues(id,name) VALUES($1,'Fictional owner review visibility'),($2,'Unrelated review visibility')",[reviewVenue,unrelated]);
+        await db.exec('ALTER TABLE reviews ADD COLUMN is_hidden boolean DEFAULT false');
+        const authors={};
+        for(const label of ['visible','private','suspended','inactive','hidden']) authors[label]=await account(label+'.owner-review@example.invalid');
+        await db.query('UPDATE users SET is_private=true WHERE id=$1',[authors.private.id]);
+        await db.query('UPDATE users SET is_suspended=true WHERE id=$1',[authors.suspended.id]);
+        await db.query('UPDATE users SET is_active=false WHERE id=$1',[authors.inactive.id]);
+        const ids={};
+        for(const [label,author] of Object.entries(authors)) {
+            const row=(await db.query(`INSERT INTO reviews(user_id,venue_id,rating,content,is_hidden)
+                VALUES($1,$2,4,$3,$4) RETURNING id`,[author.id,reviewVenue,'Fictional '+label+' owner-review text',label==='hidden'])).rows[0];
+            ids[label]=row.id;
+        }
+        await db.query("INSERT INTO reviews(venue_id,rating,content) VALUES($1,2,'Fictional orphaned historical review')",[reviewVenue]);
+        // Business IDs are an independent identity namespace. Even a matching
+        // UUID/email does not grant that consumer's private-profile privileges.
+        await db.query(`INSERT INTO business_users(id,email,password_hash,venue_name,venue_id,status)
+            VALUES($1,'private.owner-review@example.invalid','unused-local-hash','Fictional reviewed owner',$2,'active')`,[authors.private.id,reviewVenue]);
+        const operator={token:auth.generateBusinessToken({id:authors.private.id,auth_version:0})};
+        const snapshot=async()=>(await db.query(`SELECT jsonb_build_object(
+            'reviews',(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM reviews r),
+            'users',(SELECT jsonb_agg(to_jsonb(u) ORDER BY u.id) FROM users u),
+            'venues',(SELECT jsonb_agg(to_jsonb(v) ORDER BY v.id) FROM venues v)) AS state`)).rows[0].state;
+        const before=await snapshot();writes.length=0;
+        const anonymous=await api(null,'GET','/reviews?venue_id='+reviewVenue);
+        assert.deepEqual(anonymous.reviews.map(row=>row.id),[ids.visible]);
+        const consumer=await api(authors.private,'GET','/reviews?venue_id='+reviewVenue);
+        assert.deepEqual(consumer.reviews.map(row=>row.id).sort(),[ids.visible,ids.private].sort());
+        const response=await api(operator,'GET','/business/reviews');
+        assert.equal(response.linked,true);assert.equal(response.venue_id,reviewVenue);
+        assert.deepEqual(response.reviews.map(row=>row.id),[ids.visible]);
+        assert.doesNotMatch(JSON.stringify(response),/Fictional (?:private|suspended|inactive|hidden|orphaned)/);
+        await api(operator,'GET','/business/reviews?venue_id='+unrelated,undefined,403);
+        assert.deepEqual(writes,[]);assert.deepEqual(await snapshot(),before);
+    });
 });
