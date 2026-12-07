@@ -47,6 +47,15 @@ test('account mail POSTs retain their trusted origin without revealing the refer
     '<!doctype html><meta name="referrer" content="no-referrer"><title>Fictional mail-origin fixture</title>' +
     '<script src="/js/sl-verification-banner.js"></script><main>Fictional unverified account</main>'
   ));
+  host.get('/__opaque-mail-origin-fixture', (req, res) => res.set({
+    // A genuine opaque document supplies the negative control independently of
+    // engine-specific Fetch handling of no-referrer. No Origin header is forged.
+    'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; form-action " + origin +
+      "/api/auth/verification/confirm; base-uri 'none'; sandbox allow-scripts allow-forms",
+    'Referrer-Policy': 'no-referrer'
+  }).type('html').send('<!doctype html><title>Opaque origin control</title>' +
+    '<form method="post" action="' + origin + '/api/auth/verification/confirm">' +
+    '<input type="hidden" name="control" value="opaque-origin"><button id="opaqueSubmit">Submit local control</button></form>'));
   host.use((req, res, next) => req.path.startsWith('/api/') ? productionApp(req, res, next) : next());
   host.use(express.static(frontend, { setHeaders(res) { res.setHeader('Referrer-Policy', 'no-referrer'); } }));
   const server = host.listen(0, '127.0.0.1');
@@ -85,8 +94,8 @@ test('account mail POSTs retain their trusted origin without revealing the refer
 
   const context = await browser.newContext({ serviceWorkers: 'block' }), blocked = [];
   context.setDefaultTimeout(5000);
-  // No request routing: Chromium's interception path can change the headers
-  // under examination. CSP fences page egress; observation stays passive.
+  // Keep observation passive: no request routing or browser header overrides.
+  // CSP fences all page egress to the local fixture.
   context.on('request', request => {
     const url = new URL(request.url());
     if (url.origin !== origin && !['data:','blob:'].includes(url.protocol)) blocked.push(url.origin);
@@ -102,18 +111,47 @@ test('account mail POSTs retain their trusted origin without revealing the refer
     await page.close();
   }
 
-  await t.test('negative control: no-referrer creates Origin:null and unchanged CORS rejects it', async () => {
-    const page = await context.newPage();
+  await t.test('legacy no-referrer fetch: record native engine behavior without disclosing the page', async subtest => {
+    const page = await context.newPage(), start = requests.length;
     await page.goto(origin + '/__mail-origin-fixture?private=origin-control#private-fragment');
     const before = queries.length;
     const status = await page.evaluate(async token => (await fetch('/api/auth/verification/confirm', {
       method: 'POST', mode: 'same-origin', credentials: 'omit', redirect: 'error', cache: 'no-store',
       referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token })
     })).status, linkToken);
-    const observed = requests.filter(row => row.path === '/api/auth/verification/confirm').at(-1);
-    assert.equal(observed.origin, 'null'); assert.equal(observed.referrer, undefined);
-    assert.equal(status, 500, 'production CORS rejects literal null; it is not allowlisted');
-    assert.equal(queries.length, before, 'rejected Origin never reaches the account route');
+    const posted = requests.slice(start).filter(row => row.path === '/api/auth/verification/confirm' && row.method === 'POST');
+    assert.equal(posted.length, 1);
+    const observed = posted[0];
+    assert.equal(observed.referrer, undefined); assert.equal(observed.cookie, undefined);
+    assert.equal(observed.mode, 'same-origin'); assert.equal(observed.authorized, false);
+    assert.equal(observed.url, '/api/auth/verification/confirm');
+    // Chromium 151 retains its initiator here, unlike Fetch's no-referrer rule.
+    // Report that fact separately; the opaque-form control below must be null.
+    assert([origin, 'null'].includes(observed.origin), 'only the local or opaque origin is possible');
+    assert.equal(status, observed.origin === 'null' ? 500 : 400);
+    if (observed.origin === 'null') assert.equal(queries.length, before, 'CORS rejects opaque origins before account access');
+    else assert(queries.slice(before).some(sql => sql.includes('FROM users u JOIN email_verification_tokens')),
+      'the retained local origin reaches the real absent-token check');
+    subtest.diagnostic('Chromium ' + browser.version() + ' legacy no-referrer Fetch Origin=' + observed.origin + '; status=' + status);
+    await closePage(page);
+  });
+
+  await t.test('opaque-origin native form: unchanged production CORS rejects literal null before account access', async () => {
+    const page = await context.newPage(), start = requests.length;
+    await page.goto(origin + '/__opaque-mail-origin-fixture?private=control#private-fragment');
+    assert.equal(await page.evaluate(() => window.origin), 'null', 'the source document has an opaque security origin');
+    const before = queries.length;
+    const pending = page.waitForResponse(response => response.url() === origin + '/api/auth/verification/confirm' && response.request().method() === 'POST');
+    await page.locator('#opaqueSubmit').click();
+    const response = await pending;
+    const posted = requests.slice(start).filter(row => row.path === '/api/auth/verification/confirm' && row.method === 'POST');
+    assert.equal(posted.length, 1, 'one native form submission');
+    assert.equal(posted[0].origin, 'null', 'the browser serializes the sandboxed document origin');
+    assert.equal(posted[0].url, '/api/auth/verification/confirm', 'no control data is placed in the URL');
+    assert.equal(posted[0].referrer, undefined); assert.equal(posted[0].mode, 'navigate');
+    assert.equal(posted[0].authorized, false);
+    assert.equal(response.status(), 500, 'literal null remains outside the real production CORS allowlist');
+    assert.equal(queries.length, before, 'the rejected form never reaches any account query');
     await closePage(page);
   });
 
