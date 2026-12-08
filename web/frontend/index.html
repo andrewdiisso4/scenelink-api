@@ -18,7 +18,7 @@
   <script src="js/sl-bundle-7d.js?v=connected-20261207-launch-checks" defer></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
-  <meta name="description" content="SceneLink helps you discover Boston restaurants, bars, nightlife, saved lists, and AI-powered night-out ideas.">
+  <meta name="description" content="Find a Boston restaurant or bar, save it to your shortlist, and share a tip with friends after you go.">
   <title>SceneLink — Boston, planned for tonight.</title>
   <link rel="preload" as="image" href="images/scenelinkbghero.webp" fetchpriority="high">
   <link rel="preload" as="image" href="images/scenelinkbghero-mobile.webp" type="image/webp" media="(max-width: 768px)">
@@ -40,14 +40,14 @@
   <meta name="application-name" content="SceneLink">
   <meta name="format-detection" content="telephone=no">
   <meta property="og:title" content="SceneLink — Boston, planned for tonight.">
-  <meta property="og:description" content="Discover Boston restaurants, bars, nightlife, saved lists, and AI Concierge recommendations.">
+  <meta property="og:description" content="Find a Boston restaurant or bar, save it to your shortlist, and share a tip with friends after you go.">
   <meta property="og:url" content="https://scenelink.app/">
   <meta property="og:site_name" content="SceneLink">
   <meta property="og:type" content="website">
   <meta property="og:image" content="/icons/icon-512.png">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="SceneLink — Boston, planned for tonight.">
-  <meta name="twitter:description" content="Discover Boston restaurants, bars, nightlife, saved lists, and AI Concierge recommendations.">
+  <meta name="twitter:description" content="Find a Boston restaurant or bar, save it to your shortlist, and share a tip with friends after you go.">
   <meta name="twitter:image" content="/icons/icon-512.png">
   <link rel="canonical" href="https://scenelink.app/">
   <link rel="stylesheet" href="css/sl-universal-search.css?v=connected-20261207-launch-checks">
@@ -84,23 +84,17 @@
     <section class="sl-phase8-hero">
       <div class="sl-phase8-container sl-phase8-hero-grid">
         <div>
-          <div class="sl-phase8-kicker">Boston hospitality discovery</div>
           <h1 class="sl-phase8-h1">Boston, planned for <span class="gold">tonight.</span></h1>
-          <p class="sl-phase8-subhead">Discover restaurants, bars, nightlife, and hidden gems across Boston — then save your spots or ask SceneLink AI to build the night.</p>
+          <p class="sl-phase8-subhead">Find a place for dinner, a drink, or one more stop. Keep a private shortlist, then tell a friend what was worth going back for.</p>
           <div class="sl-phase8-cta-row">
-            <a class='sl-phase8-btn gold' href='/explore'><i class="fas fa-compass"></i> Explore Boston</a>
-            <a class="sl-phase8-btn dark" href="/explore?ai=1" data-sl-real-ai-link><i class="fas fa-magic"></i> Ask SceneLink AI</a>
-            <a class='sl-phase8-btn ghost' href='/my-lists'><i class="fas fa-bookmark"></i> Save Your Spots</a>
-          </div>
-          <div class="sl-phase8-proof" aria-label="SceneLink at a glance">
-            <div class="sl-phase8-proof-item"><span class="sl-phase8-proof-num">Explore</span><span class="sl-phase8-proof-label">Boston venues</span></div>
-            <div class="sl-phase8-proof-item"><span class="sl-phase8-proof-num">Boston</span><span class="sl-phase8-proof-label">Neighborhoods</span></div>
-            <div class="sl-phase8-proof-item"><span class="sl-phase8-proof-num">AI</span><span class="sl-phase8-proof-label">Concierge picks</span></div>
+            <a class='sl-phase8-btn gold' href='/explore'><i class="fas fa-compass" aria-hidden="true"></i> Explore Boston</a>
+            <a class='sl-phase8-btn dark' href='/social-feed'><i class="fas fa-users" aria-hidden="true"></i> Open social feed</a>
+            <a class='sl-phase8-btn ghost' href='/my-lists'><i class="fas fa-bookmark" aria-hidden="true"></i> My saved places</a>
           </div>
         </div>
         <aside class="sl-phase8-concierge-card" aria-label="AI Concierge prompts">
-          <h2>Tell SceneLink your vibe.</h2>
-          <p>Use AI Concierge for direct Boston venue ideas. Every recommendation should link back to real SceneLink venues.</p>
+          <h2>Where should we go?</h2>
+          <p>Pick a starting point for your question, then make it your own.</p>
           <div class="sl-phase8-prompt-grid">
             <button type="button" class="sl-phase8-prompt" data-sl-concierge="Date night dinner and drinks in Back Bay"><span>Date night in Back Bay</span><i class="fas fa-arrow-right"></i></button>
             <button type="button" class="sl-phase8-prompt" data-sl-concierge="Rooftop drinks in Seaport tonight"><span>Rooftop drinks in Seaport</span><i class="fas fa-arrow-right"></i></button>
@@ -147,7 +141,7 @@
           <div>
             <span class="sl-phase8-section-eyebrow">Explore Boston</span>
             <h2 class="sl-phase8-section-title">Browse by neighborhood.</h2>
-            <p class="sl-phase8-section-copy">Jump into Boston’s strongest hospitality neighborhoods without loading the full map on the home page.</p>
+            <p class="sl-phase8-section-copy">Pick a neighborhood to see its places on the map.</p>
           </div>
           <a class='sl-phase8-btn gold' href='/explore'>Open Explore</a>
         </div>
@@ -168,16 +162,35 @@
       <div class="sl-phase8-container">
         <div class="sl-phase8-section-head">
           <div>
-            <span class="sl-phase8-section-eyebrow">Launch core</span>
-            <h2 class="sl-phase8-section-title">Discovery, saving, planning, and social — in one flow.</h2>
-            <p class="sl-phase8-section-copy">Search the city, save the right spots, build the plan, and connect with your people from the same SceneLink account.</p>
+            <h2 class="sl-phase8-section-title">What would you go back for?</h2>
+            <p class="sl-phase8-section-copy">The seat at the bar. The dumplings you ordered twice. A tip from someone who’s been there can settle the next “where to?”</p>
           </div>
         </div>
         <div class="sl-phase8-card-grid">
-          <article class="sl-phase8-feature-card"><div class="sl-phase8-feature-icon"><i class="fas fa-map-location-dot"></i></div><h3>Discover</h3><p>Search and filter Boston venues by cuisine, neighborhood, vibe, price, and nightlife category.</p><ul><li>Explore and Nightlife routes</li><li>Venue detail links</li><li>Mobile-first browsing</li></ul></article>
-          <article class="sl-phase8-feature-card"><div class="sl-phase8-feature-icon"><i class="fas fa-bookmark"></i></div><h3>Save & organize</h3><p>Create personal lists, save venues, and keep your next night-out shortlist available after login.</p><ul><li>Save / unsave venues</li><li>Create and rename lists</li><li>Add venues to lists</li></ul></article>
-          <article class="sl-phase8-feature-card"><div class="sl-phase8-feature-icon"><i class="fas fa-magic"></i></div><h3>AI Concierge</h3><p>Ask for a vibe, area, budget, or type of night and get SceneLink venue recommendations.</p><ul><li>Real venue IDs and links</li><li>Boston-specific prompts</li><li>Plan-ready suggestions</li></ul></article>
-          <article class="sl-phase8-feature-card"><div class="sl-phase8-feature-icon"><i class="fas fa-users"></i></div><h3>Social & messages</h3><p>Connect through friend requests, activity feed posts, comments, likes, notifications, and direct messages.</p><ul><li>Friend graph</li><li>Feed posts and comments</li><li>DM conversations</li></ul></article>
+          <article class="sl-phase8-feature-card">
+            <div class="sl-phase8-feature-icon"><i class="fas fa-map-location-dot" aria-hidden="true"></i></div>
+            <h3>Find a new spot</h3>
+            <p>Pick a neighborhood and open a place that catches your eye.</p>
+            <a class="sl-phase8-btn ghost" href="/explore">Explore venues</a>
+          </article>
+          <article class="sl-phase8-feature-card">
+            <div class="sl-phase8-feature-icon"><i class="fas fa-bookmark" aria-hidden="true"></i></div>
+            <h3>Keep it for later</h3>
+            <p>Save the places you want to try. Your saved places stay private.</p>
+            <a class="sl-phase8-btn ghost" href="/my-lists">Open My Lists</a>
+          </article>
+          <article class="sl-phase8-feature-card">
+            <div class="sl-phase8-feature-icon"><i class="fas fa-users" aria-hidden="true"></i></div>
+            <h3>Pass along a good find</h3>
+            <p>After you go, share a visit with friends you’ve connected with. Tell them what you’d order again.</p>
+            <a class="sl-phase8-btn ghost" href="/social-feed">Open social feed</a>
+          </article>
+          <article class="sl-phase8-feature-card">
+            <div class="sl-phase8-feature-icon"><i class="fas fa-calendar" aria-hidden="true"></i></div>
+            <h3>Pick the next stop</h3>
+            <p>Put your options in a private plan and invite a friend to help choose.</p>
+            <a class="sl-phase8-btn ghost" href="/plan-with-friends">Open Plan Builder</a>
+          </article>
         </div>
       </div>
     </section>
@@ -206,7 +219,7 @@
       <div class="footer-brand-col">
         <a class='footer-logo-link' href='/'><img loading="lazy" src="/images/brand/scenelink-full.png" alt="SceneLink" class="footer-logo-img sl-brand-fullmark"></a>
         <p class="footer-brand-tagline">Boston, planned for tonight.</p>
-        <p class="footer-brand-desc">Discover restaurants, bars, nightlife, saved lists, and AI-powered night-out ideas in Boston.</p>
+        <p class="footer-brand-desc">Find your next Boston spot and pass a good recommendation along.</p>
         <div class="footer-social-icons">
           <a href="https://www.facebook.com/SceneLinkApp/" target="_blank" rel="noopener noreferrer" aria-label="Facebook"><svg class="sl-social-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 -64 320 576" aria-hidden="true" focusable="false"><!-- Font Awesome Free brand icon, CC BY 4.0: https://fontawesome.com/license/free --><path fill="currentColor" transform="translate(0 448) scale(1 -1)" d="M80 149V-64V149V-64H196V149H283L301 247H196V281Q196 319 213 336Q230 353 269 353Q294 353 306 351V440Q294 443 273 446Q252 448 236 448Q78 450 80 289V246H14V149H80Z"/></svg></a>
           <a href="https://www.instagram.com/scenelink.app" target="_blank" rel="noopener noreferrer" aria-label="Instagram"><svg class="sl-social-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 -64 448 576" aria-hidden="true" focusable="false"><!-- Font Awesome Free brand icon, CC BY 4.0: https://fontawesome.com/license/free --><path fill="currentColor" transform="translate(0 448) scale(1 -1)" d="M224 307Q175 306 143 273Q110 241 109 192Q110 143 143 111Q175 78 224 77Q273 78 305 111Q338 143 339 192Q338 241 305 273Q273 306 224 307ZM224 117Q192 118 171 139Q150 160 149 192Q150 224 171 245Q192 266 224 267Q256 266 277 245Q298 224 299 192Q298 160 277 139Q256 118 224 117ZM371 312Q368 287 344 285Q319 287 317 312Q317 323 325 331Q332 338 344 338Q355 338 363 331Q370 323 371 312ZM447 284Q447 339 410 378Q371 415 317 415Q297 416 260 416Q224 416 188 416Q151 416 132 415Q78 415 38 378Q1 339 2 285Q0 265 0 228Q0 192 0 156Q0 120 2 100Q1 45 38 6Q77 -31 132 -30Q151 -31 188 -32Q224 -32 260 -32Q297 -31 317 -30Q371 -31 410 6Q447 45 447 100Q448 120 448 156Q448 192 448 228Q448 265 447 285ZM399 60Q386 30 356 17Q336 10 302 9Q268 8 240 8Q231 8 224 8Q217 8 208 8Q180 8 146 9Q113 10 92 17Q62 30 49 60Q42 81 41 114Q40 148 40 176Q40 185 40 192Q40 199 40 208Q40 236 41 270Q42 304 49 324Q62 354 92 367Q113 374 146 375Q180 377 208 376Q217 376 224 376Q231 376 240 376Q268 376 302 375Q336 374 356 367Q386 354 399 324Q406 304 407 270Q409 236 408 208Q408 199 408 192Q408 185 408 176Q409 148 407 114Q406 80 399 60Z"/></svg></a>
