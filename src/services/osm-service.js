@@ -10,6 +10,8 @@
  * "© OpenStreetMap contributors".
  */
 
+const {osmExternalId} = require('./venue-source');
+
 const OVERPASS_ENDPOINTS = [
   'https://overpass-api.de/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
@@ -206,7 +208,7 @@ function osmToVenue(el) {
     osm_type: el.type,   // 'node' | 'way' | 'relation'
     osm_tags: tags,
     source: 'openstreetmap',
-    external_id: null,
+    external_id: osmExternalId(el),
     image_url: null,
     neighborhood: null,
     reservation_url: null,
