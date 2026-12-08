@@ -29,7 +29,9 @@ router.get('/list', async (req, res) => {
     const where = [];
     const vals = [];
     if (q)       { vals.push('%'+q+'%');   where.push(`(name ILIKE $${vals.length} OR address ILIKE $${vals.length} OR neighborhood ILIKE $${vals.length})`); }
-    if (source)  { vals.push(source);      where.push(`source = $${vals.length}`); }
+    if (source === 'osm' || source === 'openstreetmap') {
+      where.push(`source IN ('openstreetmap','osm')`);
+    } else if (source) { vals.push(source); where.push(`source = $${vals.length}`); }
     if (quality) { vals.push(quality);     where.push(`data_quality = $${vals.length}`); }
     const wh = where.length ? 'WHERE ' + where.join(' AND ') : '';
 
@@ -57,7 +59,7 @@ router.get('/summary', async (req, res) => {
       SELECT
         COUNT(*)::int AS total,
         COUNT(*) FILTER (WHERE is_active)::int AS active,
-        COUNT(*) FILTER (WHERE source = 'openstreetmap')::int AS osm,
+        COUNT(*) FILTER (WHERE source IN ('openstreetmap','osm'))::int AS osm,
         COUNT(*) FILTER (WHERE source = 'csv')::int AS csv,
         COUNT(*) FILTER (WHERE source = 'curated')::int AS curated,
         COUNT(*) FILTER (WHERE lat IS NULL OR lng IS NULL)::int AS missing_coords,
