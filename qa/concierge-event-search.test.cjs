@@ -18,7 +18,7 @@ async function fixture(t) {
       date date, start_time text, end_time text, price text, is_featured boolean DEFAULT false,
       is_active boolean DEFAULT true, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(),
       event_url text, source text, external_id text, source_url text, source_review_status text, source_reviewed_at timestamptz);
-    CREATE TABLE users (id uuid PRIMARY KEY, is_active boolean, is_suspended boolean, is_private boolean);
+    CREATE TABLE users (id uuid PRIMARY KEY, email text, is_active boolean, is_suspended boolean, is_private boolean);
     CREATE TABLE event_rsvps (event_id uuid, user_id uuid, status text, audience text);
   `);
   async function insert(table, row) {
@@ -139,7 +139,10 @@ test('public source/venue gate, RSVP privacy and honest booking projection are p
     await event({ venue_id: await venue(changes) });
   }
   for (const [changes, audience, status] of [
-    [{}, 'public', 'going'], [{}, 'private', 'going'], [{}, 'friends', 'going'],
+    [{ email: 'reviewer+local@scenelink.app' }, 'public', 'going'], [{}, 'private', 'going'], [{}, 'friends', 'going'],
+    [{ email: 'DeMo@SceneLink.App' }, 'public', 'going'],
+    [{ email: 'seed_reviewer_local@scenelink.app' }, 'public', 'going'],
+    [{ email: 'qa9e_b_1700000000000@scenelink.test' }, 'public', 'going'],
     [{ is_private: true }, 'public', 'going'], [{ is_suspended: true }, 'public', 'going'],
     [{ is_active: false }, 'public', 'going'], [{}, 'public', 'interested'],
   ]) await db.query('INSERT INTO event_rsvps VALUES ($1,$2,$3,$4)', [publicId, await user(changes), status, audience]);
