@@ -22,7 +22,7 @@ for(const page of ['index','explore','nightlife','tonight','events','plan-with-f
   assert.match(section.textContent, /availability are not verified/);
   assert.equal(section.querySelector('.sl-phase8-section-head > a').getAttribute('href'), '/explore.html');
   const card=w.document.querySelector('.sl-phase8-neighborhood-card');
-  assert.equal(card.getAttribute('href'),'/explore.html?neighborhood=Back+Bay');
+  assert.equal(card.getAttribute('href'),'/neighborhoods/back-bay');
   const button=w.document.querySelector('[data-phase8-menu]'),links=w.document.getElementById('phase8NavLinks');
   assert.equal(button.getAttribute('aria-expanded'),'false');
   for(let repeat=0;repeat<3;repeat++){

@@ -46,6 +46,10 @@ function availableVenueSQL(alias = 'v') {
   return `${column('is_active')} IS TRUE AND COALESCE(${column('business_status')},'') NOT ILIKE 'CLOSED%'
     AND lower(COALESCE(${column('business_status')},'')) NOT IN ('temporarily_closed','permanently_closed')`;
 }
+function publicFieldEvidence(row) {
+  return fieldEvidence(row || {}, safePublicHttps);
+}
+
 function publicVenue(row) {
   const venue = {...row};
   // Operator review notes are not public venue content.
@@ -337,7 +341,7 @@ async function upsertVenue(pool, v, opts = {}) {
 }
 
 module.exports = {
-  safePublicHttps, publicVenueImage, bookingLink, publicVenue, savedVenue, availableVenueSQL,
+  safePublicHttps, publicVenueImage, bookingLink, publicFieldEvidence, publicVenue, savedVenue, availableVenueSQL,
   slugify, uniqueSlug, toBool, toNum, parseVibeTags,
   normalizeCsvRow, validateVenue, computeQuality, upsertVenue, inferType
 };

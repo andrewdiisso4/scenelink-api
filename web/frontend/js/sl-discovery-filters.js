@@ -1,7 +1,7 @@
 /* Only controls supported by the canonical venue directory are offered. */
 (function () {
   'use strict';
-  var keys = ['type', 'cuisine', 'neighborhood', 'vibe', 'price_level'];
+  var keys = ['type', 'cuisine', 'neighborhood', 'vibe', 'price_level', 'open_now'];
   function type(value) {
     value = ({ hot: 'nightclub', rooftop: 'rooftop_bar' })[value] || value || 'all';
     var select = document.querySelector('#slDiscoveryFilters [name="type"]');
@@ -42,7 +42,7 @@
         dismiss(); options.apply(values);
       };
       document.getElementById('slFilterReset').onclick = function () {
-        dismiss(); options.apply({ type: 'all', cuisine: '', neighborhood: '', vibe: '', price_level: '' });
+        dismiss(); options.apply({ type: 'all', cuisine: '', neighborhood: '', vibe: '', price_level: '', open_now: '' });
       };
     }
   };

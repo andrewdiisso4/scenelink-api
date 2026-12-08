@@ -1,0 +1,122 @@
+'use strict';
+
+const ORIGIN = 'https://scenelink.app';
+
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+
+function jsonLd(value) {
+  return JSON.stringify(value).replace(/</g, '\\u003c').replace(/[/\u2028\u2029]/g, ch => ch === '/' ? '\\/' : ch === '\u2028' ? '\\u2028' : '\\u2029');
+}
+
+function reviewed(venue, field) {
+  const evidence = venue && venue.field_provenance && venue.field_provenance[field];
+  return evidence && evidence.status === 'reviewed' ? evidence : null;
+}
+
+function label(evidence) {
+  return evidence ? `Verified ${evidence.observed_at}` : 'Unverified';
+}
+
+function placeType(type) {
+  const value = String(type || '').toLowerCase();
+  if (/bar|nightclub|lounge|pub|brewery/.test(value)) return 'BarOrPub';
+  if (/cafe|coffee/.test(value)) return 'CafeOrCoffeeShop';
+  if (/restaurant|dining/.test(value)) return 'Restaurant';
+  return 'LocalBusiness';
+}
+
+function row(name, value, evidence) {
+  return `<tr><th scope="row">${esc(name)}</th><td>${esc(value || 'Not provided')}</td><td>${esc(label(evidence))}</td></tr>`;
+}
+
+function renderVenuePage(venue) {
+  if (!venue || typeof venue.name !== 'string' || !venue.name || typeof venue.slug !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9-]{0,200}$/.test(venue.slug)) {
+    throw new Error('Venue page requires a name and slug');
+  }
+  const url = `${ORIGIN}/venues/${encodeURIComponent(venue.slug)}`;
+  const where = [venue.neighborhood, venue.city || 'Boston'].filter(Boolean).join(', ');
+  const title = `${venue.name}${where ? ` in ${where}` : ''} | SceneLink`;
+  const description = [venue.name, venue.cuisine || venue.category || venue.type, where].filter(Boolean).join(' · ')
+    + '. Hours, price, and contact details are shown only as stored, and each field is marked verified or unverified.';
+  const addressEvidence = reviewed(venue, 'address');
+  const phoneEvidence = reviewed(venue, 'phone');
+  const hoursEvidence = reviewed(venue, 'hours_display') || reviewed(venue, 'hours_json');
+  const priceEvidence = reviewed(venue, 'price_level');
+  const website = typeof venue.website === 'string' && venue.website.startsWith('https://') ? venue.website : '';
+  const price = priceEvidence && Number.isInteger(venue.price_level) ? '$'.repeat(venue.price_level) : (venue.price_label || '');
+  const schema = {
+    '@context': 'https://schema.org',
+    '@type': placeType(venue.type),
+    name: venue.name,
+    url,
+  };
+  if (addressEvidence && venue.address) {
+    schema.address = {'@type': 'PostalAddress', streetAddress: venue.address, addressLocality: venue.city || 'Boston', addressRegion: venue.state || 'MA', postalCode: venue.zip_code || undefined, addressCountry: 'US'};
+  }
+  if (phoneEvidence && venue.phone) schema.telephone = venue.phone;
+  if (hoursEvidence && venue.hours_display) schema.openingHours = venue.hours_display;
+  if (priceEvidence && price) schema.priceRange = price;
+  if (website) schema.sameAs = website;
+  const image = typeof venue.thumbnail_url === 'string' && (venue.thumbnail_url.startsWith('https://') || venue.thumbnail_url.startsWith('/api/photo?')) ? venue.thumbnail_url : '';
+  const imageUrl = image.startsWith('/') ? ORIGIN + image : image;
+  if (imageUrl) schema.image = imageUrl;
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(title)}</title>
+<meta name="description" content="${esc(description)}">
+<link rel="canonical" href="${esc(url)}">
+<meta property="og:type" content="website">
+<meta property="og:title" content="${esc(title)}">
+<meta property="og:description" content="${esc(description)}">
+<meta property="og:url" content="${esc(url)}">
+<meta property="og:site_name" content="SceneLink">
+${imageUrl ? `<meta property="og:image" content="${esc(imageUrl)}">` : ''}
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">${jsonLd(schema)}</script>
+</head>
+<body>
+<header><a href="${ORIGIN}/">SceneLink</a> · <a href="${ORIGIN}/explore">Explore</a> · <a href="${ORIGIN}/neighborhoods">Neighborhoods</a></header>
+<main>
+<p>Boston venue directory</p>
+<h1>${esc(venue.name)}</h1>
+<p>${esc([venue.type, venue.cuisine, where].filter(Boolean).join(' · ') || 'Boston')}</p>
+${imageUrl ? `<img src="${esc(imageUrl)}" alt="${esc(venue.name)}">` : '<p>No verified photo is stored for this venue.</p>'}
+<table>
+<thead><tr><th scope="col">Field</th><th scope="col">Stored value</th><th scope="col">Status</th></tr></thead>
+<tbody>
+${row('Address', [venue.address, venue.city, venue.state, venue.zip_code].filter(Boolean).join(', '), addressEvidence)}
+${row('Hours', venue.hours_display, hoursEvidence)}
+${row('Phone', venue.phone, phoneEvidence)}
+${row('Price', price, priceEvidence)}
+${row('Website', website, reviewed(venue, 'website'))}
+${row('Reservation link', venue.reservation_url, reviewed(venue, 'reservation_url'))}
+</tbody>
+</table>
+<p>Verified means a reviewed source still matches the stored value. Unverified values are not confirmed. Open-now status is ${esc(venue.open_now_status || 'unknown')} from listed hours only.</p>
+<p><a href="${esc(ORIGIN + '/explore?venue=' + encodeURIComponent(venue.id || venue.slug))}">Open the interactive listing</a></p>
+${website ? `<p><a href="${esc(website)}">Venue website</a></p>` : ''}
+</main>
+</body>
+</html>
+`;
+}
+
+function renderNotFound() {
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Venue not found | SceneLink</title><meta name="robots" content="noindex"></head><body><h1>Venue not found</h1><p>This listing is not in the active SceneLink directory.</p><p><a href="${ORIGIN}/explore">Browse venues</a></p></body></html>`;
+}
+
+function renderVenueSitemap(rows) {
+  const body = (Array.isArray(rows) ? rows : []).map(row => {
+    if (!row || !/^[A-Za-z0-9][A-Za-z0-9-]{0,200}$/.test(row.slug || '')) return '';
+    const lastmod = row.updated_at && Number.isFinite(new Date(row.updated_at).getTime()) ? `<lastmod>${esc(new Date(row.updated_at).toISOString())}</lastmod>` : '';
+    return `<url><loc>${esc(ORIGIN + '/venues/' + encodeURIComponent(row.slug))}</loc>${lastmod}</url>`;
+  }).join('');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${body}</urlset>\n`;
+}
+
+module.exports = {renderVenuePage, renderNotFound, renderVenueSitemap, esc};

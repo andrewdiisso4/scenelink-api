@@ -56,6 +56,22 @@
 /reset-password /reset-password.html 200
 /verify-email /verify-email.html 200
 
+# Retired marketing page and crawlable directory routes
+/careers            /about.html            301
+/careers.html       /about.html            301
+/press              /press.html            200
+/neighborhoods      /neighborhoods.html    200
+/neighborhoods/back-bay    /neighborhoods/back-bay.html    200
+/neighborhoods/north-end   /neighborhoods/north-end.html   200
+/neighborhoods/seaport     /neighborhoods/seaport.html     200
+/neighborhoods/south-end   /neighborhoods/south-end.html   200
+/neighborhoods/cambridge   /neighborhoods/cambridge.html   200
+/neighborhoods/fenway      /neighborhoods/fenway.html      200
+/neighborhoods/beacon-hill /neighborhoods/beacon-hill.html 200
+/neighborhoods/downtown    /neighborhoods/downtown.html    200
+/venues/*           https://scenelink-api-prod.onrender.com/venues/:splat  200
+/sitemap-venues.xml https://scenelink-api-prod.onrender.com/sitemap-venues.xml  200
+
 # Soft 404 for unknown routes: send to custom 404 page with 404 status
 # (Real static files like /favicon.ico, /robots.txt, /sitemap.xml are served directly)
 /*  /404.html  404

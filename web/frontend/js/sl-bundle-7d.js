@@ -5219,7 +5219,15 @@ if (typeof module !== 'undefined' && module.exports) {
       content.querySelector('[data-retry-venue]').onclick = () => open(id, true);
     }
   }
-  function field(label, value) { return '<div><dt>' + E(label) + '</dt><dd>' + E(value || 'Not provided') + '</dd></div>'; }
+  function evidenceFor(venue, key) {
+    const evidence = venue && venue.field_provenance && venue.field_provenance[key];
+    return evidence && evidence.status === 'reviewed' ? evidence : null;
+  }
+  function field(label, value, venue, key) {
+    const evidence = evidenceFor(venue, key);
+    const note = evidence ? 'Verified ' + evidence.observed_at : 'Unverified';
+    return '<div><dt>' + E(label) + '</dt><dd>' + E(value || 'Not provided') + ' <small>' + E(note) + '</small></dd></div>';
+  }
   function bindVisit(v, content) {
     const button = content.querySelector('[data-mark-been]'), pane = content.querySelector('[data-visit-pane]'), seq = generation;
     let paneRevision = 0, historyState = 'idle', readId = 0;
@@ -5345,7 +5353,9 @@ if (typeof module !== 'undefined' && module.exports) {
       '<img class="sl-vd-image" src="' + E(photoUrl) + '"' + (photo ? ' style="height:auto;max-height:560px;object-fit:contain"' : '') + ' alt="' + E(photo ? v.name + ' exterior, photographed ' + photo.date : (v.thumbnail_url.includes('placeholder-') ? 'Venue photo unavailable' : v.name)) + '">' +
       (photo ? '<p class="sl-photo-credit">Photo: <a href="' + E(photo.source) + '" target="_blank" rel="noopener noreferrer">' + E(photo.title) + ' by ' + E(photo.author) + '</a> · <a href="' + E(photo.licenseUrl) + '" target="_blank" rel="noopener noreferrer">' + E(photo.license) + '</a><br>Photographed ' + E(photo.date) + '. ' + E(photo.changes) + ' Historical exterior photo, not a current appearance or opening-hours guarantee. This photo is separately licensed; general site rights notices do not restrict its linked license.</p>' : '') +
       '<p>' + E(v.description || 'No venue description has been provided.') + '</p>' +
-      '<dl class="sl-vd-fields">' + field('Address',[v.address,v.city,v.state,v.zip_code].filter(Boolean).join(', ')) + field('Hours',v.hours_display) + field('Phone',v.phone) + field('Price',price) + '</dl>' +
+      '<dl class="sl-vd-fields">' + field('Address',[v.address,v.city,v.state,v.zip_code].filter(Boolean).join(', '), v, 'address') + field('Hours',v.hours_display, v, 'hours_display') + field('Phone',v.phone, v, 'phone') + field('Price',price, v, 'price_level') + '</dl>' +
+      (v.slug ? '<p><a href="/venues/' + encodeURIComponent(v.slug) + '">Open the shareable venue page</a></p>' : '') +
+      '<p class="sl-muted">Open now: ' + E(v.open_now_status === 'open' ? 'Open according to listed hours' : v.open_now_status === 'closed' ? 'Closed according to listed hours' : 'Unknown — listed hours are missing or could not be read') + '.</p>' +
       '<p class="sl-muted">' + E(window.SLVenueData.sourceText(v)) + '</p>' +
       '<div class="sl-notice"><strong>No reservation has been made.</strong> SceneLink saves, plans and RSVPs do not book a table or buy a ticket. ' +
       'In-site reservations are unavailable for this venue. Availability, reservation requests and provider confirmations are not connected; nothing has been submitted. Booking will remain on SceneLink when a supported integration is available.</div>' +

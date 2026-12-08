@@ -107,7 +107,7 @@
         bbox: function () { return bbox; },
         syncURL: function (params) {
           var url = new URL(location.href);
-          ['q','search','cat','type','cuisine','vibe','neighborhood','price_level','bbox'].forEach(function (key) { url.searchParams.delete(key); });
+          ['q','search','cat','type','cuisine','vibe','neighborhood','price_level','open_now','bbox'].forEach(function (key) { url.searchParams.delete(key); });
           Object.keys(params).forEach(function (key) { if (params[key] && params[key] !== 'all') url.searchParams.set(key, params[key]); });
           if (bbox) url.searchParams.set('bbox', bbox);
           history.replaceState(history.state, '', url);
@@ -234,6 +234,29 @@
           return Number.isFinite(distance) ? (distance < 0.1 ? 'Under 0.1 mi' : distance.toFixed(1) + ' mi') : 'Distance unavailable';
         }
       };
+    }
+  };
+})();
+
+/* Grid clusters for the current list only. Zoom 15 and closer keeps one pin per venue. */
+(function () {
+  'use strict';
+  window.SLDiscoveryClusters = {
+    groups: function (venues, zoom) {
+      var list = Array.isArray(venues) ? venues : [];
+      var z = Number(zoom);
+      if (!Number.isFinite(z) || z >= 15) return list.map(function (venue) { return {venues: [venue], cluster: false}; });
+      var size = 0.05 / Math.pow(2, Math.max(0, z - 12));
+      var buckets = new Map();
+      list.forEach(function (venue) {
+        var lat = Number(venue.lat), lng = Number(venue.lng);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+        var key = Math.round(lat / size) + ':' + Math.round(lng / size);
+        var bucket = buckets.get(key);
+        if (!bucket) { bucket = []; buckets.set(key, bucket); }
+        bucket.push(venue);
+      });
+      return Array.from(buckets.values()).map(function (group) { return {venues: group, cluster: group.length > 1}; });
     }
   };
 })();

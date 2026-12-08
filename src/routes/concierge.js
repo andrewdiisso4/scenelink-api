@@ -19,6 +19,7 @@ const { venueTypeSQL, exclusionSQL } = require('../services/concierge-query-cons
 const {publicVenue,availableVenueSQL} = require('../services/venue-helpers');
 const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discovery');
 const {reviewedPriceSQL} = require('../services/venue-facts');
+const {selectByListedHours} = require('../services/opening-hours');
 const { queryConciergeEvents } = require('../services/concierge-event-search');
 const { optionalAuth } = require('../middleware/auth');
 const { runAIConcierge, isEnabled: aiEnabled } = require('./conciergeAI');
@@ -98,6 +99,7 @@ async function queryVenues(intent, limit) {
                source, to_jsonb(venues)->'field_provenance' AS field_provenance, NULL::numeric AS rating, price_level, NULL::numeric AS buzz_score, NULL::text AS why_hot, pair_with, short_desc, description,
                cover_image_url, image_url, reservation_url, opentable_url, resy_url, yelp_url,
                google_maps_url, lat, lng, NULL::boolean AS is_open_now, hours_display,
+               to_jsonb(venues)->'hours_json' AS hours_json,
                NULL::boolean AS trending, NULL::boolean AS featured, NULL::integer AS going_count
         FROM venues
         ${whereClause}
@@ -107,7 +109,12 @@ async function queryVenues(intent, limit) {
     values.push(limit);
 
     const result = await pool.query(sql, values);
-    return result.rows.map(publicVenue); // Database failure must not become unrelated successful recommendations.
+    // Isolated query extracts do not load the hours helper. Missing hours stay unfiltered.
+    const timed = typeof selectByListedHours === 'function'
+      ? selectByListedHours(result.rows, intent && intent.times, new Date())
+      : {rows: result.rows, note: ''};
+    if (intent && typeof intent === 'object') intent.hoursNote = timed.note || '';
+    return timed.rows.map(row => { const copy = {...row}; delete copy.hours_json; return publicVenue(copy); });
 }
 
 // ═════════════════════════════════════════════════════════════
@@ -279,15 +286,17 @@ router.post('/', aiLimiter, optionalAuth, async (req, res) => {
 
         let venues = [];
         let events = [];
+        let hoursNote = '';
         if (revising) {
             // Never reuse arbitrary client filters or show irrelevant candidates on failed edits.
         } else if (intent.primary === 'event') {
             events = await queryEvents(intent, limit);
         } else if (intent.primary === 'recommend' || intent.primary === 'search' || intent.primary === 'book') {
             venues = await queryVenues(intent, limit);
+            hoursNote = intent.hoursNote || '';
         }
 
-        const directoryResponse = generateResponse(intent, venues, events);
+        const directoryResponse = generateResponse(intent, venues, events) + (hoursNote ? ' ' + hoursNote : '');
         const response = !planMode ? directoryResponse : planMode === 'swap' || planMode === 'unsupported'
             ? 'I couldn’t revise the plan. To start fresh, ask for dinner then drinks again.'
             : 'I couldn’t verify both stops for this plan. Here are the directory results instead. ' + directoryResponse;
