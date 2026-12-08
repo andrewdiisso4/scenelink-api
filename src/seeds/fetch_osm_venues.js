@@ -221,7 +221,7 @@ function buildVenue(el, category) {
     yelp_url: resUrls.yelp_url,
     google_maps_url: resUrls.google_maps_url,
     place_id: 'osm:' + el.id,
-    source: 'osm',
+    source: 'openstreetmap',
   };
 }
 
