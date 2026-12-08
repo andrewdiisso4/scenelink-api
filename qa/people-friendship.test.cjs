@@ -58,6 +58,32 @@ test('canonical friendship routes preserve consent, message permissions and sear
   }
   const search = (actor, q) => api(actor, 'GET', '/users/search?q=' + encodeURIComponent(q));
   const request = (actor, target) => api(actor, 'POST', '/friends/request', { user_id: target.id });
+  async function relationFixtures(label, count, times = []) {
+    const rows = Array.from({ length: count }, (_, i) => ({
+      id: randomUUID(), user_id: randomUUID(), username: 'fixture_' + label + '_' + String(i).padStart(3, '0'),
+      created_at: times[i] || '2026-12-01T12:00:00.' + String(i + 1).padStart(6, '0') + 'Z'
+    }));
+    await db.query(`INSERT INTO users(id,email,verified_email,username,display_name)
+      SELECT x.user_id,x.user_id::text||'@example.invalid',x.user_id::text||'@example.invalid',x.username,'Fictional '||x.username
+      FROM jsonb_to_recordset($1::jsonb) AS x(user_id uuid,username text)`, [JSON.stringify(rows)]);
+    return rows;
+  }
+  async function seedPending(actor, label, count, direction = 'incoming', times) {
+    const rows = await relationFixtures(label, count, times);
+    await db.query(`INSERT INTO friendships(id,user_a_id,user_b_id,requester_id,status,created_at)
+      SELECT x.id,LEAST($2::uuid,x.user_id),GREATEST($2::uuid,x.user_id),CASE WHEN $3='outgoing' THEN $2::uuid ELSE x.user_id END,'pending',x.created_at
+      FROM jsonb_to_recordset($1::jsonb) AS x(id uuid,user_id uuid,created_at timestamptz)`, [JSON.stringify(rows), actor.id, direction]);
+    return rows;
+  }
+  async function seedBlocks(actor, label, count, times) {
+    const rows = await relationFixtures(label, count, times);
+    await db.query(`INSERT INTO user_blocks(id,blocker_id,blocked_id,created_at)
+      SELECT x.id,$2,x.user_id,x.created_at FROM jsonb_to_recordset($1::jsonb) AS x(id uuid,user_id uuid,created_at timestamptz)`, [JSON.stringify(rows), actor.id]);
+    return rows;
+  }
+  const newest = rows => [...rows].sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
+  const decodeCursor = value => JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
+  const encodeCursor = value => Buffer.from(JSON.stringify(value)).toString('base64url');
 
   await t.test('message capability agrees across profile, search and accepted roster for every privacy choice', async () => {
     const a = await account('capability_viewer'), b = await account('capability_peer');
@@ -123,7 +149,7 @@ test('canonical friendship routes preserve consent, message permissions and sear
     const list = randomUUID(); await db.query('INSERT INTO lists(id,user_id) VALUES($1,$2)', [list, a.id]); await db.query("INSERT INTO list_members VALUES($1,$2,'accepted',NULL)", [list, b.id]);
     await db.query('UPDATE users SET is_suspended=true WHERE id=$1', [b.id]); assert.equal((await search(a, b.username)).results.length, 0); assert.deepEqual((await api(a, 'GET', '/friends')).friends, []); await api(a, 'GET', '/users/' + b.id, undefined, 404);
     await db.query('UPDATE users SET is_suspended=false,discoverable=true WHERE id=$1', [b.id]);
-    const blocked = await api(a, 'POST', '/users/' + b.id + '/block', {}, 201); assert.equal(blocked.blocked_id, b.id);
+    const blocked = await api(a, 'POST', '/users/' + b.id + '/block', {}, 201); assert.equal(blocked.success, true); assert.equal(blocked.blocked_id, b.id);
     assert.equal((await db.query('SELECT status FROM list_members WHERE list_id=$1', [list])).rows[0].status, 'removed');
     assert.equal((await db.query('SELECT count(*)::int n FROM notifications WHERE (user_id=$1 AND actor_id=$2) OR (user_id=$2 AND actor_id=$1)', [a.id, b.id])).rows[0].n, 0);
     for (const [actor, target] of [[a, b], [b, a]]) {
@@ -136,5 +162,168 @@ test('canonical friendship routes preserve consent, message permissions and sear
     await api(b, 'DELETE', '/users/' + a.id + '/block');
     const after = await api(a, 'GET', '/users/' + b.id); assert.equal(after.friendship_status.status, 'declined'); assert.equal(after.can_view, false); assert.equal(after.can_message, false);
     assert.equal((await db.query('SELECT status FROM list_members WHERE list_id=$1', [list])).rows[0].status, 'removed');
+  });
+
+  await t.test('pending cursor pages reach beyond the legacy cap and separate incoming from outgoing', async () => {
+    const actor = await account('pending_pages'), incoming = await seedPending(actor, 'pending_bulk', 507);
+    const outgoing = await seedPending(actor, 'outgoing_bulk', 3, 'outgoing');
+    const legacy = await api(actor, 'GET', '/friends/pending');
+    assert.deepEqual(Object.keys(legacy).sort(), ['incoming', 'outgoing']);
+    assert.equal(legacy.incoming.length + legacy.outgoing.length, 500);
+    let page = await api(actor, 'GET', '/friends/pending?direction=incoming');
+    assert.equal(page.incoming.length, 50, 'A direction opts into the default bounded page');
+    assert.deepEqual(Object.keys(page).sort(), ['direction', 'has_more', 'incoming', 'next_cursor', 'outgoing']);
+    const firstCursor = decodeCursor(page.next_cursor);
+    assert.equal(firstCursor.s, 'pending:' + actor.id + ':incoming'); assert.equal(firstCursor.k, 'friendship');
+    assert.match(firstCursor.t, /\.\d{6}Z$/);
+    const seen = [];
+    for (let n = 0; n < 10; n++) {
+      assert.equal(page.direction, 'incoming'); assert.deepEqual(page.outgoing, []);
+      for (const row of page.incoming) { assert.equal(row.direction, 'incoming'); assert.equal(row.cursor_at, undefined); assert.equal(row.cursor_id, undefined); }
+      seen.push(...page.incoming.map(row => row.friendship_id));
+      if (!page.has_more) break;
+      assert.equal(typeof page.next_cursor, 'string');
+      page = await api(actor, 'GET', '/friends/pending?direction=incoming&limit=100&cursor=' + encodeURIComponent(page.next_cursor));
+    }
+    assert.equal(page.has_more, false); assert.equal(page.next_cursor, null);
+    assert.deepEqual(seen, newest(incoming).map(row => row.id)); assert.equal(new Set(seen).size, 507);
+    const sent = await api(actor, 'GET', '/friends/pending?direction=outgoing&limit=100');
+    assert.deepEqual(sent.incoming, []); assert.equal(sent.direction, 'outgoing');
+    assert.deepEqual(sent.outgoing.map(row => row.friendship_id), newest(outgoing).map(row => row.id));
+    assert.equal(sent.has_more, false); assert.equal(sent.next_cursor, null);
+  });
+
+  await t.test('blocked cursor pages reach older rows while no-query callers retain the legacy response', async () => {
+    const actor = await account('blocked_pages'), rows = await seedBlocks(actor, 'blocked_bulk', 207);
+    const legacy = await api(actor, 'GET', '/users/blocked');
+    assert.deepEqual(Object.keys(legacy), ['blocked']); assert.equal(legacy.blocked.length, 200);
+    let page = await api(actor, 'GET', '/users/blocked?limit=50');
+    assert.deepEqual(Object.keys(page).sort(), ['blocked', 'has_more', 'next_cursor']);
+    assert.equal(page.blocked.length, 50);
+    const cursor = decodeCursor(page.next_cursor);
+    assert.equal(cursor.s, 'blocked:' + actor.id); assert.equal(cursor.k, 'block');
+    assert.equal(cursor.i, newest(rows)[49].id); assert.notEqual(cursor.i, page.blocked[49].id);
+    const seen = page.blocked.map(row => row.id);
+    page = await api(actor, 'GET', '/users/blocked?cursor=' + encodeURIComponent(page.next_cursor));
+    assert.equal(page.blocked.length, 50, 'Cursor-only continuation uses the default page limit');
+    for (let n = 0; n < 10; n++) {
+      for (const row of page.blocked) { assert.equal(row.cursor_at, undefined); assert.equal(row.cursor_id, undefined); }
+      seen.push(...page.blocked.map(row => row.id));
+      if (!page.has_more) break;
+      page = await api(actor, 'GET', '/users/blocked?limit=100&cursor=' + encodeURIComponent(page.next_cursor));
+    }
+    assert.equal(page.has_more, false); assert.equal(page.next_cursor, null);
+    assert.deepEqual(seen, newest(rows).map(row => row.user_id)); assert.equal(new Set(seen).size, 207);
+  });
+
+  await t.test('pending keysets preserve microseconds and ties after acceptance, cancellation and newer inserts', async () => {
+    const actor = await account('pending_changes');
+    const times = ['123451', '123452', '123456', '123456', '123456'].map(fraction => '2026-12-01T12:00:00.' + fraction + 'Z');
+    const expected = newest(await seedPending(actor, 'pending_changes_in', 5, 'incoming', times));
+    const first = await api(actor, 'GET', '/friends/pending?direction=incoming&limit=2');
+    assert.deepEqual(first.incoming.map(row => row.friendship_id), expected.slice(0, 2).map(row => row.id));
+    assert.equal(decodeCursor(first.next_cursor).t, '2026-12-01T12:00:00.123456Z');
+    for (const row of first.incoming) await api(actor, 'POST', '/friends/accept', { friendship_id: row.friendship_id });
+    await seedPending(actor, 'pending_newer', 1, 'incoming', ['2026-12-02T12:00:00.000001Z']);
+    const second = await api(actor, 'GET', '/friends/pending?direction=incoming&limit=2&cursor=' + encodeURIComponent(first.next_cursor));
+    assert.deepEqual(second.incoming.map(row => row.friendship_id), expected.slice(2, 4).map(row => row.id));
+    const last = await api(actor, 'GET', '/friends/pending?direction=incoming&limit=2&cursor=' + encodeURIComponent(second.next_cursor));
+    assert.deepEqual(last.incoming.map(row => row.friendship_id), [expected[4].id]); assert.equal(last.has_more, false); assert.equal(last.next_cursor, null);
+    const outgoing = newest(await seedPending(actor, 'pending_changes_out', 4, 'outgoing'));
+    const sent = await api(actor, 'GET', '/friends/pending?direction=outgoing&limit=2');
+    for (const row of sent.outgoing) await api(actor, 'DELETE', '/friends/' + row.other_user_id);
+    const rest = await api(actor, 'GET', '/friends/pending?direction=outgoing&limit=2&cursor=' + encodeURIComponent(sent.next_cursor));
+    assert.deepEqual(rest.outgoing.map(row => row.friendship_id), outgoing.slice(2).map(row => row.id));
+    assert.equal(rest.has_more, false); assert.equal(rest.next_cursor, null);
+  });
+
+  await t.test('block keysets use block IDs for ties and continue after the boundary row is unblocked', async () => {
+    const actor = await account('block_changes');
+    const rows = await seedBlocks(actor, 'block_changes', 5, Array(5).fill('2026-12-01T12:00:00.654321Z'));
+    // Make block-ID DESC intentionally disagree with the legacy user-ID ASC tie order.
+    rows.sort((a, b) => a.user_id.localeCompare(b.user_id));
+    const ids = Array.from({ length: rows.length }, () => randomUUID()).sort();
+    rows.forEach((row, index) => { row.id = ids[index]; });
+    await db.query(`UPDATE user_blocks b SET id=x.id FROM jsonb_to_recordset($1::jsonb) AS x(id uuid,user_id uuid)
+      WHERE b.blocker_id=$2 AND b.blocked_id=x.user_id`, [JSON.stringify(rows), actor.id]);
+    const expected = newest(rows), legacy = await api(actor, 'GET', '/users/blocked');
+    assert.deepEqual(legacy.blocked.map(row => row.id), rows.map(row => row.user_id));
+    const first = await api(actor, 'GET', '/users/blocked?limit=2');
+    assert.deepEqual(first.blocked.map(row => row.id), expected.slice(0, 2).map(row => row.user_id));
+    assert.equal(decodeCursor(first.next_cursor).t, '2026-12-01T12:00:00.654321Z');
+    for (const row of first.blocked) await api(actor, 'DELETE', '/users/' + row.id + '/block');
+    await seedBlocks(actor, 'block_changes_newer', 1, ['2026-12-02T12:00:00.000001Z']);
+    const second = await api(actor, 'GET', '/users/blocked?limit=2&cursor=' + encodeURIComponent(first.next_cursor));
+    assert.deepEqual(second.blocked.map(row => row.id), expected.slice(2, 4).map(row => row.user_id));
+    const last = await api(actor, 'GET', '/users/blocked?limit=2&cursor=' + encodeURIComponent(second.next_cursor));
+    assert.deepEqual(last.blocked.map(row => row.id), [expected[4].user_id]); assert.equal(last.has_more, false); assert.equal(last.next_cursor, null);
+  });
+
+  await t.test('pending pages retain both-direction block, account-status and fixture privacy filters', async () => {
+    const actor = await account('pending_privacy'), other = await account('pending_private_other');
+    const rows = await seedPending(actor, 'pending_private', 6);
+    await db.query('UPDATE users SET is_active=false WHERE id=$1', [rows[0].user_id]);
+    await db.query('UPDATE users SET is_suspended=true WHERE id=$1', [rows[1].user_id]);
+    await db.query("UPDATE users SET email='demo@scenelink.app' WHERE id=$1", [rows[2].user_id]);
+    await db.query('INSERT INTO user_blocks(blocker_id,blocked_id) VALUES($1,$2),($3,$1)', [actor.id, rows[3].user_id, rows[4].user_id]);
+    await db.query('UPDATE users SET discoverable=false,is_private=true WHERE id=$1', [rows[5].user_id]);
+    const visible = await api(actor, 'GET', '/friends/pending?direction=incoming&limit=1');
+    assert.deepEqual(visible.incoming.map(row => row.other_user_id), [rows[5].user_id]);
+    assert.equal(visible.has_more, false); assert.equal(visible.next_cursor, null);
+    assert.deepEqual((await api(other, 'GET', '/friends/pending?direction=incoming&limit=1')), { incoming: [], outgoing: [], direction: 'incoming', has_more: false, next_cursor: null });
+    assert.deepEqual((await api(other, 'GET', '/users/blocked?limit=1')), { blocked: [], has_more: false, next_cursor: null });
+  });
+
+  await t.test('pagination validates direction, scalar limits, cursor types and actor/direction/relation scopes', async () => {
+    const actor = await account('cursor_owner'), other = await account('cursor_other');
+    await seedPending(actor, 'cursor_pending', 3); await seedBlocks(actor, 'cursor_blocked', 3);
+    const pending = (await api(actor, 'GET', '/friends/pending?direction=incoming&limit=1')).next_cursor;
+    const blocked = (await api(actor, 'GET', '/users/blocked?limit=1')).next_cursor;
+    await api(null, 'GET', '/friends/pending?direction=incoming&limit=1', undefined, 401);
+    await api(null, 'GET', '/users/blocked?limit=1', undefined, 401);
+    for (const route of ['/friends/pending?direction=outgoing&cursor=' + pending, '/users/blocked?cursor=' + pending, '/friends/pending?direction=incoming&cursor=' + blocked]) {
+      assert.equal((await api(actor, 'GET', route, undefined, 400)).code, 'INVALID_CURSOR');
+    }
+    for (const route of ['/friends/pending?direction=incoming&cursor=' + pending, '/users/blocked?cursor=' + blocked]) {
+      assert.equal((await api(other, 'GET', route, undefined, 400)).code, 'INVALID_CURSOR');
+    }
+    for (const query of ['limit=1', 'cursor=' + pending, 'direction=', 'direction=all', 'direction=Incoming', 'direction=incoming&direction=outgoing', 'direction[]=incoming']) {
+      await api(actor, 'GET', '/friends/pending?' + query, undefined, 400);
+    }
+    for (const path of ['/friends/pending?direction=incoming&', '/users/blocked?']) {
+      for (const query of ['limit=', 'limit=0', 'limit=101', 'limit=-1', 'limit=1.5', 'limit=1e2', 'limit=2&limit=2', 'limit[]=2']) {
+        await api(actor, 'GET', path + query, undefined, 400);
+      }
+      for (const query of ['cursor=', 'cursor=%25', 'cursor[]=x', 'cursor=x&cursor=y', 'cursor=' + 'a'.repeat(1001)]) {
+        assert.equal((await api(actor, 'GET', path + query, undefined, 400)).code, 'INVALID_CURSOR');
+      }
+    }
+    for (const [path, value, wrongKind] of [
+      ['/friends/pending?direction=incoming&cursor=', pending, 'block'],
+      ['/users/blocked?cursor=', blocked, 'friendship']
+    ]) {
+      const valid = decodeCursor(value);
+      for (const change of [{ v: 2 }, { i: 'not-a-uuid' }, { k: wrongKind }, { k: 'post' }, { k: null }, { t: '2026-02-30T12:00:00.123456Z' }, { t: '0000-01-01T12:00:00Z' }, { t: '2026-12-01T24:00:00Z' }, { t: '2026-12-01T12:00:00.1234567Z' }, { t: 123456 }]) {
+        const error = await api(actor, 'GET', path + encodeCursor({ ...valid, ...change }), undefined, 400);
+        assert.equal(error.code, 'INVALID_CURSOR');
+      }
+      for (const invalid of [null, [], 'text', { ...valid, s: 'another-scope' }]) {
+        assert.equal((await api(actor, 'GET', path + encodeCursor(invalid), undefined, 400)).code, 'INVALID_CURSOR');
+      }
+    }
+  });
+
+  await t.test('accepted friends and people search advance next_offset by the returned raw rows only', async () => {
+    const actor = await account('offset_owner'), rows = await seedPending(actor, 'offset_results', 5);
+    await db.query("UPDATE friendships SET status='accepted' WHERE id=ANY($1::uuid[])", [rows.map(row => row.id)]);
+    for (const [path, key] of [['/friends?', 'friends'], ['/users/search?q=fixture_offset_results&', 'results']]) {
+      const first = await api(actor, 'GET', path + 'limit=2&offset=1');
+      assert.equal(first[key].length, 2); assert.equal(first.offset, 1); assert.equal(first.next_offset, 3); assert.equal(first.has_more, true);
+      const last = await api(actor, 'GET', path + 'limit=2&offset=4');
+      assert.equal(last[key].length, 1); assert.equal(last.next_offset, 5); assert.equal(last.has_more, false);
+      const empty = await api(actor, 'GET', path + 'limit=2&offset=99');
+      assert.deepEqual(empty[key], []); assert.equal(empty.next_offset, 99); assert.equal(empty.has_more, false);
+    }
+    assert.deepEqual(await api(actor, 'GET', '/users/search?q=x&offset=7'), { results: [], has_more: false, offset: 7, next_offset: 7 });
   });
 });

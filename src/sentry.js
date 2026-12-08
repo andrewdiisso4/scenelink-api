@@ -44,47 +44,8 @@ function tryInit() {
       release: RELEASE,
       tracesSampleRate: isFinite(TRACES) ? TRACES : 0.1,
       // Scrub sensitive request data before it leaves the server
-      beforeSend(event) {
-        try {
-          if (event.request) {
-            // Scrub headers
-            if (event.request.headers) {
-              ['authorization', 'Authorization', 'cookie', 'Cookie', 'x-admin-secret', 'X-Admin-Secret', 'x-api-key'].forEach((k) => {
-                if (event.request.headers[k]) event.request.headers[k] = '[scrubbed]';
-              });
-            }
-            // Scrub body
-            if (event.request.data) {
-              if (typeof event.request.data === 'string' && /password|token|secret|authorization/i.test(event.request.data)) {
-                event.request.data = '[scrubbed]';
-              } else if (typeof event.request.data === 'object') {
-                const d = event.request.data;
-                ['password', 'newPassword', 'currentPassword', 'token', 'id_token', 'refresh_token', 'access_token', 'secret', 'api_key', 'jwt'].forEach((k) => {
-                  if (k in d) d[k] = '[scrubbed]';
-                });
-              }
-            }
-            // Strip query-string tokens
-            if (event.request.query_string && typeof event.request.query_string === 'string') {
-              event.request.query_string = event.request.query_string.replace(/((?:token|jwt|access_token|code|secret)=)[^&]+/gi, '$1[scrubbed]');
-            }
-            if (event.request.url && typeof event.request.url === 'string') {
-              event.request.url = event.request.url.replace(/((?:token|jwt|access_token|code|secret)=)[^&]+/gi, '$1[scrubbed]');
-            }
-          }
-          // Never forward user emails — keep only stable id
-          if (event.user) {
-            delete event.user.email;
-            delete event.user.username;
-            delete event.user.ip_address;
-          }
-          // Strip sensitive env vars that might leak through
-          if (event.contexts && event.contexts.runtime && event.contexts.runtime.env) {
-            delete event.contexts.runtime.env;
-          }
-        } catch (_) {}
-        return event;
-      },
+      beforeSend: require('./services/telemetry-privacy').scrubEvent,
+      beforeSendTransaction: require('./services/telemetry-privacy').scrubEvent,
       integrations: [
         new Sentry.Integrations.Http({ tracing: true }),
         new Sentry.Integrations.Express({ /* app attached below */ }),
@@ -93,7 +54,7 @@ function tryInit() {
 
     console.info(`[sentry] Initialized. env=${ENV} traces=${TRACES}`);
   } catch (e) {
-    console.warn('[sentry] init failed:', e && e.message);
+    console.warn('[sentry] init failed.');
     Sentry = null;
   }
 }
@@ -113,7 +74,7 @@ function attachRequestHandlers(app) {
     }));
     app.use(Sentry.Handlers.tracingHandler());
   } catch (e) {
-    console.warn('[sentry] failed to attach request handlers:', e && e.message);
+    console.warn('[sentry] failed to attach request handlers.');
   }
 }
 
@@ -133,7 +94,7 @@ function attachErrorHandler(app) {
       },
     }));
   } catch (e) {
-    console.warn('[sentry] failed to attach error handler:', e && e.message);
+    console.warn('[sentry] failed to attach error handler.');
   }
 }
 

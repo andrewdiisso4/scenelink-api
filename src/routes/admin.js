@@ -333,21 +333,6 @@ router.patch('/contacts/:id', requireAdmin, async (req, res) => {
     }
 });
 
-// GET /api/admin/business — list business users
-router.get('/business', requireAdmin, async (req, res) => {
-    try {
-        const limit = Math.min(200, parseInt(req.query.limit) || 50);
-        const result = await pool.query(
-            `SELECT id, email, venue_name, venue_id, tier, status, phone, website, created_at, last_login
-             FROM business_users ORDER BY created_at DESC LIMIT $1`, [limit]
-        ).catch(() => ({ rows: [] }));
-        const cnt = await pool.query('SELECT COUNT(*) as total FROM business_users').catch(() => ({ rows: [{ total: 0 }] }));
-        res.json({ business_users: result.rows, total: parseInt(cnt.rows[0].total) });
-    } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
-});
-
 // POST /api/admin/test-email — verify SMTP configuration via centralized mailer
 router.post('/test-email', requireAdmin, async (req, res) => {
     const mailer = require('../services/mailer');
@@ -612,26 +597,6 @@ router.patch('/reviews/:id', requireAdmin, async (req, res) => {
     }
 });
 
-// ═══════════════════════════════════════════════════════════════════════
-// BUSINESS ACCOUNT MODERATION
-// ═══════════════════════════════════════════════════════════════════════
-
-// PATCH /api/admin/business-users/:id  — enable/disable business account
-router.patch('/business-users/:id', requireAdmin, async (req, res) => {
-    try {
-        const { status } = req.body || {};
-        if (!['active', 'disabled', 'pending'].includes(status)) {
-            return res.status(400).json({ error: 'status must be active | disabled | pending' });
-        }
-        const q = await pool.query(
-            'UPDATE business_users SET status=$1 WHERE id=$2 RETURNING id, email, venue_name, status',
-            [status, req.params.id]
-        );
-        if (!q.rows.length) return res.status(404).json({ error: 'Not found' });
-        res.json({ ok: true, business_user: q.rows[0] });
-    } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
-});
-
+// Business account decisions are mounted only by adminBusiness.js. Keeping a
+// legacy status-only activation handler here would bypass ownership review.
 module.exports = router;

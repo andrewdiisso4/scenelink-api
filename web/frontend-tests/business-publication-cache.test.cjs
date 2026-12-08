@@ -7,20 +7,22 @@ const vm = require('node:vm');
 const frontend = path.join(__dirname, '../frontend');
 const read = file => fs.readFileSync(path.join(frontend, file), 'utf8');
 const origin = 'https://scenelink.test';
-const marker = 'connected-20261128-owner-integrity';
+const marker = 'connected-20261207-launch-checks';
 const controller = read('business.html').match(/src="([^"]*js\/sl-business-app\.js[^"]*)"/)[1];
 
 test('pending-review owner UI uses a fresh controller URL with the paired API release', () => {
   const metadata = JSON.parse(read('version.json'));
-  assert.equal(controller, '/js/sl-business-app.js?v=' + marker);
-  assert.equal(metadata.business_controller_cache_key, marker);
+  const contentHash = require('node:crypto').createHash('sha256').update(read('js/sl-business-app.js')).digest('hex').slice(0,12);
+  const expected = marker + '-business-' + contentHash;
+  assert.equal(controller, '/js/sl-business-app.js?v=' + expected);
+  assert.equal(metadata.business_controller_cache_key, expected);
   assert.equal(metadata.requires_paired_backend, true);
   assert.equal(metadata.rollout_order, 'paired_backend_then_frontend');
 });
 
 test('a cached previous owner controller cannot replace the pending-review version', async () => {
   const listeners = {};
-  const oldURL = origin + '/js/sl-business-app.js?v=connected-20261123-release-acceptance';
+  const oldURL = origin + '/js/sl-business-app.js?v=connected-20261129-real-saves';
   const newURL = new URL(controller, origin).href;
   const cached = new Map([[oldURL, new Response('old-publish-on-create-ui')]]);
   let fetched = 0;

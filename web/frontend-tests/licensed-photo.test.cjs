@@ -21,11 +21,11 @@ for(const [id,photo] of Object.entries(registry)){
    img.dispatchEvent(new h.w.Event('error'));assert.equal(img.getAttribute('src'),'/assets/img/placeholder-venue.svg');assert(!h.w.document.querySelector('.sl-photo-credit'),'no incorrect credit on fallback');
   }finally{h.w.close();}
  });
- test(photo.name+': identity drift and duplicate IDs fail closed; cards are unchanged',()=>{
+ test(photo.name+': identity drift and duplicate IDs fail closed; cards never use expiring uncredited references',()=>{
   const h=harness(v);try{
    assert(h.w.SLVenueData.licensedPhoto(v));
    for(const change of [{id:'duplicate-id'},{name:'Other business'},{address:'Other address'},{city:'Other city'},{lat:v.lat+0.001},{lng:null},{is_active:false}])assert.equal(h.w.SLVenueData.licensedPhoto({...v,...change}),null);
-   const normalized=h.w.SLVenueData.normalize({...v,thumbnail_url:'/api/photo?name=fixture'});assert.equal(normalized.thumbnail_url,'/api/photo?name=fixture','pilot does not publish uncredited card photos');
+   const normalized=h.w.SLVenueData.normalize({...v,thumbnail_url:'/api/photo?name=fixture'});assert.equal(normalized.thumbnail_url,'/assets/img/placeholder-venue.svg','expiring Google references must not become uncredited map-card photos');
   }finally{h.w.close();}
  });
 }

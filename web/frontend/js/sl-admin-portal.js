@@ -17,6 +17,7 @@
     venues: { page: 1, perPage: 25, total: 0, request: 0 },
     me: null
   };
+  let businessDraft = null, businessRead = 0;
 
   // ── Utils ────────────────────────────────────
   const $ = (sel) => document.querySelector(sel);
@@ -89,6 +90,7 @@
     qualityRead++;
     venueDraft = null;
     venueSavePending = false;
+    closeBusinessReview(true);
     _evState.list = [];
     $('#sl-admin-app').style.display = 'none';
     $('#venueModal').classList.remove('open');
@@ -539,18 +541,208 @@
           <td><strong>${esc(u.venue_name)}</strong></td>
           <td>${u.tier === 'professional' ? '<span class="chip gold">professional</span>' : u.tier === 'enterprise' ? '<span class="chip gold">enterprise</span>' : '<span class="chip">starter</span>'}</td>
           <td>${act ? '<span class="chip" style="color:var(--green)">active</span>' : '<span class="chip" style="color:var(--red)">'+esc(u.status)+'</span>'}</td>
-          <td>${u.venue_id ? '<i class="fas fa-check" style="color:var(--green)"></i> linked' : '<span class="text-muted">unlinked</span>'}</td>
+          <td>${u.assigned_count ? esc(u.assigned_count) + ' assigned' : '<span class="text-muted">unassigned</span>'}</td>
           <td>${fmtDate(u.created_at)}</td>
           <td>
-            ${act
-              ? `<button class="btn btn-ghost btn-sm" onclick="window.SLAdmin.setBusinessStatus('${u.id}','disabled')">Disable</button>`
-              : `<button class="btn btn-ghost btn-sm" onclick="window.SLAdmin.setBusinessStatus('${u.id}','active')">Enable</button>`}
+            <button class="btn btn-ghost btn-sm" data-business-review="${esc(u.id)}">Review ownership</button>
           </td>
         </tr>`;
       }).join('');
+      tbody.querySelectorAll('[data-business-review]').forEach(button => button.addEventListener('click', () => openBusinessReview(button.dataset.businessReview)));
     } catch (err) {
       if (err.code === 'ADMIN_SESSION_CHANGED') return;
       tbody.innerHTML = `<tr><td colspan="7" class="loading-state">Error: ${esc(err.message)}</td></tr>`;
+    }
+  }
+
+  function closeBusinessReview(force) {
+    if (!force && businessDraft?.pending === 'save') return;
+    ++businessRead;
+    businessDraft = null;
+    const panel = $('#businessReviewPanel');
+    if (!panel) return;
+    panel.hidden = true;
+    panel.querySelectorAll('input, textarea').forEach(input => { input.value = ''; input.checked = false; input.disabled = false; });
+    panel.querySelectorAll('button').forEach(button => { button.disabled = false; });
+    ['businessReviewAccount','businessReviewCurrent','businessReviewSearchResults','businessReviewPreview','businessReviewEvidence','businessReviewError','businessReviewHistory'].forEach(id => { $('#' + id).textContent = ''; });
+    $('#businessReviewApprove').disabled = true;
+  }
+
+  function updateBusinessControls(draft) {
+    if (businessDraft !== draft) return;
+    const panel = $('#businessReviewPanel'), saving = draft.pending === 'save';
+    panel.querySelectorAll('input, textarea, select').forEach(input => { input.disabled = saving; });
+    $('#businessReviewClose').disabled = saving;
+    $('#businessReviewPreviewBtn').disabled = !!draft.pending;
+    $('#businessReviewSearchBtn').disabled = !!draft.pending;
+    $('#businessReviewDisable').disabled = !!draft.pending || draft.account.status === 'disabled';
+    $('#businessReviewApprove').disabled = !!draft.pending || !draft.preview?.can_approve || !$('#businessReviewConfirm').checked;
+  }
+
+  function invalidateBusinessPreview() {
+    const draft = businessDraft;
+    if (!draft || draft.pending === 'save') return;
+    draft.revision++;
+    draft.preview = null;
+    $('#businessReviewPreview').textContent = '';
+    $('#businessReviewEvidence').textContent = '';
+    $('#businessReviewConfirm').checked = false;
+    updateBusinessControls(draft);
+  }
+
+  const businessLocation = venue => `${venue.name || 'Unknown location'} — ${venue.address || 'Street address missing'}, ${venue.city || 'City missing'} (${venue.id})`;
+  async function openBusinessReview(id) {
+    if (!state.me || !authorized || businessDraft?.pending === 'save') return;
+    closeBusinessReview(true);
+    const read = businessRead;
+    const panel = $('#businessReviewPanel'); panel.hidden = false;
+    $('#businessReviewAccount').textContent = 'Loading ownership review…';
+    try {
+      const result = await api('/admin/business-users/' + encodeURIComponent(id) + '/ownership');
+      if (read !== businessRead) return;
+      const account = result.business_user;
+      const draft = businessDraft = {id,account,preview:null,pending:null,revision:0,search:0};
+      $('#businessReviewAccount').textContent = `${account.email} · ${account.status} · submitted name: ${account.venue_name}`;
+      const current = result.venues || [];
+      $('#businessReviewCurrent').textContent = current.length ? 'Current location access: ' + current.map(businessLocation).join('; ') : 'This account has no assigned location.';
+      const ids = current.map(venue => venue.id);
+      $('#businessReviewIDs').value = [account.venue_id,...ids.filter(value => value !== account.venue_id)].filter(Boolean).join('\n');
+      const history = $('#businessReviewHistory');
+      history.appendChild(el('h3',{},'Recent decisions'));
+      if (!result.history?.length) history.appendChild(el('p',{},'No reviewed decisions recorded. Historical links are not ownership evidence.'));
+      for (const entry of result.history || []) {
+        const details = el('details',{},el('summary',{},`${entry.operation} · ${fmtDate(entry.created_at)} · ${entry.actor?.reviewer_label || 'Reviewer'} · ${entry.id}`));
+        details.appendChild(el('p',{},entry.reason || ''));
+        for (const proof of entry.evidence || []) details.appendChild(el('p',{},`${proof.venue_id}: ${proof.method}; ${proof.reference}; ${proof.notes}`));
+        history.appendChild(details);
+      }
+      updateBusinessControls(draft);
+    } catch (err) {
+      if (err.code === 'ADMIN_SESSION_CHANGED' || read !== businessRead) return;
+      $('#businessReviewAccount').textContent = '';
+      $('#businessReviewError').textContent = err.message;
+    }
+  }
+
+  async function searchBusinessLocations() {
+    const draft = businessDraft;
+    if (!draft || draft.pending) return;
+    const query = $('#businessReviewSearch').value.trim(), request = ++draft.search;
+    const results = $('#businessReviewSearchResults'); results.textContent = '';
+    if (query.length < 2) { results.textContent = 'Enter at least two characters.'; return; }
+    try {
+      const response = await api('/business/venues/search?q=' + encodeURIComponent(query));
+      if (businessDraft !== draft || request !== draft.search || draft.pending === 'save') return;
+      if (!response.venues?.length) results.textContent = 'No public locations match. Resolve catalog review before assignment.';
+      for (const venue of response.venues || []) {
+        const button = el('button',{type:'button',class:'btn btn-ghost',style:'display:block;white-space:normal;text-align:left;margin-top:8px'},businessLocation(venue) + (venue.claimed ? ' · existing active assignment' : ''));
+        button.addEventListener('click',() => {
+          if (businessDraft !== draft || draft.pending === 'save') return;
+          const input = $('#businessReviewIDs'), ids = input.value.trim().split(/[\s,]+/).filter(Boolean);
+          if (!ids.includes(venue.id)) { input.value = [...ids,venue.id].join('\n'); invalidateBusinessPreview(); }
+        });
+        results.appendChild(button);
+      }
+    } catch (err) {
+      if (err.code !== 'ADMIN_SESSION_CHANGED' && businessDraft === draft && request === draft.search) results.textContent = err.message;
+    }
+  }
+
+  async function previewBusinessOwnership() {
+    const draft = businessDraft;
+    if (!draft || draft.pending) return;
+    invalidateBusinessPreview();
+    const revision = draft.revision, ids = $('#businessReviewIDs').value.trim().split(/[\s,]+/).filter(Boolean);
+    $('#businessReviewError').textContent = '';
+    draft.pending = 'preview'; updateBusinessControls(draft);
+    try {
+      const preview = await api('/admin/business-users/' + encodeURIComponent(draft.id) + '/ownership/preview', {method:'POST',body:{venue_ids:ids,primary_venue_id:ids[0]}});
+      if (businessDraft !== draft || draft.revision !== revision) return;
+      draft.preview = preview;
+      const body = $('#businessReviewPreview');
+      body.appendChild(el('h3',{},'Exact assignment preview'));
+      for (const id of preview.selection.venue_ids) {
+        const venue = preview.state.venues.find(value => value.id === id);
+        body.appendChild(el('p',{},(id === preview.selection.primary_venue_id ? 'Primary: ' : 'Additional: ') + (venue ? businessLocation(venue) : id + ' — missing location')));
+        if (venue) body.appendChild(el('p',{class:'text-muted'},`${venue.photo_count} existing photos; ${venue.promo_count} existing promotions. These records stay with this location.`));
+      }
+      body.appendChild(el('p',{},'Access added: ' + (preview.added_venue_ids.join(', ') || 'none') + '. Access removed: ' + (preview.removed_venue_ids.join(', ') || 'none') + '.'));
+      if (preview.blockers.length) {
+        preview.blockers.forEach(message => body.appendChild(el('p',{},message)));
+        for (const conflict of preview.state.conflicts || []) body.appendChild(el('p',{},`Conflict: ${conflict.venue_id} is assigned to ${conflict.email} (${conflict.status}).`));
+      } else {
+        body.appendChild(el('p',{},`Approval activates this account and requires the owner to sign in again. Preview expires ${fmtDate(preview.expires_at)}.`));
+        const evidence = $('#businessReviewEvidence');
+        for (const id of preview.selection.venue_ids) {
+          const venue = preview.state.venues.find(value => value.id === id);
+          const group = el('fieldset',{'data-business-evidence':id,class:'mt-16'});
+          group.appendChild(el('legend',{},'Ownership evidence: ' + (venue?.name || id)));
+          const prefix = 'businessEvidence-' + id;
+          group.appendChild(el('label',{for:prefix+'-method'},'Verification method'));
+          group.appendChild(el('select',{id:prefix+'-method','data-proof':'method',class:'gate-input'},[
+            el('option',{value:''},'Choose the method used'),el('option',{value:'official_contact'},'Contact through an independently verified business channel'),
+            el('option',{value:'business_record'},'Business ownership record'),el('option',{value:'delegated_authority'},'Documented authority from the owner')]));
+          for (const [key,label,max] of [['reference','Case or document reference',500],['notes','How authority for this exact location was verified',2000],['verified_at','When verified (UTC, for example 2026-12-06T18:30:00Z)',40]]) {
+            group.appendChild(el('label',{for:prefix+'-'+key},label));
+            group.appendChild(el(key==='notes'?'textarea':'input',{id:prefix+'-'+key,'data-proof':key,class:'gate-input',maxlength:max,autocomplete:'off',...(key==='notes'?{rows:3}:{type:'text'})}));
+          }
+          evidence.appendChild(group);
+        }
+      }
+    } catch (err) {
+      if (err.code !== 'ADMIN_SESSION_CHANGED' && businessDraft === draft && draft.revision === revision) $('#businessReviewError').textContent = err.message;
+    } finally {
+      if (businessDraft === draft) { draft.pending = null; updateBusinessControls(draft); }
+    }
+  }
+
+  async function saveBusinessDecision(operation) {
+    const draft = businessDraft;
+    if (!draft || draft.pending) return;
+    const reviewer_label = $('#businessReviewReviewer').value.trim(), reason = $('#businessReviewReason').value.trim();
+    const error = $('#businessReviewError'); error.textContent = '';
+    if (!reviewer_label || !reason) { error.textContent = 'Record the reviewer and decision notes before saving.'; return; }
+    let path = '/admin/business-users/' + encodeURIComponent(draft.id), method, body;
+    if (operation === 'approve') {
+      if (!draft.preview?.can_approve || !$('#businessReviewConfirm').checked) { error.textContent = 'Preview and confirm the exact location assignments first.'; return; }
+      const evidence = $$('#businessReviewEvidence [data-business-evidence]').map(group => ({venue_id:group.dataset.businessEvidence,
+        ...Object.fromEntries(Array.from(group.querySelectorAll('[data-proof]')).map(input=>[input.dataset.proof,input.value.trim()]))}));
+      if (evidence.some(proof => !proof.method || !proof.reference || !proof.notes || !proof.verified_at)) { error.textContent = 'Complete ownership evidence for every selected location.'; return; }
+      path += '/ownership/approve'; method = 'POST';
+      body = {preview_token:draft.preview.preview_token,reviewer_label,reason,evidence,ownership_confirmed:true,replace_assignments:true};
+    } else {
+      method = 'PATCH'; body = {status:'disabled',expected_auth_version:draft.account.auth_version,reviewer_label,reason};
+    }
+    draft.pending = 'save'; updateBusinessControls(draft);
+    try {
+      const result = await api(path,{method,body});
+      if (businessDraft !== draft) return;
+      const expectedVersion = operation === 'approve' ? draft.preview.state.business_user.auth_version : draft.account.auth_version;
+      const confirmed = result?.ok === true && result.business_user?.id === draft.id &&
+        Number.isInteger(result.business_user.auth_version) && result.business_user.status === (operation === 'approve' ? 'active' : 'disabled');
+      const unchanged = operation === 'disable' && result?.changed === false && result.sessions_invalidated === false;
+      const recorded = typeof result?.audit?.id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(result.audit.id);
+      const assignments = result?.assignments;
+      const selected = draft.preview?.selection;
+      const exactAssignments = operation !== 'approve' || Array.isArray(assignments) &&
+        result.business_user?.venue_id === selected.primary_venue_id && assignments.length === selected.venue_ids.length &&
+        assignments.every(row => selected.venue_ids.includes(row.venue_id) && row.is_primary === (row.venue_id === selected.primary_venue_id)) &&
+        new Set(assignments.map(row => row.venue_id)).size === selected.venue_ids.length;
+      if (!confirmed || !exactAssignments || !Number.isInteger(expectedVersion) ||
+          result.business_user.auth_version !== expectedVersion + (unchanged ? 0 : 1) ||
+          !unchanged && (result.sessions_invalidated !== true || !recorded || operation === 'disable' && result.changed !== true)) {
+        throw new Error('The saved decision could not be confirmed. Reload this review and check its history before continuing.');
+      }
+      draft.pending = null;
+      toast(operation === 'approve' ? 'Reviewed assignments approved. The business owner must sign in again.' : unchanged ? 'Business account is already disabled.' : 'Business account disabled. Existing sessions were invalidated.','success');
+      await openBusinessReview(result.business_user.id);
+      loadBusiness();
+    } catch (err) {
+      if (err.code === 'ADMIN_SESSION_CHANGED' || businessDraft !== draft) return;
+      error.textContent = err.message;
+      if (!err.status || err.status < 400 || err.status === 409 || err.status >= 500) { draft.preview = null; $('#businessReviewConfirm').checked = false; }
+    } finally {
+      if (businessDraft === draft) { draft.pending = null; updateBusinessControls(draft); }
     }
   }
 
@@ -614,6 +806,13 @@
     // Business refresh
     const businessRefreshBtn = $('#businessRefreshBtn');
     if (businessRefreshBtn) businessRefreshBtn.addEventListener('click', loadBusiness);
+    $('#businessReviewClose')?.addEventListener('click',() => closeBusinessReview(false));
+    $('#businessReviewIDs')?.addEventListener('input',invalidateBusinessPreview);
+    $('#businessReviewSearchBtn')?.addEventListener('click',searchBusinessLocations);
+    $('#businessReviewPreviewBtn')?.addEventListener('click',previewBusinessOwnership);
+    $('#businessReviewConfirm')?.addEventListener('change',() => { if (businessDraft) updateBusinessControls(businessDraft); });
+    $('#businessReviewApprove')?.addEventListener('click',() => saveBusinessDecision('approve'));
+    $('#businessReviewDisable')?.addEventListener('click',() => saveBusinessDecision('disable'));
 
     // Events curation
     const eventsRefreshBtn = $('#eventsRefreshBtn');
@@ -829,16 +1028,6 @@
         toast('Contact marked as ' + status, 'success');
         const filter = document.getElementById('contactsFilter');
         loadContacts(filter ? filter.value : '');
-      } catch (err) {
-        if (err.code === 'ADMIN_SESSION_CHANGED') return;
-        toast('Failed: ' + err.message, 'error');
-      }
-    },
-    setBusinessStatus: async function(id, status) {
-      try {
-        await api('/admin/business-users/' + id, { method: 'PATCH', body: { status } });
-        toast('Business account ' + status, 'success');
-        loadBusiness();
       } catch (err) {
         if (err.code === 'ADMIN_SESSION_CHANGED') return;
         toast('Failed: ' + err.message, 'error');

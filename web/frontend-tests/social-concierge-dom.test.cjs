@@ -9,7 +9,7 @@ const root = path.resolve(__dirname, '../frontend');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const tick = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-for (const scenario of ['empty', 'venues', 'itinerary', 'legacy', 'rate-limit']) test(`Social Ask AI preserves styled interaction and ${scenario}`, async t => {
+for (const scenario of ['empty', 'venues', 'itinerary', 'legacy', 'rate-limit']) test(`Social real AI link stays separate while Plan with Concierge preserves styled interaction and ${scenario}`, async t => {
   const status = scenario === 'rate-limit' ? 429 : 200;
   const venue = { id: 'test-only-1', slug: 'test-only', name: 'TEST ONLY venue', type: 'restaurant', price_level: null, rating: null, image_url: null, metrics_status: 'unverified', booking: { status: 'not_available' } };
   const payload = scenario === 'legacy' ? { ok: true, reply: 'TEST ONLY catalog response', venueCards: [] } : { ok: true, response: 'TEST ONLY catalog response', venues: ['venues','itinerary'].includes(scenario) ? [venue] : [], events: [], itinerary: scenario === 'itinerary' ? { title: 'TEST ONLY plan', stops: [{venueId: venue.id, category: 'restaurant', bestTime: null}] } : null };
@@ -34,10 +34,18 @@ for (const scenario of ['empty', 'venues', 'itinerary', 'legacy', 'rate-limit'])
     ), { status, headers: { 'Content-Type': 'application/json' } })); });
   };
   w.eval(read('js/sl-phase8d-recovery.js'));
+  w.eval(read('js/sl-universal-search.js'));
   await tick(0);
   assert.equal(doc.querySelectorAll('.sl-concierge-panel,.sl-concierge-fab').length, 0);
-  const trigger = doc.querySelector('[data-ai-concierge-nav][data-sl-concierge]');
-  trigger.setAttribute('data-sl-concierge', '<img id="unsafe-user-markup" src=x> TEST ONLY request');
+  const ai = doc.querySelector('header [data-sl-real-ai-link]');
+  assert(ai);assert.equal(ai.getAttribute('href'), '/explore?ai=1');assert.equal(ai.textContent.trim(), 'Ask SceneLink AI');
+  let aiPrevented;doc.addEventListener('click',event=>{if(event.target===ai){aiPrevented=event.defaultPrevented;event.preventDefault();}});ai.click();
+  assert.equal(aiPrevented, false, 'real AI keeps native navigation');
+  assert.equal(doc.querySelector('script[src*="ai-concierge-v5.js"]'), null);
+  assert.equal(calls.length, 0, 'real AI navigation neither submits nor calls the planner');
+  const trigger = doc.querySelector('.sl-concierge-launcher');assert(trigger);
+  assert.equal(trigger.textContent.trim(), 'Plan with Concierge');assert.equal(trigger.getAttribute('aria-label'), 'Plan with Concierge');
+  trigger.focus();
   trigger.click();
   const script = doc.querySelector('script[src*="ai-concierge-v5.js"]');
   assert(script);
@@ -58,13 +66,15 @@ for (const scenario of ['empty', 'venues', 'itinerary', 'legacy', 'rate-limit'])
   assert.match(panel.textContent, /venues listed on SceneLink/);
   assert.doesNotMatch(panel.textContent, /I know every bar, restaurant and venue in Boston/);
   await tick(320);
-  assert.equal(calls.filter(call => call.options.method === 'POST').length, 0, 'nav opens an editable draft only');
+  assert.equal(calls.filter(call => call.options.method === 'POST').length, 0, 'planning entry opens without submitting');
   const input = panel.querySelector('.slc-input');
-  assert.equal(input.value, trigger.getAttribute('data-sl-concierge'));
+  assert.equal(input.value, '', 'opening does not invent or copy a private draft');
+  const prompt = '<img id="unsafe-user-markup" src=x> TEST ONLY request';
+  input.value = prompt;input.dispatchEvent(new w.Event('input', {bubbles: true}));
   input.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   await tick(0);
   assert.equal(calls.filter(call => call.options.method === 'POST').length, 1);
-  assert.equal(JSON.parse(calls.find(call => call.options.method === 'POST').options.body).message, trigger.getAttribute('data-sl-concierge'));
+  assert.equal(JSON.parse(calls.find(call => call.options.method === 'POST').options.body).message, prompt);
   assert.equal(panel.querySelector('#unsafe-user-markup'), null, 'user text never creates markup');
   assert.match(panel.querySelector('.slc-msg-user').textContent, /<img/);
   assert(panel.querySelector('.slc-typing'), 'loading feedback remains visible while waiting');
@@ -79,11 +89,15 @@ for (const scenario of ['empty', 'venues', 'itinerary', 'legacy', 'rate-limit'])
     panel.querySelector('.slc-close').click();
     assert.equal(w.getComputedStyle(panel).opacity, '0');
     assert.equal(w.getComputedStyle(panel).pointerEvents, 'none');
-    doc.querySelector('.sl-concierge-fab').click();
+    assert.equal(trigger.getAttribute('aria-expanded'), 'false');assert.equal(doc.activeElement, trigger);
+    trigger.click();
+    await tick(0); // The retained launcher resolves the shared lazy-loader promise.
     assert.equal(w.getComputedStyle(panel).opacity, '1');
+    assert.equal(trigger.getAttribute('aria-expanded'), 'true');
     assert.equal(doc.querySelectorAll('.sl-concierge-panel').length, 1);
   }
   doc.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   assert.equal(w.getComputedStyle(panel).opacity, '0');
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');assert.equal(doc.activeElement, trigger);
   assert.deepEqual(errors, []);
 });

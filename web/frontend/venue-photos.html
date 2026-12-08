@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en" data-sl-design="unified">
+<head>
+  <script src="/env.js"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0d10">
+  <meta name="robots" content="noindex">
+  <title>Venue photos · SceneLink</title>
+  <link rel="icon" href="/favicon.ico">
+  <link rel="stylesheet" href="/css/sl-design-system.css?v=connected-20261207-launch-checks">
+  <link rel="stylesheet" href="/css/sl-venue-photos.css?v=connected-20261207-launch-checks">
+  <script src="/js/sl-venue-photos.js?v=connected-20261207-launch-checks" defer></script>
+</head>
+<body>
+  <header class="sl-gallery-header"><a href="/" class="sl-gallery-brand">SceneLink<span>Eat. Drink. Discover.</span></a><a id="slPhotoBack" href="/explore">Back to Explore</a></header>
+  <main class="sl-gallery" id="slPhotoGallery" aria-labelledby="slPhotoTitle">
+    <p class="sl-gallery-eyebrow">A CLOSER LOOK</p>
+    <h1 id="slPhotoTitle">Venue photos</h1>
+    <p class="sl-gallery-intro">Photos from the venue’s Google Maps listing, with the original contributors credited below.</p>
+    <figure aria-busy="true">
+      <div class="sl-gallery-frame"><img id="slPhotoImage" hidden alt=""><div id="slPhotoEmpty">Loading venue photo…</div></div>
+      <figcaption id="slPhotoCredits" hidden></figcaption>
+    </figure>
+    <div class="sl-gallery-controls" aria-label="Photo navigation"><button id="slPhotoPrevious" type="button" disabled>Previous photo</button><span id="slPhotoPosition"></span><button id="slPhotoNext" type="button" disabled>Next photo</button></div>
+    <p id="slPhotoStatus" role="status" aria-live="polite">Retrieving a fresh photo…</p>
+    <button id="slPhotoRetry" type="button" hidden>Retry photo</button>
+    <p class="sl-gallery-note">Photos may show a past visit. Confirm current hours, access and availability directly with the venue.</p>
+  </main>
+  <footer><a href="/privacy">Privacy</a><a href="/terms">Terms</a></footer>
+</body>
+</html>

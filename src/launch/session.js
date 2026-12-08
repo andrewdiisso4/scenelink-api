@@ -18,14 +18,14 @@ function makeAuth({jwt,pool,secret,adminSecret}) {
   async function check(req,res,next,optional,business=false) {
     res.setHeader('Cache-Control','private, no-store');
     const header=req.headers.authorization;
-    if(!header){if(optional)return next();return res.status(401).json({error:'Authentication required'});}
+    if(!header){if(optional)return next();return res.status(401).json({error:'Authentication required',code:'AUTH_REQUIRED'});}
     let decoded,token;
     try{
       if(typeof header!=='string'||header.length>8192||!/^Bearer [^\s]+$/.test(header))throw Error();token=header.slice(7);
       decoded=jwt.verify(token,secret,{algorithms:['HS256']});
       if(!UUID.test(decoded.id)||!Number.isInteger(decoded.exp)||!Number.isInteger(decoded.v??0))throw Error();
       if(business ? decoded.kind!=='business' : decoded.kind==='business')throw Error();
-    }catch(_){return res.status(401).json({error:'Invalid or expired session'});}
+    }catch(_){return res.status(401).json({error:'Invalid or expired session',code:'AUTH_SESSION_INVALID'});}
     const tokenHash=hash(token);let user;
     try{
       const r=business ? await pool.query(`SELECT u.id,u.email,'business' AS role,u.auth_version
@@ -34,7 +34,7 @@ function makeAuth({jwt,pool,secret,adminSecret}) {
         FROM users u WHERE u.id=$1 AND u.is_active IS TRUE AND COALESCE(u.is_suspended,false)=false
         AND u.auth_version=$2 AND NOT EXISTS(SELECT 1 FROM auth_revocations r WHERE r.token_hash=$3 AND r.expires_at>NOW())`,[decoded.id,decoded.v??0,tokenHash]);user=r.rows[0];
     }catch(_){return res.status(503).json({error:'Session verification unavailable. Please retry.'});}
-    if(!user)return res.status(401).json({error:'Session expired or revoked'});
+    if(!user)return res.status(401).json({error:'Session expired or revoked',code:'AUTH_SESSION_INVALID'});
     if(!business && !['GET','HEAD','OPTIONS'].includes(req.method) && !require('./verification').verified(user)) {
       const path=(req.originalUrl||req.url||'').split('?')[0].replace(/\/+$/,'').toLowerCase();
       const withdrawingOwnRsvp=req.method==='DELETE'&&/^\/api\/events\/[0-9a-f-]{36}\/rsvp$/.test(path);

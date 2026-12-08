@@ -98,3 +98,67 @@ test('ordinary logout still revokes its bearer, clears local data and redirects'
   const f=fixture();f.external('fictional-A',{id:'A'});const pending=f.w.SLAuth.logout();assert.equal(f.w.SLAuth.token(),'');
   assert.equal(f.requests[0].options.headers.Authorization,'Bearer fictional-A');f.requests[0].respond({revoked:true});assert.equal((await pending).revoked,true);assert.equal(f.location,'/');assert.equal(f.timers.size,0);
 });
+
+test('server invalidation clears only the captured current session and broadcasts once without a logout request',()=>{
+  const f=fixture();f.external('fictional-A',{id:'A'});f.w.SL_USER={id:'A'};
+  f.storage.setItem('sl_token','legacy-A');const epoch=f.w.SLAuth.sessionEpoch(),events=f.events.length;
+  assert.equal(f.w.SLAuth.invalidateSession('fictional-B',epoch),false);
+  assert.equal(f.w.SLAuth.invalidateSession('fictional-A',epoch),true);
+  assert.equal(f.w.SLAuth.token(),'');assert.equal(f.w.SLAuth.user(),null);assert.equal(f.w.SL_USER,null);
+  assert.equal(f.storage.getItem('sl_token'),null);assert.equal(f.storage.getItem('sl_user_cache'),null);
+  assert.equal(f.events.length,events+1);assert.equal(f.requests.length,0);
+  assert.equal(f.w.SLAuth.invalidateSession('fictional-A',epoch),false);assert.equal(f.events.length,events+1);
+});
+test('an old invalidation cannot clear a restored token after an observed account switch',()=>{
+  const f=fixture();f.external('fictional-A',{id:'A'});const epoch=f.w.SLAuth.sessionEpoch();
+  f.external('fictional-B',{id:'B'});f.external('fictional-A',{id:'A'});
+  assert.equal(f.w.SLAuth.invalidateSession('fictional-A',epoch),false);assert.equal(f.w.SLAuth.token(),'fictional-A');
+});
+test('sign out everywhere retains the local session until explicit server confirmation and deduplicates clicks',async()=>{
+  const f=fixture();f.external('fictional-A',{id:'A'});const first=f.w.SLAuth.logoutAll({reload:false}),second=f.w.SLAuth.logoutAll({reload:false});
+  assert.equal(f.w.SLAuth.token(),'fictional-A');assert.equal(f.requests.length,1);
+  assert.match(f.requests[0].url,/\/auth\/logout-all$/);assert.equal(f.requests[0].options.headers.Authorization,'Bearer fictional-A');
+  f.requests[0].respond({ok:true,revoked_all:true});assert.equal((await first).revoked_all,true);await second;
+  assert.equal(f.w.SLAuth.token(),'');assert.equal(f.w.SLAuth.user(),null);assert.equal(f.location,'/profile.html');
+});
+for(const response of [{ok:true},{ok:true,revoked_all:false},{revoked_all:true},null])test('sign out everywhere rejects unconfirmed success '+JSON.stringify(response),async()=>{
+  const f=fixture();f.external('fictional-A',{id:'A'});const pending=outcome(f.w.SLAuth.logoutAll());f.requests[0].respond(response);
+  assert.match((await pending).error.message,/not be confirmed/);assert.equal(f.w.SLAuth.token(),'fictional-A');assert.equal(f.location,'/profile.html');
+});
+for(const status of [403,429,503])test('sign out everywhere failure '+status+' keeps the current session and allows retry',async()=>{
+  const f=fixture();f.external('fictional-A',{id:'A'});const pending=outcome(f.w.SLAuth.logoutAll());f.requests[0].respond({error:'Unavailable'},status);
+  assert.equal((await pending).error.status,status);assert.equal(f.w.SLAuth.token(),'fictional-A');
+  const retry=f.w.SLAuth.logoutAll({reload:false});assert.equal(f.requests.length,2);f.requests[1].respond({ok:true,revoked_all:true});await retry;assert.equal(f.w.SLAuth.token(),'');
+});
+test('sign out everywhere timeout is uncertain and a late success cannot clear a newer sign-in',async()=>{
+  const f=fixture();f.external('fictional-A',{id:'A'});const pending=outcome(f.w.SLAuth.logoutAll());
+  assert.equal(f.timers.size,1);[...f.timers.values()][0]();assert.equal((await pending).error.code,'AUTH_TIMEOUT');assert.equal(f.w.SLAuth.token(),'fictional-A');
+  const login=f.w.SLAuth.login('b@example.invalid','fictional-password');f.reply(1,'B');await login;
+  f.requests[0].respond({ok:true,revoked_all:true});await Promise.resolve();assert.equal(f.w.SLAuth.token(),'fictional-B');assert.equal(f.location,'/profile.html');
+});
+for(const status of [200,401])test('delayed sign-out-everywhere '+status+' cannot clear or navigate a newer account',async()=>{
+  const f=fixture();f.external('fictional-A',{id:'A'});const pending=outcome(f.w.SLAuth.logoutAll()),login=f.w.SLAuth.login('b@example.invalid','fictional-password');
+  f.reply(1,'B');await login;f.requests[0].respond(status===200?{ok:true,revoked_all:true}:{error:'Expired'},status);await pending;
+  assert.equal(f.w.SLAuth.token(),'fictional-B');assert.equal(f.location,'/profile.html');
+});
+test('a rejected current session during all-session logout becomes signed out without claiming all-session revocation',async()=>{
+  const f=fixture();f.external('fictional-A',{id:'A'});const pending=outcome(f.w.SLAuth.logoutAll({reload:false}));f.requests[0].respond({error:'Expired'},401);
+  assert.equal((await pending).error.status,401);assert.equal(f.w.SLAuth.token(),'');assert.equal(f.requests.length,1);
+});
+test('a failed newer sign-in attempt cannot keep a positively revoked session signed in',async()=>{
+  const f=fixture();f.external('fictional-A',{id:'A'});const all=f.w.SLAuth.logoutAll({reload:false});
+  const attempted=outcome(f.w.SLAuth.login('b@example.invalid','wrong-password'));
+  f.requests[1].respond({error:'Invalid email or password'},401);assert.equal((await attempted).error.status,401);
+  f.requests[0].respond({ok:true,revoked_all:true});const result=await all;
+  assert.equal(result.sessionChanged,false);assert.equal(f.w.SLAuth.token(),'');assert.equal(f.w.SLAuth.user(),null);assert.equal(f.storage.getItem('sl_user_cache'),null);
+});
+test('all-session receipt still belongs to a credential invalidated by a concurrent protected request',async()=>{
+  const f=fixture();f.external('fictional-A',{id:'A'});const all=f.w.SLAuth.logoutAll({reload:false});
+  f.w.SLAuth.invalidateSession('fictional-A',f.w.SLAuth.sessionEpoch());f.requests[0].respond({ok:true,revoked_all:true});
+  assert.equal((await all).sessionChanged,false);assert.equal(f.w.SLAuth.token(),'');
+});
+test('an observed switch away and back prevents an old all-session receipt from clearing the restored account',async()=>{
+  const f=fixture();f.external('fictional-A',{id:'A'});const all=f.w.SLAuth.logoutAll({reload:false});
+  f.external('fictional-B',{id:'B'});f.external('fictional-A',{id:'A'});f.requests[0].respond({ok:true,revoked_all:true});
+  assert.equal((await all).sessionChanged,true);assert.equal(f.w.SLAuth.token(),'fictional-A');
+});

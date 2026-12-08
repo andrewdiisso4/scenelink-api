@@ -24,4 +24,11 @@
   .slsp .slsp-person .slsp-row{margin-left:54px}
   .slsp .slsp-badge-grid{grid-template-columns:1fr 1fr}
 }
+.slsp{font-size:1rem}
+.slsp .slsp-person button,.slsp .slsp-person .slsp-button{font-size:.875rem;min-height:44px}
+.slsp .slsp-page-count{font-size:.875rem;color:var(--sp-muted);margin:0 0 12px}
+.slsp .slsp-request-section+.slsp-request-section{border-top:1px solid var(--sp-border);padding-top:24px;margin-top:24px}
+.slsp .slsp-person strong{overflow-wrap:anywhere}
+.slsp button,.slsp .slsp-button{transition:background-color .16s ease,border-color .16s ease,box-shadow .16s ease}
+.slsp button:not(:disabled):hover,.slsp .slsp-button:hover{border-color:var(--sp-gold);box-shadow:0 2px 12px #0002}
 @media(prefers-reduced-motion:reduce){.slsp *{scroll-behavior:auto!important;transition:none!important}}

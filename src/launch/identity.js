@@ -40,7 +40,7 @@ function install({router,pool,auth,write,authLimit,resetLimit,bcrypt,mailer,env=
     if(!user||!user.is_active||user.is_suspended||!user.password_hash||!await bcrypt.compare(pw,user.password_hash))throw new H.HttpError(401,'Invalid email or password');
     const token=auth.generateToken(user);for(const k of ['password_hash','auth_version','is_active','is_suspended'])delete user[k];res.json({user,token});
   }));
-  router.get('/auth/me',...secured,H.wrap(async(req,res)=>{const r=await pool.query(`SELECT ${SELF},oauth_provider FROM users WHERE id=$1`,[req.user.id]);if(!r.rows.length)throw new H.HttpError(401,'Account unavailable');res.json({user:r.rows[0]});}));
+  router.get('/auth/me',...secured,H.wrap(async(req,res)=>{const r=await pool.query(`SELECT ${SELF},oauth_provider FROM users WHERE id=$1`,[req.user.id]);if(!r.rows.length)throw new H.HttpError(401,'Account unavailable','AUTH_SESSION_INVALID');res.json({user:r.rows[0]});}));
   router.post('/auth/forgot-password',H.noStore,resetLimit,H.wrap(async(req,res)=>{
     const em=email(req.body?.email);
     if(!mailer?.isReady())throw new H.HttpError(503,'Password recovery email is not configured');
@@ -61,7 +61,7 @@ function install({router,pool,auth,write,authLimit,resetLimit,bcrypt,mailer,env=
   }));
   router.get('/auth/account/deletion',...secured,H.wrap(async(req,res)=>{
     const r=await pool.query('SELECT password_hash,oauth_provider,oauth_id FROM users WHERE id=$1',[req.user.id]);
-    if(!r.rows.length)throw new H.HttpError(401,'Account unavailable');
+    if(!r.rows.length)throw new H.HttpError(401,'Account unavailable','AUTH_SESSION_INVALID');
     res.json({confirmation:deletionConfirmation(r.rows[0],req.authSession)});
   }));
   router.delete('/auth/account',...secured,write,H.wrap(async(req,res)=>{
@@ -69,9 +69,9 @@ function install({router,pool,auth,write,authLimit,resetLimit,bcrypt,mailer,env=
     const pw=req.body?.password;
     const completion=await H.transaction(pool,async db=>{
       const r=await db.query('SELECT id,password_hash,oauth_provider,oauth_id,auth_version,is_active,is_suspended FROM users WHERE id=$1 FOR UPDATE',[req.user.id]);const u=r.rows[0];
-      if(!u||u.is_active!==true||u.is_suspended||Number(u.auth_version)!==Number(req.user.auth_version)||!Number.isInteger(req.authExpires)||req.authExpires<=Math.floor(Date.now()/1000))throw new H.HttpError(401,'Session expired or revoked');
+      if(!u||u.is_active!==true||u.is_suspended||Number(u.auth_version)!==Number(req.user.auth_version)||!Number.isInteger(req.authExpires)||req.authExpires<=Math.floor(Date.now()/1000))throw new H.HttpError(401,'Session expired or revoked','AUTH_SESSION_INVALID');
       const revoked=await db.query('SELECT 1 FROM auth_revocations WHERE token_hash=$1 AND expires_at>NOW()',[req.authTokenHash]);
-      if(revoked.rows.length)throw new H.HttpError(401,'Session expired or revoked');
+      if(revoked.rows.length)throw new H.HttpError(401,'Session expired or revoked','AUTH_SESSION_INVALID');
       const confirmation=deletionConfirmation(u,req.authSession);
       if(confirmation.method==='password'){
         if(typeof pw!=='string'||!pw.length||Buffer.byteLength(pw)>72||pw.includes('\u0000')||!await bcrypt.compare(pw,u.password_hash))throw new H.HttpError(400,'Password confirmation is incorrect');
@@ -81,7 +81,9 @@ function install({router,pool,auth,write,authLimit,resetLimit,bcrypt,mailer,env=
       }
       // The receipt schema requires the former account ID. Do not also retain
       // an email hash, IP address, or potentially identifying free-text reason.
-      await db.query('INSERT INTO user_deletions(user_id) VALUES($1)',[u.id]);
+      const deletionReceipt=(await db.query('INSERT INTO user_deletions(user_id) VALUES($1) RETURNING id',[u.id])).rows[0];
+      const providerCleanup=await require('../services/media-lifecycle').accountDeletion(db,u.id,deletionReceipt.id);
+      const appleCleanup=await require('../services/apple-lifecycle').accountDeletion(db,u);
       await db.query('DELETE FROM notifications WHERE actor_id=$1',[u.id]);
       // Analytics is installed by an optional router and has no user foreign key.
       const analytics=await db.query("SELECT to_regclass('public.analytics_events') AS relation");
@@ -89,7 +91,7 @@ function install({router,pool,auth,write,authLimit,resetLimit,bcrypt,mailer,env=
       await db.query('DELETE FROM users WHERE id=$1',[u.id]);
       // Legacy Apple accounts have no stored revocable token. Fulfil deletion
       // and expose the remaining manual step; do not claim automatic revocation.
-      return{apple_revocation_required:u.oauth_provider==='apple'};
+      return{apple_revocation_required:appleCleanup.manual>0,apple_cleanup:appleCleanup,provider_cleanup:providerCleanup};
     });res.json({ok:true,deleted:true,...completion});
   }));
 }

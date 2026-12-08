@@ -28,6 +28,10 @@ module.exports=async function({api,pool,check,crypto,req,root,base}){
   };
   closePages.push(close);
   Object.assign(w,{Response,Request,Headers,AbortController,scrollTo(){},confirm:()=>true,matchMedia:()=>({matches:false,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){}})});w.HTMLElement.prototype.scrollIntoView=function(){};
+  // This transaction audit is about private-list mutations. Explicitly opt out
+  // of the independently tested, delayed first-party telemetry to make the
+  // zero-write hydration and exact list writes assertions time-independent.
+  Object.defineProperty(w.navigator,'doNotTrack',{value:'1'});
   w.localStorage.setItem('sl_jwt_token',account.token);w.localStorage.setItem('sl_favorites_v3',JSON.stringify([{id:'stale-previous-account',name:'Stale private favorite'}]));
   w.fetch=async(input,opts={})=>{if(retiring)return new Response('{}',{status:503});const u=new URL(typeof input==='string'?input:input.url,w.location.href);assert.equal(u.origin,origin,'External fetch forbidden: '+u.origin);const method=opts.method||'GET';
    if(u.pathname.startsWith('/api/')){const row={path:u.pathname,method,body:opts.body?JSON.parse(opts.body):undefined};calls.push(row);audit.push(row);

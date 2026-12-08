@@ -3,9 +3,11 @@ const H = require('./shared');
 const {publicVenue,availableVenueSQL} = require('../services/venue-helpers');
 const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discovery');
 const {reviewedPriceSQL} = require('../services/venue-facts');
+const {EVENT_TODAY_SQL} = require('../services/event-calendar');
+const {PUBLIC_EVENT} = require('./events');
 const NIGHTLIFE = ['bar','nightclub','lounge','cocktail_bar','brewery','beer_hall','dive_bar','rooftop_bar','pub','wine_bar','club','music'];
 const ALIASES = {southie:'south boston',rooftops:'rooftop',cocktails:'cocktail',restaurants:'restaurant',bars:'bar'};
-const CARD = `v.id,v.slug,v.name,v.type,v.category,v.cuisine,v.neighborhood,v.city,v.state,v.address,v.price_level,v.price_label,to_jsonb(v)->'field_provenance' AS field_provenance,
+const CARD = `v.id,v.slug,v.name,v.type,v.category,v.cuisine,v.neighborhood,v.city,v.state,v.address,v.google_place_id,v.price_level,v.price_label,to_jsonb(v)->'field_provenance' AS field_provenance,
   NULL::numeric AS rating,NULL::integer AS review_count,'unverified'::text AS metrics_status,v.source,v.enriched_at,v.last_enriched_at,v.needs_manual_review,v.lat,v.lng,v.website,v.has_real_photo,v.reservation_url,v.opentable_url,v.resy_url,v.reservation_live,v.reservation_provider,
   v.trending,v.featured,v.spotlight,NULL::boolean AS is_open_now,
   CASE WHEN CASE WHEN jsonb_typeof(v.google_photo_names)='array' THEN jsonb_array_length(v.google_photo_names)>0 ELSE false END
@@ -35,6 +37,13 @@ function build(query = {}, mode = 'all') {
     const t = H.text(query.type,'category',60).toLowerCase();
     if (!/^[a-z_ -]+$/.test(t)) throw new H.HttpError(400,'Invalid category');
     conditions.push(`v.type = ${add(t)}`);
+  }
+  // Features are explicit catalog attributes, not a guess from a venue's name,
+  // category or live atmosphere. Every requested feature must be present.
+  if (query.features) {
+    const features = [...new Set(H.text(query.features, 'features', 365).split(',').map(s => s.trim().toLowerCase()).filter(Boolean))];
+    if (features.length > 6 || features.some(s => s.length > 60)) throw new H.HttpError(400, 'Choose up to 6 listed features');
+    for (const feature of features) conditions.push(`EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(v.features)='array' THEN v.features ELSE '[]'::jsonb END) AS selected_feature(value) WHERE lower(trim(selected_feature.value))=${add(feature)})`);
   }
   if (mode === 'nightlife') conditions.push(`v.type = ANY(${add(NIGHTLIFE)}::text[])`);
   // Tonight/featured are catalog suggestions, not proof of open hours or popularity.
@@ -88,15 +97,22 @@ function install({router,pool,auth}) {
   router.get('/venues/:identifier',H.wrap(detail));
   router.get('/search/universal',auth.optionalAuth,H.noStore,H.wrap(async(req,res)=>{
     const q=H.text(req.query.q,'search',160),limit=H.integer(req.query.limit,6,1,20),me=req.user?.id||null;
-    if(q.length<2) return res.json({venues:[],users:[],neighborhoods:[],categories:[]});
+    if(q.length<2) return res.json({venues:[],events:[],users:[],neighborhoods:[],categories:[]});
     const f=build({q}), pattern='%'+H.like(q)+'%';
-    const [v,u,n,c]=await Promise.all([
+    const [v,u,n,c,events]=await Promise.all([
       pool.query(`SELECT ${CARD} FROM venues v WHERE ${f.where} ORDER BY ${f.order} LIMIT $${f.values.length+1}`,[...f.values,limit]),
       require('./people').searchPeople(pool,me,q,limit).then(rows=>({rows})),
       pool.query(`SELECT DISTINCT neighborhood AS name FROM venues WHERE ${availableVenueSQL('')} AND ${visibleDiscoveryVenueSQL('venues')} AND neighborhood ILIKE $1 ORDER BY neighborhood LIMIT $2`,[pattern,limit]),
-      pool.query(`SELECT DISTINCT type AS name FROM venues WHERE ${availableVenueSQL('')} AND ${visibleDiscoveryVenueSQL('venues')} AND type ILIKE $1 ORDER BY type LIMIT $2`,[pattern,limit])
+      pool.query(`SELECT DISTINCT type AS name FROM venues WHERE ${availableVenueSQL('')} AND ${visibleDiscoveryVenueSQL('venues')} AND type ILIKE $1 ORDER BY type LIMIT $2`,[pattern,limit]),
+      pool.query(`SELECT e.id,e.title,to_char(e.date,'YYYY-MM-DD') AS date,
+                    CASE WHEN e.venue_id IS NOT NULL THEN v.name ELSE e.venue_name END AS venue_name
+                  FROM events e LEFT JOIN venues v ON v.id=e.venue_id
+                  WHERE ${PUBLIC_EVENT()} AND e.date>=${EVENT_TODAY_SQL}
+                    AND concat_ws(' ',e.title,e.category,CASE WHEN e.venue_id IS NOT NULL THEN v.name ELSE e.venue_name END) ILIKE $1
+                  ORDER BY CASE WHEN lower(e.title)=lower($2) THEN 0 ELSE 1 END,e.date,e.start_time NULLS LAST,e.id
+                  LIMIT $3`,[pattern,q,Math.min(limit,6)])
     ]);
-    res.json({query:q,venues:v.rows.map(publicVenue),users:u.rows,neighborhoods:n.rows,categories:c.rows});
+    res.json({query:q,venues:v.rows.map(publicVenue),events:events.rows,users:u.rows,neighborhoods:n.rows,categories:c.rows});
   }));
 }
 module.exports={install,build,CARD,DETAIL,NIGHTLIFE};

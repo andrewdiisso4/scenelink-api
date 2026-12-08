@@ -5,6 +5,8 @@ const { generateBusinessToken: generateToken, requireBusinessAuth: requireAuth }
 const H = require('../launch/shared');
 const identity = require('../launch/identity');
 const {businessVenue} = require('../services/business-venue-dto');
+const {availableVenueSQL} = require('../services/venue-helpers');
+const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discovery');
 
 const router = express.Router();
 
@@ -111,13 +113,18 @@ function requireBusiness(req, res, next) {
 // Both creation routes share this lock so simultaneous requests cannot create
 // unlinked listings or race the account's venue limit. Ownership approval does
 // not publish newly submitted venue facts.
-async function lockBusinessOwner(db, id) {
+async function lockBusinessOwner(db, req) {
     const result = await db.query(
-        'SELECT venue_id, venue_name, tier, status FROM business_users WHERE id=$1 FOR UPDATE', [id]
+        'SELECT venue_id, venue_name, tier, status, auth_version FROM business_users WHERE id=$1 FOR UPDATE', [req.user.id]
     );
     if (!result.rows.length) throw new H.HttpError(404, 'User not found');
     const owner = result.rows[0];
     if (owner.status !== 'active') throw new H.HttpError(403, 'Venue access requires an approved, active account');
+    // Approval/revocation may commit after middleware authenticates this request
+    // but before its owner lock is acquired. Never let that old session write.
+    if (owner.auth_version !== req.user.auth_version || !Number.isInteger(req.authExpires) || req.authExpires * 1000 <= Date.now() ||
+        (await db.query('SELECT 1 FROM business_auth_revocations WHERE token_hash=$1 AND expires_at>NOW()', [req.authTokenHash])).rows.length)
+        throw new H.HttpError(401, 'Business session expired or revoked. Sign in again.');
     return owner;
 }
 
@@ -140,12 +147,12 @@ async function requireVenueSlot(db, id, tier) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// POST /api/business/claim — create business account + link/create venue
+// POST /api/business/claim — record an unassigned ownership-review request
 // ═══════════════════════════════════════════════════════════════════
 router.post('/claim', authLimiter, async (req, res) => {
     try {
         const body = req.body || {};
-        const venue_name = body.venue_name || body.venueName;
+        const venue_name = H.text(body.venue_name || body.venueName, 'venue name', 255, {required:true});
         const email = identity.email(body.email);
         const password = body.password;
         const tier = body.tier;
@@ -155,7 +162,6 @@ router.post('/claim', authLimiter, async (req, res) => {
             return res.status(400).json({ error: 'venue_name, email, and password are required' });
         }
         identity.password(password);
-        H.text(venue_name, 'venue name', 255, {required:true});
 
         const existing = await pool.query('SELECT id FROM business_users WHERE LOWER(email)=LOWER($1)', [email]);
         if (existing.rows.length) {
@@ -164,25 +170,14 @@ router.post('/claim', authLimiter, async (req, res) => {
 
         const password_hash = await bcrypt.hash(password, 12);
 
-        // Best-effort: match existing venue by name
-        let venue_id = null;
-        let matchedVenue = null;
-        try {
-            const match = await pool.query(
-                `SELECT id, name, neighborhood, type FROM venues WHERE name ILIKE $1 LIMIT 1`,
-                [venue_name]
-            );
-            if (match.rows.length) {
-                venue_id = match.rows[0].id;
-                matchedVenue = match.rows[0];
-            }
-        } catch (_) {}
-
+        // A name, a submitted venue ID, or a search result is claimant intent,
+        // not ownership evidence. Keep the access-bearing link empty until a
+        // separate review verifies the operator and the exact location.
         const insert = await pool.query(
             `INSERT INTO business_users (email, password_hash, venue_name, venue_id, tier, phone, website, status)
              VALUES ($1,$2,$3,$4,$5,$6,$7,'pending')
              RETURNING id, email, venue_name, venue_id, tier, status, created_at`,
-            [email, password_hash, venue_name, venue_id, tier || 'starter', phone || null, website || null]
+            [email, password_hash, venue_name, null, tier || 'starter', phone || null, website || null]
         );
 
         const user = insert.rows[0];
@@ -199,7 +194,7 @@ router.post('/claim', authLimiter, async (req, res) => {
                 tier: user.tier,
                 status: user.status,
                 role: 'business',
-                matched_venue: businessVenue(matchedVenue)
+                matched_venue: null
             }
         });
     } catch (err) {
@@ -345,7 +340,7 @@ router.post('/venue', H.noStore, requireAuth, requireBusiness, async (req, res) 
         else if (typeof tags === 'string' && tags.trim()) tagsJson = JSON.stringify(tags.split(',').map(s => s.trim()).filter(Boolean));
 
         const venue = await H.transaction(pool, async db => {
-            const owner = await lockBusinessOwner(db, req.user.id);
+            const owner = await lockBusinessOwner(db, req);
             if (owner.venue_id) {
                 throw new H.HttpError(409, 'You already have a linked venue. Use the edit endpoint to update it.');
             }
@@ -433,7 +428,7 @@ async function handleVenueUpdate(req, res) {
         }
         if (!updates.length) return res.status(400).json({ error: 'No valid fields to update' });
         const venue = await H.transaction(pool, async db => {
-            const owner = await lockBusinessOwner(db, req.user.id);
+            const owner = await lockBusinessOwner(db, req);
             requireExpectedLocation(owner.venue_id, expected);
             const venueId = await resolveActiveVenueId(req, db);
             if (!venueId) throw new H.HttpError(404, 'No linked venue. Create a listing first.');
@@ -492,13 +487,19 @@ router.get('/reviews', H.noStore, requireAuth, requireBusiness, async (req, res)
         const venue_id = await resolveActiveVenueId(req);
         if (!venue_id) return res.json({reviews:[], linked:false});
         const limit = H.integer(req.query.limit, 20, 1, 50, 'limit');
+        // A business session is not a consumer identity, even if an email or
+        // UUID matches. Ownership grants public-review access, not private
+        // profile/friend access or permission to read moderated content.
         const result = await pool.query(
             `SELECT r.id, r.rating, r.content, r.created_at,
                     u.display_name AS user_display_name, u.username
              FROM reviews r
-             LEFT JOIN users u ON u.id = r.user_id
-             WHERE r.venue_id = $1
-             ORDER BY r.created_at DESC
+             JOIN users u ON u.id = r.user_id
+             WHERE r.venue_id = $1 AND ${H.nonFixtureSQL()}
+               AND u.is_active IS TRUE AND COALESCE(u.is_suspended,false)=false
+               AND COALESCE(u.is_private,false)=false
+               AND COALESCE(to_jsonb(r)->>'is_hidden','false') <> 'true'
+             ORDER BY r.created_at DESC,r.id DESC
              LIMIT $2`,
             [venue_id, limit]
         );
@@ -553,6 +554,21 @@ async function resolveActiveVenueId(req, db = pool) {
     return ids[0] ?? null;
 }
 
+// Lock the same owner row as a location switch, so a dashboard write based on
+// the old active location is rejected rather than retargeted in another tab.
+async function mutateVenueAsset(req, operation) {
+    const expected = expectedActiveVenueId(req);
+    return H.transaction(pool, async db => {
+        const owner = await lockBusinessOwner(db, req);
+        requireExpectedLocation(owner.venue_id, expected);
+        const venueId = await resolveActiveVenueId(req, db);
+        if (!venueId) throw new H.HttpError(404, 'No linked venue');
+        if (expected !== undefined && venueId !== expected)
+            throw new H.HttpError(409, 'The listing is not in the active location. Reload before editing.');
+        return operation(db, venueId);
+    });
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // MULTI-VENUE MANAGEMENT
 // ═══════════════════════════════════════════════════════════════════
@@ -588,7 +604,7 @@ router.post('/venues/add', H.noStore, requireAuth, requireBusiness, async (req, 
         const { name, description, address, neighborhood, city, type, price_level, phone, website, cover_image_url, image_url, existing_venue_id } = req.body || {};
         const venueName = existing_venue_id ? null : H.text(name, 'name', 255, {required: true});
         const venue = await H.transaction(pool, async db => {
-            const owner = await lockBusinessOwner(db, req.user.id);
+            const owner = await lockBusinessOwner(db, req);
             let selected;
             if (existing_venue_id) {
                 // Existing approved associations stay idempotent, including at
@@ -655,7 +671,7 @@ router.post('/venues/switch', H.noStore, requireAuth, requireBusiness, async (re
         const venue_id = H.id(req.body?.venue_id, 'venue_id');
         const expected = expectedActiveVenueId(req);
         const activeVenueId = await H.transaction(pool, async db => {
-            const owner = await lockBusinessOwner(db, req.user.id);
+            const owner = await lockBusinessOwner(db, req);
             const previous = owner.venue_id;
             requireExpectedLocation(previous, expected);
             if (previous !== venue_id) {
@@ -707,25 +723,26 @@ router.get('/photos', H.noStore, requireAuth, requireBusiness, async (req, res) 
 // POST /api/business/photos — add a photo (by URL)
 router.post('/photos', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
-        const venue_id = await resolveActiveVenueId(req);
-        if (!venue_id) return res.status(404).json({ error: 'No linked venue' });
-        const { url, caption } = req.body || {};
-        if (!url || typeof url !== 'string') return res.status(400).json({ error: 'url required' });
-        if (url.length > 2000) return res.status(400).json({ error: 'url too long' });
+        const result = await mutateVenueAsset(req, async (db, venue_id) => {
+            const { url, caption } = req.body || {};
+            if (!url || typeof url !== 'string') throw new H.HttpError(400, 'url required');
+            if (url.length > 2000) throw new H.HttpError(400, 'url too long');
 
-        // Determine next sort_order
-        const s = await pool.query(
-            `SELECT COALESCE(MAX(sort_order),0)+1 AS n FROM venue_photos WHERE venue_id=$1`,
-            [venue_id]
-        );
-        const sort_order = s.rows[0].n;
+            // Determine next sort_order
+            const s = await db.query(
+                `SELECT COALESCE(MAX(sort_order),0)+1 AS n FROM venue_photos WHERE venue_id=$1`,
+                [venue_id]
+            );
+            const sort_order = s.rows[0].n;
 
-        const r = await pool.query(
-            `INSERT INTO venue_photos (venue_id, url, caption, sort_order, uploaded_by)
-             VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-            [venue_id, url, caption || null, sort_order, req.user.id]
-        );
-        res.json({ ok: true, photo: r.rows[0] });
+            const r = await db.query(
+                `INSERT INTO venue_photos (venue_id, url, caption, sort_order, uploaded_by)
+                 VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+                [venue_id, url, caption || null, sort_order, req.user.id]
+            );
+            return { ok: true, photo: r.rows[0] };
+        });
+        res.json(result);
     } catch (err) {
         if (err instanceof H.HttpError) return res.status(err.status).json({error:err.message});
         console.error('[business/photos POST]', err);
@@ -736,25 +753,23 @@ router.post('/photos', H.noStore, requireAuth, requireBusiness, async (req, res)
 // PATCH /api/business/photos/:id — update caption or sort_order
 router.patch('/photos/:id', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
-        const { id } = req.params;
-        const venue_id = await resolveActiveVenueId(req);
-        if (!venue_id) return res.status(404).json({ error: 'No linked venue' });
-        // Verify ownership
-        const own = await pool.query('SELECT 1 FROM venue_photos WHERE id=$1 AND venue_id=$2', [id, venue_id]);
-        if (!own.rows.length) return res.status(403).json({ error: 'Photo not in your venue' });
-
-        const allowed = ['caption', 'sort_order', 'url'];
-        const updates = []; const values = []; let idx = 1;
-        for (const k of allowed) {
-            if (req.body[k] !== undefined) { updates.push(`${k}=$${idx++}`); values.push(req.body[k]); }
-        }
-        if (!updates.length) return res.status(400).json({ error: 'No fields to update' });
-        values.push(id);
-        const r = await pool.query(
-            `UPDATE venue_photos SET ${updates.join(', ')} WHERE id=$${idx} RETURNING *`,
-            values
-        );
-        res.json({ ok: true, photo: r.rows[0] });
+        const id = H.id(req.params.id, 'asset_id');
+        const result = await mutateVenueAsset(req, async (db, venue_id) => {
+            const allowed = ['caption', 'sort_order', 'url'];
+            const updates = []; const values = []; let idx = 1;
+            for (const k of allowed) {
+                if (req.body[k] !== undefined) { updates.push(`${k}=$${idx++}`); values.push(req.body[k]); }
+            }
+            if (!updates.length) throw new H.HttpError(400, 'No fields to update');
+            values.push(id,venue_id);
+            const r = await db.query(
+                `UPDATE venue_photos SET ${updates.join(', ')} WHERE id=$${idx} AND venue_id=$${idx+1} RETURNING *`,
+                values
+            );
+            if (!r.rows.length) throw new H.HttpError(403, 'Asset not in your venue');
+            return { ok: true, photo: r.rows[0] };
+        });
+        res.json(result);
     } catch (err) {
         if (err instanceof H.HttpError) return res.status(err.status).json({error:err.message});
         console.error('[business/photos PATCH]', err);
@@ -765,15 +780,16 @@ router.patch('/photos/:id', H.noStore, requireAuth, requireBusiness, async (req,
 // DELETE /api/business/photos/:id
 router.delete('/photos/:id', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
-        const { id } = req.params;
-        const venue_id = await resolveActiveVenueId(req);
-        if (!venue_id) return res.status(404).json({ error: 'No linked venue' });
-        const r = await pool.query(
-            'DELETE FROM venue_photos WHERE id=$1 AND venue_id=$2 RETURNING id',
-            [id, venue_id]
-        );
-        if (!r.rows.length) return res.status(404).json({ error: 'Photo not found' });
-        res.json({ ok: true, deleted: r.rows[0].id });
+        const id = H.id(req.params.id, 'asset_id');
+        const result = await mutateVenueAsset(req, async (db, venue_id) => {
+            const r = await db.query(
+                'DELETE FROM venue_photos WHERE id=$1 AND venue_id=$2 RETURNING id',
+                [id, venue_id]
+            );
+            if (!r.rows.length) throw new H.HttpError(404, 'Photo not found');
+            return { ok: true, deleted: r.rows[0].id };
+        });
+        res.json(result);
     } catch (err) {
         if (err instanceof H.HttpError) return res.status(err.status).json({error:err.message});
         console.error('[business/photos DELETE]', err);
@@ -805,20 +821,21 @@ router.get('/promos', H.noStore, requireAuth, requireBusiness, async (req, res) 
 // POST /api/business/promos
 router.post('/promos', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
-        const venue_id = await resolveActiveVenueId(req);
-        if (!venue_id) return res.status(404).json({ error: 'No linked venue' });
-        const { title, description, image_url, starts_at, ends_at, is_active } = req.body || {};
-        if (!title) return res.status(400).json({ error: 'title required' });
-        const r = await pool.query(
-            `INSERT INTO venue_promos
-             (venue_id, title, description, image_url, starts_at, ends_at, is_active, created_by)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-            [venue_id, title, description || null, image_url || null,
-             starts_at || null, ends_at || null,
-             is_active === undefined ? true : !!is_active,
-             req.user.id]
-        );
-        res.json({ ok: true, promo: r.rows[0] });
+        const result = await mutateVenueAsset(req, async (db, venue_id) => {
+            const { title, description, image_url, starts_at, ends_at, is_active } = req.body || {};
+            if (!title) throw new H.HttpError(400, 'title required');
+            const r = await db.query(
+                `INSERT INTO venue_promos
+                 (venue_id, title, description, image_url, starts_at, ends_at, is_active, created_by)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+                [venue_id, title, description || null, image_url || null,
+                 starts_at || null, ends_at || null,
+                 is_active === undefined ? true : !!is_active,
+                 req.user.id]
+            );
+            return { ok: true, promo: r.rows[0] };
+        });
+        res.json(result);
     } catch (err) {
         if (err instanceof H.HttpError) return res.status(err.status).json({error:err.message});
         console.error('[business/promos POST]', err);
@@ -829,23 +846,23 @@ router.post('/promos', H.noStore, requireAuth, requireBusiness, async (req, res)
 // PATCH /api/business/promos/:id
 router.patch('/promos/:id', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
-        const { id } = req.params;
-        const venue_id = await resolveActiveVenueId(req);
-        if (!venue_id) return res.status(404).json({ error: 'No linked venue' });
-        const own = await pool.query('SELECT 1 FROM venue_promos WHERE id=$1 AND venue_id=$2', [id, venue_id]);
-        if (!own.rows.length) return res.status(403).json({ error: 'Promo not in your venue' });
-        const allowed = ['title', 'description', 'image_url', 'starts_at', 'ends_at', 'is_active'];
-        const updates = []; const values = []; let idx = 1;
-        for (const k of allowed) {
-            if (req.body[k] !== undefined) { updates.push(`${k}=$${idx++}`); values.push(req.body[k]); }
-        }
-        if (!updates.length) return res.status(400).json({ error: 'No fields to update' });
-        values.push(id);
-        const r = await pool.query(
-            `UPDATE venue_promos SET ${updates.join(', ')}, updated_at=NOW() WHERE id=$${idx} RETURNING *`,
-            values
-        );
-        res.json({ ok: true, promo: r.rows[0] });
+        const id = H.id(req.params.id, 'asset_id');
+        const result = await mutateVenueAsset(req, async (db, venue_id) => {
+            const allowed = ['title', 'description', 'image_url', 'starts_at', 'ends_at', 'is_active'];
+            const updates = []; const values = []; let idx = 1;
+            for (const k of allowed) {
+                if (req.body[k] !== undefined) { updates.push(`${k}=$${idx++}`); values.push(req.body[k]); }
+            }
+            if (!updates.length) throw new H.HttpError(400, 'No fields to update');
+            values.push(id,venue_id);
+            const r = await db.query(
+                `UPDATE venue_promos SET ${updates.join(', ')}, updated_at=NOW() WHERE id=$${idx} AND venue_id=$${idx+1} RETURNING *`,
+                values
+            );
+            if (!r.rows.length) throw new H.HttpError(403, 'Asset not in your venue');
+            return { ok: true, promo: r.rows[0] };
+        });
+        res.json(result);
     } catch (err) {
         if (err instanceof H.HttpError) return res.status(err.status).json({error:err.message});
         console.error('[business/promos PATCH]', err);
@@ -856,15 +873,16 @@ router.patch('/promos/:id', H.noStore, requireAuth, requireBusiness, async (req,
 // DELETE /api/business/promos/:id
 router.delete('/promos/:id', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
-        const { id } = req.params;
-        const venue_id = await resolveActiveVenueId(req);
-        if (!venue_id) return res.status(404).json({ error: 'No linked venue' });
-        const r = await pool.query(
-            'DELETE FROM venue_promos WHERE id=$1 AND venue_id=$2 RETURNING id',
-            [id, venue_id]
-        );
-        if (!r.rows.length) return res.status(404).json({ error: 'Promo not found' });
-        res.json({ ok: true, deleted: r.rows[0].id });
+        const id = H.id(req.params.id, 'asset_id');
+        const result = await mutateVenueAsset(req, async (db, venue_id) => {
+            const r = await db.query(
+                'DELETE FROM venue_promos WHERE id=$1 AND venue_id=$2 RETURNING id',
+                [id, venue_id]
+            );
+            if (!r.rows.length) throw new H.HttpError(404, 'Promo not found');
+            return { ok: true, deleted: r.rows[0].id };
+        });
+        res.json(result);
     } catch (err) {
         if (err instanceof H.HttpError) return res.status(err.status).json({error:err.message});
         console.error('[business/promos DELETE]', err);
@@ -912,17 +930,25 @@ router.post('/reset-password', passwordResetLimiter, H.noStore, H.wrap(async (re
 // ══════════════════════════════════════════════════════════════════════════
 router.get('/venues/search', async (req, res) => {
     try {
-        const q = String(req.query.q || '').trim();
+        const q = H.text(req.query.q, 'search', 160);
         if (q.length < 2) return res.json({ venues: [] });
         const result = await pool.query(
             `SELECT v.id, v.slug, v.name, v.type, v.neighborhood, v.address,
-                    EXISTS(SELECT 1 FROM business_users bu WHERE bu.venue_id=v.id AND bu.status='active') AS claimed
+                    EXISTS(
+                        SELECT 1 FROM business_users bu
+                        WHERE bu.status='active' AND (
+                            bu.venue_id=v.id OR EXISTS (
+                                SELECT 1 FROM business_venues bv
+                                WHERE bv.business_user_id=bu.id AND bv.venue_id=v.id
+                            )
+                        )
+                    ) AS claimed
                FROM venues v
-              WHERE v.name ILIKE $1
-                 OR v.neighborhood ILIKE $1
-              ORDER BY (v.name ILIKE $2) DESC, v.name ASC
+              WHERE ${availableVenueSQL('v')} AND ${visibleDiscoveryVenueSQL('v')}
+                AND (v.name ILIKE $1 OR v.neighborhood ILIKE $1)
+              ORDER BY (v.name ILIKE $2) DESC, v.name ASC, v.id ASC
               LIMIT 20`,
-            [`%${q}%`, `${q}%`]
+            [`%${H.like(q)}%`, `${H.like(q)}%`]
         );
         res.json({ venues: result.rows.map(businessVenue) });
     } catch (err) {

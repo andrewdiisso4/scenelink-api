@@ -371,6 +371,48 @@
 }
 .sl-pin.bounce { animation: pinBounce 0.6s ease; }
 
+/* Active Explore/Nightlife pins. The Leaflet wrapper owns the 44×48 hit area. */
+#slMapCanvas .sl-discovery-marker .sl-pin {
+    position: absolute;
+    top: 4px;
+    left: 3px;
+    width: 38px;
+    height: 38px;
+    transition: none;
+    transform: none;
+    pointer-events: none;
+}
+#slMapCanvas .sl-discovery-marker .sl-pin-body {
+    box-sizing: border-box;
+    border: 2px solid #fff;
+    background: var(--sl-marker-fill, #364152);
+    box-shadow: 0 0 0 1px #161a20, 0 3px 8px #0009;
+}
+#slMapCanvas .sl-discovery-marker .sl-pin-body i { font-size: 16px; }
+#slMapCanvas .sl-discovery-marker .cat-restaurant { --sl-marker-fill: #9a3412; }
+#slMapCanvas .sl-discovery-marker .cat-bar,
+#slMapCanvas .sl-discovery-marker .cat-lounge { --sl-marker-fill: #795314; }
+#slMapCanvas .sl-discovery-marker .cat-hot { --sl-marker-fill: #b91c1c; }
+#slMapCanvas .sl-discovery-marker .cat-music { --sl-marker-fill: #166534; }
+#slMapCanvas .sl-discovery-marker .cat-featured,
+#slMapCanvas .sl-discovery-marker .cat-nightclub { --sl-marker-fill: #6d28d9; }
+#slMapCanvas .sl-discovery-marker .cat-rooftop { --sl-marker-fill: #0e6475; }
+.sl-nightlife-app #slMapCanvas .sl-discovery-marker .cat-lounge { --sl-marker-fill: #9d174d; }
+#slMapCanvas .sl-discovery-marker[aria-current="true"] .sl-pin-body {
+    border-width: 3px;
+    box-shadow: 0 0 0 2px #161a20, 0 0 0 5px #facc15, 0 0 0 6px #161a20;
+}
+#slMapCanvas .sl-discovery-marker:focus-visible {
+    z-index: 10000 !important;
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+    border-radius: 8px;
+    box-shadow: 0 0 0 6px #161a20;
+}
+@media (prefers-reduced-motion: reduce) {
+    #slMapCanvas .sl-discovery-marker .sl-pin-pulse { animation: none; opacity: 0; }
+}
+
 /* ========== BOTTOM VENUE CARD ========== */
 .sl-venue-card-wrap {
     position: absolute;
@@ -386,6 +428,16 @@
 .sl-venue-card-wrap.visible {
     transform: translateX(-50%) translateY(0);
     opacity: 1;
+}
+
+/* Opacity and translation leave the closed map preview hit-testable. Remove it
+   from list mode entirely, including retained or late map selections. */
+html[data-sl-design] .sl-explore-app #slVenueWrap:not(.visible) {
+    visibility: hidden;
+    pointer-events: none;
+}
+html[data-sl-design] .sl-explore-app .sl-map-area:has(.sl-list-view.active) > #slVenueWrap {
+    display: none;
 }
 
 .sl-venue-card {
@@ -612,7 +664,7 @@
     position: absolute;
     top: 14px;
     right: 14px;
-    width: 36px; height: 36px;
+    width: 44px; height: 44px;
     border-radius: 50%;
     background: rgba(0,0,0,0.5);
     backdrop-filter: blur(8px);

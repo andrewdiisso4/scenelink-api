@@ -1,0 +1,142 @@
+/* SceneLink collections workspace. Scoped to the server-backed My Lists route. */
+#slConnectedLists.sl-lists-workspace {
+  max-width: 1200px;
+  margin: 112px auto 72px;
+  padding: 24px;
+  font-size: 16px;
+  color: #f4f1e8;
+}
+#slConnectedLists .sl-lists-heading { display: flex; align-items: center; justify-content: space-between; gap: 28px; margin-bottom: 30px; }
+#slConnectedLists .sl-lists-heading > div:first-child { max-width: 650px; }
+#slConnectedLists .sl-lists-heading h1 { margin: 5px 0 14px; font-size: clamp(36px, 5vw, 58px); font-weight: 750; letter-spacing: -.045em; }
+#slConnectedLists .sl-lists-heading p { margin: 0; line-height: 1.7; }
+#slConnectedLists .sl-lists-eyebrow { margin: 0 0 9px; color: #dfc978; font-size: 12px; font-weight: 700; letter-spacing: .15em; text-transform: uppercase; }
+#slConnectedLists .sl-lists-heading .sl-row { flex-shrink: 0; }
+#slConnectedLists button[data-list-action="new-list"] { background: #d4af37; color: #111; border-color: #d4af37; }
+#slConnectedLists .sl-lists-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; margin: 0; padding: 24px 0; border-top: 1px solid #343027; border-bottom: 1px solid #343027; }
+#slConnectedLists .sl-lists-summary div { padding: 0 28px; display: flex; flex-direction: column-reverse; gap: 2px; border-left: 1px solid #343027; }
+#slConnectedLists .sl-lists-summary div:first-child { padding-left: 0; border-left: 0; }
+#slConnectedLists .sl-lists-summary dt { color: #bfb9ac; font-size: 14px; }
+#slConnectedLists .sl-lists-summary dd { margin: 0; font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.3; }
+#slConnectedLists #slListsStatus { margin: 12px 0; }
+#slConnectedLists #slListsStatus:empty { min-height: 0; margin: 8px 0; }
+#slConnectedLists .sl-lists-nav { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 12px 0 28px; padding-bottom: 14px; border-bottom: 1px solid #343027; }
+#slConnectedLists .sl-lists-nav a { display: inline-flex; align-items: center; min-height: 44px; color: #e4ddce; font-size: 14px; text-decoration: none; }
+#slConnectedLists .sl-lists-nav a:first-child { color: #f1d977; }
+#slConnectedLists h2 { margin: 0 0 10px; font-size: clamp(21px, 2.3vw, 27px); letter-spacing: -.025em; }
+#slConnectedLists h3 { font-size: 18px; line-height: 1.4; }
+#slConnectedLists .sl-panel { padding: 24px; background: #121311; border-color: #34332c; border-radius: 18px; }
+#slConnectedLists .sl-panel > .sl-row p { margin: 0 0 8px; }
+#slConnectedLists .sl-collections-panel { padding: 0; background: transparent; border: 0; margin-bottom: 34px; }
+#slConnectedLists .sl-collection-tools { display: grid; grid-template-columns: minmax(210px, 1.8fr) minmax(145px, 1fr) minmax(150px, 1fr) auto; align-items: end; gap: 14px; margin: 16px 0 8px; }
+#slConnectedLists .sl-collection-tools label { color: #d6cfc1; font-size: 14px; font-weight: 550; }
+#slConnectedLists .sl-collection-tools input,
+#slConnectedLists .sl-collection-tools select { min-height: 48px; border-color: #49463b; background: #181915; }
+#slConnectedLists .sl-collection-layout { display: flex; gap: 4px; padding: 4px; border: 1px solid #49463b; border-radius: 10px; min-height: 48px; }
+#slConnectedLists .sl-collection-layout button { padding: 6px 10px; min-height: 38px; border: 0; font-size: 14px; color: #bdb8aa; }
+#slConnectedLists .sl-collection-layout button[aria-pressed="true"] { outline: 0; color: #f1df9b; background: #383221; }
+#slConnectedLists #slCollectionResults { margin: 10px 0 18px; font-size: 14px; }
+#slConnectedLists .sl-collection-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+#slConnectedLists .sl-collection-card { display: flex; flex-direction: column; min-width: 0; border: 1px solid #3b382e; border-radius: 16px; overflow: hidden; background: #141511; transition: border-color 180ms ease, transform 180ms ease, box-shadow 180ms ease; }
+#slConnectedLists .sl-collection-card.is-selected { border-color: #d4af37; box-shadow: 0 0 0 1px #d4af3740; }
+#slConnectedLists .sl-list-art { min-height: 138px; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 12px; background: linear-gradient(145deg, #2c2a21, #181a15 70%); color: #b8a979; padding: 24px; }
+#slConnectedLists .sl-list-art svg { width: 38px; height: 38px; flex-shrink: 0; }
+#slConnectedLists .sl-list-art span { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; }
+#slConnectedLists .sl-collection-copy { padding: 19px; display: flex; flex-direction: column; flex: 1; }
+#slConnectedLists .sl-collection-copy .sl-label { background: #292a22; color: #ded5b3; border: 1px solid #454333; font-size: 12px; border-radius: 6px; }
+#slConnectedLists .sl-collection-copy h3 { margin: 15px 0 8px; }
+#slConnectedLists .sl-collection-copy h3 button { display: block; padding: 0; border: 0; text-align: left; color: #f4f1e8; font-size: 19px; font-weight: 650; border-radius: 3px; background: transparent; }
+#slConnectedLists .sl-collection-copy h3 button[aria-pressed="true"] { outline: 0; color: #f0d87f; }
+#slConnectedLists .sl-collection-copy h3 button:focus-visible { outline: 3px solid #f5d467; outline-offset: 4px; }
+#slConnectedLists .sl-collection-count { color: #c1bbac; font-size: 13px; }
+#slConnectedLists .sl-collection-description { margin: 0; color: #bcb7aa; font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
+#slConnectedLists .sl-collection-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: auto 0 0; padding-top: 18px; color: #a9a596; font-size: 12px; }
+#slConnectedLists .sl-collection-grid.is-list { grid-template-columns: 1fr; }
+#slConnectedLists .sl-collection-grid.is-list .sl-collection-card { display: grid; grid-template-columns: 150px minmax(0, 1fr); }
+#slConnectedLists .sl-collection-grid.is-list .sl-collection-copy h3 { margin-top: 9px; }
+#slConnectedLists .sl-collection-grid.is-list .sl-list-photo { align-self: start; }
+#slConnectedLists .sl-collection-grid.is-list .sl-collection-meta { padding-top: 8px; }
+#slConnectedLists .sl-list-empty { grid-column: 1 / -1; padding: 32px; text-align: center; border: 1px dashed #514932; border-radius: 14px; background: #161711; }
+#slConnectedLists .sl-list-empty h3 { margin-top: 0; }
+#slConnectedLists .sl-list-empty p { color: #c8c0af; }
+#slConnectedLists .sl-list-load-more { grid-column: 1 / -1; padding-top: 5px; text-align: center; }
+#slConnectedLists .sl-lists-templates { margin: 38px 0; }
+#slConnectedLists .sl-lists-templates > .sl-row > p { color: #bdb6a7; font-size: 14px; }
+#slConnectedLists .sl-list-template-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; margin-top: 18px; }
+#slConnectedLists .sl-list-template { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 3px 10px; align-items: center; padding: 17px 14px; text-align: left; color: #eee7d7; background: #181913; border: 1px solid #494430; font-size: 14px; font-weight: 400; }
+#slConnectedLists .sl-template-mark { grid-row: 1 / 3; font-size: 27px; line-height: 1; color: #e0c265; }
+#slConnectedLists .sl-list-template strong { font-size: 14px; line-height: 1.5; font-weight: 650; }
+#slConnectedLists .sl-list-template > span:last-child { font-size: 12px; color: #bfb59c; }
+#slConnectedLists .sl-list-workbench { display: grid; grid-template-columns: minmax(250px, .85fr) minmax(0, 1.6fr); align-items: start; gap: 22px; margin-bottom: 24px; }
+#slConnectedLists .sl-list-workbench > div { min-width: 0; }
+#slConnectedLists .sl-create-list summary { cursor: pointer; font-size: 20px; font-weight: 650; min-height: 28px; }
+#slConnectedLists .sl-create-list[open] summary { margin-bottom: 18px; }
+#slConnectedLists .sl-create-list form > p,
+#slConnectedLists .sl-list-planning p,
+#slConnectedLists #slInviteToList p { font-size: 14px; line-height: 1.65; }
+#slConnectedLists .sl-list-detail-empty { min-height: 300px; text-align: center; }
+#slConnectedLists .sl-list-detail-empty .sl-list-art { min-height: 90px; background: transparent; padding: 10px; }
+#slConnectedLists .sl-list-detail-empty > p { max-width: 400px; margin: 15px auto; color: #bdb6a7; }
+#slConnectedLists .sl-list-detail-panel > h3 { margin-top: 28px; border-top: 1px solid #37342b; padding-top: 20px; }
+#slConnectedLists .sl-list-detail-panel > form { margin-top: 24px; }
+#slConnectedLists .sl-list-detail-panel > .sl-row > h2 { overflow-wrap: anywhere; }
+#slConnectedLists .sl-list-detail-venues > .sl-item:last-child { margin-bottom: 0; }
+#slConnectedLists .sl-saved-venue-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+#slConnectedLists .sl-saved-venue-grid > .sl-item { margin: 0; }
+#slConnectedLists .sl-list-venue { background: #1b1c17; border-color: #3d3a30; padding: 18px; }
+#slConnectedLists .sl-list-venue h3 { margin: 0 0 8px; }
+#slConnectedLists .sl-list-venue .sl-muted { font-size: 14px; }
+#slConnectedLists .sl-list-venue .sl-row button,
+#slConnectedLists .sl-list-venue .sl-row a { font-size: 14px; min-height: 42px; }
+#slConnectedLists .sl-list-photo { margin: 0; background: #20211a; }
+#slConnectedLists .sl-list-photo img { display: block; width: 100%; aspect-ratio: 1.7; object-fit: cover; }
+#slConnectedLists .sl-list-photo figcaption { padding: 8px 12px; color: #c9c1ae; font-size: 12px; line-height: 1.6; }
+#slConnectedLists .sl-list-venue > .sl-list-photo { margin: -18px -18px 18px; overflow: hidden; border-radius: 9px 9px 0 0; }
+#slConnectedLists .sl-lists-signin { display: grid; grid-template-columns: 130px 1fr; gap: 30px; padding: 36px; align-items: center; min-height: 260px; }
+#slConnectedLists .sl-lists-signin .sl-list-art { border-radius: 14px; }
+#slConnectedLists .sl-lists-signin a { margin: 8px; }
+#slConnectedLists :is(#collections, #want-to-try, #been, #list-invitations) { scroll-margin-top: 100px; }
+#slConnectedLists :is(input,select,textarea) { font-size: 16px; }
+#slConnectedLists :is(button,a,summary,input,select,textarea):focus-visible { outline: 3px solid #f1d266; outline-offset: 4px; }
+@media (hover: hover) and (pointer: fine) {
+  #slConnectedLists .sl-collection-card:hover { transform: translateY(-3px); border-color: #87733d; box-shadow: 0 12px 24px #0004; }
+  #slConnectedLists .sl-list-template:hover { background: #29271b; border-color: #b69b4f; }
+  #slConnectedLists .sl-lists-nav a:hover { color: #f5d670; }
+}
+@media (max-width: 980px) {
+  #slConnectedLists .sl-lists-heading { align-items: flex-start; flex-direction: column; gap: 20px; }
+  #slConnectedLists .sl-collection-tools { grid-template-columns: minmax(180px, 1.6fr) 1fr 1fr; }
+  #slConnectedLists .sl-collection-layout { grid-column: 1 / -1; justify-self: end; }
+  #slConnectedLists .sl-collection-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #slConnectedLists .sl-list-template-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #slConnectedLists .sl-list-workbench { grid-template-columns: minmax(220px, .85fr) minmax(0, 1.4fr); gap: 16px; }
+}
+@media (max-width: 700px) {
+  #slConnectedLists.sl-lists-workspace { margin-top: 88px; padding: 18px 16px; }
+  #slConnectedLists .sl-lists-summary div { padding: 0 14px; }
+  #slConnectedLists .sl-lists-summary dt { font-size: 12px; }
+  #slConnectedLists .sl-lists-summary dd { font-size: 26px; }
+  #slConnectedLists .sl-lists-nav { gap: 2px 18px; }
+  #slConnectedLists .sl-collection-tools { grid-template-columns: 1fr 1fr; }
+  #slConnectedLists .sl-collection-search { grid-column: 1 / -1; }
+  #slConnectedLists .sl-collection-layout { justify-self: start; }
+  #slConnectedLists .sl-list-workbench { grid-template-columns: 1fr; }
+  #slConnectedLists .sl-panel { padding: 20px; }
+  #slConnectedLists .sl-collections-panel { padding: 0; }
+  #slConnectedLists .sl-saved-venue-grid { grid-template-columns: 1fr; }
+  #slConnectedLists .sl-lists-signin { grid-template-columns: 1fr; gap: 16px; padding: 24px; }
+  #slConnectedLists .sl-lists-signin .sl-list-art { min-height: 90px; }
+}
+@media (max-width: 470px) {
+  #slConnectedLists .sl-collection-grid { grid-template-columns: 1fr; }
+  #slConnectedLists .sl-collection-grid.is-list .sl-collection-card { grid-template-columns: 88px minmax(0, 1fr); }
+  #slConnectedLists .sl-collection-grid.is-list .sl-list-art { padding: 14px; }
+  #slConnectedLists .sl-collection-grid.is-list .sl-list-art span { display: none; }
+  #slConnectedLists .sl-list-template-grid { gap: 10px; }
+  #slConnectedLists .sl-list-template { grid-template-columns: 1fr; padding: 14px; }
+  #slConnectedLists .sl-template-mark { grid-row: auto; font-size: 22px; padding-bottom: 7px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #slConnectedLists .sl-collection-card { transition: none; }
+  #slConnectedLists .sl-collection-card:hover { transform: none; }
+}

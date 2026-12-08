@@ -1,6 +1,12 @@
 # Account deletion: provider cleanup design and launch gates
 
-Reviewed: 2026-11-24. Status: local candidate implementation plus an explicit design for unfinished provider work. This document does not certify a deployed service or an App Store build.
+## November 30 candidate update
+
+The default-off Apple authorization lifecycle is now implemented in this descendant of PR76: explicit migration023; server nonce/state and browser binding; code exchange with c_hash validation; versioned authenticated encryption; durable capture/quarantine; independent provider identities; deletion-time revocation obligations; a bounded fenced operator; and truthful pending/manual UI. See [the Apple operator contract](apple-authorization-operations.md) for exact scope, configuration and acceptance boundaries. The historical November29 description below remains the reviewed design baseline, not a statement that this descendant still has no implementation.
+
+No signing credential, encryption key, live migration, schedule or provider call was configured. Real Apple acceptance, server notifications, native credential-state handling, device checks, key custody, historical identity recovery and permanently lost response settlement remain open. Code/fixture evidence does not close Apple launch acceptance.
+
+Reviewed: 2026-11-29. Status: local candidate implementation with a default-off durable Cloudinary lifecycle and an explicit design for unfinished provider work. This document does not certify a deployed service, real provider behavior, or an App Store build.
 
 ## Current implementation and limits
 
@@ -16,7 +22,7 @@ Current Apple deletion reports `apple_revocation_required: true` when the locked
 | --- | --- | --- |
 | Local account and authored data removal | Actual HTTP, JWT, schema, cascade, rollback, and session tests | Verify exact integrated revision and upgraded schema in release CI |
 | Analytics deletion ordering | Actual native PostgreSQL 18 multi-connection tests for all three writers | Keep new writers on the shared transaction helper |
-| Cloudinary object deletion | No destroy adapter, durable upload receipt, or cleanup worker is implemented | Implement owned-asset cleanup and reconcile legacy ownership |
+| Cloudinary lifecycle code | Migration022, server-verified receipts, transactional obligations, signed immutable-ID destruction, and a bounded leased operator are implemented; tests use injected providers | Independent review/CI, explicit migration, real staging acceptance, worker operation, and legacy ownership reconciliation |
 | Apple automated revocation | Current sign-in verifies identity tokens only | Exchange codes, secure revocable tokens, and implement durable revocation |
 | Historical Apple links | Current schema has one `oauth_provider` and `oauth_id` pair | Review identities lost when another provider replaced that pair |
 | Physical provider behavior | No provider credentials, callback, upload, destroy, or revoke was exercised during this audit | Configuration owner must perform authorized staging and device acceptance |
@@ -25,9 +31,19 @@ Deleting `media_assets` rows is not evidence that hosted images were destroyed. 
 
 ## Cloudinary: bounded architecture
 
+### Implemented candidate and explicit limitations
+
+`src/services/cloudinary-media.js`, `src/services/media-lifecycle.js`, and `src/operations/media-cleanup.cjs` implement the lifecycle below. The media record references its durable intent; the intent holds the provider binding and verified immutable receipt. `migrations/022_durable_media_cleanup.sql` is additive and idempotent on the supported launch schema. It is deliberately excluded from automatic startup migration selection. Upload capability requires that migration and both `MEDIA_UPLOADS_ENABLED=true` and `MEDIA_CLEANUP_ENABLED=true`, in addition to a valid provider configuration. These flags default off; this change does not enable any remote environment or schedule a worker. See [the operator runbook](media-cleanup-operations.md).
+
+Native PostgreSQL tests exercise actual concurrent account locks, attachment/deletion rollback, lost attachment COMMIT acknowledgement, lease reclamation and fencing, retry/backoff, orphan recovery, and late completion. Provider adapters and HTTP responses are injected fixtures. None of these tests demonstrates an actual Cloudinary upload, Admin API lookup, destruction, cache invalidation, backup removal, or moderation configuration.
+
+An ambiguous upload has no proven maximum completion delay. Its early absence, or even destruction of a reconciled object, never completes its job. The job continues reconciling until the original request has a trusted successful response and the verified immutable object is confirmed destroyed/absent. If that original response was permanently lost, automatic terminal completion remains unavailable; the retained obligation needs a separately reviewed provider reconciliation procedure. A different immutable asset ID at the same generated path blocks for ownership review instead of silently replacing the verified identity. There is no timeout-based purge or automatic manual override.
+
+On local deletion, the transaction records pending owned obligations and counts legacy media rows and current URL-only avatar/post references. Counts are not an inventory or evidence of provider ownership. Historical overwritten URLs and previously deleted rows still need a separate inventory review. Legacy records never enter the destroy queue. Deletion responses and the UI distinguish pending removal and manual review from local account deletion. No public post-sign-out cleanup-status endpoint or scoped status token is implemented.
+
 ### Persist verified ownership and upload intent
 
-Add a migration containing provider receipt fields and two durable structures. Exact migration numbering must be selected from the integrated branch; do not reuse an existing migration ID.
+The implementation reserves migration022; integration must verify that this number remains unused. The following constraints remain the design contract.
 
 | Structure | Minimum fields and constraints |
 | --- | --- |
@@ -46,6 +62,8 @@ For account deletion, gather owned asset receipts and pending upload intents whi
 3. If the request times out or the process crashes, retain the intent and reconcile its generated identifier. An HTTP timeout does not establish that the provider created nothing.
 4. Do not treat an early `not found` response as final while the upload is still in flight. Reconciliation must handle a late provider completion before declaring the intent clean.
 5. After confirmed cleanup, purge unnecessary object identifiers and personal job payload, preserving only the approved operational receipt fields.
+
+An attachment error does not prove rollback: the database can commit before its acknowledgement is lost. Compensation rechecks durable intent state and refuses to cancel a committed attachment. Later explicit avatar retirement or account deletion may still queue that asset. Moderation that prevents attachment now queues removal; the UI states that the photo is being removed, not that a later review will attach it.
 
 ### Worker behavior
 
@@ -113,4 +131,4 @@ Keep the Apple manual instructions available until the user chooses to leave. Re
 | Provider configuration | Veylo/configuration owner verifies exact Apple identities/redirects and signing capability; Cloudinary environment/permissions, backup settings, moderation behavior, and invalidation are reviewed. Secrets stay in approved storage. |
 | Operations and wording | Cleanup backlog/blocked-job monitoring has an owner; retention and escalation are documented; UI distinguishes local deletion from pending or manual provider cleanup. |
 
-No provider schema, encryption key, token exchange, cleanup worker, production object destruction, or live revocation is implemented or activated by this design document. The physical provider and device gates remain open until their evidence exists.
+The default-off media schema, adapter, lifecycle, and bounded worker command are implemented in this candidate. No production migration, worker schedule, configuration activation, real object destruction, encryption key, Apple code exchange, or live revocation was performed. Real provider, historical ownership, operations, and device gates remain open until their evidence exists.

@@ -2,7 +2,7 @@
 (function (root) {
   'use strict';
   const pending = new Map();
-  const token = () => { try { return root.localStorage.getItem('sl_jwt_token') || ''; } catch (_) { return ''; } };
+  const token = () => { try { return typeof root.SLAuth?.token === 'function' ? root.SLAuth.token() : (root.localStorage.getItem('sl_jwt_token') || ''); } catch (_) { return ''; } };
   function esc(value) { return String(value == null ? '' : value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
   function safeUrl(value, local) {
     if (typeof value !== 'string' || /[\x00-\x20\\]/.test(value)) return null;
@@ -13,7 +13,8 @@
   async function request(path, opts) {
     opts = opts || {};
     if (!/^\/[a-z]/i.test(path) || path.includes('://') || path.startsWith('//')) throw error('Invalid API path', 400);
-    const session = token(), method = opts.method || 'GET';
+    const session = token(), generation = root.SLAuth?.sessionEpoch?.(), method = opts.method || 'GET';
+    const ownsSession = () => session === token() && (generation === undefined || generation === root.SLAuth?.sessionEpoch?.());
     if (method !== 'GET' && !session) throw error('Sign in to save this change.', 401, 'AUTH_REQUIRED');
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 12000);
     const abort = () => controller.abort();
@@ -24,9 +25,17 @@
       if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
       const response = await root.fetch('/api' + path, {method, headers, credentials:'omit', cache:'no-store', signal:controller.signal,
         body: opts.body === undefined ? undefined : JSON.stringify(opts.body)});
-      let data;
-      try { data = await response.json(); } catch (_) { throw error('The service returned an unreadable response. Please retry.', response.status); }
-      if (session !== token()) throw error('Your session changed. Refresh before continuing.', 401, 'SESSION_CHANGED');
+      if (!ownsSession()) throw error('Your session changed. Refresh before continuing.', 401, 'SESSION_CHANGED');
+      // Inspect proof errors before deciding whether the bearer was rejected.
+      // Ordinary protected 401s still invalidate when the body is unreadable.
+      let data, unreadable = false;
+      try { data = await response.json(); } catch (_) { unreadable = true; }
+      if (!ownsSession()) throw error('Your session changed. Refresh before continuing.', 401, 'SESSION_CHANGED');
+      if (session && root.SLAuth?.isSessionRejection?.(path, method, response.status, data)) {
+        root.SLAuth?.invalidateSession?.(session, generation);
+        throw error('Your session expired or was signed out. Sign in again to continue.', 401, 'AUTH_REQUIRED');
+      }
+      if (unreadable) throw error('The service returned an unreadable response. Please retry.', response.status);
       if (!response.ok || data && data.ok === false) throw error(data && (data.error || data.message) || 'The service could not complete this request.', response.status, data && data.code);
       if (!data || typeof data !== 'object') throw error('The service did not confirm this request.', response.status);
       return data;
@@ -183,6 +192,9 @@
     // No stock photo is presented as a photo of this venue.
     out.thumbnail_url = safeUrl(v.thumbnail_url, true) || '/assets/img/placeholder-venue.svg';
     if (/unsplash\.com|pexels\.com/i.test(out.thumbnail_url)) out.thumbnail_url = '/assets/img/placeholder-venue.svg';
+    // Stored Places photo names expire and omit current author credits. Fresh
+    // Google images belong in the dedicated, attributed viewer, away from OSM.
+    if (/^(?:\/api\/photo\?|https:\/\/(?:[^/]+\.)?(?:googleusercontent\.com|googleapis\.com)\/)/i.test(out.thumbnail_url)) out.thumbnail_url = '/assets/img/placeholder-venue.svg';
     out.image_url=out.cover_image_url=out.thumbnail_url;
     out.image_urls=out.thumbnail_url.includes('placeholder-')?[]:[out.thumbnail_url];
     out.badges=[];

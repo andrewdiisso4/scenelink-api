@@ -7,7 +7,8 @@
   const E = value => C().esc(value);
   const $ = id => document.getElementById(id);
   const providers = {instagram:'Instagram',facebook:'Facebook',tiktok:'TikTok',x:'X',youtube:'YouTube',linkedin:'LinkedIn',snapchat:'Snapchat'};
-  const state = {epoch:0,session:null,user:null,own:false,public:null,busy:new Set(),search:0,query:'',searchItems:[],searchMore:false,friendSerial:0,friendItems:[],friendMore:false,friendsLoaded:false};
+  const emptyPage = () => ({items:[],cursor:null,more:false,loading:false,loaded:false,serial:0,error:null,retryMore:false});
+  const state = {epoch:0,session:null,user:null,own:false,public:null,busy:new Set(),achievementSerial:0,search:0,query:'',searchItems:[],searchMore:false,searchNext:0,friendSerial:0,friendItems:[],friendMore:false,friendNext:0,friendLoading:false,friendsLoaded:false,requests:{incoming:emptyPage(),outgoing:emptyPage()},blocked:emptyPage()};
   const formLocks=new WeakMap();
   function lockPendingControls(form) {
     const controls=form&&formLocks.get(form);if(!controls)return;
@@ -26,7 +27,7 @@
     return url ? '<img class="' + cl + '" src="' + E(url) + '" data-initial="' + E(initial) + '" alt="" referrerpolicy="no-referrer">' : '<span class="' + cl + '" aria-hidden="true">' + E(initial) + '</span>';
   }
   function photoPreview(user) { return avatar(user,true) + '<p class="slsp-muted slsp-small">' + (user.avatar_url ? 'Your current saved photo.' : 'No photo saved. Your initial appears instead.') + '</p>'; }
-  function action(kind, label, id, fid, extra) { return '<button type="button" data-action="' + E(kind) + '"' + (id ? ' data-id="' + E(id) + '"' : '') + (fid ? ' data-fid="' + E(fid) + '"' : '') + (extra || '') + '>' + E(label) + '</button>'; }
+  function action(kind, label, id, fid, extra) { return '<button type="button" data-action="' + E(kind) + '"' + (id ? ' data-id="' + E(id) + '"' : '') + (fid ? ' data-fid="' + E(fid) + '"' : '') + (id && state.busy.has('person:' + id) ? ' disabled data-person-busy="true"' : '') + (extra || '') + '>' + E(label) + '</button>'; }
   function profileLink(u) { return '/profile?u=' + encodeURIComponent(u.id || u.username); }
   function relationshipActions(u, rel, message) {
     let out = '';
@@ -54,14 +55,101 @@
     const u = state.user;
     return '<section class="slsp-card"><h2>Privacy & messaging</h2><p class="slsp-muted">You control how other members find and contact you.</p><form id="slspSettingsForm" data-revision="' + E(u.profile_revision) + '">' + setting('is_private','Private profile','Only accepted friends can see your shared profile details and activity.',u.is_private === true) + setting('discoverable','Appear in people search','Private profiles require an exact @username search by non-friends. Turning search off hides you from non-friends.',u.discoverable !== false) + '<label>Who can message you?<select name="allow_messages"><option value="friends"' + (u.allow_messages === 'friends' ? ' selected' : '') + '>Accepted friends</option><option value="everyone"' + (u.allow_messages === 'everyone' ? ' selected' : '') + '>Everyone</option><option value="none"' + (u.allow_messages === 'none' ? ' selected' : '') + '>No one</option></select><small>The server checks these permissions for new and existing conversations.</small></label>' + setting('show_achievements','Share earned achievements','Show earned badges to people who can view your profile. Private activity counters are never shared.',u.show_achievements === true) + setting('share_read_receipts','Share read receipts','Let conversation partners see messages you have actually opened. This does not share presence or typing status.',u.share_read_receipts === true) + '<p id="slspSettingsStatus" class="slsp-status" role="status"></p><div class="slsp-row"><button type="submit" class="slsp-primary">Save privacy settings</button>' + action('reload-settings','Reload saved settings') + '</div></form></section><section class="slsp-card"><h2>Blocked people</h2><p class="slsp-muted slsp-small">Unblocking does not restore an old friendship.</p><div id="slspBlocked"><p class="slsp-status">Not loaded yet.</p></div>' + action('blocked','Refresh blocked list') + '</section>';
   }
-  function render() {
-    state.search++;state.friendSerial++;state.query='';state.searchItems=[];state.searchMore=false;state.friendItems=[];state.friendMore=false;state.friendsLoaded=false;
+  function profileRendered(identityConfirmed) {
+    const u=state.user,detail=identityConfirmed&&state.own?{identity:{id:u.id,username:u.username,display_name:u.display_name,avatar_url:u.avatar_url}}:null;
+    host.dispatchEvent(new CustomEvent('sl:profile-rendered',{bubbles:true,detail}));
+  }
+  function inviteCard(user) {
+    // A stable profile link, not a token or a communication. Creating and
+    // copying it never creates a friendship, uploads contacts or sends mail.
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(user.id || '')) return '';
+    const url = new URL(profileLink(user), window.location.origin);
+    return '<section class="slsp-card" aria-labelledby="slspInviteTitle"><h2 id="slspInviteTitle">Invite a friend</h2><p class="slsp-muted">Share your profile link with someone you know. They can sign in or create an account and send a friend request. You decide whether to accept it. Your profile privacy settings still apply.</p><div class="slsp-search"><label>Profile link<input id="slspInviteLink" type="url" readonly value="' + E(url.href) + '"></label>' + action('copy-invite','Copy invite link') + '</div><p class="slsp-status" id="slspInviteStatus" role="status"></p></section>';
+  }
+  async function copyInvite(button) {
+    const field = $('slspInviteLink'), session = C().token(), epoch = state.epoch;
+    if (!state.own || !session || !field || button.disabled) return;
+    button.disabled = true;
+    try {
+      if (typeof navigator.clipboard?.writeText !== 'function') throw new Error('Clipboard unavailable');
+      await navigator.clipboard.writeText(field.value);
+      if (valid(epoch, session) && field.isConnected) status('slspInviteStatus','Invite link copied. Nothing was sent.','success');
+    } catch (_) {
+      if (valid(epoch, session) && field.isConnected) {
+        field.focus(); field.select();
+        status('slspInviteStatus','Copy the selected link and share it yourself.');
+      }
+    } finally {
+      if (button.isConnected) button.disabled = false;
+    }
+  }
+  const ROOM_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const ROOM_STATES = {planning:'Planning',confirmed:'Venue selected · not booked',cancelled:'Cancelled'};
+  const planDate = raw => typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}(?:T|$)/.test(raw) ? raw.slice(0,10) : '';
+  const planName = p => typeof p?.name === 'string' && p.name.trim() ? p.name : 'Untitled plan';
+
+  function planCard() {
+    return '<section class="slsp-card" aria-labelledby="slspPlansTitle"><h2 id="slspPlansTitle">Your plans & saved places</h2>' +
+      '<p class="slsp-muted">Open a saved itinerary or get back to a private group plan. Only you see this section on your profile.</p>' +
+      '<div class="slsp-row">' + action('plans','Show saved plans',null,null,' id="slspShowPlans" aria-controls="slspSavedPlans" aria-expanded="false"') +
+      '<a class="slsp-button" href="/my-lists#want-to-try">Favorites</a><a class="slsp-button" href="/my-lists">Saved lists</a>' +
+      '<a class="slsp-button" href="/events#my-rsvps">My RSVPs</a><a class="slsp-button" href="/plan-with-friends">Plan with friends</a>' +
+      '<a class="slsp-button" href="/social-feed">Social feed</a></div><p id="slspPlansStatus" class="slsp-status" role="status"></p>' +
+      '<div id="slspSavedPlans" hidden></div></section>';
+  }
+  function planRows(rooms) {
+    const rows = rooms.filter(r => r && typeof r.id === 'string' && ROOM_ID.test(r.id) &&
+      Object.prototype.hasOwnProperty.call(ROOM_STATES,r.state)).slice(0,5);
+    if (!rows.length) return rooms.length ? '<p>Group plan details could not be displayed.</p>' : '<p>No group plans yet.</p>';
+    return '<ul>' + rows.map(r => '<li><a href="/plan-with-friends?room_id=' + encodeURIComponent(r.id.toLowerCase()) + '">' +
+      E(planName(r)) + '</a><br><small class="slsp-muted">' + E([planDate(r.event_date),
+        r.access_restricted === true ? 'Access restricted' : ROOM_STATES[r.state]].filter(Boolean).join(' · ')) + '</small></li>').join('') + '</ul>';
+  }
+  function itineraryRows(plans) {
+    const order = p => Date.parse(p.updated_at || p.created_at || '') || 0;
+    const recent = plans.filter(p => p && typeof p === 'object').sort((a,b) => order(b)-order(a)).slice(0,5);
+    if (!recent.length) return plans.length ? '<p>Itinerary details could not be displayed.</p>' : '<p>No saved itineraries yet.</p>';
+    const stops = (values,tag) => Array.isArray(values) && values.length
+      ? '<' + tag + '>' + values.map(v => '<li>' + E(v?.venue_name || v?.name || 'Unnamed venue') +
+        (v?.venue_available === false ? ' · Currently unavailable' : '') + '</li>').join('') + '</' + tag + '>' : '';
+    return recent.map(p => {
+      const ordered = stops(p.stops,'ol'), legacy = stops(p.legacy_venues,'ul'), date = planDate(p.date);
+      return '<details class="slsp-notice"><summary>' + E(planName(p)) + '</summary>' + (date ? '<p>' + E(date) + '</p>' : '') +
+        (ordered ? '<h4>Stops</h4>' + ordered : '') + (legacy ? '<h4>Other saved venues</h4>' + legacy : '') +
+        (!ordered && !legacy ? '<p>' + (Array.isArray(p.stops) ? 'No stops saved yet.' : 'Stop details unavailable.') + '</p>' : '') +
+        '<p class="slsp-muted slsp-small">A saved itinerary is not a reservation.</p></details>';
+    }).join('');
+  }
+  async function loadPrivatePlans(btn) {
+    const target = $('slspSavedPlans'), session = C().token(), epoch = state.epoch;
+    if (!state.own || !session || !target || btn.disabled) return;
+    btn.disabled = true;
+    status('slspPlansStatus','Loading your saved plans…');
+    try {
+      const [rooms, itineraries] = await Promise.allSettled([
+        C().request('/rooms?limit=5&offset=0'), C().request('/plans')
+      ]);
+      if (!valid(epoch,session) || !target.isConnected) return;
+      const roomsOK = rooms.status === 'fulfilled' && Array.isArray(rooms.value?.rooms);
+      const itinerariesOK = itineraries.status === 'fulfilled' && Array.isArray(itineraries.value?.plans);
+      target.innerHTML = '<h3>Recent group plans</h3>' + (roomsOK ? planRows(rooms.value.rooms) :
+        '<p>Group plans could not be loaded.</p>') + '<h3>Recent saved itineraries</h3>' +
+        (itinerariesOK ? itineraryRows(itineraries.value.plans) : '<p>Saved itineraries could not be loaded.</p>') +
+        '<p><a href="/plan-with-friends">See all plans and itineraries</a></p>';
+      target.hidden = false;btn.setAttribute('aria-expanded','true');
+      status('slspPlansStatus',roomsOK && itinerariesOK ? 'Saved plans loaded.' :
+        'Some saved plans could not be loaded. Refresh to try again.',roomsOK && itinerariesOK ? 'success' : 'error');
+      btn.textContent = 'Refresh saved plans';
+    } finally {if (btn.isConnected) btn.disabled = false;}
+  }
+  function render(identityConfirmed) {
+    state.search++;state.friendSerial++;state.query='';state.searchItems=[];state.searchMore=false;state.searchNext=0;state.friendItems=[];state.friendMore=false;state.friendNext=0;state.friendLoading=false;state.friendsLoaded=false;state.requests={incoming:emptyPage(),outgoing:emptyPage()};state.blocked=emptyPage();
     const u = state.user, own = state.own, p = state.public || {};
-    host.innerHTML = renderHero() + '<p id="slspActionStatus" class="slsp-status" role="status"></p>' + (own ? editForm() + '<div class="slsp-tabs" role="tablist" aria-label="Your profile sections"><button type="button" id="slspTabProfile" role="tab" data-tab="profile" aria-controls="slspPanelProfile">Overview</button><button type="button" id="slspTabFriends" role="tab" data-tab="friends" aria-controls="slspPanelFriends">Friends & search</button><button type="button" id="slspTabSettings" role="tab" data-tab="settings" aria-controls="slspPanelSettings">Privacy & settings</button></div><section id="slspPanelProfile" role="tabpanel" aria-labelledby="slspTabProfile"><div class="slsp-grid"><section class="slsp-card"><div class="slsp-row slsp-end"><h2>Earned on SceneLink</h2>' + action('achievements','Refresh') + '</div><p class="slsp-muted slsp-small">From your saved venues, accepted friendships, shared posts and collaborative plans. Current milestones can change if activity is removed. Not proof of a real-world visit.</p><div id="slspAchievements"><p class="slsp-status">Loading recorded activity…</p></div></section><div>' + renderLinks(u) + '<section class="slsp-card"><h2>Your plans & discoveries</h2><p class="slsp-muted">Keep the next night out close.</p><div class="slsp-row"><a class="slsp-button" href="/my-lists">Saved lists</a><a class="slsp-button" href="/events#my-rsvps">My RSVPs</a><a class="slsp-button" href="/plan-with-friends">Plan with friends</a><a class="slsp-button" href="/social-feed">Social feed</a></div></section></div></div></section><section id="slspPanelFriends" role="tabpanel" aria-labelledby="slspTabFriends" hidden><section class="slsp-card"><h2>Find your people</h2><p class="slsp-muted">Search SceneLink usernames or names. Requests only become friendships when accepted.</p><form id="slspSearchForm" class="slsp-search"><label>Find a member<input id="slspSearchInput" name="q" type="search" minlength="2" maxlength="80" placeholder="Name or @username" autocomplete="off" required></label><button type="submit" class="slsp-primary">Search</button></form><div id="slspSearchResults" aria-live="polite"><p class="slsp-muted slsp-small">Use an exact @username to look for a private profile. Search visibility settings apply.</p></div></section><div class="slsp-grid"><section class="slsp-card"><div class="slsp-row slsp-end"><h2>Friend requests</h2>' + action('friends','Refresh') + '</div><div id="slspRequests"><p class="slsp-status">Loading requests…</p></div></section><section class="slsp-card"><h2>Your friends</h2><div id="slspFriends"><p class="slsp-status">Loading friends…</p></div></section></div></section><section id="slspPanelSettings" role="tabpanel" aria-labelledby="slspTabSettings" hidden>' + settingsPanel() + '</section>' : p.can_view !== true ? '<section class="slsp-card"><h2>This profile is private</h2><p class="slsp-muted">Connect as friends to see the details this member shares.</p></section>' : '<div class="slsp-grid">' + renderLinks(u) + '<section class="slsp-card"><h2>Earned achievements</h2><div id="slspPublicAchievements"></div></section></div>') + (!own ? '<section class="slsp-card" id="slspReport" hidden><h2>Report this member</h2><p class="slsp-muted slsp-small">A report sends information to SceneLink moderation. It does not automatically block a member or guarantee a moderation outcome.</p><form id="slspReportForm"><label>Reason<select name="reason"><option value="spam">Spam</option><option value="harassment">Harassment</option><option value="hate_speech">Hate speech</option><option value="impersonation">Impersonation</option><option value="violence">Violence</option><option value="sexual_content">Sexual content</option><option value="self_harm">Self-harm concern</option><option value="other">Other</option></select></label><label>Additional details<textarea name="details" maxlength="1000" rows="3"></textarea></label><p id="slspReportStatus" class="slsp-status" role="status"></p><div class="slsp-row"><button type="submit">Submit report</button>' + action('cancel-report','Cancel') + '</div></form></section>' : '');
+    host.innerHTML = renderHero() + '<p id="slspActionStatus" class="slsp-status" role="status"></p>' + (own ? editForm() + '<div class="slsp-tabs" role="tablist" aria-label="Your profile sections"><button type="button" id="slspTabProfile" role="tab" data-tab="profile" aria-controls="slspPanelProfile">Overview</button><button type="button" id="slspTabFriends" role="tab" data-tab="friends" aria-controls="slspPanelFriends">Friends & search</button><button type="button" id="slspTabSettings" role="tab" data-tab="settings" aria-controls="slspPanelSettings">Privacy & settings</button></div><section id="slspPanelProfile" role="tabpanel" aria-labelledby="slspTabProfile"><div class="slsp-grid"><section class="slsp-card"><div class="slsp-row slsp-end"><h2>Earned on SceneLink</h2>' + action('achievements','Refresh') + '</div><p class="slsp-muted slsp-small">From your saved venues, accepted friendships, shared posts and collaborative plans. Current milestones can change if activity is removed. Not proof of a real-world visit.</p><div id="slspAchievements"><p class="slsp-status">Loading recorded activity…</p></div></section><div>' + renderLinks(u) + '' + planCard() + '</div></div></section><section id="slspPanelFriends" role="tabpanel" aria-labelledby="slspTabFriends" hidden><section class="slsp-card"><h2>Find your people</h2><p class="slsp-muted">Search SceneLink usernames or names. Requests only become friendships when accepted.</p><form id="slspSearchForm" class="slsp-search"><label>Find a member<input id="slspSearchInput" name="q" type="search" minlength="2" maxlength="80" placeholder="Name or @username" autocomplete="off" required></label><button type="submit" class="slsp-primary">Search</button></form><div id="slspSearchResults" aria-live="polite"><p class="slsp-muted slsp-small">Use an exact @username to look for a private profile. Search visibility settings apply.</p></div></section>' + inviteCard(u) + '<div class="slsp-grid"><section class="slsp-card"><div class="slsp-row slsp-end"><h2>Friend requests</h2>' + action('friends','Refresh') + '</div><div id="slspRequests"><p class="slsp-status">Loading requests…</p></div></section><section class="slsp-card"><h2>Your friends</h2><div id="slspFriends"><p class="slsp-status">Loading friends…</p></div></section></div></section><section id="slspPanelSettings" role="tabpanel" aria-labelledby="slspTabSettings" hidden>' + settingsPanel() + '</section>' : p.can_view !== true ? '<section class="slsp-card"><h2>This profile is private</h2><p class="slsp-muted">Connect as friends to see the details this member shares.</p></section>' : '<div class="slsp-grid">' + renderLinks(u) + '<section class="slsp-card"><h2>Earned achievements</h2><div id="slspPublicAchievements"></div></section></div>') + (!own ? '<section class="slsp-card" id="slspReport" hidden><h2>Report this member</h2><p class="slsp-muted slsp-small">A report sends information to SceneLink moderation. It does not automatically block a member or guarantee a moderation outcome.</p><form id="slspReportForm"><label>Reason<select name="reason"><option value="spam">Spam</option><option value="harassment">Harassment</option><option value="hate_speech">Hate speech</option><option value="impersonation">Impersonation</option><option value="violence">Violence</option><option value="sexual_content">Sexual content</option><option value="self_harm">Self-harm concern</option><option value="other">Other</option></select></label><label>Additional details<textarea name="details" maxlength="1000" rows="3"></textarea></label><p id="slspReportStatus" class="slsp-status" role="status"></p><div class="slsp-row"><button type="submit">Submit report</button>' + action('cancel-report','Cancel') + '</div></form></section>' : '');
     if (own) { selectTab(location.hash.slice(1),false); loadAchievements(); }
     else if ($('slspPublicAchievements')) renderAchievements(p.achievements,$('slspPublicAchievements'),false);
     // Notify controls that mount inside the freshly replaced profile panels.
-    host.dispatchEvent(new CustomEvent('sl:profile-rendered',{bubbles:true}));
+    profileRendered(identityConfirmed);
   }
   function renderAchievements(data, target, own) {
     if (!data || data.source !== 'persisted_scenelink_activity') { target.innerHTML = '<p class="slsp-muted">' + (own ? 'Recorded achievements are unavailable.' : 'No achievements are shared with you.') + '</p>'; return; }
@@ -71,9 +159,9 @@
     target.innerHTML = counts + (badges.length ? '<div class="slsp-badge-grid">' + badges.map(b => { const threshold = Math.max(1,Number(b.threshold)||1), progress = Math.max(0,Number(b.progress)||0); return '<article class="slsp-badge" data-earned="' + (b.earned === true) + '"><span class="slsp-earned">' + (b.earned === true ? 'Earned' : 'In progress') + '</span><h3>' + E(b.title) + '</h3><p>' + E(b.description) + '</p>' + (own ? '<progress value="' + Math.min(threshold,progress) + '" max="' + threshold + '" aria-label="' + E(b.title) + '"></progress><p>' + E(progress) + ' / ' + E(threshold) + '</p>' : '') + '</article>'; }).join('') + '</div>' : '<p class="slsp-empty">No earned achievements yet.</p>');
   }
   async function loadAchievements() {
-    const epoch = state.epoch, session = C().token(), target = $('slspAchievements'); if (!target) return;
-    try { const d = await C().request('/users/me/achievements'); if (valid(epoch,session) && target.isConnected) renderAchievements(d,target,true); }
-    catch (e) { if (valid(epoch,session) && target.isConnected) target.innerHTML = '<p class="slsp-status" data-kind="error">' + E(errorText(e)) + '</p>' + action('achievements','Retry achievements'); }
+    const epoch = state.epoch, session = C().token(), target = $('slspAchievements'), serial=++state.achievementSerial; if (!target) return;
+    try { const d = await C().request('/users/me/achievements'); if (valid(epoch,session) && serial===state.achievementSerial && target.isConnected) renderAchievements(d,target,true); }
+    catch (e) { if (valid(epoch,session) && serial===state.achievementSerial && target.isConnected) target.innerHTML = '<p class="slsp-status" data-kind="error">' + E(errorText(e)) + '</p>' + action('achievements','Retry achievements'); }
   }
   function highlightWorkspace(tab) {
     document.querySelectorAll('.sl-community-nav [data-sl-workspace]').forEach(link => {
@@ -93,7 +181,21 @@
     if (tab === 'friends' && !state.friendsLoaded) loadFriends();
     if (tab === 'settings') loadBlocked();
   }
-  function person(u, actions) { return '<li class="slsp-person">' + avatar(u,true) + '<div class="slsp-grow"><a href="' + E(profileLink(u)) + '"><strong>' + E(name(u)) + '</strong></a><p class="slsp-muted slsp-small">' + E(u.username ? '@' + u.username : '') + '</p></div><div class="slsp-row">' + actions + '</div></li>'; }
+  function person(u, actions, linked = true) { return '<li class="slsp-person" data-person="' + E(u.id) + '">' + avatar(u,true) + '<div class="slsp-grow">' + (linked ? '<a href="' + E(profileLink(u)) + '"><strong>' + E(name(u)) + '</strong></a>' : '<strong>' + E(name(u)) + '</strong>') + '<p class="slsp-muted slsp-small">' + E(u.username ? '@' + u.username : '') + '</p></div><div class="slsp-row">' + actions + '</div></li>'; }
+  function pageFocus(target) {
+    const active=document.activeElement,kind=active?.dataset?.action;
+    if(!target?.contains(active)||!['friends','friends-more','requests-refresh','requests-more','blocked','blocked-more','search','search-more'].includes(kind))return null;
+    return {target,kind,direction:active.dataset.direction,ids:new Set([...target.querySelectorAll('[data-person]')].map(row=>row.dataset.person))};
+  }
+  function parkPageFocus(focus) {if(focus){focus.target.tabIndex=-1;focus.target.focus({preventScroll:true});}}
+  function restorePageFocus(focus,failed) {
+    if(!focus||document.activeElement!==focus.target||focus.target.closest('[hidden]'))return;
+    const {target,ids,kind,direction}=focus;
+    const row=failed?null:[...target.querySelectorAll('[data-person]')].find(node=>!ids.has(node.dataset.person));
+    const retry=[...target.querySelectorAll('button[data-action]')].find(button=>!button.disabled&&button.dataset.action===kind&&button.dataset.direction===direction);
+    const next=row?.querySelector('a,button:not(:disabled)')||retry;
+    if(next)next.focus({preventScroll:true});
+  }
   function memberRows(data, key, identifiers) {
     const rows=data&&data[key], fields=identifiers||['id'];
     if(!Array.isArray(rows)||rows.some(row=>!row||fields.some(field=>typeof row[field]!=='string'||!row[field].trim())))
@@ -102,16 +204,47 @@
   }
   function renderFriendList(error, more) {
     const target=$('slspFriends');if(!target)return;
-    target.innerHTML=(state.friendItems.length?'<ul class="slsp-list">'+state.friendItems.map(u=>person(u,relationshipActions(u,{status:'accepted'},u.can_message===true))).join('')+'</ul>':'<p class="slsp-empty">'+(error?'Friends could not be loaded.':'No accepted friends yet. Search above to send a request.')+'</p>')+(error?'<p class="slsp-status" data-kind="error">'+E(errorText(error))+'</p>'+action(more?'friends-more':'friends','Retry friends'):state.friendMore?action('friends-more','Load more friends'):'');
+    target.setAttribute('aria-busy',String(state.friendLoading));
+    target.innerHTML=(state.friendLoading?'<p class="slsp-status" role="status">'+(state.friendItems.length?'Refreshing your friends…':'Loading your friends…')+'</p>':'')+(state.friendItems.length?'<p class="slsp-page-count">'+E(state.friendItems.length)+(state.friendItems.length===1?' friend':' friends')+' loaded</p><ul class="slsp-list">'+state.friendItems.map(u=>person(u,relationshipActions(u,{status:'accepted'},u.can_message===true))).join('')+'</ul>':state.friendLoading?'':'<p class="slsp-empty">'+(error?'Friends could not be loaded.':'No accepted friends yet. Search above to send a request.')+'</p>')+(error?'<p class="slsp-status" data-kind="error">'+E(errorText(error))+'</p>'+action(more?'friends-more':'friends','Retry friends'):state.friendMore?action('friends-more','Load more friends',null,null,state.friendLoading?' disabled':''):'');
   }
   async function loadFriends(more) {
-    if(!state.own)return;const epoch=state.epoch,session=C().token(),serial=++state.friendSerial,offset=more?state.friendItems.length:0;
-    if(!more){state.friendItems=[];state.friendMore=false;}
-    const results=await Promise.allSettled([C().request('/friends?limit=50&offset='+offset).then(d=>{memberRows(d,'friends');return d;}),C().request('/friends/pending').then(d=>{memberRows(d,'incoming',['other_user_id','friendship_id']);memberRows(d,'outgoing',['other_user_id','friendship_id']);return d;})]);
-    if(!valid(epoch,session)||serial!==state.friendSerial||!$('slspFriends'))return;
-    state.friendsLoaded=results.every(r=>r.status==='fulfilled');const f=results[0],p=results[1];
-    if(f.status==='fulfilled'){state.friendItems=[...new Map([...state.friendItems,...(f.value.friends||[])].map(u=>[u.id,u])).values()];state.friendMore=f.value.has_more===true;renderFriendList();}else renderFriendList(f.reason,more);
-    $('slspRequests').innerHTML=p.status==='fulfilled'?['incoming','outgoing'].map(direction=>'<h3>'+(direction==='incoming'?'Incoming':'Sent')+'</h3>'+((p.value[direction]||[]).length?'<ul class="slsp-list">'+p.value[direction].map(raw=>{const u=Object.assign({},raw,{id:raw.other_user_id});return person(u,relationshipActions(u,{id:raw.friendship_id,status:'pending',direction},false));}).join('')+'</ul>':'<p class="slsp-muted slsp-small">No '+direction+' requests.</p>')).join('<hr class="slsp-divider">')+((p.value.incoming||[]).length+(p.value.outgoing||[]).length>=500?'<p class="slsp-muted slsp-small">Showing up to 500 recent pending requests.</p>':''):'<p class="slsp-status" data-kind="error">'+E(errorText(p.reason))+'</p>'+action('friends','Retry requests');
+    if(!state.own||more&&state.friendLoading)return;const epoch=state.epoch,session=C().token(),serial=++state.friendSerial,offset=more?state.friendNext:0,focus=pageFocus($('slspFriends'));
+    state.friendLoading=true;renderFriendList();parkPageFocus(focus);
+    const requests=more?Promise.resolve():Promise.all([loadRequests('incoming'),loadRequests('outgoing')]);
+    let failure=null;
+    try {
+      const d=await C().request('/friends?limit=50&offset='+offset),rows=memberRows(d,'friends');
+      if(!valid(epoch,session)||serial!==state.friendSerial)return;
+      const next=d.next_offset===undefined?offset+rows.length:d.next_offset;
+      if(!Number.isSafeInteger(next)||next<offset||d.has_more===true&&next<=offset)throw new Error('The next friends page could not be verified. Refresh your friends.');
+      state.friendItems=[...new Map([...(more?state.friendItems:[]),...rows].map(u=>[u.id,u])).values()];state.friendMore=d.has_more===true;state.friendNext=next;state.friendsLoaded=true;
+    } catch(e) { if(valid(epoch,session)&&serial===state.friendSerial){failure=e;state.friendsLoaded=false;} }
+    finally {if(valid(epoch,session)&&serial===state.friendSerial){state.friendLoading=false;renderFriendList(failure,more);restorePageFocus(focus,!!failure);}await requests;}
+  }
+  function cursorPage(data, previous, rows) {
+    if(typeof data.has_more!=='boolean'||data.has_more&&(!rows.length||typeof data.next_cursor!=='string'||!data.next_cursor||data.next_cursor.length>1000||data.next_cursor===previous))throw new Error('This page could not be verified. Refresh and try again.');
+    return data.has_more?data.next_cursor:null;
+  }
+  function renderRequests(direction) {
+    const root=$('slspRequests');if(!root)return;
+    if(!$('slspIncomingRequests'))root.innerHTML=['incoming','outgoing'].map(d=>'<section class="slsp-request-section" aria-labelledby="slsp'+(d==='incoming'?'Incoming':'Outgoing')+'Title"><h3 id="slsp'+(d==='incoming'?'Incoming':'Outgoing')+'Title">'+(d==='incoming'?'Incoming':'Sent')+'</h3><div id="slsp'+(d==='incoming'?'Incoming':'Outgoing')+'Requests"></div></section>').join('');
+    const page=state.requests[direction],target=$('slsp'+(direction==='incoming'?'Incoming':'Outgoing')+'Requests');
+    target.setAttribute('aria-busy',String(page.loading));
+    target.innerHTML=(page.loading?'<p class="slsp-status" role="status">Loading '+(direction==='incoming'?'incoming':'sent')+' requests…</p>':'')+(page.items.length?'<p class="slsp-page-count">'+E(page.items.length)+' loaded'+(page.more?' · More available':'')+'</p><ul class="slsp-list">'+page.items.map(raw=>{const u={...raw,id:raw.other_user_id};return person(u,relationshipActions(u,{id:raw.friendship_id,status:'pending',direction},false));}).join('')+'</ul>':page.loaded&&!page.error?'<p class="slsp-muted slsp-small">No '+direction+' requests.</p>':'')+(page.error?'<p class="slsp-status" data-kind="error">'+E(errorText(page.error))+'</p>'+action(page.retryMore?'requests-more':'requests-refresh','Retry requests',null,null,' data-direction="'+direction+'"'):page.more?action('requests-more','Load more '+(direction==='incoming'?'incoming':'sent')+' requests',null,null,' data-direction="'+direction+'"'+(page.loading?' disabled':'')):'');
+  }
+  async function loadRequests(direction,more) {
+    if(!state.own||!['incoming','outgoing'].includes(direction))return;
+    const page=state.requests[direction];if(more&&(!page.more||page.loading))return;
+    const epoch=state.epoch,session=C().token(),serial=++page.serial,cursor=more?page.cursor:null,focus=pageFocus($('slsp'+(direction==='incoming'?'Incoming':'Outgoing')+'Requests'));
+    page.loading=true;page.error=null;page.retryMore=!!more;renderRequests(direction);parkPageFocus(focus);
+    try {
+      const d=await C().request('/friends/pending?direction='+direction+'&limit=50'+(cursor?'&cursor='+encodeURIComponent(cursor):'')),rows=memberRows(d,direction,['other_user_id','friendship_id']);
+      if(!valid(epoch,session)||state.requests[direction]!==page||serial!==page.serial)return;
+      if(d.direction!==direction)throw new Error('The request direction could not be verified. Refresh and try again.');
+      const next=cursorPage(d,cursor,rows);
+      page.items=[...new Map([...(more?page.items:[]),...rows].map(u=>[u.friendship_id,u])).values()];page.cursor=next;page.more=d.has_more;page.loaded=true;
+    } catch(e) {if(valid(epoch,session)&&state.requests[direction]===page&&serial===page.serial)page.error=e;}
+    finally {if(valid(epoch,session)&&state.requests[direction]===page&&serial===page.serial){page.loading=false;renderRequests(direction);restorePageFocus(focus,!!page.error);}}
   }
   function renderSearch(error, more) {
     const target=$('slspSearchResults');if(!target)return;
@@ -121,21 +254,31 @@
     const input=$('slspSearchInput'),target=$('slspSearchResults');if(!input||!target)return;
     const q=input.value.trim(),serial=++state.search,epoch=state.epoch,session=C().token();
     if(q.length<2){target.innerHTML='<p class="slsp-muted">Enter at least two characters.</p>';return;}
-    if(!more||state.query!==q){state.searchItems=[];state.searchMore=false;more=false;}
-    state.query=q;const offset=more?state.searchItems.length:0;
+    if(!more||state.query!==q){state.searchItems=[];state.searchMore=false;state.searchNext=0;more=false;}
+    state.query=q;const offset=more?state.searchNext:0,focus=pageFocus(target);
     if(!more)target.innerHTML='<p class="slsp-status">Searching members…</p>';
     else {const button=target.querySelector('[data-action=search-more]');if(button)button.disabled=true;}
+    parkPageFocus(focus);
     try{const d=await C().request('/users/search?q='+encodeURIComponent(q)+'&limit=20&offset='+offset);if(!valid(epoch,session)||serial!==state.search||input.value.trim()!==q)return;
-      state.searchItems=[...new Map([...state.searchItems,...memberRows(d,'results')].map(u=>[u.id,u])).values()];state.searchMore=d.has_more===true;renderSearch();
-    }catch(e){if(valid(epoch,session)&&serial===state.search)renderSearch(e,more);}
+      const rows=memberRows(d,'results'),next=d.next_offset===undefined?offset+rows.length:d.next_offset;
+      if(!Number.isSafeInteger(next)||next<offset||d.has_more===true&&next<=offset)throw new Error('The next search page could not be verified. Search again.');
+      state.searchItems=[...new Map([...state.searchItems,...rows].map(u=>[u.id,u])).values()];state.searchMore=d.has_more===true;state.searchNext=next;renderSearch();restorePageFocus(focus,false);
+    }catch(e){if(valid(epoch,session)&&serial===state.search){renderSearch(e,more);restorePageFocus(focus,true);}}
   }
-  async function loadBlocked() {
-    const target = $('slspBlocked'); if (!target || state.busy.has('blocked')) return; state.busy.add('blocked');
-    const epoch = state.epoch, session = C().token();
-    target.innerHTML='<p class="slsp-status" role="status">Loading blocked people…</p>';
-    try { const d = await C().request('/users/blocked'); if (!valid(epoch,session) || !target.isConnected) return; const rows=memberRows(d,'blocked'); target.innerHTML = rows.length ? '<ul class="slsp-list">' + rows.map(u => person(u,action('unblock','Unblock',u.id))).join('') + '</ul>'+(rows.length>=200?'<p class="slsp-muted slsp-small">Showing up to 200 blocked people.</p>':'') : '<p class="slsp-empty">No blocked people.</p>'; }
-    catch(e) { if (valid(epoch,session) && target.isConnected) target.innerHTML = '<p class="slsp-status" data-kind="error">' + E(errorText(e)) + '</p>'+action('blocked','Retry blocked people'); }
-    finally {state.busy.delete('blocked');}
+  function renderBlocked() {
+    const target=$('slspBlocked'),page=state.blocked;if(!target)return;
+    target.setAttribute('aria-busy',String(page.loading));
+    target.innerHTML=(page.loading?'<p class="slsp-status" role="status">Loading blocked people…</p>':'')+(page.items.length?'<p class="slsp-page-count">'+E(page.items.length)+(page.items.length===1?' blocked person':' blocked people')+' loaded</p><ul class="slsp-list">'+page.items.map(u=>person(u,action('unblock','Unblock',u.id),false)).join('')+'</ul>':page.loaded&&!page.error?'<p class="slsp-empty">No blocked people.</p>':'')+(page.error?'<p class="slsp-status" data-kind="error">'+E(errorText(page.error))+'</p>'+action(page.retryMore?'blocked-more':'blocked','Retry blocked people'):page.more?action('blocked-more','Load more blocked people',null,null,page.loading?' disabled':''):'');
+  }
+  async function loadBlocked(more) {
+    if(!state.own||!$('slspBlocked'))return;
+    const page=state.blocked;if(more&&(!page.more||page.loading))return;
+    const epoch=state.epoch,session=C().token(),serial=++page.serial,cursor=more?page.cursor:null,focus=pageFocus($('slspBlocked'));page.loading=true;page.error=null;page.retryMore=!!more;renderBlocked();parkPageFocus(focus);
+    try { const d=await C().request('/users/blocked?limit=50'+(cursor?'&cursor='+encodeURIComponent(cursor):'')),rows=memberRows(d,'blocked');
+      if(!valid(epoch,session)||state.blocked!==page||serial!==page.serial)return;
+      const next=cursorPage(d,cursor,rows);page.items=[...new Map([...(more?page.items:[]),...rows].map(u=>[u.id,u])).values()];page.cursor=next;page.more=d.has_more;page.loaded=true;
+    } catch(e) {if(valid(epoch,session)&&state.blocked===page&&serial===page.serial)page.error=e;}
+    finally {if(valid(epoch,session)&&state.blocked===page&&serial===page.serial){page.loading=false;renderBlocked();restorePageFocus(focus,!!page.error);}}
   }
   async function loadAvatarCapability() {
     const target=$('slspAvatarCapability'),epoch=state.epoch,session=C().token(); if(!target||target.querySelector('input[type=file]')||target.dataset.loading==='true')return;
@@ -154,11 +297,11 @@
     const epoch=state.epoch,session=C().token(),beforeRevision=state.user.profile_revision;state.busy.add('avatar');state.busy.add('profile-mutation');button.disabled=true;input.disabled=true;status('slspAvatarStatus','Uploading photo…');
     try {const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reader.onabort=()=>reject(new Error('The image could not be read.'));reader.readAsDataURL(file);});
       if(!valid(epoch,session))return;const result=await C().request('/media/upload',{method:'POST',body:{kind:'avatar',data,revision:beforeRevision}});if(!valid(epoch,session))return;
-      if(result.pending_review){status('slspAvatarStatus','The provider is reviewing this photo. It has not been attached to your profile.');return;}
+      if(result.pending_review){status('slspAvatarStatus',result.cleanup_pending===true?'This photo was not approved for attachment and is being removed. Choose another photo.':'The provider is reviewing this photo. It has not been attached to your profile.');return;}
       if(!result.asset||result.asset.kind!=='avatar'||!C().safeUrl(result.asset.url,true))throw new Error('Upload did not return a verified profile photo. Reload your profile before retrying.');
-      const read=await C().request('/users/me');if(!valid(epoch,session))return;if(!read.user||read.user.id!==state.user.id||read.user.avatar_url!==result.asset.url||!Number.isSafeInteger(read.user.profile_revision)||read.user.profile_revision<=beforeRevision)throw new Error('The uploaded photo could not be confirmed on your account.');input.value='';state.user=read.user;const onlyUpload=read.user.profile_revision===beforeRevision+1;if(onlyUpload)host.querySelectorAll('#slspEditForm,#slspSettingsForm').forEach(f=>{if(Number(f.dataset.revision)===beforeRevision)f.dataset.revision=read.user.profile_revision;});status('slspAvatarStatus',onlyUpload?'Photo saved and read back. Other profile edits are still unsaved.':'Photo saved and read back. Your account also changed elsewhere. Reload saved profile before applying other edits; your draft is unchanged.','success');const hero=host.querySelector('.slsp-hero');if(hero)hero.outerHTML=renderHero();if($('slspAvatarPreview'))$('slspAvatarPreview').innerHTML=photoPreview(read.user);if($('slspRemoveAvatar'))$('slspRemoveAvatar').hidden=false;
+      const read=await C().request('/users/me');if(!valid(epoch,session))return;if(!read.user||read.user.id!==state.user.id||read.user.avatar_url!==result.asset.url||!Number.isSafeInteger(read.user.profile_revision)||read.user.profile_revision<=beforeRevision)throw new Error('The uploaded photo could not be confirmed on your account.');input.value='';state.user=read.user;const onlyUpload=read.user.profile_revision===beforeRevision+1;if(onlyUpload)host.querySelectorAll('#slspEditForm,#slspSettingsForm').forEach(f=>{if(Number(f.dataset.revision)===beforeRevision)f.dataset.revision=read.user.profile_revision;});status('slspAvatarStatus',onlyUpload?'Photo saved and read back. Other profile edits are still unsaved.':'Photo saved and read back. Your account also changed elsewhere. Reload saved profile before applying other edits; your draft is unchanged.','success');const hero=host.querySelector('.slsp-hero');if(hero)hero.outerHTML=renderHero();if($('slspAvatarPreview'))$('slspAvatarPreview').innerHTML=photoPreview(read.user);if($('slspRemoveAvatar'))$('slspRemoveAvatar').hidden=false;profileRendered(true);
     }catch(e){if(valid(epoch,session))status('slspAvatarStatus',errorText(e)+' Check the saved profile before retrying an upload.','error');}
-    finally{state.busy.delete('avatar');state.busy.delete('profile-mutation');if(button.isConnected)button.disabled=false;if(input.isConnected)input.disabled=false;}
+    finally{if(valid(epoch,session)){state.busy.delete('avatar');state.busy.delete('profile-mutation');}if(button.isConnected)button.disabled=false;if(input.isConnected)input.disabled=false;}
   }
   function hasUnsavedDraft(form) {
     return form && [...form.elements].some(el => {
@@ -227,13 +370,13 @@
       if (!read.user || read.user.id !== state.user.id) throw new Error('The saved profile could not be read back. Reload to verify.');
       if (!(settings?matchesPrivacy:matchesProfile)(read.user,payload,result.user.profile_revision)) throw new Error('The saved profile does not match the submitted choices.');
       const draft = keepOtherDraft(settings,read.user);
-      state.user = read.user; state.friendsLoaded = false; render(); restoreOtherDraft(draft); if (settings) selectTab('settings',false);
+      state.user = read.user; state.friendsLoaded = false; render(!settings); restoreOtherDraft(draft); if (settings) selectTab('settings',false);
       status('slspActionStatus',settings ? 'Privacy settings saved and read back from your account.' : 'Profile saved and read back from your account.','success');
       // A confirmation opened while saving owns focus until the person closes it.
       if(!document.activeElement?.closest('[role="dialog"][aria-modal="true"]'))
         (settings?$('slspSettingsForm').querySelector('[type=submit]'):host.querySelector('[data-action=edit]'))?.focus();
     } catch (e) { if (valid(epoch,session)) status(sid,saved ? (settings ? 'Privacy readback failed to confirm your choices. Your draft is still here. Reload saved settings to verify before making another change.' : 'Profile readback failed to confirm your changes. Your draft is still here. Reload the saved profile to verify before making another change.') : errorText(e),'error'); }
-    finally {state.busy.delete(key); state.busy.delete('profile-mutation'); if(form.isConnected){controls.forEach((disabled,el)=>{if(form.contains(el))el.disabled=disabled;});form.removeAttribute('aria-busy');}formLocks.delete(form);}
+    finally {if(valid(epoch,session)){state.busy.delete(key);state.busy.delete('profile-mutation');}if(form.isConnected){controls.forEach((disabled,el)=>{if(form.contains(el))el.disabled=disabled;});form.removeAttribute('aria-busy');}formLocks.delete(form);}
   }
   function confirmedRelationshipMessage(kind, result, id, fid) {
     const r=result||{};
@@ -264,25 +407,33 @@
     if (['remove','block','unblock'].includes(kind) && !window.confirm(kind === 'block' ? 'Block this member? This ends any friendship and prevents contact.' : kind === 'unblock' ? 'Unblock this member? This will not restore the friendship.' : 'Remove this friendship or cancel the pending request?')) return;
     const routes = {request:['POST','/friends/request',{user_id:id}],accept:['POST','/friends/accept',{friendship_id:fid}],decline:['POST','/friends/decline',{friendship_id:fid}],remove:['DELETE','/friends/'+encodeURIComponent(id)],block:['POST','/users/'+encodeURIComponent(id)+'/block'],unblock:['DELETE','/users/'+encodeURIComponent(id)+'/block']};
     const route = routes[kind]; if (!route) return;
-    const epoch = state.epoch, session = C().token(); state.busy.add(key); btn.disabled=true; status('slspActionStatus','Saving your choice…');
+    const epoch = state.epoch, session = C().token(), restoreFocus=document.activeElement===btn;
+    state.busy.add(key);host.querySelectorAll('button[data-id]').forEach(control=>{if(control.dataset.id===id){control.disabled=true;control.dataset.personBusy='true';}});status('slspActionStatus','Saving your choice…');
     try { const result=await C().request(route[1],{method:route[0],body:route[2]}); if (!valid(epoch,session))return; const confirmation=confirmedRelationshipMessage(kind,result,id,fid);
-      if (kind === 'block' && !state.own) { host.innerHTML = '<section class="slsp-card"><h1>Member blocked</h1><p>They can no longer contact you. You can manage blocked people in privacy settings.</p><a class="slsp-button" href="/profile#settings">Back to your profile</a></section>'; return; }
-      if (state.own) { await loadFriends(); if(state.query)await search(); if(kind==='unblock')await loadBlocked(); loadAchievements(); }
+      if (kind === 'block' && !state.own) { const ownsFocus=restoreFocus&&(document.activeElement===btn||document.activeElement===document.body);host.innerHTML = '<section class="slsp-card"><h1 tabindex="-1">Member blocked</h1><p>They can no longer contact you. You can manage blocked people in privacy settings.</p><a class="slsp-button" href="/profile#settings">Back to your profile</a></section>';if(ownsFocus)host.querySelector('h1').focus();return; }
+      if (state.own) {
+        // Confirmed mutations supersede reads started before them. Keep a
+        // failed refresh from restoring a request or block just removed.
+        for(const direction of ['incoming','outgoing']){const page=state.requests[direction];page.serial++;page.loading=false;if(['accept','decline','remove','block'].includes(kind))page.items=page.items.filter(row=>row.other_user_id!==id);renderRequests(direction);}
+        if(['remove','block'].includes(kind))state.friendItems=state.friendItems.filter(row=>row.id!==id);
+        if(kind==='unblock'){state.blocked.serial++;state.blocked.loading=false;state.blocked.items=state.blocked.items.filter(row=>row.id!==id);renderBlocked();}
+        await loadFriends();if(!valid(epoch,session))return;if(state.query)await search();if(!valid(epoch,session))return;if(kind==='unblock')await loadBlocked();loadAchievements();
+      }
       else { const d = await C().request('/users/'+encodeURIComponent(who())); if (!valid(epoch,session))return; state.public=d;state.user=d.user;render(); }
       if(valid(epoch,session))status('slspActionStatus',confirmation,'success');
     } catch (e) { if(valid(epoch,session))status('slspActionStatus',errorText(e),'error'); }
-    finally {state.busy.delete(key); if(btn.isConnected)btn.disabled=false;}
+    finally {if(valid(epoch,session)){state.busy.delete(key);host.querySelectorAll('button[data-person-busy]').forEach(control=>{if(control.dataset.id===id){control.disabled=false;delete control.dataset.personBusy;}});if(restoreFocus&&(document.activeElement===btn||document.activeElement===document.body)){const visible=control=>!control.disabled&&!control.closest('[hidden]'),replacement=[...host.querySelectorAll('button[data-id]')].find(control=>control.dataset.id===id&&visible(control)),fallback=[...host.querySelectorAll(kind==='unblock'?'[data-action="blocked"]':'[data-action="friends"],[data-action="blocked"]')].find(visible);(replacement||fallback)?.focus();}}}
   }
   async function report(form) {
     if(state.busy.has('report'))return; const epoch=state.epoch,session=C().token(),data=new FormData(form),button=form.querySelector('button[type=submit]');state.busy.add('report');button.disabled=true;
     try { await C().request('/reports',{method:'POST',body:{target_type:'user',target_id:state.user.id,reason:data.get('reason'),details:data.get('details')}});if(valid(epoch,session))status('slspReportStatus','Report received by the service. No moderation outcome has been decided.','success'); }
     catch(e){if(valid(epoch,session))status('slspReportStatus',errorText(e),'error');}
-    finally{state.busy.delete('report');if(button.isConnected)button.disabled=false;}
+    finally{if(valid(epoch,session))state.busy.delete('report');if(button.isConnected)button.disabled=false;}
   }
   async function boot(force) {
     if (!C()) { host.innerHTML='<p class="slsp-status" data-kind="error">The profile service could not initialize. Reload this page.</p>';return; }
     const session=C().token(),identifier=who();if(!force&&state.session===session)return;
-    state.session=session;state.epoch++;state.user=null;state.public=null;state.search++;state.query='';state.searchItems=[];state.searchMore=false;state.friendSerial++;state.friendItems=[];state.friendMore=false;state.friendsLoaded=false;state.busy.clear();
+    state.session=session;state.epoch++;state.user=null;state.public=null;state.search++;state.query='';state.searchItems=[];state.searchMore=false;state.searchNext=0;state.friendSerial++;state.friendItems=[];state.friendMore=false;state.friendNext=0;state.friendLoading=false;state.friendsLoaded=false;state.requests={incoming:emptyPage(),outgoing:emptyPage()};state.blocked=emptyPage();state.busy.clear();
     const epoch=state.epoch;
     if(!session&&!identifier){host.innerHTML='<section class="slsp-card"><p class="slsp-kicker">Your people. Your plans.</p><h1>Your SceneLink profile</h1><p class="slsp-muted">Sign in to edit your profile, find friends and manage your privacy.</p><div class="slsp-row"><button type="button" class="sl-auth-trigger slsp-primary">Sign in / Create account</button><a class="slsp-button" href="/">Back to exploring</a></div></section>';return;}
     host.innerHTML='<p class="slsp-status" role="status">Loading profile…</p>';
@@ -302,15 +453,20 @@
     else if(kind==='upload-avatar')uploadAvatar(btn);
     else if(kind==='reload')boot(true);
     else if(kind==='achievements')loadAchievements();
+    else if(kind==='plans')await loadPrivatePlans(btn);
     else if(kind==='friends'){
       const epoch=state.epoch,session=C().token();
       status('slspActionStatus','');await loadFriends();
       if(valid(epoch,session)&&state.query)await search();
     }
     else if(kind==='friends-more')loadFriends(true);
+    else if(kind==='requests-more')loadRequests(btn.dataset.direction,true);
+    else if(kind==='requests-refresh')loadRequests(btn.dataset.direction);
+    else if(kind==='copy-invite')copyInvite(btn);
     else if(kind==='search')search();
     else if(kind==='search-more')search(true);
     else if(kind==='blocked')loadBlocked();
+    else if(kind==='blocked-more')loadBlocked(true);
     else if(kind==='report'){$('slspReport').hidden=false;$('slspReport').querySelector('select').focus();}
     else if(kind==='cancel-report'){$('slspReport').hidden=true;host.querySelector('[data-action=report]').focus();}
   });

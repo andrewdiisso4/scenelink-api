@@ -14,14 +14,36 @@ function setup({sdk=true,core=false,publishedCSS=false}={}){
  const native=w.setTimeout.bind(w);w.setTimeout=(fn,ms)=>{if(ms===60000||ms===10000){timers.push({fn,ms});return 100000+timers.length;}return native(fn,ms);};
  const google={initialize(o){callbacks.push(o);},renderButton(host,o){const b=w.document.createElement('button');b.textContent='Official Google';b.onclick=()=>o.click_listener();host.append(b);}};
  const install=()=>{w.google={accounts:{id:google}};w.AppleID={auth:{init(o){init.push(o);},signIn(){const d=deferred();apple.push(d);return d.promise;}}};};if(sdk)install();
- if(core){w.fetch=(url,options)=>{const d=deferred();calls.push({url,options,...d});return d.promise;};w.eval(source('sl-auth-core.js'));}
- else w.SLAuth={loginWithGoogle(token,options){const d=deferred();calls.push({provider:'google',token,options,...d});return d.promise;},loginWithApple(token,options){const d=deferred();calls.push({provider:'apple',token,options,...d});return d.promise;}};
+ if(core){w.fetch=(url,options)=>{if(String(url).endsWith('/auth/apple/challenge'))return Promise.resolve({ok:true,json:async()=>({mode:'legacy'})});const d=deferred();calls.push({url,options,...d});return d.promise;};w.eval(source('sl-auth-core.js'));}
+ else w.SLAuth={prepareAppleChallenge:async()=>({mode:'legacy'}),loginWithGoogle(token,options){const d=deferred();calls.push({provider:'google',token,options,...d});return d.promise;},loginWithApple(token,options){const d=deferred();calls.push({provider:'apple',token,options,...d});return d.promise;}};
  w.eval(source('sl-auth-ui.js'));
  const q=s=>w.document.querySelector(s),credential=(cb=callbacks.at(-1))=>'eyJhbGciOiJSUzI1NiJ9.'+Buffer.from(JSON.stringify({iss:'https://accounts.google.com',aud:'test-client',sub:'fictional-123',email:'test@example.invalid',email_verified:true,name:'Test Person',nonce:cb.nonce})).toString('base64url')+'.fictional-signature';
  return {w,q,callbacks,apple,calls,install,credential,init,timers,close:()=>w.close()};
 }
 const appleResult={authorization:{id_token:'fictional-apple-token'},user:{name:{firstName:'Test',lastName:'Person'},email:'test@example.invalid'}};
 const respond=(call,token='session')=>call.resolve({ok:true,json:async()=>({token,user:{id:'fictional-oauth-user',display_name:'Test Person',username:'test'}})});
+function codeChallenge(){return{mode:'authorization_code',challenge_id:'12345678-1234-1234-1234-123456789abc',nonce:'a'.repeat(64),state:'b'.repeat(64),client_id:'test-apple',redirect_uri:'https://scenelink.app/',expires_in:300};}
+test('Apple preloads server nonce/state and keeps the popup synchronous with the ready click',async()=>{const x=setup();try{
+ let verifier;x.w.SLAuth.prepareAppleChallenge=async value=>{verifier=value;return codeChallenge();};x.w.SLAuthUI.open();await tick();
+ assert.match(verifier,/^[a-f0-9]{64}$/);assert.equal(x.init[0].nonce,'a'.repeat(64));assert.equal(x.init[0].state,'b'.repeat(64));assert.equal(x.apple.length,0);
+ x.q('[data-oauth="apple"]').click();assert.equal(x.apple.length,1);x.apple[0].resolve({authorization:{id_token:'fictional-id',code:'fictional-authorization-code',state:'b'.repeat(64)}});await tick();
+ assert.equal(x.calls.length,1);assert.equal(x.calls[0].token.authorization_code,'fictional-authorization-code');assert.equal(x.calls[0].token.browser_verifier,verifier);assert.equal(x.calls[0].token.challenge_id,codeChallenge().challenge_id);
+}finally{x.close();}});
+test('Apple rejects a popup from another server challenge without exchanging its credentials',async()=>{const x=setup();try{
+ x.w.SLAuth.prepareAppleChallenge=async()=>codeChallenge();x.w.SLAuthUI.open();await tick();x.q('[data-oauth="apple"]').click();x.apple[0].resolve({authorization:{id_token:'fictional-id',code:'fictional-code',state:'c'.repeat(64)}});await tick();
+ assert.equal(x.calls.length,0);assert.match(x.q('[data-sl-error]').textContent,/did not match/);assert.equal(x.apple.length,1);
+}finally{x.close();}});
+test('Apple challenge failure or configuration mismatch never silently falls back to identity-token mode',async()=>{for(const response of [null,{...codeChallenge(),client_id:'wrong-client'}]){const x=setup();try{
+ x.w.SLAuth.prepareAppleChallenge=()=>response?Promise.resolve(response):Promise.reject(new Error('Service unavailable'));
+ x.w.SLAuthUI.open();await tick();x.q('[data-oauth="apple"]').click();await tick();assert.equal(x.init.length,0);assert.equal(x.apple.length,0);assert.equal(x.calls.length,0);assert(x.q('[data-sl-error]').textContent);
+}finally{x.close();}}});
+test('a late server challenge cannot initialize a closed Apple modal',async()=>{const x=setup();try{
+ const pending=deferred();x.w.SLAuth.prepareAppleChallenge=()=>pending.promise;x.w.SLAuthUI.open();await tick();assert.equal(x.q('[data-oauth="apple"]').disabled,true);x.w.SLAuthUI.close();pending.resolve(codeChallenge());await tick();assert.equal(x.init.length,0);assert.equal(x.apple.length,0);
+}finally{x.close();}});
+test('expired Apple challenge refreshes without opening a popup until a new ready click',async()=>{const x=setup();try{
+ let prepared=0;x.w.SLAuth.prepareAppleChallenge=async()=>{prepared++;return codeChallenge();};x.w.SLAuthUI.open();await tick();const now=x.w.Date.now();x.w.Date.now=()=>now+300000;
+ x.q('[data-oauth="apple"]').click();assert.equal(x.apple.length,0);await tick();assert.equal(prepared,2);x.q('[data-oauth="apple"]').click();assert.equal(x.apple.length,1);
+}finally{x.close();}});
 test('Google renders official visible control, no auto prompt, exchanges duplicate callback once',async()=>{const x=setup();try{x.w.SLAuthUI.open('signup');await tick();assert.equal(x.calls.length,0);assert.equal(x.q('[data-google-host]').textContent,'Official Google');assert.equal(x.q('[data-oauth="google-retry"]').hidden,true);x.q('[data-google-host] button').click();const cb=x.callbacks[0];cb.callback({credential:x.credential()});cb.callback({credential:x.credential()});await tick();assert.equal(x.calls.length,1);x.calls[0].resolve({display_name:'Test Person'});await tick();assert.match(x.q('[data-sl-success]').textContent,/Test Person/);}finally{x.close();}});
 for(const action of ['close','tab','forgot'])test('stale Google popup rejected after '+action,async()=>{const x=setup();try{x.w.SLAuthUI.open();await tick();const old=x.callbacks[0],token=x.credential(old);if(action==='close'){x.w.SLAuthUI.close();x.w.SLAuthUI.open();}else if(action==='tab')x.q('[data-tab="signup"]').click();else x.q('[data-action="forgot"]').click();await tick();old.callback({credential:token});if(action!=='forgot')x.callbacks.at(-1).callback({credential:token});await tick();assert.equal(x.calls.length,0);if(action==='forgot')assert.equal(x.q('[data-sl-oauth-slot]').hidden,true);}finally{x.close();}});
 test('SDK load deduplication and retry, never open Apple on loader click',async()=>{const x=setup({sdk:false});try{x.w.SLAuthUI.open();x.w.SLAuthUI.close();x.w.SLAuthUI.open();await tick();assert.equal(x.w.document.scripts.length,2);[...x.w.document.scripts].forEach(s=>s.onerror());await tick();assert.equal(x.w.document.scripts.length,0);x.q('[data-oauth="google-retry"]').click();x.q('[data-oauth="apple"]').click();assert.equal(x.w.document.scripts.length,2);assert.equal(x.apple.length,0);x.install();[...x.w.document.scripts].forEach(s=>s.onload());await tick();assert.equal(x.callbacks.length,1);assert.equal(x.q('[data-oauth="apple"]').disabled,false);}finally{x.close();}});
@@ -33,6 +55,40 @@ test('disabled Apple configuration never loads SDK',async()=>{const x=setup({sdk
 test('Google exchange failure creates new callback; late success cannot alter reopened modal',async()=>{const x=setup();try{x.w.SLAuthUI.open();await tick();const cb=x.callbacks[0];cb.callback({credential:x.credential()});await tick();x.calls[0].reject(new Error('Network unavailable'));await tick();assert.equal(x.callbacks.length,2);assert.match(x.q('[data-sl-error]').textContent,/Network/);x.callbacks[1].callback({credential:x.credential()});await tick();assert.equal(x.calls[1].options.isCurrent(),true);x.w.SLAuthUI.close();x.w.SLAuthUI.open();await tick();assert.equal(x.calls[1].options.isCurrent(),false);x.calls[1].resolve({username:'old'});await tick();assert.equal(x.q('[data-sl-success]').classList.contains('show'),false);}finally{x.close();}});
 for(const provider of ['Google','Apple'])test(provider+' core supports legacy calls and rejects cancelled completion',async()=>{const x=setup({core:true});try{const arg=provider==='Google'?'fictional-token':{id_token:'fictional-token',user:appleResult.user};let current=true;const old=x.w.SLAuth['loginWith'+provider](arg,{isCurrent:()=>current});current=false;respond(x.calls[0],'old');await assert.rejects(old,/superseded/);assert.equal(x.w.SLAuth.token(),'');const fresh=x.w.SLAuth['loginWith'+provider](arg);respond(x.calls[1]);assert.equal((await fresh).display_name,'Test Person');assert.equal(x.w.SLAuth.token(),'session');}finally{x.close();}});
 test('popup result cannot replace newer pre-exchange session',async()=>{const x=setup();try{let token='';x.w.SLAuth.token=()=>token;x.w.SLAuthUI.open();await tick();x.q('[data-oauth="apple"]').click();token='new';x.apple[0].resolve(appleResult);await tick();assert.equal(x.calls.length,0);}finally{x.close();}});
+for(const provider of ['Google','Apple'])for(const startingToken of ['', 'restored-session'])test(provider+' popup cannot survive a queued account switch back to '+(startingToken?'the same token':'signed out'),async()=>{
+ const x=setup({core:true});try{
+  if(startingToken){x.w.localStorage.setItem('sl_jwt_token',startingToken);x.w.localStorage.setItem('sl_user_cache',JSON.stringify({user:{id:'restored-user'}}));x.w.dispatchEvent(new x.w.StorageEvent('storage',{key:'sl_jwt_token',newValue:startingToken}));}
+  x.w.SLAuthUI.open();await tick();
+  if(provider==='Google')x.q('[data-google-host] button').click();else x.q('[data-oauth="apple"]').click();
+  const oldGoogle=x.callbacks.at(-1),oldApple=x.apple.at(-1),generation=x.w.SLAuth.accountSessionGeneration();
+  // Cross-tab events can arrive after storage has already returned to its final
+  // value. Exercise the real auth-core generation, not a synthetic token getter.
+  x.w.dispatchEvent(new x.w.StorageEvent('storage',{key:'sl_jwt_token',oldValue:startingToken||null,newValue:'intermediate-session'}));
+  assert.equal(x.w.SLAuth.token(),startingToken);assert(x.w.SLAuth.accountSessionGeneration()>generation);
+  if(provider==='Google')oldGoogle.callback({credential:x.credential(oldGoogle)});else oldApple.resolve(appleResult);
+  await tick();assert.equal(x.calls.length,0,'an obsolete popup must not start a backend exchange');assert.equal(x.w.SLAuth.token(),startingToken);
+  assert.equal(x.q('[data-sl-oauth-slot]').inert,false);assert.match(x.q('[data-sl-error]').textContent,/sign-in changed/i);
+  if(provider==='Google'){x.q('[data-google-host] button').click();const fresh=x.callbacks.at(-1);fresh.callback({credential:x.credential(fresh)});}
+  else{x.q('[data-oauth="apple"]').click();x.apple.at(-1).resolve(appleResult);}
+  await tick();assert.equal(x.calls.length,1,'a new deliberate sign-in remains available');respond(x.calls[0],'fresh-session');await tick();assert.equal(x.w.SLAuth.token(),'fresh-session');
+ }finally{x.close();}
+});
+for(const provider of ['Google','Apple'])test(provider+' popup remains valid across a same-session profile refresh',async()=>{
+ const x=setup({core:true});try{
+  x.w.SLAuthUI.open();await tick();if(provider==='Google')x.q('[data-google-host] button').click();else x.q('[data-oauth="apple"]').click();
+  const generation=x.w.SLAuth.accountSessionGeneration();x.w.dispatchEvent(new x.w.StorageEvent('storage',{key:'sl_user_cache',newValue:null}));assert.equal(x.w.SLAuth.accountSessionGeneration(),generation);
+  if(provider==='Google'){const callback=x.callbacks.at(-1);callback.callback({credential:x.credential(callback)});}else x.apple.at(-1).resolve(appleResult);
+  await tick();assert.equal(x.calls.length,1);respond(x.calls[0]);await tick();assert.equal(x.w.SLAuth.token(),'session');assert.match(x.q('[data-sl-success]').textContent,/Welcome/);
+ }finally{x.close();}
+});
+test('duplicate Google callback after a committed sign-in preserves its success state',async()=>{
+ const x=setup({core:true});try{
+  x.w.SLAuthUI.open();await tick();x.q('[data-google-host] button').click();const callback=x.callbacks.at(-1),credential=x.credential(callback);
+  callback.callback({credential});await tick();respond(x.calls[0]);await tick();assert.equal(x.w.SLAuth.token(),'session');
+  callback.callback({credential});await tick();assert.equal(x.calls.length,1);assert.equal(x.callbacks.length,1);
+  assert.match(x.q('[data-sl-success]').textContent,/Welcome/);assert.equal(x.q('[data-sl-error]').classList.contains('show'),false);
+ }finally{x.close();}
+});
 test('provider iframe boundary is inert while pending; cancel remains keyboard accessible',async()=>{const x=setup();try{x.w.SLAuthUI.open();await tick();const slot=x.q('[data-sl-oauth-slot]'),cancel=x.q('[data-oauth-cancel]');x.q('[data-google-host] button').click();assert.equal(slot.inert,true);assert.equal(slot.hasAttribute('inert'),true);assert.equal(slot.getAttribute('aria-busy'),'true');assert.equal(slot.contains(cancel),false);cancel.focus();assert.equal(x.w.document.activeElement,cancel);cancel.click();await tick();assert.equal(slot.inert,false);assert.equal(slot.hasAttribute('aria-busy'),false);assert.equal(x.callbacks.length,2);}finally{x.close();}});
 for(const formName of ['login','signup'])for(const valid of [false,true])test(formName+' '+(valid?'failed':'invalid')+' submission leaves Google usable',async()=>{const x=setup();try{x.w.SLAuth[formName]=()=>Promise.reject(new Error('Request failed'));x.w.SLAuthUI.open(formName);await tick();const form=x.q('[data-form="'+formName+'"]');for(const name of ['email','password','display_name','username'])if(form.elements.namedItem(name))Object.defineProperty(form,name,{value:form.elements.namedItem(name)});if(valid){form.email.value='test@example.invalid';form.password.value='fictional-password';if(formName==='signup'){form.display_name.value='Test Person';form.username.value='test_person';}}form.dispatchEvent(new x.w.Event('submit',{cancelable:true}));await tick();assert.equal(x.callbacks.length,valid?2:1);x.callbacks.at(-1).callback({credential:x.credential()});await tick();assert.equal(x.calls.length,1);}finally{x.close();}});
 test('core provider response cannot write session after modal close',async()=>{const x=setup({core:true});try{x.w.SLAuthUI.open();await tick();x.callbacks[0].callback({credential:x.credential()});await tick();assert.equal(x.calls.length,1);x.w.SLAuthUI.close();respond(x.calls[0]);await tick();assert.equal(x.w.SLAuth.token(),'');assert.equal(x.w.localStorage.getItem('sl_user_cache'),null);}finally{x.close();}});

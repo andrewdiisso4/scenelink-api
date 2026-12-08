@@ -5,11 +5,18 @@ const ID='00000000-0000-4000-8000-000000000001',PEER='00000000-0000-4000-8000-00
 const baseUser={id:ID,username:'test_member',display_name:'TEST member',bio:'',profile_revision:1,avatar_url:null,social_links:[],is_private:true,allow_messages:'friends',discoverable:true,show_achievements:false,share_read_receipts:false};
 const achievement={source:'persisted_scenelink_activity',counts:{saved_venues:1,friends:0,shared_posts:0,collaborative_plans:0},badges:[{id:'first_save',title:'First find',description:'Save one venue',metric:'saved_venues',threshold:1,progress:1,earned:true},{id:'first_friend',title:'First friend',description:'Accepted friendship',metric:'friends',threshold:1,progress:0,earned:false}],points:null,real_world_attendance_verified:false};
 const tick=()=>new Promise(r=>setTimeout(r,15));
+async function waitFor(predicate,label){
+ const deadline=Date.now()+2000;
+ while(!predicate()){
+  assert(Date.now()<deadline,'Timed out waiting for '+label);
+  await new Promise(resolve=>setTimeout(resolve,5));
+ }
+}
 async function make(t,{url='https://scenelink.test/profile',token='test-session',user=baseUser,handle}={}){
  let current=structuredClone(user);const calls=[],d=new JSDOM('<!doctype html><html><head></head><body data-sl-social-profile><main id="slSocialProfile"></main></body></html>',{url,runScripts:'outside-only'}),w=d.window;t.after(()=>w.close());
  w.AbortController=AbortController;w.confirm=()=>true;if(token)w.localStorage.setItem('sl_jwt_token',token);
  w.fetch=async(input,options={})=>{const request={url:String(input),method:options.method||'GET',body:options.body?JSON.parse(options.body):undefined};calls.push(request);const reply=handle&&await handle(request,{get user(){return current;},setUser:u=>current=u});let status=200,body;
-  if(reply){status=reply.status||200;body=reply.body;}else if(request.url==='/api/users/me')body={user:current};else if(request.url==='/api/users/me/achievements')body=achievement;else if(request.url==='/api/media/capability')body={enabled:false,contract:'server-upload-v1'};else if(request.url.startsWith('/api/friends?'))body={friends:[]};else if(request.url==='/api/friends/pending')body={incoming:[],outgoing:[]};else if(request.url==='/api/users/blocked')body={blocked:[]};else if(request.url.startsWith('/api/users/search'))body={results:[]};else{status=404;body={error:'No test fixture for '+request.url};}
+  if(reply){status=reply.status||200;body=reply.body;}else if(request.url==='/api/users/me')body={user:current};else if(request.url==='/api/users/me/achievements')body=achievement;else if(request.url==='/api/media/capability')body={enabled:false,contract:'server-upload-v1'};else if(request.url.startsWith('/api/friends?'))body={friends:[]};else if(request.url.startsWith('/api/friends/pending?'))body={incoming:[],outgoing:[],direction:new URL(request.url,'https://scenelink.test').searchParams.get('direction'),has_more:false,next_cursor:null};else if(request.url.startsWith('/api/users/blocked?'))body={blocked:[],has_more:false,next_cursor:null};else if(request.url.startsWith('/api/users/search'))body={results:[]};else{status=404;body={error:'No test fixture for '+request.url};}
   return new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json'}});
  };
  w.eval(fs.readFileSync(path.join(root,'js/sl-connected-api.js'),'utf8'));w.eval(fs.readFileSync(path.join(root,'js/sl-social-profile.js'),'utf8'));await tick();
@@ -171,8 +178,8 @@ test('friend and search pagination only exposes load more when server confirms a
  }});m.click('[data-tab=friends]');await tick();assert(m.w.document.querySelector('[data-action=friends-more]'));m.click('[data-action=friends-more]');await tick();assert.equal(m.$('slspFriends').querySelectorAll('li').length,2);assert(!m.w.document.querySelector('[data-action=friends-more]'));
  m.$('slspSearchInput').value='find';m.submit('slspSearchForm');await tick();m.click('[data-action=search-more]');await tick();assert.equal(m.$('slspSearchResults').querySelectorAll('li').length,2);assert(!m.w.document.querySelector('[data-action=search-more]'));
 });
-test('privacy hash alias selects settings and keyboard tabs work with Back history',async t=>{
- const m=await make(t,{url:'https://scenelink.test/profile#privacy'});assert(!m.$('slspPanelSettings').hidden);const tab=m.$('slspTabSettings');tab.dispatchEvent(new m.w.KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}));assert(!m.$('slspPanelFriends').hidden);assert.equal(m.w.document.activeElement.id,'slspTabFriends');m.w.history.back();await tick();assert(!m.$('slspPanelSettings').hidden);
+test('privacy hash alias selects settings and keyboard tabs work with Back history',{timeout:5000},async t=>{
+ const m=await make(t,{url:'https://scenelink.test/profile#privacy'});assert(!m.$('slspPanelSettings').hidden);const tab=m.$('slspTabSettings');tab.dispatchEvent(new m.w.KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}));assert(!m.$('slspPanelFriends').hidden);assert.equal(m.w.document.activeElement.id,'slspTabFriends');const navigation=new Promise(resolve=>m.w.addEventListener('popstate',resolve,{once:true}));m.w.history.back();await navigation;assert.equal(m.w.location.hash,'#privacy');assert(!m.$('slspPanelSettings').hidden);
 });
 test('enabled server-upload capability attaches only a confirmed avatar and preserves unrelated draft revision safely',async t=>{
  let upload;const m=await make(t,{handle:(r,ctx)=>{
@@ -182,6 +189,9 @@ test('enabled server-upload capability attaches only a confirmed avatar and pres
 });
 test('provider moderation response never claims avatar attached or updates profile revision',async t=>{
  const m=await make(t,{handle:r=>r.url==='/api/media/capability'?{body:{enabled:true,contract:'server-upload-v1',max_bytes:4194304}}:r.url==='/api/media/upload'?{status:202,body:{pending_review:true}}:null});m.click('[data-action=edit]');await tick();Object.defineProperty(m.$('slspAvatarFile'),'files',{value:[new m.w.File(['image'],'test.png',{type:'image/png'})]});m.click('[data-action=upload-avatar]');await tick();await tick();assert.match(m.$('slspAvatarStatus').textContent,/has not been attached/);assert.equal(m.$('slspEditForm').dataset.revision,'1');assert(!m.w.document.querySelector('.slsp-hero img'));
+});
+test('moderation compensation reports pending removal and preserves the saved profile',async t=>{
+ const m=await make(t,{handle:r=>r.url==='/api/media/capability'?{body:{enabled:true,contract:'server-upload-v1',max_bytes:4194304}}:r.url==='/api/media/upload'?{status:202,body:{pending_review:true,cleanup_pending:true}}:null});m.click('[data-action=edit]');await tick();Object.defineProperty(m.$('slspAvatarFile'),'files',{value:[new m.w.File(['image'],'test.png',{type:'image/png'})]});m.click('[data-action=upload-avatar]');await tick();await tick();assert.match(m.$('slspAvatarStatus').textContent,/being removed/);assert.doesNotMatch(m.$('slspAvatarStatus').textContent,/provider is reviewing/);assert.equal(m.$('slspEditForm').dataset.revision,'1');assert(!m.w.document.querySelector('.slsp-hero img'));
 });
 test('username uniqueness conflict keeps actual service error rather than pretending stale revision',async t=>{
  const m=await make(t,{handle:r=>r.method==='PUT'?{status:409,body:{error:'Username is already taken'}}:null});m.click('[data-action=edit]');await tick();m.submit('slspEditForm');await tick();assert.match(m.$('slspEditStatus').textContent,/Username is already taken/);assert(!m.$('slspEditStatus').textContent.includes('changed in another session'));
@@ -270,7 +280,7 @@ test('pending friend action suppresses duplicate clicks and old-session confirma
 });
 for(const reply of [{success:true,unblocked_id:PEER},{success:true,unblocked_id:ID}])test('unblock checks identity and never restores friendship '+reply.unblocked_id,async t=>{
  const m=await make(t,{url:'https://scenelink.test/profile#settings',handle:r=>{
-  if(r.url==='/api/users/blocked')return{body:{blocked:[{id:PEER,display_name:'Blocked peer'}]}};
+  if(r.url.startsWith('/api/users/blocked?'))return{body:{blocked:[{id:PEER,display_name:'Blocked peer'}],has_more:false,next_cursor:null}};
   if(r.method==='DELETE')return{body:reply};
  }});
  m.click('[data-action=unblock]');await tick();await tick();
@@ -280,20 +290,20 @@ for(const reply of [{success:true,unblocked_id:PEER},{success:true,unblocked_id:
 
 for(const body of [{ok:true},{blocked:{}},{blocked:[null]},{blocked:[{display_name:'Unverified identity'}]}])
 test('blocked roster rejects malformed success '+JSON.stringify(body),async t=>{
- const m=await make(t,{url:'https://scenelink.test/profile#settings',handle:r=>r.url==='/api/users/blocked'?{body}:null});
+ const m=await make(t,{url:'https://scenelink.test/profile#settings',handle:r=>r.url.startsWith('/api/users/blocked?')?{body}:null});
  assert.match(m.$('slspBlocked').textContent,/could not be verified/);
  assert(!m.$('slspBlocked').textContent.includes('No blocked people'));assert(!m.$('slspBlocked').querySelector('[data-action=unblock]'));
  assert(m.$('slspBlocked').querySelector('[data-action=blocked]'));
 });
 test('blocked roster retries in place and displays empty only after valid response',async t=>{
- let attempt=0;const m=await make(t,{url:'https://scenelink.test/profile#settings',handle:r=>r.url==='/api/users/blocked'?(++attempt===1?{status:503,body:{error:'Unavailable'}}:{body:{blocked:[]}}):null});
+ let attempt=0;const m=await make(t,{url:'https://scenelink.test/profile#settings',handle:r=>r.url.startsWith('/api/users/blocked?')?(++attempt===1?{status:503,body:{error:'Unavailable'}}:{body:{blocked:[],has_more:false,next_cursor:null}}):null});
  m.$('slspSettingsForm').elements.discoverable.checked=false;
  m.click('[data-action=blocked]');await tick();
  assert.match(m.$('slspBlocked').textContent,/No blocked people/);assert.equal(attempt,2);assert.equal(m.$('slspSettingsForm').elements.discoverable.checked,false);
 });
 test('blocked roster clears failed retry UI and ignores late old-session identity',async t=>{
  let release,attempt=0;const m=await make(t,{url:'https://scenelink.test/profile#settings',handle:async r=>{
-  if(r.url==='/api/users/blocked'){if(++attempt===1)return{status:503,body:{error:'Unavailable'}};await new Promise(resolve=>release=resolve);return{body:{blocked:[{id:PEER,display_name:'OLD BLOCKED IDENTITY'}]}};}
+  if(r.url.startsWith('/api/users/blocked?')){if(++attempt===1)return{status:503,body:{error:'Unavailable'}};await new Promise(resolve=>release=resolve);return{body:{blocked:[{id:PEER,display_name:'OLD BLOCKED IDENTITY'}],has_more:false,next_cursor:null}};}
  }});
  m.click('[data-action=blocked]');await tick();assert.match(m.$('slspBlocked').textContent,/Loading blocked people/);
  m.w.localStorage.removeItem('sl_jwt_token');m.w.dispatchEvent(new m.w.Event('sl-auth-changed'));release();await tick();
@@ -390,8 +400,16 @@ test('photo upload disables file replacement while pending then reenables after 
   if(r.url==='/api/media/capability')return{body:{enabled:true,contract:'server-upload-v1'}};
   if(r.url==='/api/media/upload'){await new Promise(resolve=>release=resolve);ctx.setUser({...ctx.user,avatar_url:'https://assets.example.test/new.webp',profile_revision:2});return{body:{asset:{kind:'avatar',url:'https://assets.example.test/new.webp'}}};}
  }});
- m.click('[data-action=edit]');await tick();const {input}=choosePhoto(m);m.click('[data-action=upload-avatar]');await tick();assert.equal(input.disabled,true);
- m.click('[data-action=cancel-edit]');m.click('[data-action=edit]');assert.equal(m.$('slspAvatarFile'),input);release();await tick();await tick();
+ m.click('[data-action=edit]');await waitFor(()=>m.$('slspAvatarFile'),'the photo input');const {input}=choosePhoto(m);
+ // Keep the real FileReader and upload path, but make reading take longer than
+ // the former 15 ms sleep. Disabled controls alone do not prove the POST began.
+ const read=m.w.FileReader.prototype.readAsDataURL;
+ m.w.FileReader.prototype.readAsDataURL=function(file){m.w.setTimeout(()=>read.call(this,file),75);};
+ m.click('[data-action=upload-avatar]');assert.equal(input.disabled,true);
+ await waitFor(()=>typeof release==='function','the avatar upload request');
+ assert.equal(m.calls.filter(r=>r.url==='/api/media/upload').length,1);assert.equal(input.disabled,true);
+ m.click('[data-action=cancel-edit]');m.click('[data-action=edit]');assert.equal(m.$('slspAvatarFile'),input);release();
+ await waitFor(()=>input.disabled===false,'confirmed upload controls to reenable');
  assert.equal(input.disabled,false);assert.match(m.$('slspAvatarStatus').textContent,/Photo saved and read back/);
 });
 
@@ -454,4 +472,72 @@ test('old-session late photo capability cannot mount controls on replacement pro
  m.click('[data-action=edit]');await tick();m.submit('slspEditForm');await tick();m.w.localStorage.setItem('sl_jwt_token','replacement-session');m.w.dispatchEvent(new m.w.Event('sl-auth-changed'));await tick();
  const replacement=m.$('slspEditForm');replacement.elements.bio.disabled=true;
  releaseCapability();releaseWrite();await tick();assert(!m.$('slspAvatarFile'));assert.equal(replacement.elements.bio.disabled,true);assert.equal(replacement.hasAttribute('aria-busy'),false);assert(!m.$('slspActionStatus').textContent.includes('Profile saved'));
+});
+
+test('Friends can copy a stable own-profile invitation without creating or sending anything',async t=>{
+ const m=await make(t,{url:'https://isolated.example.test/profile#friends'});const copies=[];
+ Object.defineProperty(m.w.navigator,'clipboard',{value:{writeText:async text=>{copies.push(text);}}});
+ const field=m.$('slspInviteLink');
+ assert.equal(field.readOnly,true);
+ assert.equal(field.value,'https://isolated.example.test/profile?u='+ID);
+ m.click('[data-action=copy-invite]');await tick();
+ assert.deepEqual(copies,[field.value]);
+ assert.match(m.$('slspInviteStatus').textContent,/Nothing was sent/);
+ assert(m.calls.every(c=>c.method==='GET'));
+});
+test('copy failure focuses the existing link for manual sharing without reporting success',async t=>{
+ const m=await make(t,{url:'https://scenelink.test/profile#friends'});
+ Object.defineProperty(m.w.navigator,'clipboard',{value:{writeText:async()=>{throw Error('Clipboard not permitted');}}});
+ m.click('[data-action=copy-invite]');await tick();
+ assert.equal(m.w.document.activeElement,m.$('slspInviteLink'));
+ assert.match(m.$('slspInviteStatus').textContent,/Copy the selected link/);
+ assert.doesNotMatch(m.$('slspInviteStatus').textContent,/copied/);
+ assert(m.calls.every(c=>c.method==='GET'));
+});
+test('public profile views never offer to invite as that member',async t=>{
+ const handle=(r)=>r.url==='/api/users/'+ID?{body:{user:baseUser,can_view:false,can_message:false,is_me:false}}:undefined;
+ const guest=await make(t,{url:'https://scenelink.test/profile?u='+ID,token:null,handle});
+ assert.equal(guest.$('slspInviteLink'),null);
+ assert.match(guest.$('slSocialProfile').textContent,/Sign in to connect/);
+ const other=await make(t,{url:'https://scenelink.test/profile?u='+ID,handle});
+ assert.equal(other.$('slspInviteLink'),null);
+ assert.match(other.$('slSocialProfile').textContent,/Add friend/);
+});
+test('an unresolved clipboard operation cannot repaint the next account',async t=>{
+ const m=await make(t,{url:'https://scenelink.test/profile#friends'});let finish;
+ Object.defineProperty(m.w.navigator,'clipboard',{value:{writeText:()=>new Promise(r=>{finish=r;})}});
+ m.click('[data-action=copy-invite]');
+ m.w.localStorage.removeItem('sl_jwt_token');
+ m.w.dispatchEvent(new m.w.Event('sl-auth-changed'));
+ finish();await tick();
+ assert.equal(m.$('slspInviteLink'),null);
+ assert.doesNotMatch(m.$('slSocialProfile').textContent,/Invite link copied/);
+});
+
+test('invitation destination stays unavailable when existing server privacy denies the relationship',async t=>{
+ const m=await make(t,{url:'https://scenelink.test/profile?u='+ID,handle:r=>r.url==='/api/users/'+ID?{status:404,body:{error:'User unavailable'}}:undefined});
+ assert.match(m.$('slSocialProfile').textContent,/Profile unavailable/);
+ assert.equal(m.$('slspInviteLink'),null);
+ assert.equal(m.w.document.querySelector('[data-action=request]'),null);
+});
+
+test('recipient keeps the invited profile after sign-in and explicitly requests friendship',async t=>{
+ let pending=false;
+ const m=await make(t,{url:'https://scenelink.test/profile?u='+PEER,token:null,handle:r=>{
+  if(r.url==='/api/users/'+PEER)return{body:{user:{...baseUser,id:PEER},is_me:false,can_view:false,can_message:false,friendship_status:pending?{status:'pending',direction:'outgoing',id:'f1'}:null}};
+  if(r.url==='/api/friends/request'){
+   assert.equal(r.method,'POST');assert.deepEqual(r.body,{user_id:PEER});
+   pending=true;return{body:{friendship_id:'f1',status:'pending',direction:'outgoing'}};
+  }
+ }});
+ assert.match(m.$('slSocialProfile').textContent,/Sign in to connect/);
+ assert.equal(m.w.document.querySelector('[data-action=request]'),null);
+ m.w.localStorage.setItem('sl_jwt_token','recipient-session');
+ m.w.dispatchEvent(new m.w.Event('sl-auth-changed'));await tick();
+ assert.equal(m.w.location.search,'?u='+PEER);
+ assert(m.calls.every(c=>c.method==='GET'));
+ m.click('[data-action=request]');await tick();
+ assert.equal(m.calls.filter(c=>c.method==='POST').length,1);
+ assert.match(m.$('slspActionStatus').textContent,/pending until the other person accepts/);
+ assert(m.w.document.querySelector('[data-action=remove]'));
 });
