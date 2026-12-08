@@ -3,6 +3,7 @@
 // Source labels and completeness scores are not field verification. Only a
 // reviewed fact whose recorded value still matches may support a public claim.
 const {isDeepStrictEqual} = require('node:util');
+const {isOpenStreetMapSource} = require('./venue-source');
 const FIELDS = new Set(['name','address','city','state','zip_code','neighborhood','website','phone','hours_display','hours_json','lat','lng','price_level','price_label']);
 function validDate(value) {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
@@ -44,7 +45,7 @@ function reviewedPriceSQL(alias = 'v') {
 }
 
 function generatedDescription(row) {
-  if (!['osm','openstreetmap'].includes(row.source)) return false;
+  if (!isOpenStreetMapSource(row.source)) return false;
   return typeof row.description === 'string' && row.description ===
     `${row.name} — a popular ${String(row.category || '').toLowerCase()} in ${row.neighborhood}.`;
 }
