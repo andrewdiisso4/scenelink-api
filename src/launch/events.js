@@ -12,8 +12,8 @@ function PUBLIC_EVENT(e='e',v='v') {
     AND ${e}.source_url ~ '^https://[^[:space:]]+$' AND ${e}.date IS NOT NULL
     AND (${e}.venue_id IS NULL OR (${availableVenueSQL(v)}))`;
 }
-// Counts deliberately exclude private RSVPs, private accounts, suspended/deleted users,
-// seeded attendance metrics and individual identities. This is not venue attendance.
+// Count public attendance intent from eligible people. Ignore historical demo accounts
+// and seeded attendance metrics. Individual identities stay private.
 const EVENT_COLUMNS=`e.id,e.title,e.description,e.category,e.venue_id,
   CASE WHEN e.venue_id IS NOT NULL THEN v.name ELSE e.venue_name END AS venue_name,
   CASE WHEN e.venue_id IS NOT NULL THEN v.slug ELSE e.venue_slug END AS venue_slug,
@@ -25,7 +25,8 @@ const EVENT_COLUMNS=`e.id,e.title,e.description,e.category,e.venue_id,
   (SELECT count(*)::int FROM event_rsvps er JOIN users attendee ON attendee.id=er.user_id
     WHERE er.event_id=e.id AND er.status='going' AND er.audience='public'
       AND attendee.is_active IS TRUE AND COALESCE(attendee.is_suspended,false)=false
-      AND COALESCE(attendee.is_private,false)=false) AS attending_count`;
+      AND COALESCE(attendee.is_private,false)=false
+      AND ${H.nonFixtureSQL('attendee')}) AS attending_count`;
 function safeURL(value) {
   return safePublicHttps(value);
 }
