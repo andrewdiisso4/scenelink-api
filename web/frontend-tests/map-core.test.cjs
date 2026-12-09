@@ -10,7 +10,7 @@ function fakeLeaflet(state) {
   const layer = (kind, args) => { const o = { kind, args, setLatLng(ll) { o.ll = ll; return o; }, setRadius(r) { o.r = r; return o; }, addTo(m) { state.layers.push(o); return o; }, on() { return o; } }; return o; };
   const L = {
     divIcon: (o) => o,
-    tileLayer(url, options) { const t = { url, options, on() { return t; }, addTo() { state.tile = t; return t; }, setUrl(u) { t.url = u; state.setUrl = u; } }; return t; },
+    tileLayer(url, options) { const t = { url, options, handlers: {}, on(n, f) { (t.handlers[n] = t.handlers[n] || []).push(f); return t; }, addTo() { state.tile = t; return t; }, setUrl(u) { t.url = u; state.setUrl = u; } }; return t; },
     circle: (ll, o) => { const c = layer('circle', [ll, o]); c.ll = ll; c.r = o.radius; return c; },
     marker: (ll, o) => { const m = layer('marker', [ll, o]); m.ll = ll; return m; },
     Control: { extend(proto) { return function () { this.options = proto.options; Object.assign(this, proto); this.addTo = (map) => { map.getContainer().appendChild(this.onAdd(map)); return this; }; }; } },
@@ -149,4 +149,43 @@ test('every map page loads the shared style and no legacy Carto/unified-map modu
   for (const f of ['unified-map.js', 'events-page-app.js', 'maps-core.js', 'openstreet-map-integration.js']) assert(!fs.existsSync(path.join(root, 'js', f)), f);
   const all = fs.readdirSync(root).filter((n) => n.endsWith('.html')).map((n) => fs.readFileSync(path.join(root, n), 'utf8')).join('\n');
   assert(!/unified-map|events-page-app|maps-core\.js|openstreet-map-integration/.test(all));
+});
+
+test('CARTO preset: used only when a key is configured (env.js or SL_MAP_CONFIG.key); OSM otherwise', () => {
+  let h = boot();
+  h.w.__SL_ENV = { mapTilesKey: 'abcd1234KEY' };
+  h.core.decorate(h.w.L, h.map, {});
+  assert.match(h.state.tile.url, /^https:\/\/\{s\}\.basemaps\.cartocdn\.com\/rastertiles\/light_all\/.*key=abcd1234KEY$/);
+  assert.match(h.state.tile.options.attribution, /CARTO/);
+  assert.equal(h.container.getAttribute('data-slmc-provider'), 'carto');
+  assert(!h.container.classList.contains('slmc-filtered'));
+  h = boot({ config: { key: 'zzzz9999KEY' } });
+  h.core.decorate(h.w.L, h.map, {});
+  assert.match(h.state.tile.url, /key=zzzz9999KEY/);
+  // invalid / placeholder values are ignored -> OSM
+  h = boot(); h.w.__SL_ENV = { mapTilesKey: '' };
+  h.core.decorate(h.w.L, h.map, {});
+  assert.equal(h.state.tile.url, 'https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+  assert.equal(h.container.getAttribute('data-slmc-provider'), 'osm');
+});
+
+test('provider tiles failing (key rejected / quota) fall back to OSM with OSM attribution', () => {
+  const h = boot({ config: { key: 'abcd1234KEY' } });
+  h.map.attributionControl = { removed: [], added: [], removeAttribution(a) { this.removed.push(a); }, addAttribution(a) { this.added.push(a); } };
+  h.core.decorate(h.w.L, h.map, {});
+  assert.match(h.state.tile.url, /cartocdn/);
+  for (let i = 0; i < 3; i++) h.state.tile.handlers.tileerror.forEach((f) => f({}));
+  assert.equal(h.state.setUrl, 'https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+  assert.equal(h.container.getAttribute('data-slmc-provider'), 'osm');
+  assert(h.container.classList.contains('slmc-filtered'));
+  assert.match(h.map.attributionControl.removed[0], /CARTO/);
+  assert.match(h.map.attributionControl.added[0], /OpenStreetMap/);
+  assert.doesNotMatch(h.map.attributionControl.added[0], /CARTO/);
+});
+
+test('build injects the public map key from SL_MAP_TILES_KEY into env.js (empty by default)', () => {
+  const gen = fs.readFileSync(path.join(root, 'scripts/generate-env.js'), 'utf8');
+  assert.match(gen, /mapTilesKey: \(process\.env\.SL_MAP_TILES_KEY/);
+  const env = fs.readFileSync(path.join(root, 'env.js'), 'utf8');
+  assert.match(env, /"mapTilesKey": ""/);
 });
