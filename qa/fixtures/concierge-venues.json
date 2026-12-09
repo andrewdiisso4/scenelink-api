@@ -1,0 +1,2908 @@
+{
+ "_note": "QA fixtures for local Concierge tests only. These are not real venues or events.",
+ "venues": [
+  {
+   "id": "e01f2c47-7345-4547-8cff-77c7734a9c44",
+   "slug": "qa-trattoria-nord",
+   "name": "QA Trattoria Nord",
+   "neighborhood": "North End",
+   "city": "Boston",
+   "cuisine": "Italian",
+   "type": "restaurant",
+   "category": "restaurant",
+   "price_level": 3,
+   "tags": [
+    "romantic",
+    "date night",
+    "pasta"
+   ],
+   "short_desc": "Candlelit pasta room for slow dinners.",
+   "lat": 42.3647,
+   "lng": -71.0542,
+   "hours_json": {
+    "periods": [
+     {
+      "open": {
+       "day": 0,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 0,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 1,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 1,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 2,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 2,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 3,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 3,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 4,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 4,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 5,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 5,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 6,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 6,
+       "hour": 23,
+       "minute": 0
+      }
+     }
+    ]
+   },
+   "hours_display": "Daily 5 PM\u201311 PM",
+   "image_url": "/api/photo?qa=0",
+   "address": "100 QA Street, Boston, MA",
+   "field_provenance": {
+    "price_level": {
+     "status": "reviewed",
+     "value": 3,
+     "source_url": "https://example.org/qa-fixture",
+     "observed_at": "2026-12-01"
+    }
+   }
+  },
+  {
+   "id": "4571cf0e-ca71-4ecc-83da-634fb58dcc2c",
+   "slug": "qa-pasta-bar",
+   "name": "QA Pasta Bar",
+   "neighborhood": "North End",
+   "city": "Boston",
+   "cuisine": "Italian",
+   "type": "restaurant",
+   "category": "restaurant",
+   "price_level": 2,
+   "tags": [
+    "casual",
+    "pasta",
+    "patio"
+   ],
+   "short_desc": "Quick handmade pasta with a small patio.",
+   "lat": 42.3633,
+   "lng": -71.0549,
+   "hours_json": {
+    "periods": [
+     {
+      "open": {
+       "day": 0,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 0,
+       "hour": 22,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 1,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 1,
+       "hour": 22,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 2,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 2,
+       "hour": 22,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 3,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 3,
+       "hour": 22,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 4,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 4,
+       "hour": 22,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 5,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 5,
+       "hour": 22,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 6,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 6,
+       "hour": 22,
+       "minute": 0
+      }
+     }
+    ]
+   },
+   "hours_display": "Daily 11 AM\u201310 PM",
+   "image_url": "/api/photo?qa=1",
+   "address": "101 QA Street, Boston, MA",
+   "field_provenance": {
+    "price_level": {
+     "status": "reviewed",
+     "value": 2,
+     "source_url": "https://example.org/qa-fixture",
+     "observed_at": "2026-12-01"
+    }
+   }
+  },
+  {
+   "id": "c63a43f1-7f37-43f5-8177-92cebf1eefde",
+   "slug": "qa-cannoli-cafe",
+   "name": "QA Cannoli Cafe",
+   "neighborhood": "North End",
+   "city": "Boston",
+   "cuisine": "Italian",
+   "type": "cafe",
+   "category": "cafe",
+   "price_level": 1,
+   "tags": [
+    "coffee",
+    "pastry",
+    "casual"
+   ],
+   "short_desc": "Espresso and pastries all day.",
+   "lat": 42.364,
+   "lng": -71.056,
+   "hours_json": {
+    "periods": [
+     {
+      "open": {
+       "day": 0,
+       "hour": 7,
+       "minute": 0
+      },
+      "close": {
+       "day": 0,
+       "hour": 21,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 1,
+       "hour": 7,
+       "minute": 0
+      },
+      "close": {
+       "day": 1,
+       "hour": 21,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 2,
+       "hour": 7,
+       "minute": 0
+      },
+      "close": {
+       "day": 2,
+       "hour": 21,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 3,
+       "hour": 7,
+       "minute": 0
+      },
+      "close": {
+       "day": 3,
+       "hour": 21,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 4,
+       "hour": 7,
+       "minute": 0
+      },
+      "close": {
+       "day": 4,
+       "hour": 21,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 5,
+       "hour": 7,
+       "minute": 0
+      },
+      "close": {
+       "day": 5,
+       "hour": 21,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 6,
+       "hour": 7,
+       "minute": 0
+      },
+      "close": {
+       "day": 6,
+       "hour": 21,
+       "minute": 0
+      }
+     }
+    ]
+   },
+   "hours_display": "Daily 7 AM\u20139 PM",
+   "image_url": "/api/photo?qa=2",
+   "address": "102 QA Street, Boston, MA",
+   "field_provenance": {
+    "price_level": {
+     "status": "reviewed",
+     "value": 1,
+     "source_url": "https://example.org/qa-fixture",
+     "observed_at": "2026-12-01"
+    }
+   }
+  },
+  {
+   "id": "c8720f4e-4aa1-47c1-8407-a08b801376a8",
+   "slug": "qa-harbor-oyster-house",
+   "name": "QA Harbor Oyster House",
+   "neighborhood": "Seaport",
+   "city": "Boston",
+   "cuisine": "Seafood",
+   "type": "restaurant",
+   "category": "restaurant",
+   "price_level": 3,
+   "tags": [
+    "seafood",
+    "patio",
+    "waterfront"
+   ],
+   "short_desc": "Raw bar on the harbor with a big patio.",
+   "lat": 42.351,
+   "lng": -71.044,
+   "hours_json": {
+    "periods": [
+     {
+      "open": {
+       "day": 0,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 0,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 1,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 1,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 2,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 2,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 3,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 3,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 4,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 4,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 5,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 5,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 6,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 6,
+       "hour": 23,
+       "minute": 0
+      }
+     }
+    ]
+   },
+   "hours_display": "Daily 11 AM\u201311 PM",
+   "image_url": "/api/photo?qa=3",
+   "address": "103 QA Street, Boston, MA",
+   "field_provenance": {
+    "price_level": {
+     "status": "reviewed",
+     "value": 3,
+     "source_url": "https://example.org/qa-fixture",
+     "observed_at": "2026-12-01"
+    }
+   }
+  },
+  {
+   "id": "47d6f758-c686-4732-82cf-fa2ddb3cf052",
+   "slug": "qa-skyline-rooftop",
+   "name": "QA Skyline Rooftop",
+   "neighborhood": "Seaport",
+   "city": "Boston",
+   "cuisine": "American",
+   "type": "bar",
+   "category": "rooftop",
+   "price_level": 3,
+   "tags": [
+    "rooftop",
+    "cocktails",
+    "views",
+    "lively"
+   ],
+   "short_desc": "Rooftop cocktails with skyline views.",
+   "lat": 42.3495,
+   "lng": -71.042,
+   "hours_json": {
+    "periods": [
+     {
+      "open": {
+       "day": 0,
+       "hour": 16,
+       "minute": 0
+      },
+      "close": {
+       "day": 1,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 1,
+       "hour": 16,
+       "minute": 0
+      },
+      "close": {
+       "day": 2,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 2,
+       "hour": 16,
+       "minute": 0
+      },
+      "close": {
+       "day": 3,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 3,
+       "hour": 16,
+       "minute": 0
+      },
+      "close": {
+       "day": 4,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 4,
+       "hour": 16,
+       "minute": 0
+      },
+      "close": {
+       "day": 5,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 5,
+       "hour": 16,
+       "minute": 0
+      },
+      "close": {
+       "day": 6,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 6,
+       "hour": 16,
+       "minute": 0
+      },
+      "close": {
+       "day": 0,
+       "hour": 2,
+       "minute": 0
+      }
+     }
+    ]
+   },
+   "hours_display": "Daily 4 PM\u20132 AM",
+   "image_url": "/api/photo?qa=4",
+   "address": "104 QA Street, Boston, MA",
+   "field_provenance": {
+    "price_level": {
+     "status": "reviewed",
+     "value": 3,
+     "source_url": "https://example.org/qa-fixture",
+     "observed_at": "2026-12-01"
+    }
+   }
+  },
+  {
+   "id": "9ae3c123-38f0-4b61-806d-5454ad9118c8",
+   "slug": "qa-fort-point-brewhouse",
+   "name": "QA Fort Point Brewhouse",
+   "neighborhood": "Seaport",
+   "city": "Boston",
+   "cuisine": "American",
+   "type": "bar",
+   "category": "bar",
+   "price_level": 2,
+   "tags": [
+    "beer",
+    "sports",
+    "casual"
+   ],
+   "short_desc": "Brewery taproom with games on.",
+   "lat": 42.35,
+   "lng": -71.05,
+   "hours_json": {
+    "periods": [
+     {
+      "open": {
+       "day": 0,
+       "hour": 12,
+       "minute": 0
+      },
+      "close": {
+       "day": 1,
+       "hour": 0,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 1,
+       "hour": 12,
+       "minute": 0
+      },
+      "close": {
+       "day": 2,
+       "hour": 0,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 2,
+       "hour": 12,
+       "minute": 0
+      },
+      "close": {
+       "day": 3,
+       "hour": 0,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 3,
+       "hour": 12,
+       "minute": 0
+      },
+      "close": {
+       "day": 4,
+       "hour": 0,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 4,
+       "hour": 12,
+       "minute": 0
+      },
+      "close": {
+       "day": 5,
+       "hour": 0,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 5,
+       "hour": 12,
+       "minute": 0
+      },
+      "close": {
+       "day": 6,
+       "hour": 0,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 6,
+       "hour": 12,
+       "minute": 0
+      },
+      "close": {
+       "day": 0,
+       "hour": 0,
+       "minute": 0
+      }
+     }
+    ]
+   },
+   "hours_display": "Daily 12 PM\u201312 AM",
+   "image_url": "/api/photo?qa=5",
+   "address": "105 QA Street, Boston, MA",
+   "field_provenance": {
+    "price_level": {
+     "status": "reviewed",
+     "value": 2,
+     "source_url": "https://example.org/qa-fixture",
+     "observed_at": "2026-12-01"
+    }
+   }
+  },
+  {
+   "id": "b27ccc78-9bb7-4e2e-8aca-94072d9c1ae0",
+   "slug": "qa-back-bay-bistro",
+   "name": "QA Back Bay Bistro",
+   "neighborhood": "Back Bay",
+   "city": "Boston",
+   "cuisine": "French",
+   "type": "restaurant",
+   "category": "restaurant",
+   "price_level": 3,
+   "tags": [
+    "romantic",
+    "wine",
+    "brunch"
+   ],
+   "short_desc": "Parisian bistro with weekend brunch.",
+   "lat": 42.3505,
+   "lng": -71.079,
+   "hours_json": {
+    "periods": [
+     {
+      "open": {
+       "day": 0,
+       "hour": 10,
+       "minute": 0
+      },
+      "close": {
+       "day": 0,
+       "hour": 22,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 1,
+       "hour": 10,
+       "minute": 0
+      },
+      "close": {
+       "day": 1,
+       "hour": 22,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 2,
+       "hour": 10,
+       "minute": 0
+      },
+      "close": {
+       "day": 2,
+       "hour": 22,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 3,
+       "hour": 10,
+       "minute": 0
+      },
+      "close": {
+       "day": 3,
+       "hour": 22,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 4,
+       "hour": 10,
+       "minute": 0
+      },
+      "close": {
+       "day": 4,
+       "hour": 22,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 5,
+       "hour": 10,
+       "minute": 0
+      },
+      "close": {
+       "day": 5,
+       "hour": 22,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 6,
+       "hour": 10,
+       "minute": 0
+      },
+      "close": {
+       "day": 6,
+       "hour": 22,
+       "minute": 0
+      }
+     }
+    ]
+   },
+   "hours_display": "Daily 10 AM\u201310 PM",
+   "image_url": "/api/photo?qa=6",
+   "address": "106 QA Street, Boston, MA",
+   "field_provenance": {
+    "price_level": {
+     "status": "reviewed",
+     "value": 3,
+     "source_url": "https://example.org/qa-fixture",
+     "observed_at": "2026-12-01"
+    }
+   }
+  },
+  {
+   "id": "73ee432c-5cc3-4a18-8f04-f701fca91de2",
+   "slug": "qa-newbury-sushi",
+   "name": "QA Newbury Sushi",
+   "neighborhood": "Back Bay",
+   "city": "Boston",
+   "cuisine": "Japanese",
+   "type": "restaurant",
+   "category": "restaurant",
+   "price_level": 3,
+   "tags": [
+    "sushi",
+    "omakase",
+    "date night"
+   ],
+   "short_desc": "Omakase counter and hand rolls.",
+   "lat": 42.349,
+   "lng": -71.083,
+   "hours_json": {
+    "periods": [
+     {
+      "open": {
+       "day": 0,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 0,
+       "hour": 22,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 1,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 1,
+       "hour": 22,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 2,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 2,
+       "hour": 22,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 3,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 3,
+       "hour": 22,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 4,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 4,
+       "hour": 22,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 5,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 5,
+       "hour": 22,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 6,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 6,
+       "hour": 22,
+       "minute": 0
+      }
+     }
+    ]
+   },
+   "hours_display": "Daily 5 PM\u201310 PM",
+   "image_url": "/api/photo?qa=7",
+   "address": "107 QA Street, Boston, MA",
+   "field_provenance": {
+    "price_level": {
+     "status": "reviewed",
+     "value": 3,
+     "source_url": "https://example.org/qa-fixture",
+     "observed_at": "2026-12-01"
+    }
+   }
+  },
+  {
+   "id": "247de2f5-5a58-4573-85fc-c0775001e375",
+   "slug": "qa-copley-cocktail-lounge",
+   "name": "QA Copley Cocktail Lounge",
+   "neighborhood": "Back Bay",
+   "city": "Boston",
+   "cuisine": "American",
+   "type": "cocktail_bar",
+   "category": "cocktail bar",
+   "price_level": 3,
+   "tags": [
+    "cocktails",
+    "speakeasy",
+    "romantic"
+   ],
+   "short_desc": "Low-lit cocktail lounge.",
+   "lat": 42.348,
+   "lng": -71.077,
+   "hours_json": {
+    "periods": [
+     {
+      "open": {
+       "day": 0,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 1,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 1,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 2,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 2,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 3,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 3,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 4,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 4,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 5,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 5,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 6,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 6,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 0,
+       "hour": 2,
+       "minute": 0
+      }
+     }
+    ]
+   },
+   "hours_display": "Daily 5 PM\u20132 AM",
+   "image_url": "/api/photo?qa=0",
+   "address": "108 QA Street, Boston, MA",
+   "field_provenance": {
+    "price_level": {
+     "status": "reviewed",
+     "value": 3,
+     "source_url": "https://example.org/qa-fixture",
+     "observed_at": "2026-12-01"
+    }
+   }
+  },
+  {
+   "id": "c01a2f44-ee3a-4dd5-8797-1088255b89bf",
+   "slug": "qa-south-end-tacos",
+   "name": "QA South End Tacos",
+   "neighborhood": "South End",
+   "city": "Boston",
+   "cuisine": "Mexican",
+   "type": "restaurant",
+   "category": "restaurant",
+   "price_level": 1,
+   "tags": [
+    "tacos",
+    "casual",
+    "patio",
+    "lively"
+   ],
+   "short_desc": "Street tacos and margaritas on a patio.",
+   "lat": 42.342,
+   "lng": -71.073,
+   "hours_json": {
+    "periods": [
+     {
+      "open": {
+       "day": 0,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 0,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 1,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 1,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 2,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 2,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 3,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 3,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 4,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 4,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 5,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 5,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 6,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 6,
+       "hour": 23,
+       "minute": 0
+      }
+     }
+    ]
+   },
+   "hours_display": "Daily 11 AM\u201311 PM",
+   "image_url": "/api/photo?qa=1",
+   "address": "109 QA Street, Boston, MA",
+   "field_provenance": {
+    "price_level": {
+     "status": "reviewed",
+     "value": 1,
+     "source_url": "https://example.org/qa-fixture",
+     "observed_at": "2026-12-01"
+    }
+   }
+  },
+  {
+   "id": "a0d5b91d-384d-40a9-86f5-a29dab3bb0df",
+   "slug": "qa-tremont-brunch-club",
+   "name": "QA Tremont Brunch Club",
+   "neighborhood": "South End",
+   "city": "Boston",
+   "cuisine": "American",
+   "type": "restaurant",
+   "category": "restaurant",
+   "price_level": 2,
+   "tags": [
+    "brunch",
+    "cozy"
+   ],
+   "short_desc": "All-day brunch spot.",
+   "lat": 42.343,
+   "lng": -71.07,
+   "hours_json": {
+    "periods": [
+     {
+      "open": {
+       "day": 0,
+       "hour": 8,
+       "minute": 0
+      },
+      "close": {
+       "day": 0,
+       "hour": 15,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 1,
+       "hour": 8,
+       "minute": 0
+      },
+      "close": {
+       "day": 1,
+       "hour": 15,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 2,
+       "hour": 8,
+       "minute": 0
+      },
+      "close": {
+       "day": 2,
+       "hour": 15,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 3,
+       "hour": 8,
+       "minute": 0
+      },
+      "close": {
+       "day": 3,
+       "hour": 15,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 4,
+       "hour": 8,
+       "minute": 0
+      },
+      "close": {
+       "day": 4,
+       "hour": 15,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 5,
+       "hour": 8,
+       "minute": 0
+      },
+      "close": {
+       "day": 5,
+       "hour": 15,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 6,
+       "hour": 8,
+       "minute": 0
+      },
+      "close": {
+       "day": 6,
+       "hour": 15,
+       "minute": 0
+      }
+     }
+    ]
+   },
+   "hours_display": "Daily 8 AM\u20133 PM",
+   "image_url": "/api/photo?qa=2",
+   "address": "110 QA Street, Boston, MA",
+   "field_provenance": {
+    "price_level": {
+     "status": "reviewed",
+     "value": 2,
+     "source_url": "https://example.org/qa-fixture",
+     "observed_at": "2026-12-01"
+    }
+   }
+  },
+  {
+   "id": "4bf4705d-568c-4a09-8b8a-090909b819b6",
+   "slug": "qa-wine-cellar",
+   "name": "QA Wine Cellar",
+   "neighborhood": "South End",
+   "city": "Boston",
+   "cuisine": "Mediterranean",
+   "type": "bar",
+   "category": "wine bar",
+   "price_level": 2,
+   "tags": [
+    "wine",
+    "cozy",
+    "romantic"
+   ],
+   "short_desc": "Small-plates wine bar.",
+   "lat": 42.341,
+   "lng": -71.071,
+   "hours_json": {
+    "periods": [
+     {
+      "open": {
+       "day": 0,
+       "hour": 16,
+       "minute": 0
+      },
+      "close": {
+       "day": 1,
+       "hour": 0,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 1,
+       "hour": 16,
+       "minute": 0
+      },
+      "close": {
+       "day": 2,
+       "hour": 0,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 2,
+       "hour": 16,
+       "minute": 0
+      },
+      "close": {
+       "day": 3,
+       "hour": 0,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 3,
+       "hour": 16,
+       "minute": 0
+      },
+      "close": {
+       "day": 4,
+       "hour": 0,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 4,
+       "hour": 16,
+       "minute": 0
+      },
+      "close": {
+       "day": 5,
+       "hour": 0,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 5,
+       "hour": 16,
+       "minute": 0
+      },
+      "close": {
+       "day": 6,
+       "hour": 0,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 6,
+       "hour": 16,
+       "minute": 0
+      },
+      "close": {
+       "day": 0,
+       "hour": 0,
+       "minute": 0
+      }
+     }
+    ]
+   },
+   "hours_display": "Daily 4 PM\u201312 AM",
+   "image_url": "/api/photo?qa=3",
+   "address": "111 QA Street, Boston, MA",
+   "field_provenance": {
+    "price_level": {
+     "status": "reviewed",
+     "value": 2,
+     "source_url": "https://example.org/qa-fixture",
+     "observed_at": "2026-12-01"
+    }
+   }
+  },
+  {
+   "id": "ff773670-7663-443b-8a81-d236bfa1e702",
+   "slug": "qa-beacon-hill-tavern",
+   "name": "QA Beacon Hill Tavern",
+   "neighborhood": "Beacon Hill",
+   "city": "Boston",
+   "cuisine": "American",
+   "type": "bar",
+   "category": "pub",
+   "price_level": 2,
+   "tags": [
+    "cozy",
+    "pub",
+    "fireplace"
+   ],
+   "short_desc": "Fireplace tavern with pub food.",
+   "lat": 42.358,
+   "lng": -71.069,
+   "hours_json": {
+    "periods": [
+     {
+      "open": {
+       "day": 0,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 1,
+       "hour": 1,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 1,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 2,
+       "hour": 1,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 2,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 3,
+       "hour": 1,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 3,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 4,
+       "hour": 1,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 4,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 5,
+       "hour": 1,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 5,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 6,
+       "hour": 1,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 6,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 0,
+       "hour": 1,
+       "minute": 0
+      }
+     }
+    ]
+   },
+   "hours_display": "Daily 11 AM\u20131 AM",
+   "image_url": "/api/photo?qa=4",
+   "address": "112 QA Street, Boston, MA",
+   "field_provenance": {
+    "price_level": {
+     "status": "reviewed",
+     "value": 2,
+     "source_url": "https://example.org/qa-fixture",
+     "observed_at": "2026-12-01"
+    }
+   }
+  },
+  {
+   "id": "ecd5e3c3-ed6f-4800-8155-ae3245995d95",
+   "slug": "qa-charles-street-cafe",
+   "name": "QA Charles Street Cafe",
+   "neighborhood": "Beacon Hill",
+   "city": "Boston",
+   "cuisine": "American",
+   "type": "cafe",
+   "category": "cafe",
+   "price_level": 1,
+   "tags": [
+    "coffee",
+    "brunch",
+    "quiet"
+   ],
+   "short_desc": "Neighborhood coffee and brunch.",
+   "lat": 42.357,
+   "lng": -71.07,
+   "hours_json": {
+    "periods": [
+     {
+      "open": {
+       "day": 0,
+       "hour": 7,
+       "minute": 0
+      },
+      "close": {
+       "day": 0,
+       "hour": 16,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 1,
+       "hour": 7,
+       "minute": 0
+      },
+      "close": {
+       "day": 1,
+       "hour": 16,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 2,
+       "hour": 7,
+       "minute": 0
+      },
+      "close": {
+       "day": 2,
+       "hour": 16,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 3,
+       "hour": 7,
+       "minute": 0
+      },
+      "close": {
+       "day": 3,
+       "hour": 16,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 4,
+       "hour": 7,
+       "minute": 0
+      },
+      "close": {
+       "day": 4,
+       "hour": 16,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 5,
+       "hour": 7,
+       "minute": 0
+      },
+      "close": {
+       "day": 5,
+       "hour": 16,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 6,
+       "hour": 7,
+       "minute": 0
+      },
+      "close": {
+       "day": 6,
+       "hour": 16,
+       "minute": 0
+      }
+     }
+    ]
+   },
+   "hours_display": "Daily 7 AM\u20134 PM",
+   "image_url": "/api/photo?qa=5",
+   "address": "113 QA Street, Boston, MA",
+   "field_provenance": {
+    "price_level": {
+     "status": "reviewed",
+     "value": 1,
+     "source_url": "https://example.org/qa-fixture",
+     "observed_at": "2026-12-01"
+    }
+   }
+  },
+  {
+   "id": "38ef73a7-86fc-4b7a-8a44-7a6e87483c30",
+   "slug": "qa-kendall-ramen",
+   "name": "QA Kendall Ramen",
+   "neighborhood": "Cambridge",
+   "city": "Boston",
+   "cuisine": "Japanese",
+   "type": "restaurant",
+   "category": "restaurant",
+   "price_level": 1,
+   "tags": [
+    "ramen",
+    "casual",
+    "late night"
+   ],
+   "short_desc": "Late-night ramen bar.",
+   "lat": 42.3625,
+   "lng": -71.086,
+   "hours_json": {
+    "periods": [
+     {
+      "open": {
+       "day": 0,
+       "hour": 12,
+       "minute": 0
+      },
+      "close": {
+       "day": 1,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 1,
+       "hour": 12,
+       "minute": 0
+      },
+      "close": {
+       "day": 2,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 2,
+       "hour": 12,
+       "minute": 0
+      },
+      "close": {
+       "day": 3,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 3,
+       "hour": 12,
+       "minute": 0
+      },
+      "close": {
+       "day": 4,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 4,
+       "hour": 12,
+       "minute": 0
+      },
+      "close": {
+       "day": 5,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 5,
+       "hour": 12,
+       "minute": 0
+      },
+      "close": {
+       "day": 6,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 6,
+       "hour": 12,
+       "minute": 0
+      },
+      "close": {
+       "day": 0,
+       "hour": 2,
+       "minute": 0
+      }
+     }
+    ]
+   },
+   "hours_display": "Daily 12 PM\u20132 AM",
+   "image_url": "/api/photo?qa=6",
+   "address": "114 QA Street, Boston, MA",
+   "field_provenance": {
+    "price_level": {
+     "status": "reviewed",
+     "value": 1,
+     "source_url": "https://example.org/qa-fixture",
+     "observed_at": "2026-12-01"
+    }
+   }
+  },
+  {
+   "id": "01a0a5b3-0698-4800-8d50-b55b57517d80",
+   "slug": "qa-harvard-square-thai",
+   "name": "QA Harvard Square Thai",
+   "neighborhood": "Cambridge",
+   "city": "Boston",
+   "cuisine": "Thai",
+   "type": "restaurant",
+   "category": "restaurant",
+   "price_level": 2,
+   "tags": [
+    "thai",
+    "casual",
+    "vegetarian"
+   ],
+   "short_desc": "Thai classics and vegetarian plates.",
+   "lat": 42.373,
+   "lng": -71.119,
+   "hours_json": {
+    "periods": [
+     {
+      "open": {
+       "day": 0,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 0,
+       "hour": 22,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 1,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 1,
+       "hour": 22,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 2,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 2,
+       "hour": 22,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 3,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 3,
+       "hour": 22,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 4,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 4,
+       "hour": 22,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 5,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 5,
+       "hour": 22,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 6,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 6,
+       "hour": 22,
+       "minute": 0
+      }
+     }
+    ]
+   },
+   "hours_display": "Daily 11 AM\u201310 PM",
+   "image_url": "/api/photo?qa=7",
+   "address": "115 QA Street, Boston, MA",
+   "field_provenance": {
+    "price_level": {
+     "status": "reviewed",
+     "value": 2,
+     "source_url": "https://example.org/qa-fixture",
+     "observed_at": "2026-12-01"
+    }
+   }
+  },
+  {
+   "id": "b0e4b360-1972-4add-8d14-bc52f74917dc",
+   "slug": "qa-central-jazz-club",
+   "name": "QA Central Jazz Club",
+   "neighborhood": "Cambridge",
+   "city": "Boston",
+   "cuisine": "American",
+   "type": "nightlife",
+   "category": "music venue",
+   "price_level": 2,
+   "tags": [
+    "live music",
+    "jazz",
+    "late night"
+   ],
+   "short_desc": "Live jazz most nights.",
+   "lat": 42.365,
+   "lng": -71.103,
+   "hours_json": {
+    "periods": [
+     {
+      "open": {
+       "day": 0,
+       "hour": 19,
+       "minute": 0
+      },
+      "close": {
+       "day": 1,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 1,
+       "hour": 19,
+       "minute": 0
+      },
+      "close": {
+       "day": 2,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 2,
+       "hour": 19,
+       "minute": 0
+      },
+      "close": {
+       "day": 3,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 3,
+       "hour": 19,
+       "minute": 0
+      },
+      "close": {
+       "day": 4,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 4,
+       "hour": 19,
+       "minute": 0
+      },
+      "close": {
+       "day": 5,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 5,
+       "hour": 19,
+       "minute": 0
+      },
+      "close": {
+       "day": 6,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 6,
+       "hour": 19,
+       "minute": 0
+      },
+      "close": {
+       "day": 0,
+       "hour": 2,
+       "minute": 0
+      }
+     }
+    ]
+   },
+   "hours_display": "Daily 7 PM\u20132 AM",
+   "image_url": "/api/photo?qa=0",
+   "address": "116 QA Street, Boston, MA",
+   "field_provenance": {
+    "price_level": {
+     "status": "reviewed",
+     "value": 2,
+     "source_url": "https://example.org/qa-fixture",
+     "observed_at": "2026-12-01"
+    }
+   }
+  },
+  {
+   "id": "8be0d545-6d69-4028-8e6a-04379b525e7b",
+   "slug": "qa-fenway-sports-bar",
+   "name": "QA Fenway Sports Bar",
+   "neighborhood": "Fenway",
+   "city": "Boston",
+   "cuisine": "American",
+   "type": "bar",
+   "category": "sports bar",
+   "price_level": 2,
+   "tags": [
+    "sports",
+    "lively",
+    "beer"
+   ],
+   "short_desc": "Big screens near the ballpark.",
+   "lat": 42.346,
+   "lng": -71.097,
+   "hours_json": {
+    "periods": [
+     {
+      "open": {
+       "day": 0,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 1,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 1,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 2,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 2,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 3,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 3,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 4,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 4,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 5,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 5,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 6,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 6,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 0,
+       "hour": 2,
+       "minute": 0
+      }
+     }
+    ]
+   },
+   "hours_display": "Daily 11 AM\u20132 AM",
+   "image_url": "/api/photo?qa=1",
+   "address": "117 QA Street, Boston, MA",
+   "field_provenance": {
+    "price_level": {
+     "status": "reviewed",
+     "value": 2,
+     "source_url": "https://example.org/qa-fixture",
+     "observed_at": "2026-12-01"
+    }
+   }
+  },
+  {
+   "id": "977b40c5-0c6e-4c7c-8593-09d565ea76ef",
+   "slug": "qa-lansdowne-nightclub",
+   "name": "QA Lansdowne Nightclub",
+   "neighborhood": "Fenway",
+   "city": "Boston",
+   "cuisine": "American",
+   "type": "nightlife",
+   "category": "nightclub",
+   "price_level": 3,
+   "tags": [
+    "dancing",
+    "dj",
+    "late night",
+    "lively"
+   ],
+   "short_desc": "DJ nights and dancing until 2.",
+   "lat": 42.347,
+   "lng": -71.095,
+   "hours_json": {
+    "periods": [
+     {
+      "open": {
+       "day": 0,
+       "hour": 21,
+       "minute": 0
+      },
+      "close": {
+       "day": 1,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 1,
+       "hour": 21,
+       "minute": 0
+      },
+      "close": {
+       "day": 2,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 2,
+       "hour": 21,
+       "minute": 0
+      },
+      "close": {
+       "day": 3,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 3,
+       "hour": 21,
+       "minute": 0
+      },
+      "close": {
+       "day": 4,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 4,
+       "hour": 21,
+       "minute": 0
+      },
+      "close": {
+       "day": 5,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 5,
+       "hour": 21,
+       "minute": 0
+      },
+      "close": {
+       "day": 6,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 6,
+       "hour": 21,
+       "minute": 0
+      },
+      "close": {
+       "day": 0,
+       "hour": 2,
+       "minute": 0
+      }
+     }
+    ]
+   },
+   "hours_display": "Daily 9 PM\u20132 AM",
+   "image_url": "/api/photo?qa=2",
+   "address": "118 QA Street, Boston, MA",
+   "field_provenance": {
+    "price_level": {
+     "status": "reviewed",
+     "value": 3,
+     "source_url": "https://example.org/qa-fixture",
+     "observed_at": "2026-12-01"
+    }
+   }
+  },
+  {
+   "id": "f28076b5-f212-4f2d-8371-f984d9da1e7a",
+   "slug": "qa-fenway-korean-bbq",
+   "name": "QA Fenway Korean BBQ",
+   "neighborhood": "Fenway",
+   "city": "Boston",
+   "cuisine": "Korean",
+   "type": "restaurant",
+   "category": "restaurant",
+   "price_level": 2,
+   "tags": [
+    "bbq",
+    "groups",
+    "lively"
+   ],
+   "short_desc": "Tabletop grills for groups.",
+   "lat": 42.344,
+   "lng": -71.1,
+   "hours_json": {
+    "periods": [
+     {
+      "open": {
+       "day": 0,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 0,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 1,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 1,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 2,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 2,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 3,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 3,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 4,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 4,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 5,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 5,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 6,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 6,
+       "hour": 23,
+       "minute": 0
+      }
+     }
+    ]
+   },
+   "hours_display": "Daily 5 PM\u201311 PM",
+   "image_url": "/api/photo?qa=3",
+   "address": "119 QA Street, Boston, MA",
+   "field_provenance": {
+    "price_level": {
+     "status": "reviewed",
+     "value": 2,
+     "source_url": "https://example.org/qa-fixture",
+     "observed_at": "2026-12-01"
+    }
+   }
+  },
+  {
+   "id": "f35e6eb3-e3b7-4ca3-8929-f65657747318",
+   "slug": "qa-downtown-steakhouse",
+   "name": "QA Downtown Steakhouse",
+   "neighborhood": "Downtown",
+   "city": "Boston",
+   "cuisine": "Steakhouse",
+   "type": "restaurant",
+   "category": "restaurant",
+   "price_level": 4,
+   "tags": [
+    "steak",
+    "business",
+    "fine dining"
+   ],
+   "short_desc": "Classic steakhouse for big nights.",
+   "lat": 42.356,
+   "lng": -71.059,
+   "hours_json": {
+    "periods": [
+     {
+      "open": {
+       "day": 0,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 0,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 1,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 1,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 2,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 2,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 3,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 3,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 4,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 4,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 5,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 5,
+       "hour": 23,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 6,
+       "hour": 17,
+       "minute": 0
+      },
+      "close": {
+       "day": 6,
+       "hour": 23,
+       "minute": 0
+      }
+     }
+    ]
+   },
+   "hours_display": "Daily 5 PM\u201311 PM",
+   "image_url": "/api/photo?qa=4",
+   "address": "120 QA Street, Boston, MA",
+   "field_provenance": {
+    "price_level": {
+     "status": "reviewed",
+     "value": 4,
+     "source_url": "https://example.org/qa-fixture",
+     "observed_at": "2026-12-01"
+    }
+   }
+  },
+  {
+   "id": "3fc1c188-d35a-4c61-8e63-e0b92bd917aa",
+   "slug": "qa-chinatown-dumplings",
+   "name": "QA Chinatown Dumplings",
+   "neighborhood": "Chinatown",
+   "city": "Boston",
+   "cuisine": "Chinese",
+   "type": "restaurant",
+   "category": "restaurant",
+   "price_level": 1,
+   "tags": [
+    "dumplings",
+    "casual",
+    "late night"
+   ],
+   "short_desc": "Soup dumplings until late.",
+   "lat": 42.351,
+   "lng": -71.061,
+   "hours_json": {
+    "periods": [
+     {
+      "open": {
+       "day": 0,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 1,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 1,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 2,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 2,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 3,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 3,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 4,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 4,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 5,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 5,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 6,
+       "hour": 2,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 6,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 0,
+       "hour": 2,
+       "minute": 0
+      }
+     }
+    ]
+   },
+   "hours_display": "Daily 11 AM\u20132 AM",
+   "image_url": "/api/photo?qa=5",
+   "address": "121 QA Street, Boston, MA",
+   "field_provenance": {
+    "price_level": {
+     "status": "reviewed",
+     "value": 1,
+     "source_url": "https://example.org/qa-fixture",
+     "observed_at": "2026-12-01"
+    }
+   }
+  },
+  {
+   "id": "92d6806f-e88f-463e-87d7-db2201f4bc2b",
+   "slug": "qa-theater-district-lounge",
+   "name": "QA Theater District Lounge",
+   "neighborhood": "Downtown",
+   "city": "Boston",
+   "cuisine": "American",
+   "type": "cocktail_bar",
+   "category": "cocktail lounge",
+   "price_level": 3,
+   "tags": [
+    "cocktails",
+    "pre-theater"
+   ],
+   "short_desc": "Pre-show cocktails steps from the theaters.",
+   "lat": 42.352,
+   "lng": -71.064,
+   "hours_json": {
+    "periods": [
+     {
+      "open": {
+       "day": 0,
+       "hour": 16,
+       "minute": 0
+      },
+      "close": {
+       "day": 1,
+       "hour": 1,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 1,
+       "hour": 16,
+       "minute": 0
+      },
+      "close": {
+       "day": 2,
+       "hour": 1,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 2,
+       "hour": 16,
+       "minute": 0
+      },
+      "close": {
+       "day": 3,
+       "hour": 1,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 3,
+       "hour": 16,
+       "minute": 0
+      },
+      "close": {
+       "day": 4,
+       "hour": 1,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 4,
+       "hour": 16,
+       "minute": 0
+      },
+      "close": {
+       "day": 5,
+       "hour": 1,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 5,
+       "hour": 16,
+       "minute": 0
+      },
+      "close": {
+       "day": 6,
+       "hour": 1,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 6,
+       "hour": 16,
+       "minute": 0
+      },
+      "close": {
+       "day": 0,
+       "hour": 1,
+       "minute": 0
+      }
+     }
+    ]
+   },
+   "hours_display": "Daily 4 PM\u20131 AM",
+   "image_url": "/api/photo?qa=6",
+   "address": "122 QA Street, Boston, MA",
+   "field_provenance": {
+    "price_level": {
+     "status": "reviewed",
+     "value": 3,
+     "source_url": "https://example.org/qa-fixture",
+     "observed_at": "2026-12-01"
+    }
+   }
+  },
+  {
+   "id": "2b577bdf-c5e8-4a40-8d59-36b94ba5930a",
+   "slug": "qa-jamaica-plain-vegan-kitchen",
+   "name": "QA Jamaica Plain Vegan Kitchen",
+   "neighborhood": "Jamaica Plain",
+   "city": "Boston",
+   "cuisine": "Vegan",
+   "type": "restaurant",
+   "category": "restaurant",
+   "price_level": 2,
+   "tags": [
+    "vegan",
+    "vegetarian",
+    "cozy",
+    "patio"
+   ],
+   "short_desc": "Plant-based comfort food.",
+   "lat": 42.31,
+   "lng": -71.114,
+   "hours_json": {
+    "periods": [
+     {
+      "open": {
+       "day": 0,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 0,
+       "hour": 21,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 1,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 1,
+       "hour": 21,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 2,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 2,
+       "hour": 21,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 3,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 3,
+       "hour": 21,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 4,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 4,
+       "hour": 21,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 5,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 5,
+       "hour": 21,
+       "minute": 0
+      }
+     },
+     {
+      "open": {
+       "day": 6,
+       "hour": 11,
+       "minute": 0
+      },
+      "close": {
+       "day": 6,
+       "hour": 21,
+       "minute": 0
+      }
+     }
+    ]
+   },
+   "hours_display": "Daily 11 AM\u20139 PM",
+   "image_url": "/api/photo?qa=7",
+   "address": "123 QA Street, Boston, MA",
+   "field_provenance": {
+    "price_level": {
+     "status": "reviewed",
+     "value": 2,
+     "source_url": "https://example.org/qa-fixture",
+     "observed_at": "2026-12-01"
+    }
+   }
+  },
+  {
+   "id": "ce165e67-8dd6-4aa2-86a2-3a2e7f1cf08b",
+   "slug": "qa-hoursless-diner",
+   "name": "QA Hoursless Diner",
+   "neighborhood": "South Boston",
+   "city": "Boston",
+   "cuisine": "American",
+   "type": "restaurant",
+   "category": "restaurant",
+   "price_level": null,
+   "tags": [
+    "casual"
+   ],
+   "short_desc": "A diner with no listed hours.",
+   "lat": 42.335,
+   "lng": -71.048,
+   "hours_json": null,
+   "hours_display": null,
+   "image_url": "/api/photo?qa=0",
+   "address": "124 QA Street, Boston, MA"
+  }
+ ],
+ "events": [
+  {
+   "id": "b0c82a3a-de34-4796-8cb8-034be915da17",
+   "title": "QA Jazz Quartet",
+   "category": "concert",
+   "venue": "QA Central Jazz Club",
+   "day_offset": 0,
+   "start_time": "20:00:00"
+  },
+  {
+   "id": "1248b7c3-94ca-4689-85c7-8ca5d6f28406",
+   "title": "QA Comedy Night",
+   "category": "comedy",
+   "venue": "QA Theater District Lounge",
+   "day_offset": 1,
+   "start_time": "19:30:00"
+  },
+  {
+   "id": "fdf5ccb2-69a3-4a41-8efd-ca65c4fac01a",
+   "title": "QA Harbor Tour",
+   "category": "festival",
+   "venue": "QA Harbor Oyster House",
+   "day_offset": 2,
+   "start_time": "10:00:00",
+   "attraction": "qa-harbor-tour",
+   "slots": [
+    "10:00:00",
+    "12:00:00",
+    "14:00:00"
+   ]
+  },
+  {
+   "id": "ed8c033f-e2b4-4f0a-8a5c-47f03c927cf8",
+   "title": "QA DJ Saturday",
+   "category": "dj",
+   "venue": "QA Lansdowne Nightclub",
+   "day_offset": 3,
+   "start_time": "22:00:00"
+  },
+  {
+   "id": "b82e000c-bef9-45a1-8b63-c28407727edd",
+   "title": "QA Indie Band Live",
+   "category": "concert",
+   "venue": "QA Fort Point Brewhouse",
+   "day_offset": 4,
+   "start_time": "21:00:00"
+  }
+ ]
+}
