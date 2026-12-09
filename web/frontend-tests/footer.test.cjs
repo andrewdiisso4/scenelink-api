@@ -66,8 +66,17 @@ test('every footer link resolves to a real page, redirect or anchor (no 404s)', 
 
 test('social links are only the published accounts and open safely', () => {
   const links = [...footerOf('index.html')[0].querySelectorAll('.footer-social-icons a')];
-  assert.deepEqual(links.map(a => a.getAttribute('aria-label')), ['Facebook', 'Instagram', 'X', 'YouTube']);
-  for (const a of links) { assert.match(a.href, /^https:\/\//); assert.equal(a.rel, 'noopener noreferrer'); assert.equal(a.target, '_blank'); }
+  assert.deepEqual(links.map(a => a.getAttribute('aria-label')), ['Instagram', 'Facebook', 'YouTube']);
+  assert.deepEqual(links.map(a => a.getAttribute('href')), ['https://www.instagram.com/scenelink.app/', 'https://www.facebook.com/share/1MvZJkyhtM/', 'https://www.youtube.com/@scenelinkapp']);
+  for (const a of links) { assert.match(a.href, /^https:\/\//); assert.equal(a.rel, 'noopener noreferrer'); assert.equal(a.target, '_blank'); assert.doesNotMatch(a.href, /[?&](utm_|si=|mibextid|fqnt)/); }
+});
+
+test('X is gone from every footer and the contact page socials match the footer', () => {
+  const pages = fs.readdirSync(root).filter(x => x.endsWith('.html')).concat(fs.readdirSync(path.join(root, 'neighborhoods')).filter(x => x.endsWith('.html')).map(x => 'neighborhoods/' + x));
+  for (const f of pages) for (const foot of read(f).match(/<footer\b[^>]*>[\s\S]*?<\/footer>/g) || []) assert.doesNotMatch(foot, /x\.com|twitter\.com/i, f);
+  const contact = read('contact.html');
+  const big = [...contact.matchAll(/<a href="(https:\/\/[^"]+)"[^>]*class="social-link-large"/g)].map(m => m[1]);
+  assert.deepEqual(big, ['https://www.instagram.com/scenelink.app/', 'https://www.facebook.com/share/1MvZJkyhtM/', 'https://www.youtube.com/@scenelinkapp']);
 });
 
 test('press page is gone, redirects to About, and is not in the sitemap', () => {

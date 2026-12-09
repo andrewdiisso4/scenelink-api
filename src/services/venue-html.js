@@ -2,7 +2,7 @@
 
 const ORIGIN = 'https://scenelink.app';
 // Frontend asset revision; web/frontend-tools/finalize.py keeps it in sync with the Netlify build.
-const ASSET_TAG = 'connected-20261209-staging-plans-footer';
+const ASSET_TAG = 'connected-20261209-staging-socials-fab-tiles';
 
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -88,6 +88,7 @@ ${imageUrl ? `<meta property="og:image" content="${esc(imageUrl)}">` : ''}
 <meta name="sl-page-context" content="${esc(context)}">
 <link rel="stylesheet" href="/css/sl-venue-page.css?v=${ASSET_TAG}">
 <link rel="stylesheet" href="/css/sl-global-discovery.css?v=${ASSET_TAG}">
+<script src="/env.js"></script>
 </head>
 <body class="sl-venue-page">
 <header class="slv-header" data-sl-universal-search-host><a class="slv-brand" href="${ORIGIN}/">SceneLink</a><nav class="slv-nav" aria-label="Primary"><a href="${ORIGIN}/explore">Explore</a> · <a href="${ORIGIN}/map">Map</a> · <a href="${ORIGIN}/events">Events</a> · <a href="${ORIGIN}/neighborhoods">Neighborhoods</a></nav></header>

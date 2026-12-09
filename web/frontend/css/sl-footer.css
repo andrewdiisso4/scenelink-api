@@ -77,3 +77,11 @@
 
 /* Keep the floating Concierge button off the legal links on wide screens. */
 @media (min-width:720px){.sl-footer .slf-bottom-inner{padding-right:calc(var(--slf-pad,24px) + 170px)}}
+
+/* Floating Concierge launcher on pages that don't load the design system (e.g. neighborhood pages):
+   same gold pill, fixed bottom-right, instead of an unstyled in-flow button under the footer. */
+html:not([data-sl-design]) body .sl-concierge-launcher{position:fixed;right:max(18px,env(safe-area-inset-right,0px));bottom:calc(20px + env(safe-area-inset-bottom,0px));z-index:3100;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:48px;min-width:48px;height:48px;padding:0 16px;border-radius:999px;border:1px solid #f4d88e;background:#e9c76a;color:#20190c;font:750 13px/1 inherit;box-shadow:0 8px 22px rgb(0 0 0 / 38%);cursor:pointer}
+html:not([data-sl-design]) body .sl-concierge-launcher svg{width:19px;height:19px;display:block;flex:0 0 auto}
+@media (max-width:860px){html:not([data-sl-design]) body .sl-concierge-launcher{right:max(12px,env(safe-area-inset-right,0px));width:48px;padding:0}html:not([data-sl-design]) body .sl-concierge-launcher span{display:none}}
+/* Footer bottom bar: reserve room under the links on phones so the floating button / bottom tab bar never sit on them. */
+@media (max-width:719px){.sl-footer .slf-bottom-inner{padding-bottom:calc(28px + env(safe-area-inset-bottom,0px))}}
