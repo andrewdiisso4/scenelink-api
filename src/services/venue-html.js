@@ -1,6 +1,8 @@
 'use strict';
 
 const ORIGIN = 'https://scenelink.app';
+// Frontend asset revision; web/frontend-tools/finalize.py keeps it in sync with the Netlify build.
+const ASSET_TAG = 'connected-20261209-map-search';
 
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -62,6 +64,11 @@ function renderVenuePage(venue) {
   const image = typeof venue.thumbnail_url === 'string' && (venue.thumbnail_url.startsWith('https://') || venue.thumbnail_url.startsWith('/api/photo?')) ? venue.thumbnail_url : '';
   const imageUrl = image.startsWith('/') ? ORIGIN + image : image;
   if (imageUrl) schema.image = imageUrl;
+  const lat = Number(venue.lat), lng = Number(venue.lng);
+  const located = venue.lat != null && venue.lng != null && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+  if (located) schema.geo = {'@type': 'GeoCoordinates', latitude: lat, longitude: lng};
+  const context = JSON.stringify({type: 'venue', id: venue.id || null, slug: venue.slug, name: venue.name, neighborhood: venue.neighborhood || null});
+  const mapLink = '/map?focus=' + encodeURIComponent('venue:' + (venue.id || venue.slug));
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -78,9 +85,12 @@ function renderVenuePage(venue) {
 ${imageUrl ? `<meta property="og:image" content="${esc(imageUrl)}">` : ''}
 <meta name="twitter:card" content="summary">
 <script type="application/ld+json">${jsonLd(schema)}</script>
+<meta name="sl-page-context" content="${esc(context)}">
+<link rel="stylesheet" href="/css/sl-venue-page.css?v=${ASSET_TAG}">
+<link rel="stylesheet" href="/css/sl-global-discovery.css?v=${ASSET_TAG}">
 </head>
-<body>
-<header><a href="${ORIGIN}/">SceneLink</a> · <a href="${ORIGIN}/explore">Explore</a> · <a href="${ORIGIN}/neighborhoods">Neighborhoods</a></header>
+<body class="sl-venue-page">
+<header class="slv-header" data-sl-universal-search-host><a class="slv-brand" href="${ORIGIN}/">SceneLink</a><nav class="slv-nav" aria-label="Primary"><a href="${ORIGIN}/explore">Explore</a> · <a href="${ORIGIN}/map">Map</a> · <a href="${ORIGIN}/events">Events</a> · <a href="${ORIGIN}/neighborhoods">Neighborhoods</a></nav></header>
 <main>
 <p>Boston venue directory</p>
 <h1>${esc(venue.name)}</h1>
@@ -97,10 +107,13 @@ ${row('Website', website, reviewed(venue, 'website'))}
 ${row('Reservation link', venue.reservation_url, reviewed(venue, 'reservation_url'))}
 </tbody>
 </table>
+${located ? `<section class="slv-map" aria-labelledby="slvMapTitle"><h2 id="slvMapTitle">Location</h2><div class="sl-minimap" data-sl-minimap data-lat="${esc(lat)}" data-lng="${esc(lng)}" data-label="${esc(venue.name)}" data-kind="venue" role="img" aria-label="${esc('Map showing ' + venue.name)}"></div><p><a href="${esc(mapLink)}">Open on the SceneLink map</a> · <a href="${esc('https://www.openstreetmap.org/?mlat=' + lat + '&mlon=' + lng + '#map=17/' + lat + '/' + lng)}" rel="noopener">OpenStreetMap</a></p></section>` : '<p>No map location is stored for this venue.</p>'}
+<p><button type="button" class="slv-ask" data-sl-concierge="${esc('What should I pair with ' + venue.name + ' nearby?')}">Ask Concierge about ${esc(venue.name)}</button></p>
 <p>Verified means a reviewed source still matches the stored value. Unverified values are not confirmed. Open-now status is ${esc(venue.open_now_status || 'unknown')} from listed hours only.</p>
 <p><a href="${esc(ORIGIN + '/explore?venue=' + encodeURIComponent(venue.id || venue.slug))}">Open the interactive listing</a></p>
 ${website ? `<p><a href="${esc(website)}">Venue website</a></p>` : ''}
 </main>
+<script src="/js/sl-global-discovery.js?v=${ASSET_TAG}" defer></script>
 </body>
 </html>
 `;

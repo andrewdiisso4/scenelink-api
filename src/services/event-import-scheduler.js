@@ -21,6 +21,12 @@ function price(raw) {
   const f = x => '$' + (Math.round(x * 100) / 100).toString();
   return (Number.isFinite(p.max) && p.max > p.min ? f(p.min) + '–' + f(p.max) : f(p.min)).slice(0, 50);
 }
+// Provider venue location only (Ticketmaster's own lat/long); never geocoded.
+function coordinates(location) {
+  const lat = Number(location?.latitude), lng = Number(location?.longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) return { lat: null, lng: null };
+  return { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6 };
+}
 // Turn one normalized provider record into an events row, or null when it must not be published.
 function toEventRow(rec, today) {
   if (!rec || rec.source !== 'ticketmaster' || typeof rec.external_id !== 'string' || !rec.external_id) return null;
@@ -35,6 +41,7 @@ function toEventRow(rec, today) {
     start_time: /^\d{2}:\d{2}(:\d{2})?$/.test(rec.local_time || '') ? rec.local_time : null,
     category: SEGMENTS[segment] || clip(segment, 100), venue_name: clip(venue.name, 255),
     venue_city: clip(venue.city?.name, 100), price: price(raw), source_url,
+    ...coordinates(venue.location), attraction_key: clip(raw._embedded?.attractions?.[0]?.id, 120),
   };
 }
 function todayInBoston(now = new Date()) {
@@ -79,12 +86,12 @@ async function importOnce(pool, { env = process.env, collect = stageTicketmaster
         }
         const match = row.venue_name ? await client.query(`SELECT id FROM venues WHERE lower(name)=lower($1) AND is_active IS TRUE LIMIT 2`, [row.venue_name]) : { rows: [] };
         const venueId = match.rows.length === 1 ? match.rows[0].id : null;
-        const values = [row.title, row.category, venueId, row.venue_name, row.venue_city, row.date, row.start_time, row.price, row.source_url, row.external_id];
+        const values = [row.title, row.category, venueId, row.venue_name, row.venue_city, row.date, row.start_time, row.price, row.source_url, row.external_id, row.lat ?? null, row.lng ?? null, row.attraction_key ?? null];
         const up = await client.query(`UPDATE events SET title=$1,category=$2,venue_id=$3,venue_name=$4,venue_neighborhood=$5,date=$6,start_time=$7,price=$8,
-            source_url=$9,event_url=$9,is_active=true,updated_at=NOW() WHERE source='ticketmaster' AND external_id=$10`, values);
+            source_url=$9,event_url=$9,lat=$11,lng=$12,attraction_key=$13,is_active=true,updated_at=NOW() WHERE source='ticketmaster' AND external_id=$10`, values);
         if (up.rowCount) { stats.updated++; continue; }
         await client.query(`INSERT INTO events(title,category,venue_id,venue_name,venue_neighborhood,date,start_time,price,source_url,event_url,external_id,source,
-            is_active,source_review_status,source_reviewed_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,'ticketmaster',true,'reviewed',NOW(),NOW())`, values);
+            is_active,source_review_status,source_reviewed_at,updated_at,lat,lng,attraction_key) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,'ticketmaster',true,'reviewed',NOW(),NOW(),$11,$12,$13)`, values);
         stats.inserted++;
       }
       log.log(`[events] import ${stats.status} fetched=${stats.fetched} inserted=${stats.inserted} updated=${stats.updated} deactivated=${stats.deactivated} skipped=${stats.skipped} complete=${batch.complete === true}`);
@@ -104,4 +111,4 @@ function start(pool, { env = process.env, log = console } = {}) {
   log.log(`[events] scheduled Ticketmaster import every ${hours}h (first run in 2 min), key from ${cred.name}`);
   return timer;
 }
-module.exports = { start, importOnce, toEventRow, enabled, todayInBoston };
+module.exports = { start, importOnce, toEventRow, enabled, todayInBoston, coordinates };
