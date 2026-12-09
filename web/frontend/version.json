@@ -1,10 +1,10 @@
 {
   "phase": "release-acceptance",
   "sw_version": "sl-connected-20261209-map-search",
-  "timestamp": "2026-12-09T08:49:16.528960+00:00",
+  "timestamp": "2026-12-09T09:04:27.547880+00:00",
   "status": "versioned_build",
   "requires_paired_backend": true,
-  "required_migration": "022_event_locations.sql",
+  "required_migration": "026_event_locations.sql",
   "rollout_order": "paired_backend_then_frontend",
   "summary": "Account and social release candidate: consistent sign-in and recovery, verified profile persistence, consent-aware people actions, recent-provider account deletion and branded welcome email. This build adds a confirmable footer newsletter and optional scoped signup email transport, plus the interactive map of every located venue and upcoming event, sitewide search across venues, events, areas and categories, page-aware Concierge on every page, and grouped event time slots. Includes unified discovery, the floating Concierge entry, and safer multi-location owner controls with measured activity only. Requires the paired API candidate. External provider cleanup and native App Store acceptance remain release gates; AI and provider pilots remain off.",
   "admin_auth_hotfix": {
