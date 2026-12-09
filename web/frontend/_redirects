@@ -6,6 +6,7 @@
 
 # Explicit page routes (must come before SPA fallback)
 /explore          /explore.html          200
+/map              /map.html              200
 /nightlife        /nightlife.html        200
 /events           /events.html           200
 /tonight          /tonight.html          200

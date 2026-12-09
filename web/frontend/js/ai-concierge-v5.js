@@ -250,6 +250,9 @@
                 // Build pageContext from current page (no PII)
                 var pageContext = { pageId: (location.pathname.split('/').pop() || 'index').replace(/\.html$/, '') };
                 if (_searchContext !== null) pageContext.search = _searchContext;
+                // Pointer to what the user is viewing (venue, event, neighborhood); the API re-reads facts.
+                var pagePointer = null;
+                try { pagePointer = window.SLPageContext ? window.SLPageContext() : null; } catch (_) { pagePointer = null; }
                 if (optIn && _typedPlan !== null) pageContext.typedPlan = _typedPlan;
                 _typedPlan = null;
 
@@ -264,7 +267,8 @@
                         ai: optIn,
                         session_id: _conciergeSession,
                         history: _convoHistory.slice(-6),
-                        context: pageContext
+                        context: pageContext,
+                        page: pagePointer
                     })
                 });
                 clearTimeout(timer);
@@ -291,6 +295,8 @@
                         var reply = typeof data.response === 'string' ? data.response : (data.reply || '');
                         if (reply) _convoHistory.push({ role: 'assistant', content: reply });
                         if (_convoHistory.length > 10) _convoHistory = _convoHistory.slice(-10);
+                        // Let the map (or any page) show these grounded results.
+                        try { window.dispatchEvent(new CustomEvent('sl-concierge-results', { detail: { venues: Array.isArray(data.venues) ? data.venues : [], events: Array.isArray(data.events) ? data.events : [] } })); } catch (_) {}
 
                         return {
                             text: reply,
@@ -489,6 +495,7 @@
         // Booking remains on SceneLink; a provider URL is not a supported integration.
         var bookBtn = venueId ? '<button class="slc-btn-book" data-venue-id="' + safeAttr(venueId) + '" title="Check in-site booking capability">Booking status</button>' : '';
         var pageLink = v.slug ? '<a class="slc-venue-page" href="/venues/' + encodeURIComponent(v.slug) + '">Venue page</a>' : '';
+        if (venueId) pageLink += '<a class="slc-venue-page slc-map-link" href="/map?focus=' + encodeURIComponent('venue:' + venueId) + '" aria-label="' + safeAttr('Show ' + (v.name || 'venue') + ' on the map') + '">Map</a>';
 
         return '<div class="slc-venue-card"' + (licensedMarkup ? ' style="display:block"' : '') + ' data-venue-id="' + safeAttr(venueId) + '" data-venue-slug="' + safeAttr(venueSlug) + '">' +
             (licensedMarkup || ('<div class="slc-venue-img" style="background-image:url(\'' + img + '\')">' +
@@ -514,18 +521,22 @@
         var img = e.image_url || e.cover_image_url || '/assets/img/placeholder-venue.svg';
         var d = e.start_date || e.event_date;
         var dateStr = '';
-        if (d) {
-            var dd = new Date(d);
-            dateStr = dd.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-            var t = dd.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-            if (t && t !== '12:00 AM') dateStr += ' · ' + t;
-        }
-        return '<div class="slc-event-card">' +
+        // Event dates are Boston calendar days (YYYY-MM-DD); never parse them as UTC midnight.
+        var day = /^\d{4}-\d{2}-\d{2}/.exec(String(d || ''));
+        if (day) dateStr = new Date(day[0] + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+        function clock(t) { var m = /^(\d{2}):(\d{2})/.exec(t || ''); if (!m) return ''; var h = +m[1]; return (h % 12 || 12) + ':' + m[2] + (h >= 12 ? ' PM' : ' AM'); }
+        var slots = Array.isArray(e.slots) ? e.slots : [];
+        if (slots.length > 1) dateStr += ' · ' + slots.length + ' times from ' + clock(slots[0].start_time);
+        else if (clock(e.start_time)) dateStr += ' · ' + clock(e.start_time);
+        var links = e.id ? '<div class="slc-venue-actions"><a class="slc-venue-page" href="/events#event=' + encodeURIComponent(e.id) + '">' + (slots.length > 1 ? 'See times' : 'Event page') + '</a>' +
+            '<a class="slc-venue-page slc-map-link" href="/map?focus=' + encodeURIComponent('event:' + e.id) + '" aria-label="' + safeAttr('Show ' + (e.title || 'event') + ' on the map') + '">Map</a></div>' : '';
+        return '<div class="slc-event-card" data-event-id="' + safeAttr(e.id || '') + '">' +
             '<div class="slc-event-img" style="background-image:url(\'' + img + '\')"></div>' +
             '<div class="slc-event-body">' +
                 '<div class="slc-event-title">' + safeAttr(e.title || e.name || 'Event') + '</div>' +
                 '<div class="slc-event-meta">' + safeAttr(dateStr) + (e.venue_name ? ' · ' + safeAttr(e.venue_name) : '') + '</div>' +
                 (e.short_description || e.description ? '<div class="slc-event-desc">' + safeAttr((e.short_description || e.description).substring(0, 100)) + '…</div>' : '') +
+                links +
             '</div>' +
         '</div>';
     }
@@ -706,6 +717,8 @@
                 venue_name: e.venueName || e.venue_name,
                 venue_slug: e.venueSlug || e.venue_slug,
                 event_url: e.eventUrl || e.event_url,
+                start_time: e.start_time || null,
+                slots: Array.isArray(e.slots) ? e.slots : [],
                 category: e.category
             };
         }
@@ -720,7 +733,12 @@
             // Event cards stay in SceneLink. External source URLs are informational only.
             w.querySelectorAll('.slc-event-card').forEach(function(card){
                 card.style.cursor = 'pointer';
-                card.addEventListener('click', function(){ window.location.href = '/events'; });
+                card.addEventListener('click', function(ev){
+                    if (ev.target.closest && ev.target.closest('a,button')) return;
+                    var id = card.getAttribute('data-event-id');
+                    if (!id) { window.location.href = '/events'; return; }
+                    window.location.href = '/events#event=' + encodeURIComponent(id);
+                });
             });
         }
 

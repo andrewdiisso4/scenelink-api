@@ -13,7 +13,7 @@ async function harness(fetch){
 test('canonical universal response renders venues, authorized users, named areas and category links',async()=>{
  const calls=[],h=await harness(async(url)=>{calls.push(url);return reply({venues:[{id:'v1',slug:'test-venue',name:'Fixture Venue'}],users:[{id:'u1',username:'fixture',display_name:'Fixture Person'}],neighborhoods:[{name:'Back Bay'}],categories:[{name:'cocktail_bar'}]});});
  try{await h.search('fixture');const links=[...h.w.document.querySelectorAll('a.slus-item')];
- assert.deepEqual(links.map(a=>a.getAttribute('href')),['/explore.html?venue=test-venue','/profile.html?user=fixture','/explore.html?neighborhood=Back%20Bay','/explore.html?q=cocktail_bar']);
+ assert.deepEqual(links.map(a=>a.getAttribute('href')),['/explore.html?venue=test-venue','/profile.html?user=fixture','/explore.html?neighborhood=Back%20Bay','/explore.html?q=cocktail_bar','/map?q=fixture']);
  assert.match(links[1].textContent,/Fixture Person/);assert.match(links[2].textContent,/Back Bay/);assert.match(links[3].textContent,/cocktail_bar/);assert.equal(calls.length,1);
  }finally{h.dom.window.close();}
 });
@@ -73,7 +73,7 @@ test('placeholder URL failure is terminal, without loading another placeholder',
 });
 test('suggestion title and subtitle are separate block lines with a shrinking text track',async()=>{
  const h=await harness(async()=>reply({venues:[{id:'v',name:'Long venue name',cuisine:'pizza',neighborhood:'Cambridge'}],users:[{id:'u',username:'friend',display_name:'Ada Friend'}],neighborhoods:[{name:'North End'}],categories:[{name:'cafe'}]}));
- try{const style=h.w.document.createElement('style');style.textContent=fs.readFileSync(path.join(__dirname,'../frontend/css/sl-universal-search.css'),'utf8');h.w.document.head.appendChild(style);await h.search('fixture');const copies=[...h.w.document.querySelectorAll('.slus-copy')];assert.equal(copies.length,5);for(const copy of copies){assert.equal(h.w.getComputedStyle(copy).minWidth,'0');for(const el of copy.children)assert.equal(h.w.getComputedStyle(el).display,'block');assert.match(copy.textContent,/\S\s+\S/);}assert.match(copies[0].textContent,/Long venue name pizza/);
+ try{const style=h.w.document.createElement('style');style.textContent=fs.readFileSync(path.join(__dirname,'../frontend/css/sl-universal-search.css'),'utf8');h.w.document.head.appendChild(style);await h.search('fixture');const copies=[...h.w.document.querySelectorAll('.slus-copy')];assert.equal(copies.length,6);for(const copy of copies){assert.equal(h.w.getComputedStyle(copy).minWidth,'0');for(const el of copy.children)assert.equal(h.w.getComputedStyle(el).display,'block');assert.match(copy.textContent,/\S\s+\S/);}assert.match(copies[0].textContent,/Long venue name pizza/);
  }finally{h.w.close();}
 });
 
