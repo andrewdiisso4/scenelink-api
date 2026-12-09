@@ -1,7 +1,7 @@
 'use strict';
 const H=require('./shared');
 function feedSQL() {
-  const ownerFilter=a=>`($2::uuid IS NULL OR ${a}.user_id=$2) AND (NOT $3::boolean OR ${a}.user_id=$1 OR ${H.friendSQL(a+'.user_id')})`;
+  const ownerFilter=a=>`($2::uuid IS NULL OR ${a}.user_id=$2) AND (NOT $3::boolean OR ${a}.user_id=$1 OR ${H.friendSQL(a+'.user_id')} OR ($9::boolean AND ${H.followSQL(a+'.user_id')}))`;
   return `WITH activity AS (
     SELECT p.id,p.user_id,p.body,p.venue_id,p.image_url,p.thumb_url,p.created_at,'post'::text AS kind,p.ref_type,p.ref_id,
       COALESCE(p.audience,CASE WHEN p.is_public THEN 'public' ELSE 'private' END) AS audience,
@@ -17,6 +17,10 @@ function feedSQL() {
     SELECT r.id,r.user_id,r.content,r.venue_id,NULL::text,NULL::text,r.created_at,'review',NULL::text,NULL::uuid,'public',0,0,false,r.rating::numeric
       FROM reviews r JOIN users u ON u.id=r.user_id JOIN venues v ON v.id=r.venue_id AND v.is_active
       WHERE NOT $4::boolean AND ${H.profileSQL()} AND ${ownerFilter('r')} AND COALESCE(to_jsonb(r)->>'is_hidden','false') <> 'true' AND u.email NOT LIKE 'seed_reviewer_%@scenelink.app'
+    UNION ALL
+    SELECT md5(vr.user_id::text||':'||vr.venue_id::text)::uuid,vr.user_id,vr.note,vr.venue_id,NULL::text,NULL::text,vr.updated_at,'ranking',vr.tier::text,NULL::uuid,vr.audience,0,0,false,vr.score::numeric
+      FROM venue_rankings vr JOIN users u ON u.id=vr.user_id JOIN venues v ON v.id=vr.venue_id AND v.is_active
+      WHERE NOT $4::boolean AND ${H.profileSQL()} AND ${H.audienceSQL('vr.user_id','vr.audience')} AND ${ownerFilter('vr')}
   ) SELECT a.*,${H.timeSQL('a')},u.username,u.display_name,u.avatar_url,
     v.name AS venue_name,v.slug AS venue_slug,v.neighborhood AS venue_neighborhood
     FROM activity a JOIN users u ON u.id=a.user_id LEFT JOIN venues v ON v.id=a.venue_id
@@ -40,10 +44,10 @@ function install({router,pool,auth,write}) {
   const secured=[auth.requireAuth,H.noStore],publicRead=[auth.optionalAuth,H.noStore];
   async function feed(req,res,postsOnly=false) {
     const me=req.user?.id||null,limit=H.integer(req.query.limit,20,1,50),uid=req.query.user_id?H.id(req.query.user_id,'user'):null;
-    const scope=req.query.scope||'all';if(!['all','friends'].includes(scope))throw new H.HttpError(400,'Unknown feed scope');if(scope==='friends'&&!me)throw new H.HttpError(401,'Sign in to view friends');
+    const scope=req.query.scope||'all';if(!['all','friends','following'].includes(scope))throw new H.HttpError(400,'Unknown feed scope');if(scope!=='all'&&!me)throw new H.HttpError(401,'Sign in to view friends');
     if(postsOnly&&!uid)throw new H.HttpError(400,'user_id required');
     const key=postsOnly?'profile:'+uid:'feed:'+scope,cur=H.cursor(req.query.cursor,key);
-    const r=await pool.query(feedSQL(),[me,uid,scope==='friends',postsOnly,cur?.t||null,cur?.i||null,cur?.k||null,limit+1]);const result=H.page(r.rows,limit,key);
+    const r=await pool.query(feedSQL(),[me,uid,scope!=='all',postsOnly,cur?.t||null,cur?.i||null,cur?.k||null,limit+1,scope==='following']);const result=H.page(r.rows,limit,key);
     res.json(postsOnly?{posts:result.items,has_more:result.has_more,next_cursor:result.next_cursor}:{...result,total:result.items.length});
   }
   router.get('/posts/feed',...publicRead,H.wrap((req,res)=>feed(req,res)));

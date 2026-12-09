@@ -47,7 +47,7 @@ function install({router,pool,auth,write}) {
   // This avoids token-bearing stream URLs and long-lived sessions bypassing revocation.
   router.get('/events/stream',...secured,(req,res)=>res.status(409).json({error:'Use authenticated summary polling',polling:true}));
   router.get('/activity',auth.optionalAuth,H.noStore,H.wrap(async(req,res)=>{
-    const limit=H.integer(req.query.limit,20,1,50),r=await pool.query(P.feedSQL(),[req.user?.id||null,null,false,false,null,null,null,limit]);
+    const limit=H.integer(req.query.limit,20,1,50),r=await pool.query(P.feedSQL(),[req.user?.id||null,null,false,false,null,null,null,limit,false]);
     res.json({activities:r.rows.map(x=>({...x,type:x.kind,content:x.body,user_name:x.username,user_display_name:x.display_name,user_avatar:x.avatar_url})),total:r.rows.length,source:'permission-filtered'});
   }));
   router.get('/reviews',auth.optionalAuth,H.noStore,H.wrap(async(req,res)=>{
