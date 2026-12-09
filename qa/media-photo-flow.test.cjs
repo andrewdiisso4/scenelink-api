@@ -34,7 +34,7 @@ test('photo posts and avatars work end to end once Cloudinary env vars are set',
     CREATE FUNCTION uuid_generate_v4() RETURNS uuid LANGUAGE sql AS 'SELECT gen_random_uuid()';
     CREATE TABLE launch_schema_versions(version text PRIMARY KEY, applied_at timestamptz DEFAULT now());`);
   await db.exec(fs.readFileSync(path.join(__dirname,'../migrations/006_phase9a_social_completion.sql'),'utf8').match(/CREATE TABLE IF NOT EXISTS media_assets[\s\S]*?\);/)[0]);
-  await db.exec(fs.readFileSync(path.join(__dirname,'../migrations/022_social_graph.sql'),'utf8'));
+  await db.exec(fs.readFileSync(path.join(__dirname,'../migrations/025_social_graph.sql'),'utf8'));
   const q=(s,v)=>db.query(s,v);
   const pool={query:q,connect:async()=>({query:q,release(){}})};
   const auth=makeAuth({jwt,pool,secret:randomBytes(48).toString('hex')});

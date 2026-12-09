@@ -23,13 +23,13 @@ test('tier scores interpolate inside Beli-style bands and taste match is symmetr
   assert.equal(graph.tasteMatch([[9, 8], [6, 7], [3, 4]]), graph.tasteMatch([[8, 9], [7, 6], [4, 3]]));
 });
 
-test('migration 022 is additive and idempotent', async t => {
+test('migration 025 is additive and idempotent', async t => {
   const db = new PGlite(); t.after(() => db.close());
   await db.exec(`CREATE FUNCTION uuid_generate_v4() RETURNS uuid LANGUAGE sql AS 'SELECT gen_random_uuid()';
     CREATE TABLE users(id uuid PRIMARY KEY DEFAULT gen_random_uuid()); CREATE TABLE venues(id uuid PRIMARY KEY DEFAULT gen_random_uuid());
     CREATE TABLE launch_schema_versions(version text PRIMARY KEY, applied_at timestamptz DEFAULT now());
     INSERT INTO users DEFAULT VALUES; INSERT INTO venues DEFAULT VALUES;`);
-  const sql = fs.readFileSync(path.join(__dirname, '../migrations/022_social_graph.sql'), 'utf8');
+  const sql = fs.readFileSync(path.join(__dirname, '../migrations/025_social_graph.sql'), 'utf8');
   const statements = sql.replace(/--.*$/gm, '').replace(/ON DELETE (CASCADE|SET NULL)/g, '');
   assert.doesNotMatch(statements, /\b(DROP|DELETE|TRUNCATE|UPDATE)\b|ALTER TABLE (users|venues|posts|checkins)/i, 'no destructive or rewriting statements');
   await db.exec(sql); await db.exec(sql);
@@ -67,7 +67,7 @@ test('follow graph, rankings, taste match and statuses respect privacy over real
     CREATE TABLE plans(id uuid PRIMARY KEY, user_id uuid); CREATE TABLE plan_invites(plan_id uuid, invitee_id uuid, status text);
     CREATE FUNCTION uuid_generate_v4() RETURNS uuid LANGUAGE sql AS 'SELECT gen_random_uuid()';
     CREATE TABLE launch_schema_versions(version text PRIMARY KEY, applied_at timestamptz DEFAULT now());`);
-  await db.exec(fs.readFileSync(path.join(__dirname, '../migrations/022_social_graph.sql'), 'utf8'));
+  await db.exec(fs.readFileSync(path.join(__dirname, '../migrations/025_social_graph.sql'), 'utf8'));
   const query = (text, values) => db.query(text, values);
   const pool = { query, connect: async () => ({ query, release() {} }) };
   const auth = makeAuth({ jwt, pool, secret: randomBytes(48).toString('hex') });

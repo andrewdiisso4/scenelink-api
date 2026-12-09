@@ -21,7 +21,7 @@ test('the reconciled admin asset keeps a unique cache key, hotfix provenance and
   assert.equal(metadata.admin_auth_hotfix.pull_request, 40);
   assert.equal(metadata.requires_paired_backend, true);
   assert.equal(metadata.rollout_order, 'paired_backend_then_frontend');
-  assert.equal(metadata.required_migration, '022_social_graph.sql');
+  assert.equal(metadata.required_migration, '025_social_graph.sql');
   // Account changes issue a new shared shell while retaining the admin hotfix provenance.
   assert.equal(metadata.sw_version, 'sl-' + marker);
 });

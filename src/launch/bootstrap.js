@@ -23,7 +23,7 @@ async function start({app,pool,initialize,port,env=process.env}) {
   const newsletter=await pool.query("SELECT version FROM launch_schema_versions WHERE version='newsletter-opt-in-2026-11-27'");
   if(!newsletter.rows.length)throw new Error('Required newsletter opt-in migration 019 is missing');
   const graph=await pool.query("SELECT version FROM launch_schema_versions WHERE version='social-graph-2026-12-09'");
-  if(!graph.rows.length)throw new Error('Required social graph migration 022 is missing');
+  if(!graph.rows.length)throw new Error('Required social graph migration 025 is missing');
   await pool.query('SELECT revision FROM lists LIMIT 0');
   await pool.query('SELECT auth_version FROM users LIMIT 0');
   await pool.query('SELECT audience FROM posts LIMIT 0');
