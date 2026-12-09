@@ -27,6 +27,7 @@ for (const scenario of ['empty', 'venues', 'itinerary', 'legacy', 'rate-limit'])
     calls.push({ url, options });
     assert(String(url).startsWith('/api/'), 'fixture must never use a live service');
     if (url === '/api/concierge/suggestions') return new Response('{"suggestions":[]}');
+    if (url === '/api/concierge/chat') return new Response('{"error":"not found"}', { status: 404, headers: { 'Content-Type': 'application/json' } });
     assert.equal(url, '/api/concierge');
     return new Promise(resolve => { complete = () => resolve(new Response(JSON.stringify(
       status === 200 ? payload
@@ -58,13 +59,13 @@ for (const scenario of ['empty', 'venues', 'itinerary', 'legacy', 'rate-limit'])
   assert.match(panel.textContent, /venues listed on SceneLink/);
   assert.doesNotMatch(panel.textContent, /I know every bar, restaurant and venue in Boston/);
   await tick(320);
-  assert.equal(calls.filter(call => call.options.method === 'POST').length, 0, 'nav opens an editable draft only');
+  assert.equal(calls.filter(call => call.options.method === 'POST' && call.url !== '/api/concierge/chat').length, 0, 'nav opens an editable draft only');
   const input = panel.querySelector('.slc-input');
   assert.equal(input.value, trigger.getAttribute('data-sl-concierge'));
   input.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   await tick(0);
-  assert.equal(calls.filter(call => call.options.method === 'POST').length, 1);
-  assert.equal(JSON.parse(calls.find(call => call.options.method === 'POST').options.body).message, trigger.getAttribute('data-sl-concierge'));
+  assert.equal(calls.filter(call => call.options.method === 'POST' && call.url !== '/api/concierge/chat').length, 1);
+  assert.equal(JSON.parse(calls.find(call => call.options.method === 'POST' && call.url !== '/api/concierge/chat').options.body).message, trigger.getAttribute('data-sl-concierge'));
   assert.equal(panel.querySelector('#unsafe-user-markup'), null, 'user text never creates markup');
   assert.match(panel.querySelector('.slc-msg-user').textContent, /<img/);
   assert(panel.querySelector('.slc-typing'), 'loading feedback remains visible while waiting');
