@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS venue_rankings (
   position integer NOT NULL,
   score numeric(3,1) NOT NULL,
   note text,
-  audience text NOT NULL DEFAULT 'friends',
+  audience text NOT NULL DEFAULT 'public',
   created_at timestamptz NOT NULL DEFAULT NOW(),
   updated_at timestamptz NOT NULL DEFAULT NOW(),
   PRIMARY KEY (user_id, venue_id),
@@ -53,5 +53,9 @@ CREATE TABLE IF NOT EXISTS tonight_statuses (
 );
 CREATE INDEX IF NOT EXISTS tonight_statuses_user_idx ON tonight_statuses(user_id, expires_at DESC);
 CREATE INDEX IF NOT EXISTS tonight_statuses_expiry_idx ON tonight_statuses(expires_at);
+-- Rankings default to public (owner decision, 2026-12-09). Metadata-only: changes the
+-- default for future inserts, never rewrites existing rows. Per-item audience and
+-- private accounts still restrict visibility. Tonight statuses keep default 'friends'.
+ALTER TABLE venue_rankings ALTER COLUMN audience SET DEFAULT 'public';
 INSERT INTO launch_schema_versions(version) VALUES('social-graph-2026-12-09') ON CONFLICT DO NOTHING;
 COMMIT;

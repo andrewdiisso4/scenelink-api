@@ -148,12 +148,16 @@ function install({router,pool,auth,write}){
     res.json({ranking:r.rows[0]||null});
   }));
   router.put('/rankings',...secured,write,H.wrap(async(req,res)=>{
-    const me=req.user.id,b=req.body||{},vid=H.id(b.venue_id,'venue'),t=tier(b.tier),aud=H.audience(b.audience,'friends'),note=H.text(b.note,'note',500)||null;
+    const me=req.user.id,b=req.body||{},vid=H.id(b.venue_id,'venue'),t=tier(b.tier),note=H.text(b.note,'note',500)||null;
+    const requestedAudience=b.audience===undefined?undefined:H.audience(b.audience,'public');
     const wanted=H.integer(b.position,0,0,100000,'position'),expected=b.expected_count===undefined?null:H.integer(b.expected_count,0,0,100000,'expected_count');
     const out=await H.transaction(pool,async db=>{
       await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['scenelink:rankings:'+me]);
       await venueExists(db,vid);
-      const old=(await db.query('SELECT tier,created_at FROM venue_rankings WHERE user_id=$1 AND venue_id=$2',[me,vid])).rows[0];
+      const old=(await db.query('SELECT tier,created_at,audience FROM venue_rankings WHERE user_id=$1 AND venue_id=$2',[me,vid])).rows[0];
+      // New rankings are public unless the user picks otherwise; re-ranking without an
+      // explicit audience keeps the audience the user already chose.
+      const aud=requestedAudience!==undefined?requestedAudience:(old?.audience||'public');
       if(old){await db.query('DELETE FROM venue_rankings WHERE user_id=$1 AND venue_id=$2',[me,vid]);await renormalize(db,me,old.tier);}
       const count=Number((await db.query('SELECT count(*)::int AS n FROM venue_rankings WHERE user_id=$1 AND tier=$2',[me,t])).rows[0].n);
       if(expected!==null&&expected!==count)throw new H.HttpError(409,'Your rankings changed on another device. Compare again.','STALE_RANKINGS');

@@ -40,6 +40,10 @@ test('migration 022 is additive and idempotent', async t => {
   await assert.rejects(db.query("INSERT INTO user_follows(follower_id,followee_id) VALUES($1,$1)", [u]));
   await assert.rejects(db.query("INSERT INTO venue_rankings(user_id,venue_id,tier,position,score) VALUES($1,$2,'meh',0,5)", [u, ven]));
   await assert.rejects(db.query("INSERT INTO tonight_statuses(user_id) VALUES($1)", [u]), 'a status needs a venue or note');
+  const defaults = (await db.query("SELECT table_name,column_default FROM information_schema.columns WHERE column_name='audience' AND table_name IN ('venue_rankings','tonight_statuses') ORDER BY table_name")).rows;
+  assert.deepEqual(defaults.map(r => [r.table_name, r.column_default]), [['tonight_statuses', "'friends'::text"], ['venue_rankings', "'public'::text"]], 'rankings default public; statuses stay friends');
+  await db.query('INSERT INTO venue_rankings(user_id,venue_id,tier,position,score) VALUES($1,$2,\'loved\',0,10)', [u, ven]);
+  assert.equal((await db.query('SELECT audience FROM venue_rankings')).rows[0].audience, 'public');
 });
 
 test('follow graph, rankings, taste match and statuses respect privacy over real HTTP', async t => {
@@ -110,6 +114,23 @@ test('follow graph, rankings, taste match and statuses respect privacy over real
     assert.equal((await api(a, 'GET', '/rankings/user/me')).rankings.length, 4);
     await api(a, 'DELETE', '/rankings/' + V[1]);
     assert.deepEqual((await api(a, 'GET', '/rankings/mine/loved')).rankings.map(r => Number(r.score)), [10, 6.7]);
+  });
+  await t.test('new rankings default to public; re-ranking keeps a chosen audience; private items and private accounts still restrict', async () => {
+    const e = await account('e'), viewer = await account('viewer'), hidden = await account('hidden', true);
+    const rank = (u, v, extra = {}, status = 201) => api(u, 'PUT', '/rankings', { venue_id: v, tier: 'loved', position: 0, expected_count: 0, ...extra }, status);
+    const created = await rank(e, V[0]); assert.equal(created.ranking.audience, 'public', 'API default is public');
+    const seen = (await api(viewer, 'GET', '/rankings/user/' + e.username)).rankings; assert.equal(seen.length, 1); assert.equal(seen[0].audience, 'public');
+    await rank(e, V[0], { audience: 'friends' }, 200);
+    const reranked = await rank(e, V[0], {}, 200); assert.equal(reranked.ranking.audience, 'friends', 're-rank without audience keeps the chosen audience');
+    assert.equal((await api(viewer, 'GET', '/rankings/user/' + e.username)).rankings.length, 0, 'per-item friends audience still restricts');
+    await rank(e, V[0], { audience: 'private' }, 200);
+    assert.equal((await api(viewer, 'GET', '/rankings/user/' + e.username)).rankings.length, 0);
+    const back = await rank(e, V[0], { audience: 'public' }, 200); assert.equal(back.ranking.audience, 'public');
+    await rank(e, V[0], { audience: 'everyone' }, 400);
+    const priv = await rank(hidden, V[1]); assert.equal(priv.ranking.audience, 'public');
+    assert.equal((await api(viewer, 'GET', '/rankings/user/' + hidden.username)).private, true, 'private account hides even public rankings');
+    await api(viewer, 'POST', '/follows/' + hidden.id, {}, 201);
+    assert.equal((await api(viewer, 'GET', '/rankings/user/' + hidden.username)).private, true, 'pending follow request grants nothing');
   });
   await t.test('taste match needs three visible shared rankings', async () => {
     for (const [i, v] of [V[0], V[2]].entries()) await api(b, 'PUT', '/rankings', { venue_id: v, tier: 'loved', position: i, expected_count: i, audience: 'public' }, 201);
