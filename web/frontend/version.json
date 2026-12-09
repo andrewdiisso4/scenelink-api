@@ -1,7 +1,7 @@
 {
   "phase": "release-acceptance",
-  "sw_version": "sl-connected-20261209-social-graph",
-  "timestamp": "2026-12-09T08:35:18+00:00",
+  "sw_version": "sl-connected-20261209-rankings-public",
+  "timestamp": "2026-12-09T08:49:44.146637+00:00",
   "status": "versioned_build",
   "requires_paired_backend": true,
   "required_migration": "022_social_graph.sql",
@@ -15,6 +15,6 @@
     "pull_request": 40,
     "scope": "administrator authentication and session handling"
   },
-  "admin_controller_cache_key": "connected-20261209-social-graph",
-  "business_controller_cache_key": "connected-20261209-social-graph"
+  "admin_controller_cache_key": "connected-20261209-rankings-public",
+  "business_controller_cache_key": "connected-20261209-rankings-public"
 }

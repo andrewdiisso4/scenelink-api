@@ -18,9 +18,9 @@
   'use strict';
   var V = {
     phase: 'release-acceptance',
-    sw_version: 'sl-connected-20261209-social-graph',
-    deploy: 'connected-20261209-social-graph',
-    built: '2026-12-09T08:35:18+00:00',
+    sw_version: 'sl-connected-20261209-rankings-public',
+    deploy: 'connected-20261209-rankings-public',
+    built: '2026-12-09T08:49:44.146637+00:00',
     backend_change: 'paired-release-candidate'
   };
   // Always-available global

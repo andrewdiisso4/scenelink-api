@@ -63,14 +63,14 @@
   // ── Ranking flow (Beli-style binary insertion) ────────────────────────
   function openRank(preset){
     if(!token()){toast('Sign in to rank places.');return;}
-    var s=sheet('Rank a place','');var st={venue:preset||null,tier:null,audience:'friends',note:'',visit:false,list:[],slots:[],lo:0,hi:0,existing:null,busy:false,retried:false};
+    var s=sheet('Rank a place','');var st={venue:preset||null,tier:null,audience:'public',note:'',visit:false,list:[],slots:[],lo:0,hi:0,existing:null,busy:false,retried:false};
     function stepVenue(){s.title('Rank a place');s.el.innerHTML='<p class="sg-muted">Pick somewhere you have been. You will compare it with places you already ranked.</p><div data-picker></div>';venuePicker(s.el.querySelector('[data-picker]'),function(v){st.venue=v;stepTier();},'Where did you go?');}
     function head(){var v=st.venue;return '<div class="sg-rank-venue">'+venueTile(v,52)+'<div class="sg-grow"><strong>'+E(v.venue_name)+'</strong><span class="sg-muted sg-small">'+venueMeta(v)+'</span></div></div>';}
     function stepTier(){
       s.title('How was it?');
       s.el.innerHTML=head()+'<p class="sg-existing" data-existing hidden></p><div class="sg-tiers">'+Object.keys(TIER).map(function(k){return '<button type="button" class="sg-tier '+TIER[k].cls+'" data-tier="'+k+'"><i class="fas '+TIER[k].icon+'" aria-hidden="true"></i><span>'+TIER[k].label+'</span></button>';}).join('')+'</div>'+
         '<details class="sg-more"><summary>Note, audience &amp; visit</summary><label class="sg-field">Note (optional)<textarea data-note maxlength="500" rows="2" placeholder="What stood out?"></textarea></label>'+
-        '<label class="sg-field">Who can see this ranking<select data-aud><option value="friends">Friends</option><option value="public">Everyone</option><option value="private">Only me</option></select></label>'+
+        '<label class="sg-field">Who can see this ranking<select data-aud><option value="public">Everyone</option><option value="friends">Friends</option><option value="private">Only me</option></select></label>'+
         '<label class="sg-check"><input type="checkbox" data-visit> Also log a visit today</label></details>'+(preset?'':'<button type="button" class="sg-link" data-back>Choose a different place</button>');
       s.el.querySelector('[data-aud]').value=st.audience;s.el.querySelector('[data-note]').value=st.note;s.el.querySelector('[data-visit]').checked=st.visit;
       api('/rankings/venue/'+encodeURIComponent(st.venue.venue_id)+'/mine').then(function(d){st.existing=d.ranking;var p=s.el.querySelector('[data-existing]');if(d.ranking&&p){p.hidden=false;p.innerHTML='You ranked this '+scorePill(d.ranking.score,d.ranking.tier)+'. Ranking again replaces it.';if(!st.note&&d.ranking.note)s.el.querySelector('[data-note]').value=d.ranking.note;st.audience=d.ranking.audience;s.el.querySelector('[data-aud]').value=d.ranking.audience;}}).catch(function(){});
