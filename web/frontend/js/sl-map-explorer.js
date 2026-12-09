@@ -38,6 +38,8 @@
     bbox: /^-?[\d.]+,-?[\d.]+,-?[\d.]+,-?[\d.]+$/.test(params.get('bbox') || '') ? params.get('bbox') : '',
     focus: /^(venue|event):[A-Za-z0-9-]{1,200}$/.test(params.get('focus') || '') ? params.get('focus') : ''
   };
+  // Concierge hand-off: /map?picks=venue:<id>,event:<id> highlights those picks once after the first load.
+  var picks = (params.get('picks') || '').split(',').filter(function (k) { return /^(venue|event):[A-Za-z0-9-]{1,80}$/.test(k); }).slice(0, 12);
   var nearMe = false, programmatic = false, points = [], byKey = {}, highlighted = {}, map = null, L = null, layer = null, moved = false, generation = 0, lastData = null;
   var els = {
     q: $('#slmQ'), status: $('#slmStatus'), list: $('#slmList'), count: $('#slmCount'), coverage: $('#slmCoverage'),
@@ -107,6 +109,7 @@
       draw();
       if (state.focus) focusKey(state.focus, true);
       else if (!state.bbox && map && points.length && moved === false) fitAll();
+      if (picks.length) { var p0 = picks; picks = []; setTimeout(function () { try { window.dispatchEvent(new CustomEvent('sl-concierge-results', { detail: { venues: p0.filter(function (k) { return k.indexOf('venue:') === 0; }).map(function (k) { return { id: k.slice(6) }; }), events: p0.filter(function (k) { return k.indexOf('event:') === 0; }).map(function (k) { return { id: k.slice(6) }; }) } })); } catch (_) {} }, 0); }
       root.setAttribute('aria-busy', 'false');
     }).catch(function () {
       if (mine !== generation) return;

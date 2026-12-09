@@ -12,3 +12,14 @@ body.sl-venue-page{margin:0;background:#0b0d10;color:#f5f6f7;font:16px/1.55 Inte
 .sl-venue-page th,.sl-venue-page td{border-bottom:1px solid #262d34;padding:8px 6px;text-align:left;vertical-align:top}
 .slv-map h2{font-size:18px;margin:18px 0 4px}
 .slv-ask{min-height:44px;padding:8px 16px;border-radius:999px;border:1px solid #e3bc54;background:transparent;color:#e3bc54;font:inherit;font-weight:600;cursor:pointer}
+/* Room under the last content so the floating Concierge launcher (fixed bottom-right) never covers it. */
+.sl-venue-page main{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+/* Match the floating Concierge pill on design-system pages: same type and padding. */
+html body.sl-venue-page button.sl-concierge-launcher{font:750 13px/1.35 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+@media (min-width:861px){html body.sl-venue-page button.sl-concierge-launcher{padding:0 12px}}
+/* Phone venue pages have no bottom tab bar, so the launcher sits low on the right and would cover the
+   mini map's locate/theme controls. Stack those controls under the zoom buttons on the left instead. */
+@media (max-width:860px){
+  .sl-venue-page .sl-minimap .leaflet-top.leaflet-right{top:auto;right:auto;left:0;bottom:0}
+  .sl-venue-page .sl-minimap .leaflet-left .leaflet-control{margin-left:10px}
+}

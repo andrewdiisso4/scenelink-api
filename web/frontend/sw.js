@@ -14,24 +14,24 @@
  *     stale HTML even momentarily
  */
 
-const VERSION = 'sl-connected-20261209-staging-socials-fab-tiles';
+const VERSION = 'sl-connected-20261209-staging-concierge-v2-venue-launcher';
 const SHELL_CACHE = `sl-shell-${VERSION}`;
 const RUNTIME_CACHE = `sl-runtime-${VERSION}`;
 const IMG_CACHE = `sl-img-${VERSION}`;
 
 const SHELL_URLS = [
-  '/js/sl-social-graph.js?v=connected-20261209-staging-socials-fab-tiles',
-  '/js/ai-concierge-v5.js?v=connected-20261209-staging-socials-fab-tiles',
-  '/css/sl-design-system.css?v=connected-20261209-staging-socials-fab-tiles',
+  '/js/sl-social-graph.js?v=connected-20261209-staging-concierge-v2-venue-launcher',
+  '/js/ai-concierge-v5.js?v=connected-20261209-staging-concierge-v2-venue-launcher',
+  '/css/sl-design-system.css?v=connected-20261209-staging-concierge-v2-venue-launcher',
   '/images/brand/scenelink-wordmark.png',
   '/images/brand/scenelink-full.png',
-  '/js/sl-connected-lists.js?v=connected-20261209-staging-socials-fab-tiles',
-  '/js/sl-social-messages.js?v=connected-20261209-staging-socials-fab-tiles',
-  '/js/sl-social-profile.js?v=connected-20261209-staging-socials-fab-tiles',
-  '/js/sl-events.js?v=connected-20261209-staging-socials-fab-tiles',
-  '/js/sl-connected-plans.js?v=connected-20261209-staging-socials-fab-tiles',
-  '/js/sl-connected-actions.js?v=connected-20261209-staging-socials-fab-tiles',
-  '/js/sl-connected-api.js?v=connected-20261209-staging-socials-fab-tiles',
+  '/js/sl-connected-lists.js?v=connected-20261209-staging-concierge-v2-venue-launcher',
+  '/js/sl-social-messages.js?v=connected-20261209-staging-concierge-v2-venue-launcher',
+  '/js/sl-social-profile.js?v=connected-20261209-staging-concierge-v2-venue-launcher',
+  '/js/sl-events.js?v=connected-20261209-staging-concierge-v2-venue-launcher',
+  '/js/sl-connected-plans.js?v=connected-20261209-staging-concierge-v2-venue-launcher',
+  '/js/sl-connected-actions.js?v=connected-20261209-staging-concierge-v2-venue-launcher',
+  '/js/sl-connected-api.js?v=connected-20261209-staging-concierge-v2-venue-launcher',
   '/offline.html',
   '/manifest.json',
   '/icons/icon-192.png',
@@ -39,21 +39,21 @@ const SHELL_URLS = [
   '/icons/apple-touch-icon.png',
   '/icons/favicon.ico',
   // Phase 7D: precache the bundles so first-paint after install is instant
-  '/css/sl-bundle-7d.css?v=connected-20261209-staging-socials-fab-tiles',
-  '/js/sl-bundle-7d.js?v=connected-20261209-staging-socials-fab-tiles',
-  '/js/sl-nav-gate.js?v=connected-20261209-staging-socials-fab-tiles',
-  '/js/sl-fetch-guard.js?v=connected-20261209-staging-socials-fab-tiles',
-  '/js/sl-version-marker.js?v=connected-20261209-staging-socials-fab-tiles',
-  '/js/sl-bundle-7d-ui.js?v=connected-20261209-staging-socials-fab-tiles',
-  '/css/sl-phase8-launch.css?v=connected-20261209-staging-socials-fab-tiles',
-  '/js/sl-phase8-completion.js?v=connected-20261209-staging-socials-fab-tiles',
-  '/js/sl-phase8d-recovery.js?v=connected-20261209-staging-socials-fab-tiles',
-  '/css/sl-universal-search.css?v=connected-20261209-staging-socials-fab-tiles',
-  '/js/sl-universal-search.js?v=connected-20261209-staging-socials-fab-tiles',
-  '/js/sl-social-network.js?v=connected-20261209-staging-socials-fab-tiles',
-  '/js/sl-social-core.js?v=connected-20261209-staging-socials-fab-tiles',
-  '/js/sl-social-integration-9a.js?v=connected-20261209-staging-socials-fab-tiles',
-  '/js/sl-venue-activity-9a.js?v=connected-20261209-staging-socials-fab-tiles'
+  '/css/sl-bundle-7d.css?v=connected-20261209-staging-concierge-v2-venue-launcher',
+  '/js/sl-bundle-7d.js?v=connected-20261209-staging-concierge-v2-venue-launcher',
+  '/js/sl-nav-gate.js?v=connected-20261209-staging-concierge-v2-venue-launcher',
+  '/js/sl-fetch-guard.js?v=connected-20261209-staging-concierge-v2-venue-launcher',
+  '/js/sl-version-marker.js?v=connected-20261209-staging-concierge-v2-venue-launcher',
+  '/js/sl-bundle-7d-ui.js?v=connected-20261209-staging-concierge-v2-venue-launcher',
+  '/css/sl-phase8-launch.css?v=connected-20261209-staging-concierge-v2-venue-launcher',
+  '/js/sl-phase8-completion.js?v=connected-20261209-staging-concierge-v2-venue-launcher',
+  '/js/sl-phase8d-recovery.js?v=connected-20261209-staging-concierge-v2-venue-launcher',
+  '/css/sl-universal-search.css?v=connected-20261209-staging-concierge-v2-venue-launcher',
+  '/js/sl-universal-search.js?v=connected-20261209-staging-concierge-v2-venue-launcher',
+  '/js/sl-social-network.js?v=connected-20261209-staging-concierge-v2-venue-launcher',
+  '/js/sl-social-core.js?v=connected-20261209-staging-concierge-v2-venue-launcher',
+  '/js/sl-social-integration-9a.js?v=connected-20261209-staging-concierge-v2-venue-launcher',
+  '/js/sl-venue-activity-9a.js?v=connected-20261209-staging-concierge-v2-venue-launcher'
 ];
 
 // ── install: nuke ALL old sl-* caches, then precache shell ──────────────

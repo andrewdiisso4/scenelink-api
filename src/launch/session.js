@@ -35,13 +35,14 @@ function makeAuth({jwt,pool,secret,adminSecret}) {
         AND u.auth_version=$2 AND NOT EXISTS(SELECT 1 FROM auth_revocations r WHERE r.token_hash=$3 AND r.expires_at>NOW())`,[decoded.id,decoded.v??0,tokenHash]);user=r.rows[0];
     }catch(_){return res.status(503).json({error:'Session verification unavailable. Please retry.'});}
     if(!user)return res.status(401).json({error:'Session expired or revoked'});
+    // Concierge chat is read-only (it proposes saves; the user confirms through the normal write APIs).
     if(!business && !['GET','HEAD','OPTIONS'].includes(req.method) && !require('./verification').verified(user)) {
       const path=(req.originalUrl||req.url||'').split('?')[0].replace(/\/+$/,'').toLowerCase();
       const withdrawingOwnRsvp=req.method==='DELETE'&&/^\/api\/events\/[0-9a-f-]{36}\/rsvp$/.test(path);
       const deletingOwnMessage=req.method==='DELETE'&&/^\/api\/conversations\/[0-9a-f-]{36}\/messages\/[0-9a-f-]{36}$/.test(path);
       const withdrawingListMembership=req.method==='DELETE'&&/^\/api\/lists\/[0-9a-f-]{36}\/members\/[0-9a-f-]{36}$/.test(path);
       const decliningList=req.method==='PUT'&&/^\/api\/lists\/[0-9a-f-]{36}\/invitation$/.test(path)&&req.body?.response==='declined';
-      if(!withdrawingListMembership && !decliningList && !deletingOwnMessage && !withdrawingOwnRsvp && !['/api/auth/verification/request','/api/auth/logout','/api/auth/logout-all','/api/auth/account','/api/users/me/settings','/api/reports','/api/analytics/event'].includes(path) && !/^\/api\/users\/[0-9a-f-]{36}\/block$/i.test(path))return res.status(403).json({error:'Verify your email before participating on SceneLink.',code:'EMAIL_VERIFICATION_REQUIRED'});
+      if(!withdrawingListMembership && !decliningList && !deletingOwnMessage && !withdrawingOwnRsvp && !['/api/auth/verification/request','/api/auth/logout','/api/auth/logout-all','/api/auth/account','/api/users/me/settings','/api/reports','/api/analytics/event','/api/concierge/chat'].includes(path) && !/^\/api\/users\/[0-9a-f-]{36}\/block$/i.test(path))return res.status(403).json({error:'Verify your email before participating on SceneLink.',code:'EMAIL_VERIFICATION_REQUIRED'});
     }
     req.user=user;req.authTokenHash=tokenHash;req.authExpires=decoded.exp;
     req.authSession={issuedAt:decoded.iat,providerProof:decoded.provider_auth};

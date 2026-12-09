@@ -199,6 +199,9 @@
     var _convoHistory = []; // last few turns for multi-turn context
     var _searchContext = null; // bounded public preferences returned by the backend
     var _requestQueue = Promise.resolve();
+    var _chatV2 = null;      // null: try v2 chat; false: endpoint missing, use the legacy route
+    var _chatState = null;   // server-issued follow-up state (shown ids + bounded filters)
+    var _chatLocation = null; // approximate, tab-memory only, after the user taps "Use my location"
 
     function getAuthToken() {
         try {
@@ -563,16 +566,17 @@
                     '</div>' +
                     '<div>' +
                         '<div class="slc-title">SceneLink Concierge</div>' +
-                        '<div class="slc-subtitle">Boston venues &amp; events</div>' +
+                        '<div class="slc-subtitle">Boston food, nightlife &amp; events</div>' +
                     '</div>' +
                 '</div>' +
+                '<div class="slc-header-actions"><button type="button" class="slc-new" aria-label="New chat" title="New chat"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>' +
                 '<button class="slc-close" aria-label="Close">' +
                     '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>' +
-                '</button>' +
+                '</button></div>' +
             '</div>' +
             '<div class="slc-messages" id="slcMessages"></div>' +
             '<div class="slc-input-area">' +
-                '<input type="text" class="slc-input" placeholder="Ask about Boston — ex: Italian in South End" />' +
+                '<input type="text" class="slc-input" placeholder="Ask anything — e.g. cozy Italian in the North End" maxlength="500" />' +
                 '<button class="slc-send" aria-label="Send">' +
                     '<svg viewBox="0 0 24 24" width="18" height="18" fill="#0a0a0a"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>' +
                 '</button>' +
@@ -585,6 +589,7 @@
         var input = panel.querySelector('.slc-input');
         var send = panel.querySelector('.slc-send');
         var close = panel.querySelector('.slc-close');
+        var newBtn = panel.querySelector('.slc-new');
 
         var state = { open: false, greeted: false };
         var focusTimer = null, opener = null;
@@ -742,6 +747,273 @@
             });
         }
 
+        // ─────────────────────────────────────────────────────────────────
+        // CONCIERGE v2: streaming, tool-grounded answers (POST /api/concierge/chat)
+        // Every card comes from the server's tool results; nothing here invents places.
+        // Saves and plans run only after the user taps a confirm button.
+        // ─────────────────────────────────────────────────────────────────
+        var activeStream = null;
+        var lastStreamQuery = '';
+        var SEND_ICON = send.innerHTML;
+        var STOP_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="#0a0a0a" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
+        function personalizeOn() { try { return localStorage.getItem('sl_concierge_personalize') !== 'off'; } catch (_) { return true; } }
+        function setStreaming(controller) {
+            activeStream = controller;
+            send.classList.toggle('slc-stop', !!controller);
+            send.setAttribute('aria-label', controller ? 'Stop' : 'Send');
+            send.innerHTML = controller ? STOP_ICON : SEND_ICON;
+            panel.classList.toggle('slc-busy', !!controller);
+        }
+        function stopStream() { if (activeStream) { try { activeStream.abort(); } catch (_) {} } }
+
+        function streamBubble() {
+            var w = document.createElement('div');
+            w.className = 'slc-msg slc-msg-bot slc-stream slc-typing';
+            w.setAttribute('aria-live', 'polite');
+            w.innerHTML = '<div class="slc-msg-avatar"><svg viewBox="0 0 24 24" width="14" height="14" fill="#D4AF37"><path d="M12 2l2.4 5.4L20 9l-4.5 4 1.5 6L12 16l-5 3 1.5-6L4 9l5.6-1.6L12 2z"/></svg></div>' +
+                '<div class="slc-msg-bubble"><div class="slc-typing-dots"><span></span><span></span><span></span></div><div class="slc-stream-text"></div><div class="slc-stream-status" role="status"></div></div>';
+            messages.appendChild(w);
+            messages.scrollTop = messages.scrollHeight;
+            return { wrap: w, dots: w.querySelector('.slc-typing-dots'), text: w.querySelector('.slc-stream-text'), status: w.querySelector('.slc-stream-status') };
+        }
+        function settle(b, text) {
+            if (b.dots) { b.dots.remove(); b.dots = null; }
+            b.status.textContent = '';
+            if (typeof text === 'string') b.text.textContent = text;
+            b.wrap.classList.add('slc-stream-done');
+            b.wrap.classList.remove('slc-typing');
+        }
+
+        function pctx() { try { return window.SLPageContext ? window.SLPageContext() : null; } catch (_) { return null; } }
+        function mapKeys(venues, events) {
+            return (venues || []).filter(function (v) { return v && v.id && v.lat != null; }).map(function (v) { return 'venue:' + v.id; })
+                .concat((events || []).filter(function (e) { return e && e.id && e.lat != null; }).map(function (e) { return 'event:' + e.id; })).slice(0, 12);
+        }
+        function showOnMap(venues, events) {
+            var keys = mapKeys(venues, events);
+            if (!keys.length) { addMessage('These picks don’t have map locations yet.', 'bot'); return; }
+            if (window.SLMapExplorer) {
+                try { window.dispatchEvent(new CustomEvent('sl-concierge-results', { detail: { venues: venues || [], events: events || [] } })); } catch (_) {}
+                if (window.matchMedia && window.matchMedia('(max-width: 640px)').matches) closePanel();
+                return;
+            }
+            window.location.href = '/map?picks=' + encodeURIComponent(keys.join(','));
+        }
+
+        function richVenueCard(v) {
+            var licensed = window.SLVenueData && window.SLVenueData.licensedPhotoMarkup ? window.SLVenueData.licensedPhotoMarkup(v) : '';
+            var img = v.image_url || (v.image_urls && v.image_urls[0]) || '';
+            var url = v.url || (v.slug ? '/venues/' + encodeURIComponent(v.slug) : '');
+            var meta = [v.cuisine || v.category || v.type, v.neighborhood, v.price_label, v.distance_mi != null ? (v.distance_mi < 0.1 ? 'Under 0.1 mi' : v.distance_mi.toFixed(1) + ' mi') : ''].filter(Boolean);
+            var open = v.open_status === 'open' ? '<span class="slc-vc-badge slc-vc-open">Open now</span>' : v.open_status === 'closed' ? '<span class="slc-vc-badge">Closed now</span>' : '';
+            var score = v.community && v.community.score != null ? '<span class="slc-vc-score" title="Average of ' + v.community.rankings + ' public SceneLink rankings"><span aria-hidden="true">★</span> ' + Number(v.community.score).toFixed(1) + '<small> · ' + v.community.rankings + ' rankings</small></span>' : '';
+            var photo = licensed ? '<div class="slc-vc-photo slc-vc-licensed">' + licensed + open + '</div>'
+                : '<div class="slc-vc-photo">' + (img ? '<img src="' + safeAttr(img) + '" alt="" loading="lazy" decoding="async" onerror="this.remove()">' : '') + '<span class="slc-vc-ph" aria-hidden="true"></span>' + open + '</div>';
+            return '<article class="slc-vcard" data-venue-id="' + safeAttr(v.id) + '">' + photo +
+                '<div class="slc-vc-body">' +
+                    '<div class="slc-vc-top">' + (url ? '<a class="slc-vc-name" href="' + safeAttr(url) + '">' + escHtmlC(v.name) + '</a>' : '<span class="slc-vc-name">' + escHtmlC(v.name) + '</span>') + score + '</div>' +
+                    '<div class="slc-vc-meta">' + escHtmlC(meta.join(' · ')) + '</div>' +
+                    (v.short_desc ? '<div class="slc-vc-desc">' + escHtmlC(v.short_desc) + '</div>' : '') +
+                    (v.hours_display ? '<div class="slc-vc-hours">' + escHtmlC(v.hours_display) + '</div>' : '') +
+                '</div>' +
+                    '<div class="slc-vc-actions">' +
+                        (url ? '<a class="slc-act slc-act-primary" href="' + safeAttr(url) + '">View</a>' : '') +
+                        '<button type="button" class="slc-act" data-sl-action="plan" data-sl-venue-id="' + safeAttr(v.id) + '" data-sl-venue-name="' + safeAttr(v.name) + '">Add to plan</button>' +
+                        (v.lat != null ? '<button type="button" class="slc-act" data-slc-map="' + safeAttr(v.id) + '">Map</button>' : '') +
+                        '<button type="button" class="slc-act slc-act-icon" data-action="save-list" data-venue-id="' + safeAttr(v.id) + '" data-venue-name="' + safeAttr(v.name) + '" aria-label="' + safeAttr('Save ' + v.name + ' to a list') + '">♡</button>' +
+                    '</div>' +
+            '</article>';
+        }
+        function addRichVenues(venues) {
+            if (!venues || !venues.length) return;
+            var w = document.createElement('div');
+            w.className = 'slc-cards-stack slc-vcards';
+            w.innerHTML = venues.map(richVenueCard).join('');
+            messages.appendChild(w);
+            w.querySelectorAll('[data-action="save-list"]').forEach(function (btn) {
+                btn.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); saveVenueToList(btn.getAttribute('data-venue-id'), btn.getAttribute('data-venue-name')); });
+            });
+            w.querySelectorAll('[data-sl-action="plan"]').forEach(function (btn) {
+                // sl-connected-actions handles this site-wide; this is the fallback when it is absent.
+                btn.addEventListener('click', function () { window.location.href = '/plan-with-friends?venue_id=' + encodeURIComponent(btn.getAttribute('data-sl-venue-id')); });
+            });
+            w.querySelectorAll('[data-slc-map]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    var id = btn.getAttribute('data-slc-map');
+                    var v = venues.filter(function (x) { return x.id === id; });
+                    if (window.SLMapExplorer) showOnMap(v, []); else window.location.href = '/map?focus=' + encodeURIComponent('venue:' + id);
+                });
+            });
+            messages.scrollTop = messages.scrollHeight;
+        }
+
+        function addConfirm(action, venues) {
+            if (!action || !action.venue_ids || !action.venue_ids.length) return;
+            var picked = action.venue_ids.map(function (id) { return venues.filter(function (v) { return v.id === id; })[0]; }).filter(Boolean);
+            if (!picked.length) return;
+            var w = document.createElement('div');
+            w.className = 'slc-msg slc-msg-bot slc-confirm';
+            var names = picked.map(function (v) { return escHtmlC(v.name); }).join(', ');
+            var save = action.type === 'save_to_list';
+            w.innerHTML = '<div class="slc-msg-bubble"><div class="slc-confirm-text">' + (save ? 'Save ' + picked.length + (picked.length === 1 ? ' place' : ' places') + ' to a list? ' : 'Start a plan with ') + names + (save ? '' : '?') + '</div>' +
+                '<div class="slc-confirm-row"><button type="button" class="slc-act slc-act-primary" data-yes>' + (save ? 'Save to list' : 'Open plan builder') + '</button><button type="button" class="slc-act" data-no>Not now</button></div></div>';
+            messages.appendChild(w);
+            messages.scrollTop = messages.scrollHeight;
+            w.querySelector('[data-no]').addEventListener('click', function () { w.remove(); });
+            w.querySelector('[data-yes]').addEventListener('click', async function () {
+                w.remove();
+                if (!save) { window.location.href = '/plan-with-friends?venue_id=' + encodeURIComponent(picked[0].id); return; }
+                for (var i = 0; i < picked.length; i++) await saveVenueToList(picked[i].id, picked[i].name);
+            });
+        }
+
+        function requestLocation() {
+            if (!navigator.geolocation || window.isSecureContext === false) { addMessage('This browser can’t share your location here. Tell me a neighborhood instead.', 'bot'); return; }
+            var note = addMessage('Finding your location…', 'bot');
+            navigator.geolocation.getCurrentPosition(function (pos) {
+                note.remove();
+                // Rounded to ~100 m, kept only in this tab's memory, sent only with Concierge requests.
+                _chatLocation = { lat: Math.round(pos.coords.latitude * 1000) / 1000, lng: Math.round(pos.coords.longitude * 1000) / 1000 };
+                addMessage('<span class="slc-notice">Using your approximate location for this chat only.</span>', 'bot');
+                if (lastStreamQuery) submitStream(lastStreamQuery, { silent: true });
+            }, function (err) {
+                note.remove();
+                addMessage(err && err.code === 1 ? 'Location is blocked for SceneLink. Allow it in your browser settings, or tell me a neighborhood.' : 'I couldn’t get your location. Try again, or tell me a neighborhood.', 'bot');
+            }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 });
+        }
+
+        function addStreamChips(list, data) {
+            if (!list || !list.length) return;
+            var w = document.createElement('div');
+            w.className = 'slc-quick-actions';
+            list.forEach(function (label) {
+                var b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'slc-chip';
+                b.textContent = label;
+                b.addEventListener('click', function () {
+                    if (/^show (these |them )?on (the )?map$/i.test(label)) return showOnMap(data.venues, data.events);
+                    if (/^use my location$/i.test(label)) return requestLocation();
+                    if (/^new chat$/i.test(label)) return newChat();
+                    handleMessage(label);
+                });
+                w.appendChild(b);
+            });
+            messages.appendChild(w);
+            messages.scrollTop = messages.scrollHeight;
+        }
+
+        function addRetry(text) {
+            var w = document.createElement('div');
+            w.className = 'slc-quick-actions';
+            var b = document.createElement('button');
+            b.type = 'button'; b.className = 'slc-chip'; b.textContent = 'Try again';
+            b.addEventListener('click', function () { w.remove(); submitStream(text, { silent: true }); });
+            w.appendChild(b); messages.appendChild(w); messages.scrollTop = messages.scrollHeight;
+        }
+
+        function renderStreamDone(b, data, query) {
+            settle(b, data.reply || '');
+            if (data.notice) addMessage('<span class="slc-notice">' + escHtmlC(data.notice) + '</span>', 'bot');
+            _convoHistory.push({ role: 'user', content: query });
+            if (data.reply) _convoHistory.push({ role: 'assistant', content: data.reply });
+            if (_convoHistory.length > 24) _convoHistory = _convoHistory.slice(-24);
+            _chatState = data.state || null;
+            var venues = Array.isArray(data.venues) ? data.venues : [], events = Array.isArray(data.events) ? data.events : [];
+            addRichVenues(venues);
+            addEvents(events);
+            addConfirm(data.action, venues);
+            try { window.dispatchEvent(new CustomEvent('sl-concierge-results', { detail: { venues: venues, events: events } })); } catch (_) {}
+            var chips = (Array.isArray(data.suggestions) ? data.suggestions : []).slice(0, 4);
+            var hasPins = mapKeys(venues, events).length > 0;
+            if (data.needs_location && !_chatLocation && chips.indexOf('Use my location') < 0) chips.unshift('Use my location');
+            chips = chips.filter(function (c) { return hasPins || !/^show (these |them )?on (the )?map$/i.test(c); });
+            if (hasPins && !chips.some(function (c) { return /on (the )?map$/i.test(c); })) chips.push('Show on map');
+            addStreamChips(chips.slice(0, 5), { venues: venues, events: events });
+            if (data.show_on_map && hasPins && window.SLMapExplorer) showOnMap(venues, events);
+        }
+
+        async function submitStream(text, opts) {
+            opts = opts || {};
+            var generation = sessionGeneration, token = getAuthToken();
+            if (draftStore) draftStore.clear();
+            if (!opts.silent) addMessage(text, 'user');
+            input.value = '';
+            lastStreamQuery = text;
+            var b = streamBubble();
+            var controller = new AbortController(), reason = null, streamed = '';
+            setStreaming(controller);
+            var idle = null;
+            function bump() { clearTimeout(idle); idle = setTimeout(function () { reason = 'timeout'; controller.abort(); }, 30000); }
+            bump();
+            var headers = { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' };
+            if (token) headers['Authorization'] = 'Bearer ' + token;
+            var sentHistory = _convoHistory.slice(-12);
+            try {
+                var res = await fetch(API_BASE + '/concierge/chat', {
+                    method: 'POST', headers: headers, signal: controller.signal, cache: 'no-store',
+                    body: JSON.stringify({ message: text, session_id: _conciergeSession, history: sentHistory, state: _chatState, page: pctx(), location: _chatLocation, personalize: personalizeOn() })
+                });
+                if (!isCurrentSession(generation, token)) return;
+                if (res.status === 404 || res.status === 405) { _chatV2 = false; b.wrap.remove(); return submitMessage(text, false, { echoed: true }); }
+                if (res.status === 429 || res.status === 400) {
+                    var ej = await res.json().catch(function () { return {}; });
+                    settle(b, ej.error || 'Give me a moment and try again.');
+                    return addRetry(text);
+                }
+                if (!res.ok || !res.body || !res.body.getReader) throw new Error('unavailable');
+                _chatV2 = true;
+                var reader = res.body.getReader(), decoder = new TextDecoder(), buffer = '', finished = false;
+                while (!finished) {
+                    var chunk = await reader.read();
+                    if (chunk.done) break;
+                    if (!isCurrentSession(generation, token)) { controller.abort(); return; }
+                    bump();
+                    buffer += decoder.decode(chunk.value, { stream: true });
+                    var idx;
+                    while ((idx = buffer.indexOf('\n\n')) >= 0) {
+                        var raw = buffer.slice(0, idx); buffer = buffer.slice(idx + 2);
+                        var ev = 'message', data = '';
+                        raw.split('\n').forEach(function (line) { if (line.indexOf('event:') === 0) ev = line.slice(6).trim(); else if (line.indexOf('data:') === 0) data += line.slice(5).trim(); });
+                        if (!data) continue;
+                        var payload; try { payload = JSON.parse(data); } catch (_) { continue; }
+                        if (ev === 'status') { b.status.textContent = payload.label || ''; }
+                        else if (ev === 'delta') { if (b.dots) { b.dots.remove(); b.dots = null; } streamed += payload.text || ''; b.text.textContent = streamed; messages.scrollTop = messages.scrollHeight; }
+                        else if (ev === 'reset') { streamed = ''; b.text.textContent = ''; }
+                        else if (ev === 'done') { finished = true; renderStreamDone(b, payload, text); }
+                        else if (ev === 'error') { finished = true; settle(b, payload.error || 'Concierge is having trouble right now.'); addRetry(text); }
+                    }
+                }
+                if (!finished) throw new Error('incomplete');
+            } catch (err) {
+                if (!isCurrentSession(generation, token)) return;
+                if (err && err.name === 'AbortError') {
+                    if (reason === 'timeout') { settle(b, streamed ? streamed + ' …' : 'That took too long. Try again?'); addRetry(text); }
+                    else { settle(b, streamed || ''); var s = document.createElement('div'); s.className = 'slc-stopped'; s.textContent = 'Stopped'; b.wrap.querySelector('.slc-msg-bubble').appendChild(s); }
+                    return;
+                }
+                if (!streamed) { _chatV2 = false; b.wrap.remove(); return submitMessage(text, false, { echoed: true }); }
+                settle(b, streamed + ' …');
+                addMessage('<span class="slc-notice">The connection dropped. Try again?</span>', 'bot');
+                addRetry(text);
+            } finally {
+                clearTimeout(idle);
+                if (activeStream === controller) setStreaming(null);
+            }
+        }
+
+        function newChat() {
+            stopStream();
+            sessionGeneration++;
+            clearChoice();
+            _conciergeSession = 'sess_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+            _convoHistory = []; _searchContext = null; _chatState = null; _typedPlan = null; _requestQueue = Promise.resolve();
+            messages.textContent = '';
+            state.greeted = false;
+            welcome();
+            try { input.focus(); } catch (_) {}
+        }
+
         async function handleMessage(text) {
             syncAccount();
             text = (text || '').trim().slice(0, 500);
@@ -754,7 +1026,7 @@
                 return state.open && choice === choiceGeneration && isCurrentSession(generation, token);
             }
             if (!current()) return;
-            if (!eligible) return submitMessage(text, false);
+            if (!eligible) return (!guided && _chatV2 !== false) ? submitStream(text) : submitMessage(text, false);
 
             var box = document.createElement('div');
             box.className = 'slc-msg slc-msg-bot';
@@ -792,10 +1064,10 @@
             directory.focus();
         }
 
-        async function submitMessage(text, optIn) {
+        async function submitMessage(text, optIn, opts) {
             var generation = sessionGeneration, token = getAuthToken();
             if (draftStore) draftStore.clear();
-            addMessage(text, 'user');
+            if (!(opts && opts.echoed)) addMessage(text, 'user');
             input.value = '';
 
             // Intent shortcuts for signature chips
@@ -1295,6 +1567,17 @@
             messages.scrollTop = messages.scrollHeight;
         }
 
+        function personalLine() {
+            if (!getAuthToken()) return '';
+            return '<div class="slc-personal">' + (personalizeOn() ? 'Personalized with your public and friends-only rankings. ' : 'Personalization is off. ') + '<button type="button" class="slc-link" data-slc-personal>' + (personalizeOn() ? 'Turn off' : 'Turn on') + '</button></div>';
+        }
+        messages.addEventListener('click', function (e) {
+            var t = e.target.closest && e.target.closest('[data-slc-personal]');
+            if (!t) return;
+            try { localStorage.setItem('sl_concierge_personalize', personalizeOn() ? 'off' : 'on'); } catch (_) {}
+            var line = t.closest('.slc-personal');
+            if (line) line.outerHTML = personalLine();
+        });
         function welcome() {
             if (state.greeted) return;
             state.greeted = true;
@@ -1302,7 +1585,7 @@
             addMessage(
                 '<div class="slc-ctx-badge"><i class="fas fa-location-dot"></i> ' + ctx.page + '</div>' +
                 '<strong>Ask SceneLink Concierge</strong><br>' +
-                getGreeting() + '! I can help you explore venues listed on SceneLink. I only recommend stored venues. If an AI key is configured, your message is sent to that model so it can search the directory. Missing hours, prices, and vibes stay missing.',
+                getGreeting() + '! Tell me what you’re in the mood for and I’ll find real SceneLink spots and events — I can refine, compare, sort by distance and put picks on the map. I only recommend venues listed on SceneLink; missing hours or prices stay missing. Messages are processed by OpenAI to answer you, so please don’t share personal details.' + personalLine(),
                 'bot'
             );
             var generation = sessionGeneration, token = getAuthToken();
@@ -1347,6 +1630,7 @@
             var picker = document.getElementById('slcPlanPicker');
             if (picker) picker.remove();
             sessionGeneration++;
+            stopStream();
             clearTimeout(focusTimer);
             clearChoice();
             if (draftStore) draftStore.clear();
@@ -1390,10 +1674,11 @@
             if (e.target.closest && e.target.closest('[data-ai-concierge-nav], .slus-ai, .sl-concierge-launcher, [data-slus-ask-ai]')) return;
             closePanel();
         });
-        send.addEventListener('click', function () { handleMessage(input.value); });
+        send.addEventListener('click', function () { if (activeStream) return stopStream(); handleMessage(input.value); });
         input.addEventListener('keydown', function (e) {
-            if (e.key === 'Enter') { e.preventDefault(); handleMessage(input.value); }
+            if (e.key === 'Enter') { e.preventDefault(); if (!activeStream) handleMessage(input.value); }
         });
+        newBtn.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); newChat(); });
 
         function resetSession() {
             sessionGeneration++;
@@ -1403,8 +1688,12 @@
             _conciergeSession = 'sess_' + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
             input.value = '';
             if (draftStore) draftStore.clear();
+            stopStream();
             _convoHistory = [];
             _searchContext = null;
+            _chatState = null;
+            _chatLocation = null;
+            _chatV2 = null;
             _typedPlan = null;
             _backendAvailable = null;
             _requestQueue = Promise.resolve();
