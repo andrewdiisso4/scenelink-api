@@ -14,23 +14,24 @@
  *     stale HTML even momentarily
  */
 
-const VERSION = 'sl-connected-20261209-map-search';
+const VERSION = 'sl-connected-20261209-staging-combined';
 const SHELL_CACHE = `sl-shell-${VERSION}`;
 const RUNTIME_CACHE = `sl-runtime-${VERSION}`;
 const IMG_CACHE = `sl-img-${VERSION}`;
 
 const SHELL_URLS = [
-  '/js/ai-concierge-v5.js?v=connected-20261209-map-search',
-  '/css/sl-design-system.css?v=connected-20261209-map-search',
+  '/js/sl-social-graph.js?v=connected-20261209-staging-combined',
+  '/js/ai-concierge-v5.js?v=connected-20261209-staging-combined',
+  '/css/sl-design-system.css?v=connected-20261209-staging-combined',
   '/images/brand/scenelink-wordmark.png',
   '/images/brand/scenelink-full.png',
-  '/js/sl-connected-lists.js?v=connected-20261209-map-search',
-  '/js/sl-social-messages.js?v=connected-20261209-map-search',
-  '/js/sl-social-profile.js?v=connected-20261209-map-search',
-  '/js/sl-events.js?v=connected-20261209-map-search',
-  '/js/sl-connected-plans.js?v=connected-20261209-map-search',
-  '/js/sl-connected-actions.js?v=connected-20261209-map-search',
-  '/js/sl-connected-api.js?v=connected-20261209-map-search',
+  '/js/sl-connected-lists.js?v=connected-20261209-staging-combined',
+  '/js/sl-social-messages.js?v=connected-20261209-staging-combined',
+  '/js/sl-social-profile.js?v=connected-20261209-staging-combined',
+  '/js/sl-events.js?v=connected-20261209-staging-combined',
+  '/js/sl-connected-plans.js?v=connected-20261209-staging-combined',
+  '/js/sl-connected-actions.js?v=connected-20261209-staging-combined',
+  '/js/sl-connected-api.js?v=connected-20261209-staging-combined',
   '/offline.html',
   '/manifest.json',
   '/icons/icon-192.png',
@@ -38,21 +39,21 @@ const SHELL_URLS = [
   '/icons/apple-touch-icon.png',
   '/icons/favicon.ico',
   // Phase 7D: precache the bundles so first-paint after install is instant
-  '/css/sl-bundle-7d.css?v=connected-20261209-map-search',
-  '/js/sl-bundle-7d.js?v=connected-20261209-map-search',
-  '/js/sl-nav-gate.js?v=connected-20261209-map-search',
-  '/js/sl-fetch-guard.js?v=connected-20261209-map-search',
-  '/js/sl-version-marker.js?v=connected-20261209-map-search',
-  '/js/sl-bundle-7d-ui.js?v=connected-20261209-map-search',
-  '/css/sl-phase8-launch.css?v=connected-20261209-map-search',
-  '/js/sl-phase8-completion.js?v=connected-20261209-map-search',
-  '/js/sl-phase8d-recovery.js?v=connected-20261209-map-search',
-  '/css/sl-universal-search.css?v=connected-20261209-map-search',
-  '/js/sl-universal-search.js?v=connected-20261209-map-search',
-  '/js/sl-social-network.js?v=connected-20261209-map-search',
-  '/js/sl-social-core.js?v=connected-20261209-map-search',
-  '/js/sl-social-integration-9a.js?v=connected-20261209-map-search',
-  '/js/sl-venue-activity-9a.js?v=connected-20261209-map-search'
+  '/css/sl-bundle-7d.css?v=connected-20261209-staging-combined',
+  '/js/sl-bundle-7d.js?v=connected-20261209-staging-combined',
+  '/js/sl-nav-gate.js?v=connected-20261209-staging-combined',
+  '/js/sl-fetch-guard.js?v=connected-20261209-staging-combined',
+  '/js/sl-version-marker.js?v=connected-20261209-staging-combined',
+  '/js/sl-bundle-7d-ui.js?v=connected-20261209-staging-combined',
+  '/css/sl-phase8-launch.css?v=connected-20261209-staging-combined',
+  '/js/sl-phase8-completion.js?v=connected-20261209-staging-combined',
+  '/js/sl-phase8d-recovery.js?v=connected-20261209-staging-combined',
+  '/css/sl-universal-search.css?v=connected-20261209-staging-combined',
+  '/js/sl-universal-search.js?v=connected-20261209-staging-combined',
+  '/js/sl-social-network.js?v=connected-20261209-staging-combined',
+  '/js/sl-social-core.js?v=connected-20261209-staging-combined',
+  '/js/sl-social-integration-9a.js?v=connected-20261209-staging-combined',
+  '/js/sl-venue-activity-9a.js?v=connected-20261209-staging-combined'
 ];
 
 // ── install: nuke ALL old sl-* caches, then precache shell ──────────────
