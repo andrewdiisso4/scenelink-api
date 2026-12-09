@@ -20,7 +20,9 @@
     let category = 'restaurants';
     if (type.includes('nightclub') || type.includes('club')) category = 'nightlife';
     else if (type.includes('bar') || type.includes('lounge')) category = 'bars';
-    else if (type.includes('music') || type.includes('live')) category = 'nightlife';
+    else if (type.includes('music') || type.includes('live') || type.includes('entertainment')) category = 'events';
+    // Cafes/coffee shops are daytime venues; keep them out of Dinner and Late Night picks.
+    const daytime = /cafe|coffee|bakery|tea/.test(type);
 
     const priceMap = { 1:'$', 2:'$$', 3:'$$$', 4:'$$$$' };
     const vibeWords = ['lively','romantic','chill','classy','energetic','upscale','casual'];
@@ -43,7 +45,7 @@
       highlight: '', // Editorial/deal claims require verification.
       tags: (Array.isArray(v.tags) ? v.tags : []).filter(t => !/trending|popular|top pick|featured|spotlight|hot tonight/i.test(String(t))).slice(0,3),
       spotlight: false,
-      timeSlot: type.includes('nightclub') || type.includes('club') ? 'late' : 'both',
+      timeSlot: type.includes('nightclub') || type.includes('club') ? 'late' : (daytime ? 'day' : 'both'),
       vibe: v.vibe || '',
       whyHot: '',
       pairWith: '',
@@ -61,10 +63,13 @@
   /* ── Tonight: real-data only. No fake fallback cards. ── */
   const TONIGHT_FALLBACK = [];
 
+  // Type chips query the directory server-side; filtering only the first alphabetical
+  // page left Nightlife/Events empty even though matching venues exist.
+  const TYPE_QUERY = { restaurants:'restaurant,cafe', bars:'bar,lounge,pub,wine_bar,cocktail_bar,rooftop_bar,dive_bar,brewery', nightlife:'nightclub,club', events:'music,entertainment,live_music' };
   async function loadVenues(append) {
  const seq=++venueGeneration,offset=append?venueOffset:0;venueError=false;
  if(!append)VENUES=[];
- try{const data=await window.SLVenueData.list({limit:100,offset,q:state.searchQuery||''});if(seq!==venueGeneration)return;
+ try{const types=TYPE_QUERY[state.typeFilter]||'';const data=await window.SLVenueData.list(Object.assign({limit:100,offset,q:state.searchQuery||''},types?{type:types}:{}));if(seq!==venueGeneration)return;
  const seen=new Set(VENUES.map(v=>v.id));VENUES=VENUES.concat(data.venues.filter(v=>!seen.has(v.id)).map(mapApiVenue));venueOffset=offset+data.venues.length;venueMore=data.has_more;venueTotal=data.total;
  }catch(e){if(seq!==venueGeneration)return;venueError=true;venueMore=false;}
  }
@@ -593,6 +598,7 @@
     if (search) search.value = '';
 
     renderAll();
+    loadVenues(false).then(renderAll);
   }
 
   /* ── Plan Strip ─────────────────────────────────────────── */
@@ -774,6 +780,7 @@
         state.typeFilter = isActive ? null : val;
         if (!isActive) chip.classList.add('active');
         renderAll();
+        loadVenues(false).then(renderAll);
       });
     });
 

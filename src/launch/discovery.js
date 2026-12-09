@@ -50,9 +50,11 @@ function build(query = {}, mode = 'all') {
     conditions.push(`(v.neighborhood ILIKE ${place} OR v.city ILIKE ${place})`);
   }
   if (query.type && query.type !== 'all') {
-    const t = H.text(query.type,'category',60).toLowerCase();
-    if (!/^[a-z_ -]+$/.test(t)) throw new H.HttpError(400,'Invalid category');
-    conditions.push(`v.type = ${add(t)}`);
+    const t = H.text(query.type,'category',120).toLowerCase();
+    // A comma-separated list ("bar,lounge") selects any of up to 8 types.
+    const types = t.split(',').map(x => x.trim()).filter(Boolean);
+    if (!types.length || types.length > 8 || types.some(x => x.length > 60 || !/^[a-z_ -]+$/.test(x))) throw new H.HttpError(400,'Invalid category');
+    conditions.push(types.length === 1 ? `v.type = ${add(types[0])}` : `v.type = ANY(${add(types)}::text[])`);
   }
   if (mode === 'nightlife') conditions.push(`v.type = ANY(${add(NIGHTLIFE)}::text[])`);
   // Tonight/featured are catalog suggestions, not proof of open hours or popularity.

@@ -625,21 +625,15 @@
 
   function loadTrending(){
     var host=$('sfTrending'); if(!host) return;
-    host.innerHTML='<div style="color:rgba(255,255,255,.3);font-size:12px;padding:8px 0;">Loading…</div>';
-    // real venues — trending = top venues endpoint (public)
-    fetch((window.SL_CONFIG&&window.SL_CONFIG.API_BASE_URL||'/api')+'/venues?limit=5&sort=trending')
-      .then(forSession(function(r){ return r.ok?r.json():{venues:[]}; }))
-      .then(forSession(function(d){
-        var list=(d.venues||d.items||d.results||[]).slice(0,5);
-        if(!list.length){ host.innerHTML='<div style="color:rgba(255,255,255,.4);font-size:12px;padding:8px 0;">Explore venues in Boston.</div>'; return; }
-        host.innerHTML=list.map(function(v){
-          return '<a href="explore.html?venue='+encodeURIComponent(v.slug||v.id)+'" style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.04);text-decoration:none;">'+
-            '<div style="width:36px;height:36px;border-radius:8px;background:rgba(212,175,55,.12);display:flex;align-items:center;justify-content:center;flex-shrink:0;"><i class="fas fa-fire" style="color:#D4AF37;font-size:13px;"></i></div>'+
-            '<div style="flex:1;min-width:0;"><div style="font-size:13px;color:#fff;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+esc(v.name)+'</div>'+
-              (v.neighborhood?'<div style="font-size:11px;color:rgba(255,255,255,.4);">'+esc(v.neighborhood)+'</div>':'')+'</div></a>';
-        }).join('');
-      }))
-      .catch(forSession(function(){ host.innerHTML='<div style="color:rgba(255,255,255,.4);font-size:12px;padding:8px 0;">Explore venues in Boston.</div>'; }));
+    // The API has no popularity ranking (sort=trending was rejected with a 400 and the
+    // card always fell back to an empty hint). Link the published neighborhood guides
+    // instead: real directory pages, no implied "trending" signal.
+    var guides=[['back-bay','Back Bay'],['beacon-hill','Beacon Hill'],['cambridge','Cambridge'],['downtown','Downtown'],['fenway','Fenway'],['north-end','North End'],['seaport','Seaport'],['south-end','South End']];
+    host.innerHTML=guides.map(function(g){
+      return '<a href="/neighborhoods/'+g[0]+'" style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.04);text-decoration:none;">'+
+        '<div style="width:36px;height:36px;border-radius:8px;background:rgba(212,175,55,.12);display:flex;align-items:center;justify-content:center;flex-shrink:0;"><i class="fas fa-map-marker-alt" style="color:#D4AF37;font-size:13px;"></i></div>'+
+        '<div style="flex:1;min-width:0;"><div style="font-size:13px;color:#fff;font-weight:600;">'+esc(g[1])+'</div><div style="font-size:11px;color:rgba(255,255,255,.4);">Neighborhood guide</div></div></a>';
+    }).join('');
   }
 
   function loadMessagesPreview(){
