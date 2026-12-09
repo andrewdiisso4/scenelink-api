@@ -63,3 +63,7 @@
 /business-reset-password.html
   Cache-Control: no-store
   Referrer-Policy: no-referrer
+
+# Geolocation is allowed for SceneLink itself only (the map "current location" button); camera/mic stay off.
+/*
+  Permissions-Policy: geolocation=(self), camera=(), microphone=(), interest-cohort=()

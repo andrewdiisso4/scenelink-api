@@ -60,7 +60,8 @@
 # Retired marketing page and crawlable directory routes
 /careers            /about.html            301
 /careers.html       /about.html            301
-/press              /press.html            200
+/press              /about.html            301
+/press.html         /about.html            301
 /neighborhoods      /neighborhoods.html    200
 /neighborhoods/back-bay    /neighborhoods/back-bay.html    200
 /neighborhoods/north-end   /neighborhoods/north-end.html   200
