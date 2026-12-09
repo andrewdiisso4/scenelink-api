@@ -109,6 +109,20 @@ function install({router,pool,auth,write}) {
       const r=await db.query('SELECT * FROM checkins WHERE id=$1',[cid]);const c=r.rows[0];if(!c||c.user_id!==me||c.venue_id!==vid||String(c.note||'')!==note||c.audience!==aud)throw new H.HttpError(409,'Conflicting check-in submission');return{checkin:c,replayed:!ins.rows.length};
     });res.status(result.replayed?200:201).json(result);
   }));
+  // Public "Tonight in Boston" widget. The legacy /api/checkins/tonight-stats handler is
+  // unreachable behind the launch-router /checkins guard, so the canonical route lives here.
+  // Counts use only visits members chose to share (friends/public) from active accounts;
+  // private visits and seeded venue metrics (going_count) never contribute.
+  router.get('/checkins/tonight-stats',H.wrap(async(req,res)=>{
+    const shared=`c.audience IN ('friends','public') AND EXISTS(SELECT 1 FROM users u WHERE u.id=c.user_id AND u.is_active IS TRUE AND COALESCE(u.is_suspended,false)=false)`;
+    const r=await pool.query(`SELECT
+      (SELECT count(DISTINCT c.user_id)::int FROM checkins c WHERE c.created_at>=NOW()-INTERVAL '4 hours' AND ${shared}) AS people_out,
+      (SELECT count(*)::int FROM (SELECT c.venue_id FROM checkins c WHERE c.created_at>=NOW()-INTERVAL '3 hours' AND ${shared} GROUP BY c.venue_id HAVING count(*)>=5) t) AS trending,
+      (SELECT count(*)::int FROM (SELECT c.venue_id FROM checkins c WHERE c.created_at>=NOW()-INTERVAL '4 hours' AND ${shared} GROUP BY c.venue_id HAVING count(DISTINCT c.user_id)>=3) h) AS hot`);
+    const x=r.rows[0]||{};const peopleOut=x.people_out||0;
+    res.set('Cache-Control','public, max-age=60');
+    res.json({peopleOut,trendingCount:x.trending||0,hotSpots:x.hot||0,lastUpdated:new Date().toISOString(),source:peopleOut>0?'live':'quiet',basis:'shared_checkins'});
+  }));
   router.get('/checkins',...secured,H.wrap(async(req,res)=>{
     const r=await pool.query('SELECT c.*,v.name AS venue_name,v.slug AS venue_slug FROM checkins c JOIN venues v ON v.id=c.venue_id WHERE c.user_id=$1 ORDER BY c.created_at DESC,c.id DESC LIMIT 100',[req.user.id]);res.json({checkins:r.rows});
   }));

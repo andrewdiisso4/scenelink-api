@@ -10,7 +10,7 @@ const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '../frontend');
-const tag = 'connected-20261128-owner-integrity';
+const tag = 'connected-20261209-flow-qa';
 const version = 'sl-' + tag;
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 
@@ -36,7 +36,7 @@ test('release marker, service-worker shell and every published asset hash agree'
   assert(read('js/sl-version-marker.js').includes("sw_version: '" + version + "'"));
   assert(read('js/sl-version-marker.js').includes("deploy: '" + tag + "'"));
   assert(read('js/sl-version-marker.js').includes("built: '" + metadata.timestamp + "'"));
-  const priorTag = 'connected-20261122-concierge-directory';
+  const priorTag = 'connected-20261128-owner-integrity';
   for (const file of ['index.html', 'explore.html', 'tonight.html', 'events.html', 'plan-with-friends.html']) {
     assert(!read(file).includes(priorTag), file);
     assert(read(file).includes('js/sl-phase8d-recovery.js?v=' + tag), file);
