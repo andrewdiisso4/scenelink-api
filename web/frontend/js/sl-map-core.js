@@ -11,11 +11,22 @@
   // window.SL_MAP_CONFIG = { tiles: { light: {url,subdomains,maxZoom}, dark: {...}, attribution } } (see docs/MAPS.md).
   // The default look is softened (light) or inverted (dark) with CSS filters; configured providers are shown unfiltered.
   var OSM = { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', subdomains: 'abc', maxZoom: 19 };
-  var DEFAULT_TILES = {
-    light: OSM,
-    dark: OSM,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+  var OSM_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+  var DEFAULT_TILES = { light: OSM, dark: OSM, attribution: OSM_ATTR };
+  // Optional premium basemaps (CARTO Positron light + Dark Matter dark, raster PNG for Leaflet).
+  // Used only when a key is available from window.__SL_ENV.mapTilesKey (written by scripts/generate-env.js at
+  // Netlify build time from the SL_MAP_TILES_KEY env var) or window.SL_MAP_CONFIG.key. The key is public but
+  // domain-restricted in the provider dashboard. Without a key, or if the provider tiles fail, OSM is used.
+  // An explicit window.SL_MAP_CONFIG.tiles = {light,dark,attribution} always wins (any provider).
+  var CARTO_ATTR = OSM_ATTR + ', &copy; <a href="https://carto.com/attributions">CARTO</a>';
+  var PROVIDERS = {
+    carto: {
+      light: { url: 'https://{s}.basemaps.cartocdn.com/rastertiles/light_all/{z}/{x}/{y}{r}.png?key={key}', subdomains: 'abcd', maxZoom: 20 },
+      dark: { url: 'https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png?key={key}', subdomains: 'abcd', maxZoom: 20 },
+      attribution: CARTO_ATTR
+    }
   };
+  var maps = [];
   var MESSAGES = {
     insecure: 'Location needs a secure (HTTPS) connection, so it is turned off on this page.',
     unsupported: 'This browser can\u2019t share your location. You can still browse and search the map.',
@@ -38,11 +49,26 @@
   var listeners = [], origin = null, themeOverride = null;
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  function cfg() {
-    var c = (window.SL_MAP_CONFIG && window.SL_MAP_CONFIG.tiles) || {};
-    function one(t) { var d = DEFAULT_TILES[t], u = c[t] || (c.url ? c : null); return u ? { url: u.url || d.url, subdomains: u.subdomains || d.subdomains, maxZoom: u.maxZoom || d.maxZoom } : d; }
-    return { light: one('light'), dark: one('dark'), attribution: c.attribution || DEFAULT_TILES.attribution, filtered: !(c.light || c.dark || c.url) };
+  function tileKey() {
+    var c = window.SL_MAP_CONFIG || {}, env = window.__SL_ENV || {};
+    var k = c.key || env.mapTilesKey || '';
+    k = String(k).trim();
+    return /^[A-Za-z0-9_.\-]{8,200}$/.test(k) ? k : '';
   }
+  function cfg() {
+    var all = window.SL_MAP_CONFIG || {}, c = all.tiles || {};
+    var explicit = !!(c.light || c.dark || c.url);
+    var provider = String(all.provider || 'carto').toLowerCase();
+    var key = tileKey();
+    var preset = !explicit && !forceOsm && key && PROVIDERS[provider];
+    if (preset) {
+      var fill = function (spec) { return { url: spec.url.replace('{key}', encodeURIComponent(key)), subdomains: spec.subdomains, maxZoom: spec.maxZoom }; };
+      return { light: fill(preset.light), dark: fill(preset.dark), attribution: c.attribution || preset.attribution, filtered: false, provider: provider };
+    }
+    function one(t) { var d = DEFAULT_TILES[t], u = c[t] || (c.url ? c : null); return u ? { url: u.url || d.url, subdomains: u.subdomains || d.subdomains, maxZoom: u.maxZoom || d.maxZoom } : d; }
+    return { light: one('light'), dark: one('dark'), attribution: c.attribution || DEFAULT_TILES.attribution, filtered: !explicit, provider: explicit ? 'custom' : 'osm' };
+  }
+  var forceOsm = false;
   function reduced() { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
   function theme() {
     if (themeOverride) return themeOverride;
@@ -68,20 +94,38 @@
     layer.on('tileload', function () { s.tileOk++; });
     layer.on('tileerror', function () {
       s.tileErrors++;
+      // Provider (e.g. CARTO) unreachable, key rejected or quota hit: fall back to key-less OSM for every map on the page.
+      if (c.provider !== 'osm' && c.provider !== 'custom' && s.tileErrors >= 3 && s.tileOk === 0) { fallbackToOsm(); return; }
       if (s.tileErrors >= 3 && s.tileOk === 0) status(map, MESSAGES.tiles, 'warn', 0);
       map.fire('slmc:tileerror');
     });
-    layer.addTo(map); s.tiles = layer; s.theme = t;
+    layer.addTo(map); s.tiles = layer; s.theme = t; s.attr = c.attribution;
+    if (maps.indexOf(map) < 0) { maps.push(map); map.on('unload', function () { var i = maps.indexOf(map); if (i >= 0) maps.splice(i, 1); }); }
     var el = map.getContainer(); el.classList.add('slmc-map', 'slmc-' + t); el.classList.toggle('slmc-filtered', !!c.filtered);
+    el.setAttribute('data-slmc-provider', c.provider);
     var onTheme = function () { applyTheme(map); };
     window.addEventListener('sl-map-theme', onTheme);
     map.on('unload', function () { window.removeEventListener('sl-map-theme', onTheme); });
     return layer;
   }
+  function fallbackToOsm() {
+    if (forceOsm) return;
+    forceOsm = true;
+    maps.slice().forEach(function (m) {
+      var s = m.__slmc; if (!s || !s.tiles) return;
+      try {
+        s.tiles.setUrl(OSM.url);
+        if (m.attributionControl) { m.attributionControl.removeAttribution(s.attr || ''); m.attributionControl.addAttribution(OSM_ATTR); }
+        s.attr = OSM_ATTR; s.tileErrors = 0; s.tileOk = 0;
+        var el = m.getContainer(); el.classList.add('slmc-filtered'); el.setAttribute('data-slmc-provider', 'osm');
+      } catch (_) {}
+    });
+  }
   function applyTheme(map) {
     var s = st(map), t = theme(), c = cfg();
     var el = map.getContainer(); el.classList.remove('slmc-light', 'slmc-dark'); el.classList.add('slmc-' + t);
     if (s.tiles && s.theme !== t) { if (c[t].url !== c[s.theme].url) s.tiles.setUrl(c[t].url); s.theme = t; }
+    el.classList.toggle('slmc-filtered', !!c.filtered); el.setAttribute('data-slmc-provider', c.provider);
     if (s.ctrl) s.ctrl.syncTheme();
   }
 
