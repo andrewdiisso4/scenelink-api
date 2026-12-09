@@ -2,6 +2,7 @@
 (function () {
   'use strict';
   window.SLDiscoveryMap = {
+    map: null,
     mount: function (onReady) {
       var canvas = document.getElementById('slMapCanvas');
       if (!canvas) return;
@@ -24,15 +25,18 @@
         var library = window.SLLeaflet ? window.SLLeaflet.load() : Promise.reject(new Error('Map loader unavailable.'));
         library.then(function (L) {
           map = L.map(canvas, { center: [42.3555, -71.0655], zoom: 14, zoomControl: false, attributionControl: true });
-          // Standard OSM is best-effort. Only request the visible viewport; no offline/prefetch cache.
-          // Policy: https://operations.osmfoundation.org/policies/tiles/
-          tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            maxZoom: 19,
-            updateWhenIdle: true,
-            keepBuffer: 0,
-            referrerPolicy: 'strict-origin-when-cross-origin',
-            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-          }).addTo(map);
+          if (window.SLMapCore) {
+            // One shared SceneLink style (js/sl-map-core.js). The page keeps its own zoom/fit/locate buttons.
+            tiles = window.SLMapCore.decorate(L, map, { controls: false, label: 'Venue map' });
+            window.SLMapCore.addControls(L, map, { locate: false, theme: true });
+          } else {
+            // Style layer unavailable: plain OSM tiles. Policy: https://operations.osmfoundation.org/policies/tiles/
+            tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+              maxZoom: 19, updateWhenIdle: true, keepBuffer: 0, referrerPolicy: 'strict-origin-when-cross-origin',
+              attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            }).addTo(map);
+          }
+          window.SLDiscoveryMap.map = map;
           if (tiles && tiles.on) tiles.on('tileerror', function () {
             message.textContent = 'Map tiles unavailable. Venue pins may lack a basemap. Browse the list or retry tiles.';
             retry.hidden = false; notice.hidden = false;
@@ -204,12 +208,33 @@
         draw(wasActive ? 'Distance sort cleared.' : 'Nearby search canceled.');
         if (wasActive) render();
       });
-      document.querySelectorAll('#slSearchLoc,#slLocateBtn').forEach(function (control) {
-        control.addEventListener('click', function () {
+      var controls = document.querySelectorAll('#slSearchLoc,#slLocateBtn');
+      controls.forEach(function (control) {
+        control.addEventListener('click', function (event) {
+          var map = window.SLDiscoveryMap && window.SLDiscoveryMap.map, core = window.SLMapCore;
+          if (map && core) {
+            // Map view stays put: blue dot + accuracy circle + recenter; the list sorts via the sl-map-located event.
+            event.preventDefault();
+            control.classList.add('is-busy'); control.setAttribute('aria-busy', 'true');
+            core.locate(map).then(function () { control.classList.remove('is-busy'); control.setAttribute('aria-busy', 'false'); });
+            return;
+          }
           list.click();
           button.focus();
           start();
         });
+      });
+      window.addEventListener('sl-map-located', function (event) {
+        var d = event.detail || {}, next = point(d.lat, d.lng);
+        if (!next) return;
+        reset(); origin = next; pending = false;
+        controls.forEach(function (c) { c.classList.add('is-active'); c.setAttribute('aria-pressed', 'true'); });
+        draw('Loaded results sorted by approximate straight-line distance. Load more to include more matches.');
+        render();
+      });
+      window.addEventListener('sl-map-locate-error', function (event) {
+        controls.forEach(function (c) { c.classList.remove('is-active', 'is-busy'); c.setAttribute('aria-pressed', 'false'); });
+        draw((event.detail && event.detail.message) || '');
       });
       window.addEventListener('pagehide', function () {
         resetOnRestore = !!origin || pending;

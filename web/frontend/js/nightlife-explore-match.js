@@ -162,7 +162,7 @@ function renderMarkers(){
             var lat=0,lng=0; group.venues.forEach(function(v){ lat+=Number(v.lat); lng+=Number(v.lng); });
             lat/=group.venues.length; lng/=group.venues.length;
             var count=group.venues.length;
-            var icon=L.divIcon({html:'<div class="sl-pin cat-lounge"><div class="sl-pin-body">'+count+'</div></div>', className:'', iconSize:[38,42], iconAnchor:[19,42]});
+            var icon=window.SLMapCore ? window.SLMapCore.clusterIcon(L, count) : L.divIcon({ html:'<div class="sl-pin cat-lounge"><div class="sl-pin-body">'+count+'</div></div>', className:'', iconSize:[38,42], iconAnchor:[19,42] });
             try {
                 var cluster=L.marker([lat,lng],{icon:icon,keyboard:true,title:count+' matching venues',alt:count+' matching venues'}).addTo(map);
                 cluster.on('click', function(){ if(map.fitBounds) map.fitBounds(group.venues.map(function(v){ return [Number(v.lat), Number(v.lng)]; }), {padding:[40,40], maxZoom:16}); });
@@ -174,7 +174,7 @@ function renderMarkers(){
         var ci = catIcons[v.cat]||catIcons.bar;
         var pulse = v.trending ? '<div class="sl-pin-pulse"></div>' : '';
         var html = '<div class="sl-pin '+ci.cls+'" data-id="'+slEsc(v.id)+'">'+pulse+'<div class="sl-pin-body"><i class="fas '+ci.icon+'"></i></div></div>';
-        var icon = L.divIcon({ html:html, className:'', iconSize:[38,42], iconAnchor:[19,42] });
+        var icon = window.SLMapCore ? window.SLMapCore.pin(L,{item:v,category:window.SLMapCore.categoryOf({type:v.cat||v.type,category:v.category}),selected:v.id===activeId,badge:''}) : L.divIcon({ html:html, className:'', iconSize:[38,42], iconAnchor:[19,42] });
         var lm = L.marker([v.lat,v.lng],{icon:icon,keyboard:true,title:v.name,alt:v.name}).addTo(map);
         var markerElement = lm.getElement && lm.getElement();
             if(markerElement) { markerElement.setAttribute('aria-label',v.name); markerElement.setAttribute('role','button'); }
