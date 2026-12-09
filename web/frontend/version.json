@@ -1,10 +1,10 @@
 {
   "phase": "release-acceptance",
-  "sw_version": "sl-connected-20261209-flow-qa",
-  "timestamp": "2026-12-09T07:41:37.386188+00:00",
+  "sw_version": "sl-connected-20261209-social-graph",
+  "timestamp": "2026-12-09T08:35:18+00:00",
   "status": "versioned_build",
   "requires_paired_backend": true,
-  "required_migration": "019_newsletter_opt_in.sql",
+  "required_migration": "022_social_graph.sql",
   "rollout_order": "paired_backend_then_frontend",
   "summary": "Account and social release candidate: consistent sign-in and recovery, verified profile persistence, consent-aware people actions, recent-provider account deletion and branded welcome email. This build adds a confirmable footer newsletter and optional scoped signup email transport. Includes unified discovery, the floating Concierge entry, and safer multi-location owner controls with measured activity only. Requires the paired API candidate. External provider cleanup and native App Store acceptance remain release gates; AI and provider pilots remain off.",
   "admin_auth_hotfix": {
@@ -15,6 +15,6 @@
     "pull_request": 40,
     "scope": "administrator authentication and session handling"
   },
-  "admin_controller_cache_key": "connected-20261209-flow-qa",
-  "business_controller_cache_key": "connected-20261209-flow-qa"
+  "admin_controller_cache_key": "connected-20261209-social-graph",
+  "business_controller_cache_key": "connected-20261209-social-graph"
 }

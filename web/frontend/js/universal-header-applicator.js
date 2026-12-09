@@ -70,9 +70,9 @@ class UniversalHeaderApplicator {
     generateCSSIncludes() {
         return `
     <!-- Universal Header CSS -->
-    <link rel="stylesheet" href="css/universal-header-canonical.css?v=connected-20261209-flow-qa">
-    <link rel="stylesheet" href="css/navigation-icons-enhanced.css?v=connected-20261209-flow-qa">
-    <link rel="stylesheet" href="css/logo-size-enhanced.css?v=connected-20261209-flow-qa">
+    <link rel="stylesheet" href="css/universal-header-canonical.css?v=connected-20261209-social-graph">
+    <link rel="stylesheet" href="css/navigation-icons-enhanced.css?v=connected-20261209-social-graph">
+    <link rel="stylesheet" href="css/logo-size-enhanced.css?v=connected-20261209-social-graph">
         `;
     }
 
@@ -82,7 +82,7 @@ class UniversalHeaderApplicator {
     generateJSIncludes() {
         return `
     <!-- Universal Header JavaScript -->
-    <script src="js/universal-header-manager.js?v=connected-20261209-flow-qa"></script>
+    <script src="js/universal-header-manager.js?v=connected-20261209-social-graph"></script>
         `;
     }
 
