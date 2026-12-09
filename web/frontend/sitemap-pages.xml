@@ -11,7 +11,6 @@
   <url><loc>https://scenelink.app/about</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://scenelink.app/business</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://scenelink.app/contact</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>
-  <url><loc>https://scenelink.app/press</loc><changefreq>monthly</changefreq><priority>0.4</priority></url>
   <url><loc>https://scenelink.app/privacy</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
   <url><loc>https://scenelink.app/terms</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
   <url><loc>https://scenelink.app/neighborhoods</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>

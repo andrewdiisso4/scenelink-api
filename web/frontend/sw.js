@@ -14,24 +14,24 @@
  *     stale HTML even momentarily
  */
 
-const VERSION = 'sl-connected-20261209-staging-combined';
+const VERSION = 'sl-connected-20261209-staging-plans-footer';
 const SHELL_CACHE = `sl-shell-${VERSION}`;
 const RUNTIME_CACHE = `sl-runtime-${VERSION}`;
 const IMG_CACHE = `sl-img-${VERSION}`;
 
 const SHELL_URLS = [
-  '/js/sl-social-graph.js?v=connected-20261209-staging-combined',
-  '/js/ai-concierge-v5.js?v=connected-20261209-staging-combined',
-  '/css/sl-design-system.css?v=connected-20261209-staging-combined',
+  '/js/sl-social-graph.js?v=connected-20261209-staging-plans-footer',
+  '/js/ai-concierge-v5.js?v=connected-20261209-staging-plans-footer',
+  '/css/sl-design-system.css?v=connected-20261209-staging-plans-footer',
   '/images/brand/scenelink-wordmark.png',
   '/images/brand/scenelink-full.png',
-  '/js/sl-connected-lists.js?v=connected-20261209-staging-combined',
-  '/js/sl-social-messages.js?v=connected-20261209-staging-combined',
-  '/js/sl-social-profile.js?v=connected-20261209-staging-combined',
-  '/js/sl-events.js?v=connected-20261209-staging-combined',
-  '/js/sl-connected-plans.js?v=connected-20261209-staging-combined',
-  '/js/sl-connected-actions.js?v=connected-20261209-staging-combined',
-  '/js/sl-connected-api.js?v=connected-20261209-staging-combined',
+  '/js/sl-connected-lists.js?v=connected-20261209-staging-plans-footer',
+  '/js/sl-social-messages.js?v=connected-20261209-staging-plans-footer',
+  '/js/sl-social-profile.js?v=connected-20261209-staging-plans-footer',
+  '/js/sl-events.js?v=connected-20261209-staging-plans-footer',
+  '/js/sl-connected-plans.js?v=connected-20261209-staging-plans-footer',
+  '/js/sl-connected-actions.js?v=connected-20261209-staging-plans-footer',
+  '/js/sl-connected-api.js?v=connected-20261209-staging-plans-footer',
   '/offline.html',
   '/manifest.json',
   '/icons/icon-192.png',
@@ -39,21 +39,21 @@ const SHELL_URLS = [
   '/icons/apple-touch-icon.png',
   '/icons/favicon.ico',
   // Phase 7D: precache the bundles so first-paint after install is instant
-  '/css/sl-bundle-7d.css?v=connected-20261209-staging-combined',
-  '/js/sl-bundle-7d.js?v=connected-20261209-staging-combined',
-  '/js/sl-nav-gate.js?v=connected-20261209-staging-combined',
-  '/js/sl-fetch-guard.js?v=connected-20261209-staging-combined',
-  '/js/sl-version-marker.js?v=connected-20261209-staging-combined',
-  '/js/sl-bundle-7d-ui.js?v=connected-20261209-staging-combined',
-  '/css/sl-phase8-launch.css?v=connected-20261209-staging-combined',
-  '/js/sl-phase8-completion.js?v=connected-20261209-staging-combined',
-  '/js/sl-phase8d-recovery.js?v=connected-20261209-staging-combined',
-  '/css/sl-universal-search.css?v=connected-20261209-staging-combined',
-  '/js/sl-universal-search.js?v=connected-20261209-staging-combined',
-  '/js/sl-social-network.js?v=connected-20261209-staging-combined',
-  '/js/sl-social-core.js?v=connected-20261209-staging-combined',
-  '/js/sl-social-integration-9a.js?v=connected-20261209-staging-combined',
-  '/js/sl-venue-activity-9a.js?v=connected-20261209-staging-combined'
+  '/css/sl-bundle-7d.css?v=connected-20261209-staging-plans-footer',
+  '/js/sl-bundle-7d.js?v=connected-20261209-staging-plans-footer',
+  '/js/sl-nav-gate.js?v=connected-20261209-staging-plans-footer',
+  '/js/sl-fetch-guard.js?v=connected-20261209-staging-plans-footer',
+  '/js/sl-version-marker.js?v=connected-20261209-staging-plans-footer',
+  '/js/sl-bundle-7d-ui.js?v=connected-20261209-staging-plans-footer',
+  '/css/sl-phase8-launch.css?v=connected-20261209-staging-plans-footer',
+  '/js/sl-phase8-completion.js?v=connected-20261209-staging-plans-footer',
+  '/js/sl-phase8d-recovery.js?v=connected-20261209-staging-plans-footer',
+  '/css/sl-universal-search.css?v=connected-20261209-staging-plans-footer',
+  '/js/sl-universal-search.js?v=connected-20261209-staging-plans-footer',
+  '/js/sl-social-network.js?v=connected-20261209-staging-plans-footer',
+  '/js/sl-social-core.js?v=connected-20261209-staging-plans-footer',
+  '/js/sl-social-integration-9a.js?v=connected-20261209-staging-plans-footer',
+  '/js/sl-venue-activity-9a.js?v=connected-20261209-staging-plans-footer'
 ];
 
 // ── install: nuke ALL old sl-* caches, then precache shell ──────────────
