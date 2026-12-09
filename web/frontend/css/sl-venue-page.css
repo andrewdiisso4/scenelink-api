@@ -1,0 +1,14 @@
+/* Server-rendered venue pages (/venues/:slug). Readable without JS. */
+body.sl-venue-page{margin:0;background:#0b0d10;color:#f5f6f7;font:16px/1.55 Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.sl-venue-page a{color:#e3bc54}
+.slv-header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:10px 16px;background:#0f1215;border-bottom:1px solid #262d34;position:sticky;top:0;z-index:1000}
+.slv-brand{font-weight:800;font-size:18px;text-decoration:none;color:#f5f6f7!important}
+.slv-nav{display:flex;gap:6px;flex-wrap:wrap;color:#49535e}
+.slv-header .sl-universal-search{flex:1 1 260px;min-width:0}
+.sl-venue-page main{max-width:860px;margin:0 auto;padding:16px}
+.sl-venue-page h1{font-size:clamp(26px,5vw,38px);margin:4px 0}
+.sl-venue-page main>img{max-width:100%;border-radius:12px}
+.sl-venue-page table{width:100%;border-collapse:collapse;margin:12px 0;font-size:14px}
+.sl-venue-page th,.sl-venue-page td{border-bottom:1px solid #262d34;padding:8px 6px;text-align:left;vertical-align:top}
+.slv-map h2{font-size:18px;margin:18px 0 4px}
+.slv-ask{min-height:44px;padding:8px 16px;border-radius:999px;border:1px solid #e3bc54;background:transparent;color:#e3bc54;font:inherit;font-weight:600;cursor:pointer}
