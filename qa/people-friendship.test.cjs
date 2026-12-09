@@ -29,6 +29,7 @@ test('canonical friendship routes preserve consent, message permissions and sear
       created_at timestamptz DEFAULT NOW(), updated_at timestamptz DEFAULT NOW(),
       CHECK(user_a_id < user_b_id), UNIQUE(user_a_id,user_b_id)
     );
+    CREATE TABLE user_follows (follower_id uuid REFERENCES users,followee_id uuid REFERENCES users,status text NOT NULL DEFAULT 'accepted',created_at timestamptz DEFAULT NOW(),accepted_at timestamptz,PRIMARY KEY(follower_id,followee_id));
     CREATE TABLE user_blocks (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),blocker_id uuid REFERENCES users,blocked_id uuid REFERENCES users,reason text,created_at timestamptz DEFAULT NOW(),UNIQUE(blocker_id,blocked_id));
     CREATE TABLE notifications (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid,actor_id uuid,type text,ref_type text,ref_id uuid,data jsonb);
     CREATE TABLE auth_revocations(token_hash text PRIMARY KEY,expires_at timestamptz);
