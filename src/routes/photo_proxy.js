@@ -15,6 +15,8 @@ function allowedRedirect(value) {
 // names stored at enrichment time expire, and Google answers 400/404 for them.
 // On that answer we look up the place's current first photo once (Place Details (New),
 // fields=photos) and serve it; nothing is written back to venue data.
+// Place Details with photos carries attributions for up to 10 photos; it is far larger than an error body.
+const DETAILS_MAX = 262144;
 const fresh = new Map(); // placeId -> {name, at}
 const FRESH_TTL_MS = 12 * 3600 * 1000, FRESH_MAX = 5000;
 const logged = new Map();
@@ -33,10 +35,10 @@ function reasonOf(body) {
     return codes.join('/') || 'unknown';
   } catch { return 'unknown'; }
 }
-function readSmall(stream, cb) {
+function readSmall(stream, cb, max = 4096) {
   let body = '', done = false;
   const finish = () => { if (!done) { done = true; cb(body); } };
-  stream.on('data', chunk => { if (body.length < 4096) body += chunk; });
+  stream.on('data', chunk => { if (body.length < max) body += chunk; });
   stream.on('end', finish); stream.on('error', finish); stream.on('aborted', finish);
 }
 function rememberFresh(placeId, name) {
@@ -92,7 +94,7 @@ router.get('/', (req, res) => {
         if (status !== 200 || !IMAGE_TYPES.has(type)) {
           const stale = !redirected && (status === 400 || status === 404 || status === 410);
           if (status !== 200 && !redirected) {
-            readSmall(upstream, body => logUpstream('media', status, reasonOf(body)));
+            readSmall(upstream, body => logUpstream(onStale ? 'media' : 'media-fresh', status, reasonOf(body)));
             owner.retired = true; owner.request.setTimeout(0); requests.delete(owner);
           } else discard();
           if (stale && onStale) return onStale();
@@ -123,12 +125,15 @@ router.get('/', (req, res) => {
           requests.delete(owner);
           if (!current()) return;
           if (status !== 200) { logUpstream('details', status, reasonOf(body)); return fail(status === 400 || status === 404 ? 404 : 502); }
-          let next = null;
-          try { const photos = JSON.parse(body).photos; next = Array.isArray(photos) && photos[0] && photos[0].name; } catch {}
-          if (typeof next !== 'string' || !PHOTO_NAME.test(next) || next.split('/')[1] !== placeId || next === name) return fail(404);
+          let next = null, parsed = false;
+          try { const photos = JSON.parse(body).photos; parsed = true; next = Array.isArray(photos) && photos[0] && photos[0].name; } catch {}
+          if (typeof next !== 'string' || !PHOTO_NAME.test(next) || next.split('/')[1] !== placeId || next === name) {
+            logUpstream('details', status, parsed ? 'NO_USABLE_PHOTO' : 'UNPARSEABLE');
+            return fail(404);
+          }
           rememberFresh(placeId, next);
           load(media(next), false, null);
-        });
+        }, DETAILS_MAX);
       });
       requests.add(owner);
       owner.request.setTimeout(10000, () => { if (current()) fail(504); owner.request.destroy(); });
