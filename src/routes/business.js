@@ -170,7 +170,7 @@ router.post('/claim', authLimiter, async (req, res) => {
         try {
             const match = await pool.query(
                 `SELECT id, name, neighborhood, type FROM venues WHERE name ILIKE $1 LIMIT 1`,
-                [venue_name]
+                [H.like(String(venue_name).trim())]
             );
             if (match.rows.length) {
                 venue_id = match.rows[0].id;
