@@ -1,0 +1,43 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {renderVenuePage, renderVenueSitemap} = require('../src/services/venue-html');
+
+test('a venue page is crawlable and does not mark unverified facts as schema facts', () => {
+  const html = renderVenuePage({
+    id: '11111111-1111-4111-8111-111111111111',
+    slug: 'harbor-room',
+    name: 'Harbor <Room>',
+    type: 'restaurant',
+    neighborhood: 'Back Bay',
+    city: 'Boston',
+    address: '1 Newbury St',
+    phone: '617-555-0100',
+    hours_display: 'Mo-Fr 11:00-22:00',
+    website: 'https://harbor.example',
+    price_level: 2,
+    open_now_status: 'unknown',
+    field_provenance: {phone: {status: 'reviewed', value: '617-555-0100', observed_at: '2026-12-01', source_url: 'https://harbor.example'}},
+  });
+  assert.match(html, /<title>Harbor &lt;Room&gt; in Back Bay, Boston \| SceneLink<\/title>/);
+  assert.match(html, /property="og:url" content="https:\/\/scenelink\.app\/venues\/harbor-room"/);
+  assert.match(html, /<link rel="canonical" href="https:\/\/scenelink\.app\/venues\/harbor-room">/);
+  assert.match(html, /Verified 2026-12-01/);
+  assert.match(html, /Unverified/);
+  assert.doesNotMatch(html, /<script(?! type="application\/ld\+json")/);
+  const json = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1].replace(/\\\//g, '/'));
+  assert.equal(json['@type'], 'Restaurant');
+  assert.equal(json.telephone, '617-555-0100');
+  assert.equal(json.address, undefined);
+  assert.equal(json.openingHours, undefined);
+  assert.equal(json.name, 'Harbor <Room>');
+});
+
+test('the venue sitemap lists only safe slugs', () => {
+  const xml = renderVenueSitemap([
+    {slug: 'harbor-room', updated_at: '2026-12-08T00:00:00.000Z'},
+    {slug: '../admin'},
+  ]);
+  assert.match(xml, /https:\/\/scenelink\.app\/venues\/harbor-room/);
+  assert.doesNotMatch(xml, /admin/);
+});

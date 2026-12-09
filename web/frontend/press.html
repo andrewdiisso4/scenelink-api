@@ -28,7 +28,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css?v=connected-20261128-owner-integrity" crossorigin="anonymous" referrerpolicy="no-referrer">
     
     <!-- Meta Tags -->
-    <meta name="description" content="SceneLink press resources, media kit, company news, and contact information for journalists and media professionals.">
+    <meta name="description" content="Contact SceneLink for media inquiries. A downloadable press kit is not published.">
     <meta name="keywords" content="press, media, news, SceneLink, Boston startup, nightlife app, media kit">
     
     <style>
@@ -469,7 +469,7 @@
     <section class="hero-section">
         <div class="container">
             <h1>Press & Media</h1>
-            <p>Welcome to the SceneLink press room. Find our latest news, media assets, and company information.</p>
+            <p>Media inquiries are welcome. SceneLink does not publish a press kit, logo package, screenshots, b-roll, or impact report.</p>
             
             <div class="press-contact">
                 <i class="fas fa-envelope"></i> Media Inquiries: <a href="mailto:info@scenelink.app">info@scenelink.app</a>
@@ -477,81 +477,14 @@
         </div>
     </section>
 
-    <!-- Media Kit Section -->
+    <!-- Media inquiries. No downloadable kit is published. -->
     <section class="media-kit-section">
         <div class="container">
             <div class="section-header">
-                <h2>Media Kit</h2>
-                <p>Download our brand assets, logos, and company information</p>
+                <h2>Press kit</h2>
+                <p>No press kit is available for download.</p>
             </div>
-            
-            <div class="kit-grid">
-                <div class="kit-card">
-                    <div class="kit-icon">
-                        <i class="fas fa-images"></i>
-                    </div>
-                    <h3>Logo Package</h3>
-                    <p>High-resolution logos in various formats including transparent PNG, SVG, and print-ready files.</p>
-                    <a href="#" class="download-btn" onclick="downloadAsset('logos')">
-                        <i class="fas fa-download"></i> Download Logos
-                    </a>
-                </div>
-                
-                <div class="kit-card">
-                    <div class="kit-icon">
-                        <i class="fas fa-file-alt"></i>
-                    </div>
-                    <h3>Company Overview</h3>
-                    <p>Complete company fact sheet, team bios, and our mission to revolutionize social discovery.</p>
-                    <a href="#" class="download-btn" onclick="downloadAsset('overview')">
-                        <i class="fas fa-download"></i> Download Overview
-                    </a>
-                </div>
-                
-                <div class="kit-card">
-                    <div class="kit-icon">
-                        <i class="fas fa-chart-line"></i>
-                    </div>
-                    <h3>Product Screenshots</h3>
-                    <p>High-quality app screenshots and product images for editorial use and reviews.</p>
-                    <a href="#" class="download-btn" onclick="downloadAsset('screenshots')">
-                        <i class="fas fa-download"></i> Download Screenshots
-                    </a>
-                </div>
-                
-                <div class="kit-card">
-                    <div class="kit-icon">
-                        <i class="fas fa-video"></i>
-                    </div>
-                    <h3>B-roll & Videos</h3>
-                    <p>Product demonstration videos, team interviews, and footage of the SceneLink experience.</p>
-                    <a href="#" class="download-btn" onclick="downloadAsset('videos')">
-                        <i class="fas fa-download"></i> Download Videos
-                    </a>
-                </div>
-                
-                <div class="kit-card">
-                    <div class="kit-icon">
-                        <i class="fas fa-newspaper"></i>
-                    </div>
-                    <h3>Press Release Archive</h3>
-                    <p>Collection of our press releases and announcements from launch to present day.</p>
-                    <a href="#" class="download-btn" onclick="downloadAsset('releases')">
-                        <i class="fas fa-download"></i> Download Releases
-                    </a>
-                </div>
-                
-                <div class="kit-card">
-                    <div class="kit-icon">
-                        <i class="fas fa-chart-bar"></i>
-                    </div>
-                    <h3>Impact Report</h3>
-                    <p>Data-driven insights on how SceneLink is transforming Boston's social and dining landscape.</p>
-                    <a href="#" class="download-btn" onclick="downloadAsset('impact')">
-                        <i class="fas fa-download"></i> Download Report
-                    </a>
-                </div>
-            </div>
+            <p>SceneLink does not currently publish logos-as-a-kit, a company fact sheet, product screenshots, b-roll, press releases, or an impact report. Email <a href="mailto:info@scenelink.app">info@scenelink.app</a> for a media inquiry. Nothing is sent automatically.</p>
         </div>
     </section>
 
@@ -646,7 +579,6 @@
                 <ul>
                     <li><a href='/about'>About Us</a></li>
                     <li><a href='/contact'>Contact</a></li>
-                    <li><a href='/careers'>Careers</a></li>
                     <li><a href='/press'>Press & Media</a></li>
                 </ul>
             </div>
@@ -674,51 +606,6 @@
 
     <!-- JavaScript -->
     <script>
-        // Download asset function
-        function downloadAsset(type) {
-            // Create modal with download information
-            const modal = document.createElement('div');
-            modal.style.cssText = `
-                position: fixed;
-                top: 0;
-                left: 0;
-                width: 100%;
-                height: 100%;
-                background: rgba(0,0,0,0.5);
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                z-index: 10000;
-            `;
-            
-            const assetDescriptions = {
-                logos: 'Complete logo package including transparent PNG, SVG, and print-ready files',
-                overview: 'Company fact sheet, team bios, mission statement, and brand guidelines',
-                screenshots: 'High-quality product screenshots and app interface images',
-                videos: 'Product demos, team interviews, and promotional videos',
-                releases: 'Archive of all press releases and company announcements',
-                impact: 'Data-driven impact report with user metrics and success stories'
-            };
-            
-            modal.innerHTML = `
-                <div style="background: white; padding: 40px; border-radius: 15px; max-width: 500px; text-align: center;">
-                    <h3 style="margin-bottom: 20px; color: #333;">Download ${type.charAt(0).toUpperCase() + type.slice(1)}</h3>
-                    <p style="color: #666; margin-bottom: 30px;">${assetDescriptions[type]}</p>
-                    <p style="color: #667eea; font-weight: 600; margin-bottom: 20px;">
-                        <i class="fas fa-envelope"></i> Request sent to: info@scenelink.app
-                    </p>
-                    <p style="color: #999; font-size: 0.9rem; margin-bottom: 30px;">
-                        Our media team will send you the download link within 24 hours.
-                    </p>
-                    <button onclick="this.parentElement.parentElement.remove()" style="background: linear-gradient(135deg, #667eea, #764ba2); color: white; border: none; padding: 12px 30px; border-radius: 25px; cursor: pointer; font-weight: 500;">
-                        Got it, thanks!
-                    </button>
-                </div>
-            `;
-            
-            document.body.appendChild(modal);
-        }
-
         // Mobile menu toggle
         document.querySelector('.mobile-menu-btn').addEventListener('click', function() {
             document.querySelector('.nav-menu').classList.toggle('active');

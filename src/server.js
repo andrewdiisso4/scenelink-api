@@ -66,6 +66,9 @@ app.use((req, res, next) => {
 app.use(compression());
 // Never log credential-bearing query strings or message bodies.
 app.use(morgan((tokens, req, res) => [tokens.method(req,res), req.path, tokens.status(req,res), tokens['response-time'](req,res), 'ms'].join(' ')));
+app.post('/api/business/stripe-webhook', express.raw({type: 'application/json', limit: '1mb'}), (req, res) => {
+  require('./services/promotion-billing').webhook(req, res, pool);
+});
 app.use(express.json({ limit: '10mb' }));
 app.use(cookieParser());
 
@@ -95,6 +98,7 @@ app.use('/api/admin', require('./middleware/auth').requireAdmin, require('./laun
 app.use('/api/admin', require('./routes/admin')); // Admin dashboard API
 app.use('/api/admin', require('./routes/demo'));  // Demo/reviewer account seed (admin-gated)
 app.use('/api/venues', require('./routes/venues'));
+app.use(require('./routes/venue-pages'));
 // Legacy query-token SSE is intentionally not mounted; canonical /events/stream rejects it.
 app.use('/api/events', require('./routes/events'));
 app.use('/api/activity', require('./routes/activity'));
@@ -103,6 +107,7 @@ app.use('/api/lists', require('./routes/lists'));
 app.use('/api/plans', require('./routes/plans'));
 app.use('/api/reviews', require('./routes/reviews'));
 app.use('/api/checkins', require('./routes/checkins'));
+app.use('/api/business', require('./routes/promotion-billing'));
 app.use('/api/business', require('./routes/business'));
 app.use('/api/analytics', require('./routes/analytics'));
 app.use('/api/concierge', require('./routes/concierge'));
@@ -198,7 +203,7 @@ async function applySqlMigrations() {
   }
   files.sort((a, b) => path.basename(a).localeCompare(path.basename(b)) || a.localeCompare(b));
   const runAll = process.env.RUN_ALL_SQL_MIGRATIONS === 'true';
-  const selected = runAll ? files : files.filter((file) => /^(002_|003_|004_|005_|006_|007_|008_|009_|010_|011_|012_|013_|014_|016_|018_|019_).*\.sql$/i.test(path.basename(file)));
+  const selected = runAll ? files : files.filter((file) => /^(002_|003_|004_|005_|006_|007_|008_|009_|010_|011_|012_|013_|014_|016_|018_|019_|020_).*\.sql$/i.test(path.basename(file)));
   for (const file of selected) {
     try {
       const sql = fs.readFileSync(file, 'utf8');

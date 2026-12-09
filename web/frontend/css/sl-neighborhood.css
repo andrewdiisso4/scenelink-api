@@ -1,0 +1,8 @@
+body{margin:0;background:#0a0a0a;color:#f5f5f5;font-family:Inter,system-ui,sans-serif}
+a{color:#D4AF37}
+header,main,footer{max-width:960px;margin:0 auto;padding:24px}
+nav{display:flex;gap:16px;flex-wrap:wrap}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px}
+article{background:#15151a;border:1px solid rgba(212,175,55,.25);border-radius:12px;padding:16px}
+article a{font-weight:700;text-decoration:none}
+.muted{color:rgba(255,255,255,.65)}

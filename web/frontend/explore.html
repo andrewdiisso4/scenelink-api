@@ -274,8 +274,9 @@
                 <label>Neighborhood<input name="neighborhood" maxlength="80" placeholder="e.g. Back Bay" autocomplete="off" aria-label="e.g. Back Bay"></label>
                 <label>Listed vibe<input name="vibe" maxlength="80" placeholder="e.g. cozy, outdoor" autocomplete="off" aria-label="e.g. cozy, outdoor"></label>
                 <label>Price range<select name="price_level"><option value="">Any listed price</option><option value="1">$ · Budget</option><option value="2">$$ · Moderate</option><option value="3">$$$ · Upscale</option><option value="4">$$$$ · Fine dining</option></select></label>
+                <label>Open now<select name="open_now"><option value="">Any listed hours</option><option value="1">Open now, from listed hours</option></select></label>
             </div>
-            <p class="sl-filter-unavailable" role="note">Distance, verified ratings, music genres, open-now status, live attendance and booking availability filters are unavailable. Listed vibes describe venue records, not the atmosphere right now.</p>
+            <p class="sl-filter-unavailable" role="note">Distance, verified ratings, music genres, live attendance and booking availability filters are unavailable. Open now uses listed hours in America/New_York and skips venues whose hours cannot be read. Listed vibes describe venue records, not the atmosphere right now.</p>
             <div class="sl-filter-actions">
                 <button type="button" class="sl-filter-reset" id="slFilterReset">Clear filters</button>
                 <button type="submit" class="sl-filter-apply" id="slFilterApply">Show results</button>

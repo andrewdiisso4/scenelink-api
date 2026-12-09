@@ -57,6 +57,7 @@ function mapApiVenue(v, idx) {
         tags: tags,
         price: priceMap[v.price_level] || 'Price unavailable',
         hours: v.hours_display || 'Hours unavailable',
+        open_now_status: v.open_now_status || 'unknown',
         vibe: v.description || '',
         cover: v.cover_charge || 'Not provided',
         dressCode: v.dress_code || 'Not provided'
@@ -104,11 +105,11 @@ var currentView='map', activeChip='all', searchQ='';
 var areaSearch = window.SLDiscoveryArea.create(function(){refreshNightlife();},function(params){
     searchQ=(params.get('q')||params.get('search')||'').trim().toLowerCase();
     activeChip=window.SLDiscoveryFilters.type(params.get('type')||params.get('cat'));
-    filterState={vibe:params.get('vibe')||'',neighborhood:params.get('neighborhood')||'',price_level:/^[1-4]$/.test(params.get('price_level'))?params.get('price_level'):''};filterState.cuisine=params.get('cuisine')||'';
+    filterState={vibe:params.get('vibe')||'',neighborhood:params.get('neighborhood')||'',price_level:/^[1-4]$/.test(params.get('price_level'))?params.get('price_level'):'',open_now:params.get('open_now')==='1'?'1':''};filterState.cuisine=params.get('cuisine')||'';
     var input=document.getElementById('slSearchInput'); if(input)input.value=searchQ;
     syncFilterChips(); refreshNightlife();
 });
-var filterState={cuisine:'',vibe:'',neighborhood:'',price_level:''};
+var filterState={cuisine:'',vibe:'',neighborhood:'',price_level:'',open_now:''};
 var catIcons = {
     nightclub:{icon:'fa-bolt', cls:'cat-nightclub'},
     bar:      {icon:'fa-beer-mug-empty', cls:'cat-bar'},
@@ -148,11 +149,28 @@ function init(){
 // ═══════════════════ MARKERS ═══════════════════
 function renderMarkers(){
     if(!map){ return; } // Map failed to init — skip markers (cards still render)
+    if(map.on && !map.__slClusterBound){
+        map.__slClusterBound = true;
+        map.on('zoomend', function(){ renderMarkers(); });
+    }
     markers.forEach(function(m){ try{ map.removeLayer(m.leaflet); }catch(_){ } });
     markers = [];
-
-    filtered.forEach(function(v){
-        if(!validMapPoint(v))return;
+    var zoom = typeof map.getZoom === 'function' ? map.getZoom() : 16;
+    var groups = window.SLDiscoveryClusters ? window.SLDiscoveryClusters.groups(filtered.filter(validMapPoint), zoom) : filtered.filter(validMapPoint).map(function(v){ return {venues:[v], cluster:false}; });
+    groups.forEach(function(group){
+        if(group.cluster){
+            var lat=0,lng=0; group.venues.forEach(function(v){ lat+=Number(v.lat); lng+=Number(v.lng); });
+            lat/=group.venues.length; lng/=group.venues.length;
+            var count=group.venues.length;
+            var icon=L.divIcon({html:'<div class="sl-pin cat-lounge"><div class="sl-pin-body">'+count+'</div></div>', className:'', iconSize:[38,42], iconAnchor:[19,42]});
+            try {
+                var cluster=L.marker([lat,lng],{icon:icon,keyboard:true,title:count+' matching venues',alt:count+' matching venues'}).addTo(map);
+                cluster.on('click', function(){ if(map.fitBounds) map.fitBounds(group.venues.map(function(v){ return [Number(v.lat), Number(v.lng)]; }), {padding:[40,40], maxZoom:16}); });
+                markers.push({leaflet:cluster, venue:group.venues[0]});
+            } catch(_){}
+            return;
+        }
+        var v=group.venues[0];
         var ci = catIcons[v.cat]||catIcons.bar;
         var pulse = v.trending ? '<div class="sl-pin-pulse"></div>' : '';
         var html = '<div class="sl-pin '+ci.cls+'" data-id="'+slEsc(v.id)+'">'+pulse+'<div class="sl-pin-body"><i class="fas '+ci.icon+'"></i></div></div>';
@@ -274,7 +292,7 @@ function setupFilterModal(){
         read: function(){return Object.assign({},filterState,{type:activeChip});},
         apply: function(values){
             activeChip=values.type;
-            filterState={cuisine:values.cuisine,vibe:values.vibe,neighborhood:values.neighborhood,price_level:values.price_level};
+            filterState={cuisine:values.cuisine,vibe:values.vibe,neighborhood:values.neighborhood,price_level:values.price_level,open_now:values.open_now==='1'?'1':''};
             syncFilterChips();refreshNightlife();
         }
     });
@@ -419,7 +437,7 @@ function renderList(){
             '</div>'+
             '<div class="sl-list-card-body">'+
                 '<div class="sl-list-card-top">'+
-                    '<div class="sl-list-card-name">'+slEsc(v.name)+'</div>'+
+                    '<div class="sl-list-card-name">'+(v.slug ? '<a href="/venues/'+encodeURIComponent(v.slug)+'">'+slEsc(v.name)+'</a>' : slEsc(v.name))+'</div>'+
                     '<div class="sl-list-card-rating"><i class="fas fa-star"></i> '+v.rating+'</div>'+
                 '</div>'+
                 '<div class="sl-list-card-detail">'+slEsc(v.type)+' · '+slEsc(v.price)+' · '+slEsc(v.hours)+'</div>'+
@@ -440,6 +458,7 @@ function renderList(){
             var planBtn = e.target.closest('.sl-list-plan-btn');
             if(planBtn){ e.stopPropagation(); openPlanNight(v); return; }
             if(e.target.closest('.sl-list-view-btn')){ e.stopPropagation(); openDetail(v.id); return; }
+            if(e.target.closest('a[href]')) return;
             // A map outage or missing coordinates must not break venue discovery.
             if(!map || !validMapPoint(v)){ openDetail(v.id); return; }
             selectVenue(v.id);
@@ -483,7 +502,7 @@ function _doInit(){
     var input = document.getElementById('slSearchInput');
     if(input) input.value = params.get('q') || params.get('search') || '';
     activeChip = window.SLDiscoveryFilters.type(params.get('type') || params.get('cat'));
-    filterState={cuisine:params.get('cuisine')||'',vibe:params.get('vibe')||'',neighborhood:params.get('neighborhood')||'',price_level:/^[1-4]$/.test(params.get('price_level'))?params.get('price_level'):''};
+    filterState={cuisine:params.get('cuisine')||'',vibe:params.get('vibe')||'',neighborhood:params.get('neighborhood')||'',price_level:/^[1-4]$/.test(params.get('price_level'))?params.get('price_level'):'',open_now:params.get('open_now')==='1'?'1':''};
     syncFilterChips();
     // Wire interactions before the first response so slow loading never traps a newer search.
     init();

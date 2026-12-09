@@ -1,6 +1,8 @@
 const express = require('express');
 const pool = require('../config/database');
 const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discovery');
+const {publicFieldEvidence} = require('../services/venue-helpers');
+const {isOpenAt, openNowStatus} = require('../services/opening-hours');
 const { optionalAuth } = require('../middleware/auth');
 
 const router = express.Router();
@@ -56,7 +58,7 @@ const CARD_COLUMNS = `
   v.has_real_photo,
   v.trending, v.featured, v.spotlight,
   v.reservation_url, v.reservation_live, v.reservation_provider,
-  v.website,
+  v.website, v.hours_display, v.hours_json,
   ${THUMB_EXPR}
 `;
 
@@ -87,6 +89,7 @@ const DETAIL_COLUMNS = `
   v.is_active, v.is_claimed,
   v.reservation_url, v.opentable_url, v.resy_url, v.yelp_url,
   v.google_maps_url, v.place_id, v.source,
+  to_jsonb(v)->'field_provenance' AS field_provenance,
   v.google_place_id, v.google_photo_names, v.has_real_photo,
   v.website_live, v.reservation_live, v.reservation_provider,
   v.business_status, v.needs_manual_review, v.review_reasons, v.data_quality_score,
@@ -159,6 +162,25 @@ function buildVenueFilters(query) {
   };
 }
 
+async function prepareFilters(query) {
+  const built = buildVenueFilters(query);
+  if (query.open_now !== '1' && query.open_now !== 'true') return built;
+  const at = query.at ? new Date(query.at) : new Date();
+  if (query.at && !Number.isFinite(at.getTime())) return {error: 'Invalid open-now time'};
+  const found = await pool.query(`SELECT v.id, v.hours_json, v.hours_display FROM venues v ${built.where}`, built.values);
+  const ids = found.rows.filter(row => isOpenAt(row.hours_json, row.hours_display, at) === true).map(row => row.id);
+  return {where: `${built.where} AND v.id = ANY($${built.values.length + 1}::uuid[])`, values: [...built.values, ids]};
+}
+
+function presentVenue(row, detail) {
+  if (!row || typeof row !== 'object') return row;
+  row.open_now_status = openNowStatus(row.hours_json, row.hours_display, new Date());
+  row.is_open_now = null;
+  if (Object.hasOwn(row, 'field_provenance')) row.field_provenance = publicFieldEvidence(row);
+  if (!detail) delete row.hours_json;
+  return row;
+}
+
 function sendCached(res, seconds = 60) {
   res.setHeader('Cache-Control', `public, max-age=${seconds}, s-maxage=${seconds}, stale-while-revalidate=30`);
 }
@@ -169,7 +191,9 @@ function sendCached(res, seconds = 60) {
 
 router.get('/', optionalAuth, async (req, res) => {
   try {
-    const { where, values } = buildVenueFilters(req.query);
+    const built = await prepareFilters(req.query);
+    if (built.error) return res.status(400).json({error: built.error});
+    const { where, values } = built;
     const view = req.query.view === 'detail' ? 'detail' : 'card';
     const columns = columnsForView(view);
     const limit = Math.min(parseInt(req.query.limit) || 30, 100);
@@ -190,7 +214,7 @@ router.get('/', optionalAuth, async (req, res) => {
     const total = parseInt(countQ.rows[0].count);
 
     sendCached(res, 60);
-    res.json({ venues: result.rows, total, limit, offset, view });
+    res.json({ venues: result.rows.map(row => presentVenue(row, view === 'detail')), total, limit, offset, view });
   } catch (err) {
     console.error('Venues list error:', err);
     res.status(500).json({ error: 'Internal server error' });
@@ -199,7 +223,9 @@ router.get('/', optionalAuth, async (req, res) => {
 
 router.get('/map', optionalAuth, async (req, res) => {
   try {
-    const { where, values } = buildVenueFilters(req.query);
+    const built = await prepareFilters(req.query);
+    if (built.error) return res.status(400).json({error: built.error});
+    const { where, values } = built;
     const limit = Math.min(parseInt(req.query.limit) || 500, 1000);
     values.push(limit);
     const result = await pool.query(
@@ -207,7 +233,7 @@ router.get('/map', optionalAuth, async (req, res) => {
       values
     );
     sendCached(res, 120);
-    res.json({ venues: result.rows, total: result.rows.length });
+    res.json({ venues: result.rows.map(row => presentVenue(row, false)), total: result.rows.length });
   } catch (err) {
     console.error('Map error:', err);
     res.status(500).json({ error: 'Internal server error' });
@@ -216,7 +242,9 @@ router.get('/map', optionalAuth, async (req, res) => {
 
 router.get('/tonight', optionalAuth, async (req, res) => {
   try {
-    const { where, values } = buildVenueFilters(req.query);
+    const built = await prepareFilters(req.query);
+    if (built.error) return res.status(400).json({error: built.error});
+    const { where, values } = built;
     const limit = Math.min(parseInt(req.query.limit) || 24, 60);
     values.push(limit);
     const result = await pool.query(
@@ -224,7 +252,7 @@ router.get('/tonight', optionalAuth, async (req, res) => {
       values
     );
     sendCached(res, 60);
-    res.json({ venues: result.rows, total: result.rows.length });
+    res.json({ venues: result.rows.map(row => presentVenue(row, false)), total: result.rows.length });
   } catch (err) {
     console.error('Tonight error:', err);
     res.status(500).json({ error: 'Internal server error' });
@@ -233,7 +261,9 @@ router.get('/tonight', optionalAuth, async (req, res) => {
 
 router.get('/explore', optionalAuth, async (req, res) => {
   try {
-    const { where, values } = buildVenueFilters(req.query);
+    const built = await prepareFilters(req.query);
+    if (built.error) return res.status(400).json({error: built.error});
+    const { where, values } = built;
     const limit = Math.min(parseInt(req.query.limit) || 30, 100);
     const offset = parseInt(req.query.offset) || 0;
     values.push(limit, offset);
@@ -242,7 +272,7 @@ router.get('/explore', optionalAuth, async (req, res) => {
       values
     );
     sendCached(res, 60);
-    res.json({ venues: result.rows, total: result.rows.length, limit, offset });
+    res.json({ venues: result.rows.map(row => presentVenue(row, false)), total: result.rows.length, limit, offset });
   } catch (err) {
     console.error('Explore error:', err);
     res.status(500).json({ error: 'Internal server error' });
@@ -251,7 +281,8 @@ router.get('/explore', optionalAuth, async (req, res) => {
 
 router.get('/nightlife', optionalAuth, async (req, res) => {
   try {
-    const baseFilters = buildVenueFilters(req.query);
+    const baseFilters = await prepareFilters(req.query);
+    if (baseFilters.error) return res.status(400).json({error: baseFilters.error});
     const nightlifeTypes = ['bar', 'nightclub', 'lounge', 'cocktail_bar', 'brewery', 'beer_hall', 'dive_bar', 'rooftop_bar'];
     const typePlaceholders = nightlifeTypes.map((_, i) => `$${baseFilters.values.length + i + 1}`).join(',');
     const where = baseFilters.where + ` AND v.type IN (${typePlaceholders})`;
@@ -264,7 +295,7 @@ router.get('/nightlife', optionalAuth, async (req, res) => {
       values
     );
     sendCached(res, 60);
-    res.json({ venues: result.rows, total: result.rows.length, limit, offset });
+    res.json({ venues: result.rows.map(row => presentVenue(row, false)), total: result.rows.length, limit, offset });
   } catch (err) {
     console.error('Nightlife error:', err);
     res.status(500).json({ error: 'Internal server error' });
@@ -279,7 +310,7 @@ router.get('/featured', optionalAuth, async (req, res) => {
       [limit]
     );
     sendCached(res, 120);
-    res.json({ venues: result.rows, total: result.rows.length });
+    res.json({ venues: result.rows.map(row => presentVenue(row, false)), total: result.rows.length });
   } catch (err) {
     console.error('Featured error:', err);
     res.status(500).json({ error: 'Internal server error' });
@@ -288,7 +319,9 @@ router.get('/featured', optionalAuth, async (req, res) => {
 
 router.get('/search', optionalAuth, async (req, res) => {
   try {
-    const { where, values } = buildVenueFilters(req.query);
+    const built = await prepareFilters(req.query);
+    if (built.error) return res.status(400).json({error: built.error});
+    const { where, values } = built;
     const limit = Math.min(parseInt(req.query.limit) || 30, 100);
     values.push(limit);
     const result = await pool.query(
@@ -296,7 +329,7 @@ router.get('/search', optionalAuth, async (req, res) => {
       values
     );
     sendCached(res, 30);
-    res.json({ venues: result.rows, total: result.rows.length });
+    res.json({ venues: result.rows.map(row => presentVenue(row, false)), total: result.rows.length });
   } catch (err) {
     console.error('Search error:', err);
     res.status(500).json({ error: 'Internal server error' });
@@ -311,7 +344,7 @@ router.get('/slug/:slug', optionalAuth, async (req, res) => {
     );
     if (!result.rows[0]) return res.status(404).json({ error: 'Venue not found' });
     sendCached(res, 300);
-    res.json(result.rows[0]);
+    res.json(presentVenue(result.rows[0], true));
   } catch (err) {
     console.error('Venue slug error:', err);
     res.status(500).json({ error: 'Internal server error' });
@@ -330,7 +363,7 @@ router.get('/:id', optionalAuth, async (req, res) => {
     );
     if (!result.rows[0]) return res.status(404).json({ error: 'Venue not found' });
     sendCached(res, 300);
-    res.json(result.rows[0]);
+    res.json(presentVenue(result.rows[0], true));
   } catch (err) {
     console.error('Venue detail error:', err);
     res.status(500).json({ error: 'Internal server error' });

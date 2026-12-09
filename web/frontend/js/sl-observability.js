@@ -58,7 +58,7 @@
       'business-dashboard': 'business', 'claim-venue': 'business',
       admin: 'admin',
       contact: 'support', 'contact-support': 'support',
-      about: 'marketing', careers: 'marketing',
+      about: 'marketing', press: 'marketing',
       'privacy-policy': 'legal', terms: 'legal',
       login: 'auth', signup: 'auth', 'forgot-password': 'auth', 'reset-password': 'auth',
     };

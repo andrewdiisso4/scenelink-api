@@ -148,7 +148,8 @@ for (const page of ['explore', 'nightlife']) {
       for (const key of ['cuisine', 'neighborhood', 'vibe', 'price_level']) assert.equal(calls.at(-1)[key], undefined);
       assert.equal(calls.at(-1).q, 'dinner'); assert.equal(calls.at(-1).offset, '0');
       assert.equal(h.w.document.querySelectorAll('.sl-list-card').length, 100);
-      assert.match(form.querySelector('.sl-filter-unavailable').textContent, /Distance, verified ratings, music genres, open-now status, live attendance and booking availability filters are unavailable/);
+      assert.match(form.querySelector('.sl-filter-unavailable').textContent, /Distance, verified ratings, music genres, live attendance and booking availability filters are unavailable/);
+      assert.equal(form.elements.namedItem('open_now').value, '');
       assert.equal(h.w.document.querySelectorAll('[data-genre],#slDistFilters,#slRatFilters,#slVibeFilters,[data-dist],[data-vibe]').length, 0);
       assert.deepEqual(h.errors, []);
     } finally { h.dom.window.close(); }
