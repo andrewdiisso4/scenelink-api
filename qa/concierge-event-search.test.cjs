@@ -18,7 +18,7 @@ async function fixture(t) {
       date date, start_time text, end_time text, price text, is_featured boolean DEFAULT false,
       is_active boolean DEFAULT true, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(),
       event_url text, source text, external_id text, source_url text, source_review_status text, source_reviewed_at timestamptz,
-      lat numeric, lng numeric, attraction_key text);
+      lat numeric, lng numeric, attraction_key text, event_class text);
     CREATE TABLE users (id uuid PRIMARY KEY, is_active boolean, is_suspended boolean, is_private boolean);
     CREATE TABLE event_rsvps (event_id uuid, user_id uuid, status text, audience text);
   `);

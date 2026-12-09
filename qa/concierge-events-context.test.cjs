@@ -8,7 +8,7 @@ const { groupEventSlots } = require('../src/services/event-grouping');
 
 const VENUE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const FAKE = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
-const slot = (id, t) => ({ id, title: 'The Sports Museum Tour', venue_name: 'The Sports Museum', date: '2026-12-10', start_time: t, event_url: 'https://tm.example/' + id });
+const slot = (id, t) => ({ attraction_key: 'K-museum', event_class: 'sports|museum|attraction', id, title: 'The Sports Museum Tour', venue_name: 'The Sports Museum', date: '2026-12-10', start_time: t, event_url: 'https://tm.example/' + id });
 const tourRows = [slot('11111111-1111-4111-8111-000000000001', '10:00:00'), slot('11111111-1111-4111-8111-000000000002', '11:00:00')];
 
 function withLlmEnv(fn) {
@@ -72,6 +72,9 @@ test('without an event searcher the venue-only contract is unchanged', () => wit
 }));
 
 test('page context is a pointer: neighborhood pages scope recommendations; venue pages only for nearby asks', async () => {
+  // The route module loads launch/session.js, which needs a JWT secret at import. Use a throwaway test-only one.
+  const jwtBefore = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = 'test-only-jwt-secret-' + require('node:crypto').randomBytes(24).toString('hex');
   const dbPath = require.resolve('../src/config/database');
   const previous = require.cache[dbPath];
   require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: { query: async (text, params) => (
@@ -99,6 +102,7 @@ test('page context is a pointer: neighborhood pages scope recommendations; venue
     assert.equal(await resolvePage({ type: 'neighborhood', name: 'Atlantis' }), null);
     assert.equal(await resolvePage('venue'), null);
   } finally {
+    if (jwtBefore === undefined) delete process.env.JWT_SECRET; else process.env.JWT_SECRET = jwtBefore;
     if (previous) require.cache[dbPath] = previous; else delete require.cache[dbPath];
     delete require.cache[routePath];
   }
