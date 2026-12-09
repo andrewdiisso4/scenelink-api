@@ -38,7 +38,7 @@
     bbox: /^-?[\d.]+,-?[\d.]+,-?[\d.]+,-?[\d.]+$/.test(params.get('bbox') || '') ? params.get('bbox') : '',
     focus: /^(venue|event):[A-Za-z0-9-]{1,200}$/.test(params.get('focus') || '') ? params.get('focus') : ''
   };
-  var programmatic = false, points = [], byKey = {}, highlighted = {}, map = null, L = null, layer = null, moved = false, generation = 0, lastData = null;
+  var nearMe = false, programmatic = false, points = [], byKey = {}, highlighted = {}, map = null, L = null, layer = null, moved = false, generation = 0, lastData = null;
   var els = {
     q: $('#slmQ'), status: $('#slmStatus'), list: $('#slmList'), count: $('#slmCount'), coverage: $('#slmCoverage'),
     area: $('#slmArea'), areaClear: $('#slmAreaClear'), canvas: $('#slmCanvas'), date: $('#slmDate'), hint: $('#slmHint'),
@@ -145,7 +145,7 @@
     }
     return '<article class="slm-card">' + (p.thumbnail_url ? '<img src="' + esc(p.thumbnail_url) + '" alt="" loading="lazy" onerror="this.remove()">' : '') +
       '<p class="slm-kicker">' + esc(CAT_LABEL[p.category] || 'Venue') + ' · ' + esc(openLabel(p.open_now_status)) + '</p>' +
-      '<h3><a href="' + esc(p.url) + '">' + esc(p.name) + '</a></h3><p class="slm-meta">' + esc([p.cuisine, p.neighborhood].filter(Boolean).join(' · ') || 'Boston') + '</p>' +
+      '<h3><a href="' + esc(p.url) + '">' + esc(p.name) + '</a></h3><p class="slm-meta">' + (p.rating ? '<b class="slm-rate">★ ' + p.rating.toFixed(1) + '</b> · ' : '') + esc([p.cuisine, p.neighborhood].filter(Boolean).join(' · ') || 'Boston') + '</p>' +
       '<p class="slm-actions"><a href="' + esc(p.url) + '">Venue page</a><button type="button" data-sl-concierge="' + esc('What pairs well with ' + p.name + ' nearby?') + '">Ask Concierge</button></p></article>';
   }
   function cluster() {
@@ -168,15 +168,16 @@
         if (c.items.length === 1) {
           var p = c.items[0];
           var name = p.kind === 'event' ? p.title : p.name;
-          var m = L.marker([p.lat, p.lng], { icon: L.divIcon({ className: 'slm-icon', html: pinHtml(p), iconSize: [30, 30], iconAnchor: [15, 28], popupAnchor: [0, -24] }), title: name, alt: name, keyboard: true, riseOnHover: true });
+          var m = L.marker([p.lat, p.lng], { icon: window.SLMapCore.pin(L, { item: p, category: p.kind === 'event' ? 'event' : (window.SLMapCore.categories[p.category] ? p.category : window.SLMapCore.categoryOf(p)), picked: !!highlighted[p.kind + ':' + p.id], badge: p.kind === 'event' && p.slot_count > 1 ? p.slot_count : '' }), title: name, alt: name, keyboard: true, riseOnHover: true });
           m.bindPopup(popupHtml(p), { maxWidth: 300, minWidth: 220, autoPanPadding: [24, 80] });
+          window.SLMapCore.previewOnHover(m);
           m.__key = p.kind + ':' + p.id;
           m.addTo(layer);
         } else {
           var lat = 0, lng = 0, ev = 0;
           c.items.forEach(function (p) { lat += p.lat; lng += p.lng; if (p.kind === 'event') ev++; });
           var n = c.items.length, size = n < 10 ? 34 : n < 100 ? 40 : 48;
-          var cm = L.marker([lat / n, lng / n], { icon: L.divIcon({ className: 'slm-icon', html: '<span class="slm-cluster' + (ev === n ? ' slm-cluster--events' : ev ? ' slm-cluster--mixed' : '') + '" style="width:' + size + 'px;height:' + size + 'px">' + n + '</span>', iconSize: [size, size], iconAnchor: [size / 2, size / 2] }), title: n + ' places here. Zoom in', keyboard: true });
+          var cm = L.marker([lat / n, lng / n], { icon: window.SLMapCore.clusterIcon(L, n, { events: ev === n }), title: n + ' places here. Zoom in', keyboard: true });
           cm.on('click keypress', function () {
             var b = L.latLngBounds(c.items.map(function (p) { return [p.lat, p.lng]; }));
             if (map.getZoom() >= 18 || b.getNorthEast().equals(b.getSouthWest())) { map.setView(b.getCenter(), 19); }
@@ -203,19 +204,21 @@
     }
     els.status.textContent = points.length + ' places on the map.';
     if (!list.length) { els.list.innerHTML = '<li class="slm-empty"><p>Nothing in this part of the map. Zoom out or search this area.</p></li>'; return; }
-    var sorted = list.slice().sort(function (a, b) {
+    var C = window.SLMapCore, here = nearMe && C && C.origin();
+    var sorted = here ? C.sortByDistance(list, function (p) { return [p.lat, p.lng]; }) : list.slice().sort(function (a, b) {
       var ha = highlighted[a.kind + ':' + a.id] ? 0 : 1, hb = highlighted[b.kind + ':' + b.id] ? 0 : 1;
       if (ha !== hb) return ha - hb;
       if (a.kind !== b.kind) return a.kind === 'event' ? -1 : 1;
       if (a.kind === 'event') return (a.date + (a.start_time || '')).localeCompare(b.date + (b.start_time || ''));
       return (a.open_now_status === 'open' ? 0 : 1) - (b.open_now_status === 'open' ? 0 : 1) || String(a.name).localeCompare(String(b.name));
-    }).slice(0, 120);
+    });
+    if (sorted.length > 120) sorted = sorted.slice(0, 120);
     els.list.innerHTML = sorted.map(function (p) {
       var key = p.kind + ':' + p.id, picked = highlighted[key] ? ' slm-item--picked' : '';
       if (p.kind === 'event') {
-        return '<li class="slm-item' + picked + '"><button type="button" class="slm-item-main" data-slm-focus="' + esc(key) + '"><span class="slm-dot" style="--pin:' + KIND_COLOR.event + '"></span><span><strong>' + esc(p.title) + '</strong><small>' + esc([dateLabel(p.date), p.slot_count > 1 ? p.slot_count + ' times' : time12(p.start_time), p.venue_name].filter(Boolean).join(' · ')) + '</small></span></button><a class="slm-item-link" href="' + esc(p.url) + '" aria-label="' + esc('Event page for ' + p.title) + '">›</a></li>';
+        return '<li class="slm-item' + picked + '"><button type="button" class="slm-item-main" data-slm-focus="' + esc(key) + '"><span class="slm-dot" style="--pin:' + KIND_COLOR.event + '"></span><span><strong>' + esc(p.title) + '</strong><small>' + esc([dateLabel(p.date), p.slot_count > 1 ? p.slot_count + ' times' : time12(p.start_time), p.venue_name, here ? C.formatMi(p._mi) : ''].filter(Boolean).join(' · ')) + '</small></span></button><a class="slm-item-link" href="' + esc(p.url) + '" aria-label="' + esc('Event page for ' + p.title) + '">›</a></li>';
       }
-      return '<li class="slm-item' + picked + '"><button type="button" class="slm-item-main" data-slm-focus="' + esc(key) + '"><span class="slm-dot" style="--pin:' + (KIND_COLOR[p.category] || KIND_COLOR.other) + '"></span><span><strong>' + esc(p.name) + '</strong><small>' + esc([CAT_LABEL[p.category], p.neighborhood, p.open_now_status === 'open' ? 'Open now' : ''].filter(Boolean).join(' · ')) + '</small></span></button><a class="slm-item-link" href="' + esc(p.url) + '" aria-label="' + esc('Venue page for ' + p.name) + '">›</a></li>';
+      return '<li class="slm-item' + picked + '"><button type="button" class="slm-item-main" data-slm-focus="' + esc(key) + '"><span class="slm-dot" style="--pin:' + (KIND_COLOR[p.category] || KIND_COLOR.other) + '"></span><span><strong>' + esc(p.name) + '</strong><small>' + esc([CAT_LABEL[p.category], p.neighborhood, p.open_now_status === 'open' ? 'Open now' : '', here ? C.formatMi(p._mi) : ''].filter(Boolean).join(' · ')) + '</small></span></button><a class="slm-item-link" href="' + esc(p.url) + '" aria-label="' + esc('Venue page for ' + p.name) + '">›</a></li>';
     }).join('') + (list.length > sorted.length ? '<li class="slm-empty"><p>Showing 120 of ' + list.length + '. Zoom in to see the rest.</p></li>' : '');
   }
   function focusKey(key, initial) {
@@ -237,18 +240,14 @@
   }
 
   function boot() {
-    var loader = window.SLLeaflet ? window.SLLeaflet.load() : Promise.reject(new Error('no loader'));
+    var loader = window.SLLeaflet ? (window.SLMapCore ? window.SLLeaflet.load() : window.SLLeaflet.core()) : Promise.reject(new Error('no loader'));
     loader.then(function (lib) {
       L = lib;
       map = L.map(els.canvas, { center: BOSTON, zoom: 13, zoomControl: true, attributionControl: true, keyboard: true, tap: true });
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        // Standard OSM tiles, viewport only (https://operations.osmfoundation.org/policies/tiles/); darkened in CSS.
-        maxZoom: 19, className: 'sl-dark-tiles', referrerPolicy: 'strict-origin-when-cross-origin', updateWhenIdle: true, keepBuffer: 1,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-      }).addTo(map);
+      window.SLMapCore.decorate(L, map, { label: 'Interactive map of Boston venues and events' });
       layer = L.layerGroup().addTo(map);
       if (state.bbox) { var n = state.bbox.split(',').map(Number); programmatic = true; map.fitBounds([[n[0], n[1]], [n[2], n[3]]]); moved = true; }
-      map.on('moveend', function () { draw(); if (!programmatic && points.length) { moved = true; els.area.hidden = false; } programmatic = false; });
+      map.on('moveend', function () { draw(); if (!programmatic && !map.__slmcProgrammatic && points.length) { moved = true; els.area.hidden = false; } programmatic = false; });
       els.mapNote.hidden = true;
       draw();
       if (lastData) { if (state.focus) focusKey(state.focus, true); else if (!state.bbox) fitAll(); }
@@ -306,6 +305,8 @@
     els.status.textContent = keys.length ? 'Showing ' + keys.length + ' Concierge pick' + (keys.length === 1 ? '' : 's') + ' on the map.' : els.status.textContent;
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && map) map.closePopup(); });
+  // Current location: the map shows the blue dot; the list sorts by distance for this tab only (never sent anywhere).
+  window.addEventListener('sl-map-located', function () { nearMe = true; if (map) draw(); });
   window.SLMapExplorer = { state: function () { return JSON.parse(JSON.stringify(state)); }, points: function () { return points.slice(); }, focus: function (k) { focusKey(k, false); }, reload: load };
 
   renderControls(); syncUrl(); boot(); load();

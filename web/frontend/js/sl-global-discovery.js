@@ -8,7 +8,7 @@
   'use strict';
   if (window.__SL_GLOBAL_DISCOVERY__) return;
   window.__SL_GLOBAL_DISCOVERY__ = true;
-  var TAG = 'connected-20261209-staging-combined';
+  var TAG = 'connected-20261209-staging-plans-footer';
   var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   function $(s, r) { return (r || document).querySelector(s); }
   function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -114,10 +114,21 @@
   }
 
   // ---------- mini maps ----------
-  var leafletPromise = null;
+  var leafletPromise = null, coreP = null;
+  function core(L) {
+    if (window.SLMapCore) return Promise.resolve(L);
+    if (!coreP) coreP = new Promise(function (resolve, reject) {
+      loadCss('/css/sl-map-core.css?v=' + TAG);
+      var s = document.createElement('script'); s.src = '/js/sl-map-core.js?v=' + TAG; s.async = true;
+      s.onload = function () { window.SLMapCore ? resolve() : reject(new Error('Map style unavailable')); };
+      s.onerror = function () { coreP = null; reject(new Error('Map style failed')); };
+      document.head.appendChild(s);
+    });
+    return coreP.then(function () { return L; });
+  }
   function leaflet() {
     if (window.SLLeaflet) return window.SLLeaflet.load();
-    if (window.L && window.L.map) return Promise.resolve(window.L);
+    if (window.L && window.L.map) return core(window.L);
     if (leafletPromise) return leafletPromise;
     leafletPromise = new Promise(function (resolve, reject) {
       loadCss('https://unpkg.com/leaflet@1.9.4/dist/leaflet.css');
@@ -127,15 +138,8 @@
       s.onload = function () { window.L && window.L.map ? resolve(window.L) : reject(new Error('Leaflet unavailable')); };
       s.onerror = function () { leafletPromise = null; reject(new Error('Leaflet failed')); };
       document.head.appendChild(s);
-    });
+    }).then(core);
     return leafletPromise;
-  }
-  function tiles(L, map) {
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        // Standard OSM tiles, viewport only (https://operations.osmfoundation.org/policies/tiles/); darkened in CSS.
-        maxZoom: 19, className: 'sl-dark-tiles', referrerPolicy: 'strict-origin-when-cross-origin',
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-      }).addTo(map);
   }
   function mountMiniMap(el) {
     if (el.__slMini) return; el.__slMini = true;
@@ -144,31 +148,33 @@
     var lat = hasPoint ? Number(rawLat) : NaN, lng = hasPoint ? Number(rawLng) : NaN;
     var hood = el.getAttribute('data-neighborhood');
     leaflet().then(function (L) {
-      var map = L.map(el, { scrollWheelZoom: false, zoomControl: true, attributionControl: true, dragging: !L.Browser.mobile, tap: false });
-      tiles(L, map);
+      var C = window.SLMapCore;
+      var map = L.map(el, { scrollWheelZoom: false, zoomControl: true, attributionControl: true, dragging: !L.Browser.mobile, tap: false, zoomSnap: 0.5 });
+      C.decorate(L, map, { label: (el.getAttribute('data-label') || hood || 'Location') + ' map' });
       if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0)) {
-        var kind = el.getAttribute('data-kind') === 'event' ? ' sl-minimap-pin--event' : '';
-        L.marker([lat, lng], { icon: L.divIcon({ className: '', html: '<div class="sl-minimap-pin' + kind + '"></div>', iconSize: [22, 22], iconAnchor: [11, 20] }), title: el.getAttribute('data-label') || 'Location', keyboard: true }).addTo(map);
+        var isEvent = el.getAttribute('data-kind') === 'event';
+        L.marker([lat, lng], { icon: C.pin(L, { category: isEvent ? 'event' : (el.getAttribute('data-category') || 'other'), selected: true }), title: el.getAttribute('data-label') || 'Location', alt: el.getAttribute('data-label') || 'Location', keyboard: true }).addTo(map);
         map.setView([lat, lng], 16);
         return;
       }
       if (hood) {
-        map.setView([42.3555, -71.0655], 13);
+        map.setView(C.BOSTON, 13);
         fetch('/api/map/points?kinds=venue,event&neighborhood=' + encodeURIComponent(hood), { headers: { Accept: 'application/json' } })
           .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
           .then(function (d) {
             var pts = (d.venues || []).concat(d.events || []);
-            if (!pts.length) { el.insertAdjacentHTML('beforeend', ''); return; }
+            if (!pts.length) return;
             pts.forEach(function (p) {
               var name = p.name || p.title;
-              L.marker([p.lat, p.lng], { icon: L.divIcon({ className: '', html: '<div class="sl-minimap-pin' + (p.kind === 'event' ? ' sl-minimap-pin--event' : '') + '"></div>', iconSize: [18, 18], iconAnchor: [9, 16] }), title: name, keyboard: true })
-                .bindPopup('<a href="' + esc(p.url) + '">' + esc(name) + '</a>').addTo(map);
+              var m = L.marker([p.lat, p.lng], { icon: C.pin(L, { item: p, category: p.kind === 'event' ? 'event' : C.categoryOf(p) }), title: name, alt: name, keyboard: true })
+                .bindPopup(C.previewCard({ name: name, image: p.thumbnail_url, kicker: p.kind === 'event' ? 'Event' : (p.category || 'Venue'), meta: [p.cuisine, p.neighborhood || p.venue_neighborhood].filter(Boolean).join(' \u00b7 '), href: p.url, cta: p.kind === 'event' ? 'Event page' : 'Venue page' }), { closeButton: true }).addTo(map);
+              C.previewOnHover(m);
             });
             map.fitBounds(L.latLngBounds(pts.map(function (p) { return [p.lat, p.lng]; })).pad(0.1), { maxZoom: 16 });
-          }).catch(function () {});
+          }).catch(function () { C.status(map, 'Places in this area couldn\u2019t load. Try again in a moment.', 'warn', 6000); });
       }
     }).catch(function () {
-      el.innerHTML = '<p class="sl-minimap-fallback">The map couldn’t load. ' + (Number.isFinite(lat) ? '<a href="https://www.openstreetmap.org/?mlat=' + lat + '&mlon=' + lng + '#map=17/' + lat + '/' + lng + '" rel="noopener">Open in OpenStreetMap</a>' : '') + '</p>';
+      el.innerHTML = '<p class="sl-minimap-fallback">The map couldn\u2019t load. ' + (Number.isFinite(lat) ? '<a href="https://www.openstreetmap.org/?mlat=' + lat + '&mlon=' + lng + '#map=17/' + lat + '/' + lng + '" rel="noopener">Open in OpenStreetMap</a>' : '') + '</p>';
     });
   }
   function mountMiniMaps(root) {
