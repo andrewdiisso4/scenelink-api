@@ -3,9 +3,16 @@ Subject: Welcome to SceneLink
 
 Welcome, Casey Preview.
 
-Find your next dinner spot, discover places to go out in Boston, and save ideas for plans with friends.
+Thanks for creating a SceneLink account. Discover Boston restaurants, bars, and nightlife. Confirm current details with each venue.
 
+Open SceneLink: https://scenelink.app/
 Explore Boston: https://scenelink.app/explore.html
+
+Ask AI Concierge for venue ideas. Open it from the SceneLink app.
+https://scenelink.app/
+
+Save venues to lists and plan nights with friends.
+My Lists: https://scenelink.app/my-lists
 
 Make SceneLink yours. Add a name and bio, then choose how people can find and message you.
 Complete your profile: https://scenelink.app/profile
@@ -17,3 +24,4 @@ Terms: https://scenelink.app/terms.html
 
 SceneLink · Boston, MA
 You are receiving this because a SceneLink account was created with your email address. If you did not create this account, you can ignore this email.
+Account preferences: https://scenelink.app/profile
