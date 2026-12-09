@@ -815,13 +815,13 @@
                     '<div class="slc-vc-meta">' + escHtmlC(meta.join(' · ')) + '</div>' +
                     (v.short_desc ? '<div class="slc-vc-desc">' + escHtmlC(v.short_desc) + '</div>' : '') +
                     (v.hours_display ? '<div class="slc-vc-hours">' + escHtmlC(v.hours_display) + '</div>' : '') +
+                '</div>' +
                     '<div class="slc-vc-actions">' +
                         (url ? '<a class="slc-act slc-act-primary" href="' + safeAttr(url) + '">View</a>' : '') +
                         '<button type="button" class="slc-act" data-sl-action="plan" data-sl-venue-id="' + safeAttr(v.id) + '" data-sl-venue-name="' + safeAttr(v.name) + '">Add to plan</button>' +
                         (v.lat != null ? '<button type="button" class="slc-act" data-slc-map="' + safeAttr(v.id) + '">Map</button>' : '') +
                         '<button type="button" class="slc-act slc-act-icon" data-action="save-list" data-venue-id="' + safeAttr(v.id) + '" data-venue-name="' + safeAttr(v.name) + '" aria-label="' + safeAttr('Save ' + v.name + ' to a list') + '">♡</button>' +
                     '</div>' +
-                '</div>' +
             '</article>';
         }
         function addRichVenues(venues) {
