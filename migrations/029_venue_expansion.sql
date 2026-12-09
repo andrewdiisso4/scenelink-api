@@ -6,7 +6,7 @@ ALTER TABLE venues ADD COLUMN IF NOT EXISTS source_id text;
 ALTER TABLE venues ADD COLUMN IF NOT EXISTS google_place_id_checked_at timestamptz;
 -- 'google_live' = photo resolved at render time from the stored place ID (no Google content cached).
 ALTER TABLE venues ADD COLUMN IF NOT EXISTS photo_source text;
-ALTER TABLE venues ADD COLUMN IF NOT EXISTS data_attribution jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE venues ADD COLUMN IF NOT EXISTS data_attribution jsonb DEFAULT '[]';
 CREATE UNIQUE INDEX IF NOT EXISTS venues_source_source_id_uidx ON venues(source, source_id) WHERE source_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS venues_active_lat_lng_idx ON venues(lat, lng) WHERE is_active = true AND lat IS NOT NULL AND lng IS NOT NULL;
 CREATE TABLE IF NOT EXISTS venue_source_links (
