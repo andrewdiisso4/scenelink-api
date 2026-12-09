@@ -121,15 +121,29 @@ function install({router,pool,auth}) {
   router.get('/venues/:identifier',H.wrap(detail));
   router.get('/search/universal',auth.optionalAuth,H.noStore,H.wrap(async(req,res)=>{
     const q=H.text(req.query.q,'search',160),limit=H.integer(req.query.limit,6,1,20),me=req.user?.id||null;
-    if(q.length<2) return res.json({venues:[],users:[],neighborhoods:[],categories:[]});
+    if(q.length<2) return res.json({venues:[],users:[],neighborhoods:[],categories:[],events:[]});
     const f=build({q}), pattern='%'+H.like(q)+'%';
-    const [v,u,n,c]=await Promise.all([
+    const [v,u,n,c,e]=await Promise.all([
       pool.query(`SELECT ${LIST} FROM venues v WHERE ${f.where} ORDER BY ${f.order} LIMIT $${f.values.length+1}`,[...f.values,limit]),
       require('./people').searchPeople(pool,me,q,limit).then(rows=>({rows})),
       pool.query(`SELECT DISTINCT neighborhood AS name FROM venues WHERE ${availableVenueSQL('')} AND ${visibleDiscoveryVenueSQL('venues')} AND neighborhood ILIKE $1 ORDER BY neighborhood LIMIT $2`,[pattern,limit]),
-      pool.query(`SELECT DISTINCT type AS name FROM venues WHERE ${availableVenueSQL('')} AND ${visibleDiscoveryVenueSQL('venues')} AND type ILIKE $1 ORDER BY type LIMIT $2`,[pattern,limit])
+      pool.query(`SELECT DISTINCT type AS name FROM venues WHERE ${availableVenueSQL('')} AND ${visibleDiscoveryVenueSQL('venues')} AND type ILIKE $1 ORDER BY type LIMIT $2`,[pattern,limit]),
+      searchEvents(pool,pattern,Math.min(limit,6)).catch(err=>{console.error('[search] events unavailable:',err.message);return null;})
     ]);
-    res.json({query:q,venues:v.rows.map(row => present(row, false, new Date())),users:u.rows,neighborhoods:n.rows,categories:c.rows});
+    res.json({query:q,venues:v.rows.map(row => present(row, false, new Date())),users:u.rows,neighborhoods:n.rows,categories:c.rows,events:e||[],events_unavailable:e===null});
   }));
 }
-module.exports={install,build,CARD,DETAIL,NIGHTLIFE};
+// Upcoming public events for the sitewide search: one card per time-slot series.
+async function searchEvents(pool,pattern,limit) {
+  const {PUBLIC_EVENT,EVENT_COLUMNS,publicEvent}=require('./events');
+  const {EVENT_TODAY_SQL}=require('../services/event-calendar');
+  const {groupEventSlots}=require('../services/event-grouping');
+  const r=await pool.query(`SELECT ${EVENT_COLUMNS} FROM events e LEFT JOIN venues v ON v.id=e.venue_id
+    WHERE ${PUBLIC_EVENT()} AND e.date>=${EVENT_TODAY_SQL}
+      AND concat_ws(' ',e.title,e.category,CASE WHEN e.venue_id IS NOT NULL THEN v.name ELSE e.venue_name END) ILIKE $1
+    ORDER BY e.date,e.start_time NULLS LAST,e.id LIMIT 300`,[pattern]);
+  return groupEventSlots(r.rows.map(publicEvent)).slice(0,limit).map(x=>({id:x.id,title:x.title,category:x.category,date:x.date,
+    start_time:x.start_time,venue_name:x.venue_name,venue_neighborhood:x.venue_neighborhood,grouped:x.grouped,slot_count:x.slot_count,
+    lat:x.lat==null?null:Number(x.lat),lng:x.lng==null?null:Number(x.lng),url:'/events#event='+x.id}));
+}
+module.exports={install,build,CARD,DETAIL,NIGHTLIFE,searchEvents};
