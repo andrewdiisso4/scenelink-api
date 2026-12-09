@@ -1,7 +1,7 @@
 {
   "phase": "release-acceptance",
-  "sw_version": "sl-connected-20261209-staging-concierge-v2",
-  "timestamp": "2026-12-09T11:20:26.523553+00:00",
+  "sw_version": "sl-connected-20261209-staging-concierge-v2-cards",
+  "timestamp": "2026-12-09T11:38:20.785045+00:00",
   "status": "versioned_build",
   "requires_paired_backend": true,
   "required_migration": "027_plan_itinerary.sql",
@@ -15,6 +15,6 @@
     "pull_request": 40,
     "scope": "administrator authentication and session handling"
   },
-  "admin_controller_cache_key": "connected-20261209-staging-concierge-v2",
-  "business_controller_cache_key": "connected-20261209-staging-concierge-v2"
+  "admin_controller_cache_key": "connected-20261209-staging-concierge-v2-cards",
+  "business_controller_cache_key": "connected-20261209-staging-concierge-v2-cards"
 }
