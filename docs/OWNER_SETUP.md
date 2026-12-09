@@ -55,6 +55,25 @@ No charge is created unless all of these are set:
 
 `POST /api/business/promotion-checkout` with a business session and `{ "venue_id": "<owned venue uuid>" }` opens a Stripe Checkout session. `POST /api/business/stripe-webhook` verifies the Stripe signature. A paid `checkout.session.completed` event marks that owned, claimed venue `featured`. It does not create a subscription and it does not turn the flag off when a period ends. Leave the variables unset until you want that behavior.
 
+## AI concierge
+
+Chat still works with no model key. It searches the venue directory and does not invent a reply.
+
+To answer with the model, set both of these on the API service. Do not put the key in the frontend or in git.
+
+- `CONCIERGE_LLM_ENABLED=true`
+- `OPENAI_API_KEY` — server-only key for the existing OpenAI Responses API
+
+Optional:
+
+- `OPENAI_MODEL` — defaults to `gpt-4o-mini`
+- `OPENAI_BASE_URL` — an OpenAI-compatible Responses host, without a trailing path. The API posts to `{OPENAI_BASE_URL}/responses`.
+- `OPENAI_TIMEOUT_MS` — defaults to `12000`
+
+The model can call venue search only. A recommendation is returned only when that search returned the venue. Neighborhood, category, price, hours, vibe, and tags come from the stored row. Missing values are described as not listed. `is_open_now` stays null. If the key is missing, the flag is off, or the provider errors or times out, the same directory search answers and the response says the assistant was not used.
+
+The older allowlist (`CONCIERGE_AI_PILOT_ENABLED` and `CONCIERGE_AI_PILOT_USER_IDS`) is unchanged. Leave it unset for the public directory-backed concierge.
+
 ## Deploy
 
 1. Do not run imports or `write-staging` against production.

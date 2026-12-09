@@ -97,6 +97,23 @@ function classifyIntent(message) {
             if (hasTerm(kw) && intent.times.indexOf(key) === -1) intent.times.push(key);
         });
     });
+    const weekdays = {sunday:0, monday:1, tuesday:2, wednesday:3, thursday:4, friday:5, saturday:6};
+    Object.keys(weekdays).forEach(function(day){
+        if (hasTerm(day)) intent.times.push('dow:' + weekdays[day]);
+    });
+    const clock = m.match(/\b(?:open\s+)?(?:after|past)\s+(\d{1,2})(?::([0-5]\d))?\s*(a\.?m\.?|p\.?m\.?)?\b/i);
+    if (clock) {
+        let hour = parseInt(clock[1], 10);
+        const minute = clock[2] ? parseInt(clock[2], 10) : 0;
+        const meridiem = clock[3] ? clock[3].replace(/\./g, '').toLowerCase() : '';
+        if (meridiem === 'pm' && hour < 12) hour += 12;
+        if (meridiem === 'am' && hour === 12) hour = 0;
+        if (!meridiem && hour >= 1 && hour <= 11) hour += 12;
+        if (hour >= 0 && hour <= 23) {
+            const token = 'after:' + String(hour).padStart(2, '0') + ':' + String(minute).padStart(2, '0');
+            if (intent.times.indexOf(token) === -1) intent.times.push(token);
+        }
+    }
 
     // Group size - matches "for 4", "table for 6", "party of 8", "4 people", etc.
     const groupMatch = m.match(/\b(?:for|party of|table for|group of)\s+(\d+)\b/) ||

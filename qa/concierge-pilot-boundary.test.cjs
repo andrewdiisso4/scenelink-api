@@ -144,6 +144,7 @@ test('capabilities uses authenticated server identity and is private and non-cac
             }) };
             if (name === '../middleware/auth') return { optionalAuth };
             if (name === './conciergeAI') return { isEnabled };
+            if (name === '../services/concierge-llm') return { publicLlmEnabled: () => false };
             return {};
         }
     });

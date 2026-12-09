@@ -25,16 +25,54 @@ function bostonWallTime(now, hour, minute) {
   return new Date(guess.getTime() + ((hour - hourShown) * 3600000));
 }
 
+function bostonDate(now) {
+  return new Intl.DateTimeFormat('en-CA', {timeZone: ZONE, year:'numeric', month:'2-digit', day:'2-digit'}).format(now);
+}
+
+function shiftToWeekday(now, weekday) {
+  const parts = zonedParts(now);
+  if (!parts) return now;
+  const delta = (weekday - parts.day + 7) % 7;
+  if (delta === 0) return now;
+  const [year, month, day] = bostonDate(now).split('-').map(Number);
+  const shifted = new Date(Date.UTC(year, month - 1, day + delta));
+  return new Date(shifted.toISOString().slice(0, 10) + 'T17:00:00Z');
+}
+
 function openCheckTime(times, now = new Date()) {
   const list = Array.isArray(times) ? times : [];
-  if (list.includes('latenight')) return bostonWallTime(now, 22, 30);
-  if (list.includes('lunch')) return bostonWallTime(now, 12, 30);
-  if (list.includes('tonight')) {
-    const parts = zonedParts(now);
-    if (parts && parts.minutes >= 17 * 60) return now;
-    return bostonWallTime(now, 19, 0);
+  const clock = list.find(item => typeof item === 'string' && /^after:(?:[01]\d|2[0-3]):[0-5]\d$/.test(item));
+  const dow = list.find(item => typeof item === 'string' && /^dow:[0-6]$/.test(item));
+  if (!clock && !dow) {
+    if (list.includes('latenight')) return bostonWallTime(now, 22, 30);
+    if (list.includes('lunch')) return bostonWallTime(now, 12, 30);
+    if (list.includes('brunch')) return bostonWallTime(now, 11, 0);
+    if (list.includes('tonight')) {
+      const parts = zonedParts(now);
+      if (parts && parts.minutes >= 17 * 60) return now;
+      return bostonWallTime(now, 19, 0);
+    }
+    return null;
   }
-  return null;
+  let hour = null;
+  let minute = 0;
+  if (clock) {
+    const [h, m] = clock.slice(6).split(':');
+    hour = Number(h);
+    minute = Number(m);
+  } else if (list.includes('brunch')) {
+    hour = 11;
+  } else if (list.includes('latenight')) {
+    hour = 22;
+    minute = 30;
+  } else if (list.includes('lunch')) {
+    hour = 12;
+    minute = 30;
+  } else if (list.includes('tonight')) {
+    hour = 19;
+  }
+  if (hour == null) return null;
+  return bostonWallTime(dow ? shiftToWeekday(now, Number(dow.slice(4))) : now, hour, minute);
 }
 
 function minutes(hour, minute) {

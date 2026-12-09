@@ -12,7 +12,7 @@ const TYPES = new Set(['restaurant', 'cocktail_bar', 'bar', 'nightlife', 'cafe']
 const BARE_AREA_ALIASES = new Set(['southie','eastie','kendall square','harvard square','central square','davis square','union square','theater district','theatre district','financial district']);
 const CLEAR_LOCATION = /\b(?:anywhere|any neighborhood|any area|no (?:location|neighborhood|area) preference)\b/i;
 const RESET = /\b(?:start over|reset(?: the search)?|forget (?:that|everything)|new search|new topic)\b/i;
-const FOLLOW_UP = /^(?:what about|how about|and\b|but\b|instead\b|same\b|another\b|more\b|less\b|cheaper\b|closer\b|else\b|try\b|change\b|switch\b|make (?:it|them|that)\b|show (?:me )?(?:cheaper|more|other|another|different)\b|any (?:other|more)\b|(?:in|near|for|under|below)\b)|\b(?:instead|those|these|same ones|same place|same venue|keep (?:the|it))\b/i;
+const FOLLOW_UP = /^(?:what about|how about|and\b|but\b|instead\b|same\b|another\b|more\b|less\b|something cheaper|anything cheaper|cheaper\b|closer\b|else\b|try\b|change\b|switch\b|make (?:it|them|that)\b|show (?:me )?(?:something )?(?:cheaper|more|other|another|different)\b|any (?:other|more)\b|(?:in|near|for|under|below)\b)|\b(?:instead|those|these|same ones|same place|same venue|keep (?:the|it))\b/i;
 
 function cleanList(value, limit = 12, maxLength = 100) {
     if (!Array.isArray(value)) return [];

@@ -24,6 +24,7 @@ const { queryConciergeEvents } = require('../services/concierge-event-search');
 const { optionalAuth } = require('../middleware/auth');
 const { runAIConcierge, isEnabled: aiEnabled } = require('./conciergeAI');
 const { modeFor } = require('../services/concierge-typed-plan');
+const { publicLlmEnabled, runToolConcierge } = require('../services/concierge-llm');
 
 const router = express.Router();
 const { aiLimiter } = require('../middleware/rateLimits');
@@ -100,7 +101,8 @@ async function queryVenues(intent, limit) {
                cover_image_url, image_url, reservation_url, opentable_url, resy_url, yelp_url,
                google_maps_url, lat, lng, NULL::boolean AS is_open_now, hours_display,
                to_jsonb(venues)->'hours_json' AS hours_json,
-               NULL::boolean AS trending, NULL::boolean AS featured, NULL::integer AS going_count
+               NULL::boolean AS trending, NULL::boolean AS featured, NULL::integer AS going_count,
+               to_jsonb(venues)->>'vibe' AS vibe, to_jsonb(venues)->'tags' AS tags
         FROM venues
         ${whereClause}
         ORDER BY lower(name), id
@@ -216,6 +218,7 @@ router.post('/', aiLimiter, optionalAuth, async (req, res) => {
         const request = await resolveConversation({ pool, message,
             history: revising ? [] : history, context: revising ? {} : context, parse: classifyIntent });
         const intent = request.filters;
+        let llmNotice = '';
         if (request.clarification) {
             return res.json({ ok: true, source: 'rule-based', response: request.clarification,
                 venues: [], events: [], itinerary: null, actions: [], tools_used: [],
@@ -277,7 +280,58 @@ router.post('/', aiLimiter, optionalAuth, async (req, res) => {
                 });
             } catch (aiErr) {
                 console.warn('[concierge] AI unavailable; using database fallback');
+                llmNotice = 'The assistant could not answer, so these are SceneLink directory results.';
                 // fall through to rule-based
+            }
+        }
+
+        if (!llmNotice && publicLlmEnabled() && !revising && !intent.is_event && !intent.is_help && !intent.is_greeting && !intent.venueName && !request.reset) {
+            try {
+                const result = await runToolConcierge({
+                    message, history, filters: intent,
+                    search: async toolFilters => {
+                        const query = { ...intent, ...toolFilters, budget: toolFilters.priceMax, original: message };
+                        const venues = await queryVenues(query, 6);
+                        return { venues, hoursNote: query.hoursNote || '' };
+                    }
+                });
+                analyticsWrites.insert(pool,
+                    `INSERT INTO analytics_events (event, user_id, anon, session_id, properties)
+                     VALUES ($1, $2, $3, $4, $5)`,
+                    ['concierge_query', req.user ? req.user.id : null, !req.user, session_id,
+                     JSON.stringify({
+                         message_length: message.length,
+                         source: 'openai',
+                         tools_used: result.tools_used,
+                         matches: result.venues.length,
+                         events: 0,
+                         ms: Date.now() - startedAt
+                     })], req.user?.id || null
+                ).catch(()=>{});
+                return res.json({
+                    ok: true,
+                    source: 'openai',
+                    response: result.reply,
+                    venues: result.venues.map(venue => ({ ...venue, is_open_now: null })),
+                    events: [],
+                    itinerary: null,
+                    actions: generateActions(intent, result.venues),
+                    intent: {
+                        primary: intent.primary,
+                        cuisines: intent.cuisines,
+                        vibes: intent.vibes,
+                        neighborhoods: intent.neighborhoods,
+                        times: intent.times,
+                        is_booking: intent.is_booking,
+                        is_event: intent.is_event
+                    },
+                    tools_used: result.tools_used,
+                    search_context: searchContextFor(intent, result.venues),
+                    session_id
+                });
+            } catch (llmErr) {
+                console.warn('[concierge] LLM unavailable; using database fallback');
+                llmNotice = 'The assistant could not answer, so these are SceneLink directory results.';
             }
         }
 
@@ -313,6 +367,7 @@ router.post('/', aiLimiter, optionalAuth, async (req, res) => {
             ok: true,
             source: 'rule-based',
             response,
+            notice: llmNotice || null,
             venues,
             events,
             itinerary: null,
@@ -344,7 +399,9 @@ router.post('/', aiLimiter, optionalAuth, async (req, res) => {
 router.get('/capabilities', optionalAuth, (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     res.vary('Authorization');
-    res.json({ ai_pilot: aiEnabled({ userId: req.user?.id, optedIn: true }) });
+    const body = { ai_pilot: aiEnabled({ userId: req.user?.id, optedIn: true }) };
+    if (publicLlmEnabled()) body.llm = true;
+    res.json(body);
 });
 
 // ═════════════════════════════════════════════════════════════
