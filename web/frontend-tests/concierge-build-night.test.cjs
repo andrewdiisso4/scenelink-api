@@ -40,6 +40,8 @@ async function setup(t, respond) {
     assert(String(url).startsWith('/api/'), 'No provider or live-service calls in this fixture');
     calls.push({ url, options, body: options.body ? JSON.parse(options.body) : null });
     if (url === '/api/concierge/suggestions') return { ok: true, status: 200, json: async () => ({ suggestions: [] }) };
+    // This fixture models the legacy directory backend: the v2 chat route is absent.
+    if (url === '/api/concierge/chat') return { ok: false, status: 404, json: async () => ({ error: 'not found' }) };
     if (url !== '/api/concierge') {
       // A failed backend can return broad client-fallback directory results.
       // These must not be promoted into a constrained itinerary segment.
