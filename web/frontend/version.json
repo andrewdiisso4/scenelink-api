@@ -1,7 +1,7 @@
 {
   "phase": "release-acceptance",
   "sw_version": "sl-connected-20261209-staging-combined",
-  "timestamp": "2026-12-09T09:07:06.249869+00:00",
+  "timestamp": "2026-12-09T09:26:40.220192+00:00",
   "status": "versioned_build",
   "requires_paired_backend": true,
   "required_migration": "026_event_locations.sql",
