@@ -46,6 +46,14 @@ exports.contactLimiter = rateLimit({
     message: { error: 'Too many submissions. Please wait a few minutes.' },
 });
 
+// ── Newsletter signup: 6 per 10 min per IP (separate from the contact form) ──
+exports.newsletterLimiter = rateLimit({
+    ...common,
+    windowMs: 10 * 60 * 1000,
+    max: 6,
+    message: { error: 'Too many signup attempts. Please wait a few minutes and try again.' },
+});
+
 // ── Generic write endpoint limiter: 60 per 15 min per IP ─────────────────────
 exports.writeLimiter = rateLimit({
     ...common,
