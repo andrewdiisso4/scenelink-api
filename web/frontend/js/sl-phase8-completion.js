@@ -116,7 +116,7 @@
         setStatus(form, 'Joining the list…', true);
         try {
           if (btn) { btn.disabled = true; btn.textContent = 'Joining…'; }
-          var result = await api('/newsletter/subscribe', { method:'POST', body:{ email: email, source: form.getAttribute('data-sl-newsletter-source') || form.getAttribute('data-source') || document.body.getAttribute('data-page') || location.pathname } });
+          var result = await api('/newsletter/subscribe', { method:'POST', body:{ email: email, company_website: (form.elements && form.elements.company_website ? form.elements.company_website.value : ''), source: form.getAttribute('data-sl-newsletter-source') || form.getAttribute('data-source') || document.body.getAttribute('data-page') || location.pathname } });
           if (!result || result.ok !== true) throw new Error('Your subscription was not confirmed. Please try again.');
           setStatus(form, result.message || 'If confirmation is needed, check your inbox for a link to join.', true);
           if (input.value.trim() === email) input.value = '';
