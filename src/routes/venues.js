@@ -30,6 +30,7 @@ const THUMB_EXPR = `
       THEN '/api/photo?name=' ||
            (v.google_photo_names->>0)
            || '&w=600'
+    WHEN to_jsonb(v)->>'photo_source' = 'google_live' AND v.google_place_id ~ '^[A-Za-z0-9_-]{10,300}$' THEN '/api/photo?name=places/' || v.google_place_id || '/photos/latest&w=600'
     WHEN v.image_url IS NOT NULL
          AND v.image_url NOT LIKE '%unsplash.com%'
          AND v.image_url NOT LIKE '%pexels.com%'

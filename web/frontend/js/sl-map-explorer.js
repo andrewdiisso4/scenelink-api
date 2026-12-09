@@ -104,6 +104,7 @@
       var c = d.coverage || {};
       var missing = d.events_without_coords || 0;
       els.coverage.textContent = c.venues ? (c.venues.with_coords + ' of ' + c.venues.total + ' venues and ' + c.events.with_coords + ' of ' + c.events.total + ' upcoming event listings have a map location.' + (missing ? ' ' + missing + ' matching event' + (missing === 1 ? '' : 's') + ' can’t be pinned yet; find them on the Events page.' : '')) : '';
+      if (d.venues_truncated) els.coverage.textContent += ' Showing the top ' + (d.venues || []).length + ' venues for this view; zoom in and choose “Search this area” to see every place there.';
       draw();
       if (state.focus) focusKey(state.focus, true);
       else if (!state.bbox && map && points.length && moved === false) fitAll();
