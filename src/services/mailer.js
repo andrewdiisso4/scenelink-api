@@ -182,6 +182,7 @@ function initTransport() {
     if (Number(opts.port) === 25) {
       console.warn('[mailer] SMTP port 25 is blocked on every Render service. Use port 587 or 465.');
     }
+    startupSmtpAuthCheck(opts);
   } catch (e) {
     transportError = e.message;
     console.error('[mailer] init failed:', e.message);
@@ -189,6 +190,30 @@ function initTransport() {
   warnIfUnconfigured();
 }
 initTransport();
+
+// One login-only SMTP check at startup (EHLO + AUTH, no message, no recipient).
+// Asynchronous and non-blocking: a failure only logs and never stops the server.
+function startupSmtpAuthCheck(opts) {
+  if (!transport || typeof transport.verify !== 'function') return;
+  const where = `host=${opts.host} port=${opts.port}`;
+  Promise.resolve()
+    .then(() => transport.verify())
+    .then(() => console.log(`[mailer] smtp-auth ok ${where}`))
+    .catch((e) => console.error(`[mailer] smtp-auth failed ${where} ${smtpErrorDetails(e)}`));
+}
+
+// SMTP diagnostics for logs: error code, server reply code and command, plus
+// the first 200 chars of the server reply. Email addresses and SMTP_PASS are
+// redacted, and recipients are never included.
+function smtpErrorDetails(e) {
+  const err = e || {};
+  let response = String(err.response || err.message || '').replace(/\s+/g, ' ').trim();
+  const pass = process.env.SMTP_PASS;
+  if (pass) response = response.split(pass).join('[redacted]');
+  response = response.replace(/[^\s<>@,"']+@[^\s<>@,"']+/g, '[redacted-email]').slice(0, 200);
+  const field = (v) => (v == null ? '' : String(v).replace(/\s+/g, ' ').slice(0, 60));
+  return `code=${field(err.code)} responseCode=${field(err.responseCode)} command=${field(err.command)} response=${response}`;
+}
 
 // ── Public API ──────────────────────────────────────────────────────────────
 function isReady() { return transportReady && !!transport; }
@@ -266,7 +291,7 @@ async function sendMail(opts) {
           continue;
         }
         // Non-transient or out of attempts.
-        if (opts.privateLog) console.error('[mailer] transactional-email-outcome-unknown');
+        if (opts.privateLog) console.error(`[mailer] transactional-email-outcome-unknown ${smtpErrorDetails(e)}`);
         else console.error(`[mailer] send failed → ${opts.to}: ${e.message}`);
         return { ok: false, error: e.message, attempts: attempt };
       }

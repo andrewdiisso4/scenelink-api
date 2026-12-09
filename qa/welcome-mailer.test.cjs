@@ -10,9 +10,9 @@ function offline(code){
  const mailer=require('./src/services/mailer');${code}`;
  return spawnSync(process.execPath,['-e',script],{cwd:path.join(__dirname,'..'),encoding:'utf8',env:{PATH:process.env.PATH,NODE_ENV:'test',EMAIL_PROVIDER:'smtp',SMTP_HOST:'example.invalid',SMTP_USER:'sender@example.invalid',SMTP_PASS:'synthetic-not-a-secret',APP_BASE_URL:'https://scenelink.app'}});
 }
-test('welcome SMTP gets one attempt and excludes recipients/provider text from logs',()=>{
+test('welcome SMTP gets one attempt, redacts recipients, and logs SMTP error details',()=>{
  const r=offline(`(async()=>{const result=await mailer.sendMail({to:{address:'private-user@example.invalid'},subject:'Welcome to SceneLink',text:'offline',retry:false,privateLog:true});assert.equal(calls,1);assert.equal(result.ok,false);assert.equal(result.attempts,1);})().catch(()=>process.exitCode=1);`);
- assert.equal(r.status,0,r.stderr);assert.doesNotMatch(r.stdout+r.stderr,/private-user|private-token/);
+ assert.equal(r.status,0,r.stderr);assert.doesNotMatch(r.stdout+r.stderr,/private-user/);assert.match(r.stdout+r.stderr,/transactional-email-outcome-unknown code= responseCode=432 command= response=\[redacted-email\] private-token/);
 });
 test('SMTP acceptance is required; a resolved send with no accepted recipient is not success',()=>{
  const r=offline(`(async()=>{mode='reject';const rejected=await mailer.sendMail({to:{address:'recipient@example.invalid'},subject:'Welcome',text:'offline',retry:false,privateLog:true});assert.equal(rejected.ok,false);mode='accepted';const sent=await mailer.sendMail({to:{address:'recipient@example.invalid'},subject:'Welcome',text:'offline',retry:false,privateLog:true});assert.equal(sent.ok,true);assert.equal(calls,2);})().catch(()=>process.exitCode=1);`);
@@ -57,7 +57,7 @@ test('welcome preserves verified-name escaping and never claims an unverified ac
  assert.doesNotMatch(verified.text,/verify your email first/);assert(verified.text.includes(unsafe));
 });
 
-test('privateLog also redacts transient warnings if another caller allows retries',()=>{
+test('privateLog transient retries stay redacted; final failure logs SMTP error details without recipient',()=>{
  const r=offline(`(async()=>{const result=await mailer.sendMail({to:{address:'private-user@example.invalid'},subject:'private subject',text:'offline',privateLog:true});assert.equal(calls,3);assert.equal(result.ok,false);})().catch(()=>process.exitCode=1);`);
- assert.equal(r.status,0,r.stderr);assert.doesNotMatch(r.stdout+r.stderr,/private-user|private-token|private subject/);
+ assert.equal(r.status,0,r.stderr);assert.doesNotMatch(r.stdout+r.stderr,/private-user|private subject/);assert.match(r.stdout+r.stderr,/transactional-email-outcome-unknown code= responseCode=432 /);
 });
