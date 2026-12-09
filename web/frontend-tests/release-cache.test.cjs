@@ -10,7 +10,7 @@ const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '../frontend');
-const tag = 'connected-20261209-staging-plans-footer';
+const tag = 'connected-20261209-staging-socials-fab-tiles';
 const version = 'sl-' + tag;
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 
@@ -142,7 +142,7 @@ test('Netlify build entrypoint generates only its expected public fields in an i
     const context = { window: {} };
     vm.runInNewContext(output, context);
     const actual = context.window.__SL_ENV;
-    assert.deepEqual(Object.keys(actual).sort(), ['buildTime', 'env', 'gaId', 'release', 'sentryDsn', 'tracesSampleRate']);
+    assert.deepEqual(Object.keys(actual).sort(), ['buildTime', 'env', 'gaId', 'mapTilesKey', 'release', 'sentryDsn', 'tracesSampleRate']);
     assert.equal(actual.env, 'test');
     assert.equal(actual.release, 'release-cache-fixture');
     assert.equal(actual.gaId, '');
