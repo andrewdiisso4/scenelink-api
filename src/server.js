@@ -283,7 +283,11 @@ app.use((err, req, res, next) => {
 // ==================== START SERVER ====================
 if (require.main === module) {
   require('./launch/bootstrap').start({app,pool,initialize:initDatabase,port:PORT})
-    .then(() => require('./services/welcome').start())
+    .then(() => {
+      // The probe is diagnostic only: it does not block health or start mail.
+      void require('./services/mailer').checkStartupSmtp();
+      require('./services/welcome').start();
+    })
     .catch(async () => { console.error('[launch] Startup failed; no application traffic accepted'); process.exitCode=1; await pool.end(); });
 }
 

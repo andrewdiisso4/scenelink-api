@@ -190,6 +190,11 @@ function initTransport() {
 }
 initTransport();
 
+const checkStartupSmtp = require('./smtp-startup-probe').createStartupProbe({
+  createTransport: nodemailer ? options => nodemailer.createTransport(options) : null,
+  buildOptions: buildTransportOptions,
+});
+
 // ── Public API ──────────────────────────────────────────────────────────────
 function isReady() { return transportReady && !!transport; }
 
@@ -527,7 +532,7 @@ function escapeHtml(s) {
 }
 
 module.exports = {
-  isReady, isReadyFor, verify, sendMail,
+  isReady, isReadyFor, verify, sendMail, checkStartupSmtp,
   welcomeNotBefore: signupResend.welcomeNotBefore,
   // templates
   welcomeEmail, newsletterConfirmEmail,
