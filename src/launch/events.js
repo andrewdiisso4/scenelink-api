@@ -22,7 +22,7 @@ const EVENT_COLUMNS=`e.id,e.title,e.description,e.category,e.venue_id,
   e.image_url,to_char(e.date,'YYYY-MM-DD') AS date,e.start_time,e.end_time,e.price,
   e.is_featured,false AS is_live,NULL::numeric AS rating,e.created_at,e.updated_at,e.event_url,
   e.source,e.external_id,e.source_url,e.source_review_status,e.source_reviewed_at,
-  v.lat AS venue_lat,v.lng AS venue_lng,e.attraction_key,
+  v.lat AS venue_lat,v.lng AS venue_lng,e.attraction_key,e.event_class,
   COALESCE(v.lat,e.lat) AS lat,COALESCE(v.lng,e.lng) AS lng,
   CASE WHEN v.lat IS NOT NULL THEN 'venue' WHEN e.lat IS NOT NULL THEN 'provider_venue' ELSE NULL END AS location_source,
   (SELECT count(*)::int FROM event_rsvps er JOIN users attendee ON attendee.id=er.user_id

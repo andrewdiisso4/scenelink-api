@@ -12,42 +12,71 @@ const uuid = () => '00000000-0000-4000-8000-' + String(++n).padStart(12, '0');
 const ev = (title, extra = {}) => ({ id: uuid(), title, venue_id: null, venue_name: 'The Sports Museum', date: '2026-12-10',
   start_time: '10:00:00', event_url: 'https://ticketmaster.example/' + n, attraction_key: null, ...extra });
 
-test('Sports Museum Tour hourly slots collapse to one card per day; every slot keeps its own ticket link', () => {
-  const hours = ['10:00:00', '11:00:00', '12:00:00', '13:00:00', '14:00:00', '15:00:00'];
-  const rows = hours.map((h, i) => ev('The Sports Museum Tour', { start_time: h, event_url: 'https://ticketmaster.example/tour-' + i }));
+const MUSEUM = { attraction_key: 'K-museum', event_class: 'sports|museum|attraction' };
+const HOURS = ['10:00:00', '11:00:00', '12:00:00', '13:00:00', '14:00:00', '15:00:00'];
+
+test('Sports Museum Tour hourly entry slots collapse to one card per day; every slot keeps its own ticket link', () => {
+  const rows = HOURS.map((h, i) => ev('The Sports Museum Tour', { ...MUSEUM, start_time: h, event_url: 'https://ticketmaster.example/tour-' + i }));
   rows.reverse();
   const cards = groupEventSlots(rows);
   assert.equal(cards.length, 1);
   const [card] = cards;
   assert.equal(card.grouped, true);
   assert.equal(card.slot_count, 6);
-  assert.deepEqual(card.slots.map(s => s.start_time), hours);
-  assert.deepEqual(card.slots.map(s => s.event_url), hours.map((_, i) => 'https://ticketmaster.example/tour-' + i));
+  assert.deepEqual(card.slots.map(s => s.start_time), HOURS);
+  assert.deepEqual(card.slots.map(s => s.event_url), HOURS.map((_, i) => 'https://ticketmaster.example/tour-' + i));
   assert.equal(new Set(card.slots.map(s => s.id)).size, 6, 'no DB row is merged away');
   assert.equal(card.id, card.slots[0].id, 'card points at the earliest real slot');
-  // Next day is its own card.
-  const twoDays = groupEventSlots([...rows, ev('The Sports Museum Tour', { date: '2026-12-11', start_time: '10:00:00' }), ev('The Sports Museum Tour', { date: '2026-12-11', start_time: '11:00:00' })]);
-  assert.equal(twoDays.length, 2);
+  const twoDays = groupEventSlots([...rows, ev('The Sports Museum Tour', { ...MUSEUM, date: '2026-12-11', start_time: '10:00:00' }), ev('The Sports Museum Tour', { ...MUSEUM, date: '2026-12-11', start_time: '11:00:00' })]);
+  assert.equal(twoDays.length, 2, 'each day is its own card');
+});
+
+test('timed entry is also confirmed by a Miscellaneous/Tour class plus a regular slot cadence', () => {
+  const weak = { attraction_key: 'K-tour', event_class: 'miscellaneous|tour' };
+  const regular = ['10:00:00', '10:30:00', '11:00:00'].map(t => ev('Harbor Walk', { ...weak, venue_name: 'Harbor', start_time: t }));
+  assert.equal(groupEventSlots(regular).length, 1);
+  assert.equal(groupEventSlots(regular.slice(0, 2)).length, 2, 'two slots are not a cadence');
+  const irregular = ['10:00:00', '10:30:00', '13:00:00'].map(t => ev('Harbor Walk', { ...weak, venue_name: 'Harbor', start_time: t }));
+  assert.equal(groupEventSlots(irregular).length, 3, 'irregular times stay separate');
+  const performance = ['10:00:00', '11:00:00', '12:00:00'].map(t => ev('Harbor Show', { attraction_key: 'K-p', event_class: 'miscellaneous|comedy', venue_name: 'Harbor', start_time: t }));
+  assert.equal(groupEventSlots(performance).length, 3, 'a performance class never groups on the weak path');
+});
+
+test('two separately ticketed performances with the same title, venue and day stay two cards', () => {
+  const show = { attraction_key: 'K-hamilton', event_class: 'arts & theatre|theatre|musical' };
+  const matinee = ev('Hamilton', { ...show, venue_name: 'Citizens Opera House', start_time: '14:00:00', event_url: 'https://ticketmaster.example/ham-2pm' });
+  const evening = ev('Hamilton', { ...show, venue_name: 'Citizens Opera House', start_time: '20:00:00', event_url: 'https://ticketmaster.example/ham-8pm' });
+  const cards = groupEventSlots([matinee, evening]);
+  assert.equal(cards.length, 2);
+  assert(cards.every(c => c.grouped === false && c.slot_count === 1));
+  assert.deepEqual(cards.map(c => c.event_url), ['https://ticketmaster.example/ham-2pm', 'https://ticketmaster.example/ham-8pm']);
+  // Even with no classification at all, or no attraction id, a title/venue/day match alone never groups.
+  assert.equal(groupEventSlots([{ ...matinee, event_class: null }, { ...evening, event_class: null }]).length, 2);
+  assert.equal(groupEventSlots([{ ...matinee, attraction_key: null }, { ...evening, attraction_key: null }]).length, 2);
+  // A mixed series (one row unclassified) is not confirmed either.
+  const museum = HOURS.slice(0, 3).map(h => ev('The Sports Museum Tour', { ...MUSEUM, start_time: h }));
+  assert.equal(groupEventSlots([...museum.slice(0, 2), { ...museum[2], event_class: null }]).length, 3);
 });
 
 test('a concert and a game at the same venue on the same day stay separate cards', () => {
-  const concert = ev('Andrea Bocelli', { venue_name: 'TD Garden', start_time: '19:30:00', attraction_key: 'K-boc' });
-  const game = ev('Boston Celtics vs. Washington Wizards', { venue_name: 'TD Garden', start_time: '19:30:00', attraction_key: 'K-cel' });
-  const matinee = ev('Boston Celtics vs. Washington Wizards', { venue_name: 'TD Garden', start_time: '13:00:00', attraction_key: 'K-other' });
+  const concert = ev('Andrea Bocelli', { venue_name: 'TD Garden', start_time: '19:30:00', attraction_key: 'K-boc', event_class: 'music|classical' });
+  const game = ev('Boston Celtics vs. Washington Wizards', { venue_name: 'TD Garden', start_time: '19:30:00', attraction_key: 'K-cel', event_class: 'sports|basketball|nba' });
+  const matinee = ev('Boston Celtics vs. Washington Wizards', { venue_name: 'TD Garden', start_time: '13:00:00', attraction_key: 'K-other', event_class: 'sports|basketball|nba' });
   const cards = groupEventSlots([concert, game, matinee]);
-  assert.equal(cards.length, 3, 'different titles never merge; same title with different attractions never merges');
+  assert.equal(cards.length, 3);
   assert(cards.every(c => c.grouped === false && c.slot_count === 1 && c.slots.length === 1));
 });
 
-test('grouping is conservative: venue, day, distinct times and normalized title must all match', () => {
-  const a = ev('The Notebook (Touring)', { venue_name: 'Emerson Colonial Theatre', start_time: '14:00:00' });
-  const b = ev('the notebook touring', { venue_name: 'Emerson Colonial Theatre', start_time: '20:00:00' });
+test('grouping identity: normalized title, venue, day and distinct start times must all match', () => {
+  const a = ev('The Sports Museum Tour (Timed)', { ...MUSEUM, start_time: '10:00:00' });
+  const b = ev('the sports museum tour timed', { ...MUSEUM, start_time: '11:00:00' });
   assert.equal(normalizeTitle(a.title), normalizeTitle(b.title));
   assert.equal(groupEventSlots([a, b]).length, 1);
   assert.equal(groupEventSlots([a, { ...b, venue_name: 'The Wilbur' }]).length, 2, 'different venue');
   assert.equal(groupEventSlots([a, { ...b, date: '2026-12-11' }]).length, 2, 'different day');
-  assert.equal(groupEventSlots([a, { ...b, start_time: '14:00:00' }]).length, 2, 'same time twice is two listings');
+  assert.equal(groupEventSlots([a, { ...b, start_time: '10:00:00' }]).length, 2, 'same time twice is two listings');
   assert.equal(groupEventSlots([a, { ...b, venue_name: null }]).length, 2, 'unknown venue never groups');
+  assert.equal(groupEventSlots([a, { ...b, attraction_key: 'K-other' }]).length, 2, 'different attraction ids');
   assert.equal(groupEventSlots([{ ...a, venue_id: VENUE }, { ...b, venue_id: VENUE, venue_name: 'Renamed' }]).length, 1, 'linked venue id wins');
   assert.deepEqual(groupEventSlots([]), []);
 });
@@ -55,9 +84,10 @@ test('grouping is conservative: venue, day, distinct times and normalized title 
 test('Ticketmaster import stores only the provider venue location and attraction id', () => {
   const rec = { source: 'ticketmaster', external_id: 'x', title: 'Show', source_url: 'https://www.ticketmaster.com/event/x', provider_status: 'onsale',
     local_date: '2026-12-20', local_time: '19:30:00',
-    raw: { _embedded: { venues: [{ name: 'TD Garden', location: { latitude: '42.366303', longitude: '-71.062228' } }], attractions: [{ id: 'K8vZ' }] } } };
+    raw: { classifications: [{ segment: { name: 'Miscellaneous' }, genre: { name: 'Undefined' }, type: { name: 'Tour' } }], _embedded: { venues: [{ name: 'TD Garden', location: { latitude: '42.366303', longitude: '-71.062228' } }], attractions: [{ id: 'K8vZ', classifications: [{ segment: { name: 'Miscellaneous' }, genre: { name: 'Museum' } }] }] } } };
   const row = toEventRow(rec, '2026-12-09');
   assert.equal(row.lat, 42.366303); assert.equal(row.lng, -71.062228); assert.equal(row.attraction_key, 'K8vZ');
+  assert.equal(row.event_class, 'miscellaneous|undefined|tour|museum', 'classification names only, event then attraction');
   assert.deepEqual(coordinates({ latitude: 'abc', longitude: '1' }), { lat: null, lng: null });
   assert.deepEqual(coordinates({ latitude: '0', longitude: '0' }), { lat: null, lng: null });
   assert.deepEqual(coordinates({ latitude: '91', longitude: '1' }), { lat: null, lng: null });
@@ -76,9 +106,18 @@ test('import writes provider coordinates on insert and update', async () => {
   await importOnce({ async connect() { return client; } }, { env: { TICKETMASTER_API_KEY: 'k', NODE_ENV: 'production' }, collect: async () => ({ records: [rec], complete: true }), now: () => new Date('2026-12-09T12:00:00Z'), log: { log() {}, error() {} } });
   const update = sql.find(q => q.text.startsWith('UPDATE events SET title'));
   const insert = sql.find(q => q.text.startsWith('INSERT INTO events'));
-  assert.match(update.text, /lat=\$11,lng=\$12,attraction_key=\$13/);
-  assert.deepEqual(insert.params.slice(10), [42.3522, -71.1186, 'A1']);
+  assert.match(update.text, /lat=\$11,lng=\$12,attraction_key=\$13,event_class=\$14/);
+  assert.deepEqual(insert.params.slice(10), [42.3522, -71.1186, 'A1', null]);
 });
+
+// The route modules load launch/session.js, which refuses to start without a real-looking JWT secret.
+// Tests supply a throwaway, clearly test-only secret for the duration of the call and restore the
+// environment afterwards; production code has no default and still throws without JWT_SECRET.
+function withTestJwtSecret(fn) {
+  const before = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = 'test-only-jwt-secret-' + require('node:crypto').randomBytes(24).toString('hex');
+  return Promise.resolve().then(fn).finally(() => { if (before === undefined) delete process.env.JWT_SECRET; else process.env.JWT_SECRET = before; });
+}
 
 function withDatabase(handler, fn) {
   const dbPath = require.resolve('../src/config/database');
@@ -86,7 +125,7 @@ function withDatabase(handler, fn) {
   require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: { query: handler } };
   const mods = ['../src/routes/map', '../src/launch/discovery'].map(m => require.resolve(m));
   mods.forEach(m => delete require.cache[m]);
-  return Promise.resolve().then(fn).finally(() => {
+  return withTestJwtSecret(fn).finally(() => {
     if (previous) require.cache[dbPath] = previous; else delete require.cache[dbPath];
     mods.forEach(m => delete require.cache[m]);
   });
@@ -107,7 +146,7 @@ const venueRows = [
 ];
 function eventRows() {
   const base = { source: 'ticketmaster', source_review_status: 'reviewed', source_url: 'https://tm.example/x', attending_count: 0 };
-  const tour = ['10:00:00', '11:00:00', '12:00:00'].map((t, i) => ({ ...base, id: uuid(), title: 'The Sports Museum Tour', venue_name: 'The Sports Museum', date: '2026-12-10', start_time: t, event_url: 'https://tm.example/tour' + i, lat: '42.3663', lng: '-71.0622' }));
+  const tour = ['10:00:00', '11:00:00', '12:00:00'].map((t, i) => ({ ...base, id: uuid(), title: 'The Sports Museum Tour', venue_name: 'The Sports Museum', date: '2026-12-10', start_time: t, event_url: 'https://tm.example/tour' + i, lat: '42.3663', lng: '-71.0622', attraction_key: 'K-museum', event_class: 'sports|museum|attraction' }));
   const concert = { ...base, id: uuid(), title: 'Concert', venue_name: 'The Sports Museum', date: '2026-12-10', start_time: '19:00:00', event_url: 'https://tm.example/c', lat: '42.3663', lng: '-71.0622' };
   const unlocated = { ...base, id: uuid(), title: 'Nowhere Show', venue_name: 'Unknown Hall', date: '2026-12-10', start_time: '20:00:00', event_url: 'https://tm.example/n', lat: null, lng: null };
   return [...tour, concert, unlocated];

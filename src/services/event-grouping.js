@@ -1,10 +1,42 @@
 'use strict';
-// Display/API grouping of provider time slots. Rows are never merged or deleted:
-// one card per attraction per venue per local day when the SAME listing is sold
-// at several start times (e.g. an hourly museum tour). Conservative identity:
-// same normalized title, same venue, same date, same attraction id when both
-// rows carry one, and at least two distinct start times. Different concerts,
-// games or separately billed shows (different titles) always stay separate.
+// Display/API grouping of provider time slots. Rows are never merged or deleted.
+//
+// Several start times on one day are collapsed into ONE card only for a confirmed
+// timed-entry listing (a museum or attraction sold in hourly entry slots, e.g. the
+// Sports Museum Tour). A matching title, venue and day is NOT enough: two
+// separately ticketed performances of the same show must stay two cards.
+//
+// A group needs, in this order of evidence:
+//   * the same non-empty Ticketmaster attraction id on every row, AND
+//   * either an explicit provider classification of timed entry / attraction /
+//     admission / museum on every row,
+//   * or a non-performance classification (Miscellaneous / Tour) on every row,
+//     no performance classification, and a regular slot cadence
+//     (3+ distinct times, equal gaps of 10 minutes to 4 hours).
+// Anything else (missing classification, unknown attraction, irregular times, two
+// slots only on the weak path) stays separate.
+
+const EXPLICIT = /\b(timed[\s-]*entry|attractions?|admission|museums?)\b/;
+const NON_PERFORMANCE = /^(miscellaneous|tours?)$/;
+const PERFORMANCE = /\b(music|concert|theat(?:re|er)|musical|comedy|opera|ballet|dance|classical|film|rock|pop|hockey|basketball|baseball|football|soccer|game)\b/;
+
+function classTokens(event) {
+  return String(event?.event_class || '').toLowerCase().split('|').map(t => t.trim()).filter(Boolean);
+}
+const minutes = t => { const m = /^(\d{2}):(\d{2})/.exec(t || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+
+// Evidence that these rows (same title, venue, day and attraction) are one timed-entry listing.
+function confirmedTimedEntry(rows) {
+  if (rows.some(r => !r.attraction_key) || new Set(rows.map(r => String(r.attraction_key))).size !== 1) return false;
+  const tokens = rows.map(classTokens);
+  if (tokens.some(t => !t.length)) return false;
+  if (tokens.every(t => t.some(x => EXPLICIT.test(x)))) return true;
+  if (!tokens.every(t => t.some(x => NON_PERFORMANCE.test(x)) && !t.some(x => PERFORMANCE.test(x)))) return false;
+  const times = [...new Set(rows.map(r => minutes(r.start_time)).filter(m => m !== null))].sort((a, b) => a - b);
+  if (times.length < 3 || times.length !== new Set(rows.map(r => r.start_time).filter(Boolean)).size) return false;
+  const gap = times[1] - times[0];
+  return gap >= 10 && gap <= 240 && times.every((t, i) => i === 0 || t - times[i - 1] === gap);
+}
 
 function normalizeTitle(value) {
   return String(value || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
@@ -52,8 +84,9 @@ function groupEventSlots(events) {
   return order.map(key => {
     const rows = buckets.get(key);
     const times = new Set(rows.map(r => r.start_time).filter(Boolean));
-    if (rows.length < 2 || times.size < 2) {
-      // Same title at the same time twice is not a time-slot series: keep each row.
+    if (rows.length < 2 || times.size < 2 || !confirmedTimedEntry(rows)) {
+      // Not a confirmed timed-entry series (separately ticketed performances, unknown
+      // classification, same time twice, irregular times): keep each row as its own card.
       return rows.map(row => ({ ...row, grouped: false, slot_count: 1, slots: [slotOf(row)] }));
     }
     const sorted = [...rows].sort(timeOrder);
@@ -61,4 +94,4 @@ function groupEventSlots(events) {
   }).flat();
 }
 
-module.exports = { groupEventSlots, normalizeTitle, groupKey };
+module.exports = { groupEventSlots, normalizeTitle, groupKey, confirmedTimedEntry };
