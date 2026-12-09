@@ -195,14 +195,14 @@
     });
 
     // tabs
-    document.querySelectorAll('.sf-tab').forEach(function(tab){
-      tab.addEventListener('click', function(){
-        var scope=tab.getAttribute('data-tab');
-        if(!STATE.me || !['all','friends'].includes(scope) || STATE.activeTab===scope) return;
-        STATE.activeTab=scope;
-        renderFeedTabs();
-        loadFeed(true);
-      });
+    // Delegated so tabs added later (Following) work too.
+    document.addEventListener('click', function(e){
+      var tab=e.target.closest&&e.target.closest('.sf-tab'); if(!tab) return;
+      var scope=tab.getAttribute('data-tab');
+      if(!STATE.me || !['all','following','friends'].includes(scope) || STATE.activeTab===scope) return;
+      STATE.activeTab=scope;
+      renderFeedTabs();
+      loadFeed(true);
     });
   }
 
@@ -366,7 +366,7 @@
       clearTimeout(guard);if(!current())return;
       if(r.loggedOut){ showLanding(); return; }
       var d=r.data||{};
-      if(!r.ok || !Array.isArray(d.items) || d.items.some(function(x){return !x || typeof x.id!=='string' || !x.id || !['post','checkin','review','list_share'].includes(x.kind);}) ||
+      if(!r.ok || !Array.isArray(d.items) || d.items.some(function(x){return !x || typeof x.id!=='string' || !x.id || !['post','checkin','review','ranking','list_share'].includes(x.kind);}) ||
         (d.has_more && (typeof d.next_cursor!=='string' || !d.next_cursor || d.next_cursor===cursor))){
         showError('Could not load this activity.');return;
       }
@@ -398,6 +398,7 @@
 
   function kindLabel(x){
     if(x.kind==='checkin') return 'logged a visit';
+    if(x.kind==='ranking') return 'ranked';
     if(x.kind==='review') return 'reviewed';
     if(x.kind==='list_share' || (x.ref_type==='list_share')) return 'shared a list';
     return '';
@@ -412,10 +413,10 @@
       : '';
     var body = x.body ? '<div style="color:rgba(255,255,255,.88);font-size:14px;margin-top:6px;line-height:1.5;white-space:pre-wrap;word-wrap:break-word;">'+esc(x.body)+'</div>' : '';
     var img = x.image_url ? '<img src="'+esc(x.image_url)+'" alt="" loading="lazy" style="width:100%;max-height:360px;object-fit:cover;border-radius:10px;margin-top:10px;">' : '';
-    var rating = (x.kind==='review' && x.rating) ? '<div style="color:#D4AF37;font-size:13px;margin-top:4px;">'+stars(Number(x.rating))+'</div>' : '';
+    var rating = (x.kind==='review' && x.rating) ? '<div style="color:#D4AF37;font-size:13px;margin-top:4px;">'+stars(Number(x.rating))+'</div>' : (x.kind==='ranking' && x.rating!=null) ? '<div class="sg-feed-rank">'+(window.SLSocialGraph?window.SLSocialGraph._scorePill(x.rating,x.ref_type):esc(Number(x.rating).toFixed(1)))+' <span>'+esc(({loved:'Loved it',fine:'It was fine',disliked:"Didn't like it"})[x.ref_type]||'')+'</span></div>' : '';
     var isPost = x.kind==='post';
     var canModerate = STATE.me && STATE.me.id !== x.user_id;
-    var visitAudience = x.kind==='checkin' && STATE.me && STATE.me.id===x.user_id ?
+    var visitAudience = (x.kind==='checkin'||x.kind==='ranking') && STATE.me && STATE.me.id===x.user_id ?
       ({private:' · Only you',friends:' · Shared with accepted friends',public:' · Public'})[x.audience] || '' : '';
 
     var actions = isPost ? (
@@ -703,8 +704,8 @@
   function emptyFeed(){
     return '<div style="background:#141414;border:1px dashed rgba(212,175,55,.25);border-radius:14px;padding:48px 24px;text-align:center;">'+
       '<i class="fas fa-compass" style="font-size:36px;color:#D4AF37;margin-bottom:14px;display:block;"></i>'+
-      '<div style="color:#fff;font-weight:700;font-size:18px;margin-bottom:8px;">'+(STATE.activeTab==='friends'?'No friend activity yet':'Your feed is just getting started')+'</div>'+
-      '<div style="color:rgba(255,255,255,.7);font-size:14px;line-height:1.6;max-width:340px;margin:0 auto 18px;">'+(STATE.activeTab==='friends'?'Activity shared by accepted friends appears here, along with your own. <a href="/profile#friends">Find friends</a>.':'Log a place you visited or share where you\'re headed next.')+'</div>'+
+      '<div style="color:#fff;font-weight:700;font-size:18px;margin-bottom:8px;">'+(STATE.activeTab==='friends'?'No friend activity yet':STATE.activeTab==='following'?'Nothing from people you follow yet':'Your feed is just getting started')+'</div>'+
+      '<div style="color:rgba(255,255,255,.7);font-size:14px;line-height:1.6;max-width:340px;margin:0 auto 18px;">'+(STATE.activeTab==='friends'?'Activity shared by accepted friends appears here, along with your own. <a href="/profile#friends">Find friends</a>.':STATE.activeTab==='following'?'Follow people from the suggestions above to see their rankings, visits and posts here.':'Log a place you visited or share where you\'re headed next.')+'</div>'+
       '<button type="button" id="sfEmptyCheckin" style="background:linear-gradient(135deg,#D4AF37,#b8860b);color:#000;border:none;padding:11px 22px;border-radius:10px;font-weight:700;cursor:pointer;">Log a visit</button>'+
     '</div>';
   }
