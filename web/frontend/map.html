@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en" data-sl-design="unified">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Boston map: venues and events | SceneLink</title>
+<meta name="description" content="Every SceneLink venue and upcoming Boston event on one interactive map. Filter by category, open now, tonight or date.">
+<link rel="canonical" href="https://scenelink.app/map">
+<meta property="og:title" content="Boston map: venues and events | SceneLink">
+<meta property="og:description" content="Every SceneLink venue and upcoming Boston event on one interactive map.">
+<meta property="og:url" content="https://scenelink.app/map">
+<meta property="og:site_name" content="SceneLink">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#0a0a0a">
+<meta name="color-scheme" content="dark">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://unpkg.com" crossorigin>
+<link rel="stylesheet" href="/css/sl-global-discovery.css?v=connected-20261209-map-search">
+<link rel="stylesheet" href="/css/sl-universal-search.css?v=connected-20261209-map-search">
+<link rel="stylesheet" href="/css/sl-map-explorer.css?v=connected-20261209-map-search">
+<link rel="stylesheet" href="/css/sl-design-system.css?v=connected-20261209-map-search">
+<script src="/env.js"></script>
+<script src="/js/sl-fetch-guard.js?v=connected-20261209-map-search" defer></script>
+<script src="/js/sl-perf-loader.js?v=connected-20261209-map-search" defer></script>
+<script src="/js/sl-observability.js?v=connected-20261209-map-search" defer></script>
+<script src="/js/sl-version-marker.js?v=connected-20261209-map-search" defer></script>
+</head>
+<body class="slm-body">
+<a class="slm-skip" href="#slmList">Skip to the place list</a>
+<header class="slm-header" data-sl-universal-search-host>
+  <a class="slm-brand" href="/"><img src="/images/brand/scenelink-wordmark.png" alt="SceneLink" class="sl-brand-wordmark"></a>
+  <nav class="slm-nav" aria-label="Primary">
+    <a href="/explore">Explore</a>
+    <a href="/tonight">Tonight</a>
+    <a href="/events">Events</a>
+    <a href="/map" aria-current="page">Map</a>
+    <a href="/neighborhoods">Neighborhoods</a>
+    <a href="/social-feed">Social</a>
+  </nav>
+</header>
+<main id="slMapApp" class="slm-app" aria-busy="true">
+  <section id="slmPanel" class="slm-panel" aria-label="Map filters and places">
+    <h1 class="slm-title">Boston map</h1>
+    <form class="slm-search" role="search" onsubmit="return false">
+      <label class="slm-sr" for="slmQ">Filter places on the map</label>
+      <input id="slmQ" type="search" maxlength="80" placeholder="Filter: name, cuisine, event…" autocomplete="off" enterkeyhint="search">
+    </form>
+    <div class="slm-row" role="group" aria-label="Show">
+      <button type="button" class="slm-chip" data-slm-kind="all">All</button>
+      <button type="button" class="slm-chip" data-slm-kind="venue">Venues</button>
+      <button type="button" class="slm-chip" data-slm-kind="event">Events</button>
+    </div>
+    <div class="slm-row" role="group" aria-label="Venue filters">
+      <button type="button" class="slm-chip" data-slm-cat="dining">Dining</button>
+      <button type="button" class="slm-chip" data-slm-cat="bars">Bars</button>
+      <button type="button" class="slm-chip" data-slm-cat="nightlife">Nightlife</button>
+      <button type="button" class="slm-chip" data-slm-cat="cafes">Cafés</button>
+      <button type="button" class="slm-chip" data-slm-open>Open now</button>
+    </div>
+    <div class="slm-row" role="group" aria-label="Event dates">
+      <button type="button" class="slm-chip" data-slm-when="tonight">Tonight</button>
+      <button type="button" class="slm-chip" data-slm-when="weekend">This weekend</button>
+      <label class="slm-date"><span class="slm-sr">Event date</span><input id="slmDate" type="date" aria-label="Event date"></label>
+    </div>
+    <p id="slmHint" class="slm-hint" aria-live="polite"></p>
+    <div class="slm-listhead"><p id="slmCount" class="slm-count"></p><button type="button" id="slmAreaClear" class="slm-link" hidden>Clear area</button></div>
+    <p id="slmStatus" class="slm-status" role="status" aria-live="polite">Loading map places…</p>
+    <button type="button" id="slmRetry" class="slm-chip" hidden>Retry</button>
+    <ul id="slmList" class="slm-list" aria-label="Places in view"></ul>
+    <p id="slmCoverage" class="slm-coverage"></p>
+  </section>
+  <section class="slm-mapwrap" aria-label="Interactive map">
+    <div id="slmCanvas" class="slm-canvas" data-needs-leaflet></div>
+    <p id="slmMapNote" class="slm-mapnote" role="status" hidden></p>
+    <div class="slm-mapbar">
+      <button type="button" id="slmArea" class="slm-pill" hidden>Search this area</button>
+      <button type="button" id="slmFit" class="slm-pill slm-pill--ghost" aria-label="Show all places">Show all</button>
+      <button type="button" id="slmAskArea" class="slm-pill slm-pill--ghost">Ask Concierge</button>
+    </div>
+    <button type="button" id="slmSheetToggle" class="slm-sheet-toggle" aria-controls="slmPanel" aria-expanded="false">Show list</button>
+  </section>
+</main>
+<script src="/js/sl-universal-search.js?v=connected-20261209-map-search" defer></script>
+<script src="/js/sl-phase8d-recovery.js?v=connected-20261209-map-search" defer></script>
+<script src="/js/sl-global-discovery.js?v=connected-20261209-map-search" defer></script>
+<script src="/js/sl-map-explorer.js?v=connected-20261209-map-search" defer></script>
+</body>
+</html>
