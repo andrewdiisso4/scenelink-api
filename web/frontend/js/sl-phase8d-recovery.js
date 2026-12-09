@@ -3,8 +3,8 @@
   'use strict';
   if (window.__SL_PHASE8D_RECOVERY__) return;
   window.__SL_PHASE8D_RECOVERY__ = true;
-  var AI_SCRIPT = '/js/ai-concierge-v5.js?v=connected-20261209-staging-concierge-v2';
-  var AI_CSS = ['/css/ai-concierge.css?v=connected-20261209-staging-concierge-v2','/css/ai-concierge-v5.css?v=connected-20261209-staging-concierge-v2'];
+  var AI_SCRIPT = '/js/ai-concierge-v5.js?v=connected-20261209-staging-concierge-v2-cards';
+  var AI_CSS = ['/css/ai-concierge.css?v=connected-20261209-staging-concierge-v2-cards','/css/ai-concierge-v5.css?v=connected-20261209-staging-concierge-v2-cards'];
   function qs(s,r){ return (r||document).querySelector(s); }
   function qsa(s,r){ return Array.prototype.slice.call((r||document).querySelectorAll(s)); }
   function loadCss(href){

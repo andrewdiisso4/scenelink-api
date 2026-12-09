@@ -18,9 +18,9 @@
   'use strict';
   var V = {
     phase: 'release-acceptance',
-    sw_version: 'sl-connected-20261209-staging-concierge-v2',
-    deploy: 'connected-20261209-staging-concierge-v2',
-    built: '2026-12-09T11:20:26.523553+00:00',
+    sw_version: 'sl-connected-20261209-staging-concierge-v2-cards',
+    deploy: 'connected-20261209-staging-concierge-v2-cards',
+    built: '2026-12-09T11:38:20.785045+00:00',
     backend_change: 'paired-release-candidate'
   };
   // Always-available global
