@@ -3,6 +3,7 @@
 // provider request, or provider confirmation is created by these endpoints.
 const H=require('./shared');
 const {EVENT_TODAY_SQL}=require('../services/event-calendar');
+const {groupEventSlots}=require('../services/event-grouping');
 const {safePublicHttps,availableVenueSQL}=require('../services/venue-helpers');
 const SOURCES=new Set(['official_venue','organizer','ticketmaster','eventbrite']);
 const STATUSES=new Set(['going','interested','not_going']);
@@ -21,7 +22,9 @@ const EVENT_COLUMNS=`e.id,e.title,e.description,e.category,e.venue_id,
   e.image_url,to_char(e.date,'YYYY-MM-DD') AS date,e.start_time,e.end_time,e.price,
   e.is_featured,false AS is_live,NULL::numeric AS rating,e.created_at,e.updated_at,e.event_url,
   e.source,e.external_id,e.source_url,e.source_review_status,e.source_reviewed_at,
-  v.lat AS venue_lat,v.lng AS venue_lng,
+  v.lat AS venue_lat,v.lng AS venue_lng,e.attraction_key,
+  COALESCE(v.lat,e.lat) AS lat,COALESCE(v.lng,e.lng) AS lng,
+  CASE WHEN v.lat IS NOT NULL THEN 'venue' WHEN e.lat IS NOT NULL THEN 'provider_venue' ELSE NULL END AS location_source,
   (SELECT count(*)::int FROM event_rsvps er JOIN users attendee ON attendee.id=er.user_id
     WHERE er.event_id=e.id AND er.status='going' AND er.audience='public'
       AND attendee.is_active IS TRUE AND COALESCE(attendee.is_suspended,false)=false
@@ -65,6 +68,14 @@ function install({router,pool,auth,write}) {
     if(req.query.q)conditions.push(`concat_ws(' ',e.title,e.description,CASE WHEN e.venue_id IS NOT NULL THEN v.name ELSE e.venue_name END) ILIKE ${add('%'+H.like(H.text(req.query.q,'search',160))+'%')}`);
     const limit=H.integer(req.query.limit,24,1,100),offset=H.integer(req.query.offset,0,0,100000,'offset');
     const join='FROM events e LEFT JOIN venues v ON v.id=e.venue_id LEFT JOIN event_rsvps mine ON mine.event_id=e.id AND mine.user_id=$1';
+    if(req.query.group==='slots'){
+      // Display grouping only: one card per attraction/venue/day with every slot's own link.
+      const all=await pool.query(`SELECT ${EVENT_COLUMNS},${personal} ${join} WHERE ${conditions.join(' AND ')}
+        ORDER BY e.date,e.start_time NULLS LAST,e.id LIMIT 3000`,values);
+      const cards=groupEventSlots(all.rows.map(publicEvent));
+      const page=cards.slice(offset,offset+limit);
+      return res.json({events:page,total:cards.length,total_listings:all.rows.length,grouped:'slots',limit,offset,has_more:offset+page.length<cards.length});
+    }
     const count=await pool.query(`SELECT count(*)::int total ${join} WHERE ${conditions.join(' AND ')}`,values);
     const r=await pool.query(`SELECT ${EVENT_COLUMNS},${personal} ${join} WHERE ${conditions.join(' AND ')}
       ORDER BY e.date,e.start_time NULLS LAST,e.id LIMIT ${add(limit)} OFFSET ${add(offset)}`,values);
@@ -87,7 +98,15 @@ function install({router,pool,auth,write}) {
     const r=await pool.query(`SELECT ${EVENT_COLUMNS},${personal} FROM events e LEFT JOIN venues v ON v.id=e.venue_id
       LEFT JOIN event_rsvps mine ON mine.event_id=e.id AND mine.user_id=$1 WHERE e.id=$2 AND ${PUBLIC_EVENT()}`,[req.user?.id||null,eventId]);
     if(!r.rows.length)throw new H.HttpError(404,'Event unavailable');
-    res.json({event:publicEvent(r.rows[0])});
+    const one=publicEvent(r.rows[0]);
+    if(req.query.with_slots!=='1')return res.json({event:one});
+    // Sibling time slots of the same listing on the same day (same grouping rule as the list).
+    const sib=await pool.query(`SELECT ${EVENT_COLUMNS},${personal} FROM events e LEFT JOIN venues v ON v.id=e.venue_id
+      LEFT JOIN event_rsvps mine ON mine.event_id=e.id AND mine.user_id=$1
+      WHERE ${PUBLIC_EVENT()} AND e.date=$2::date AND lower(e.title)=lower($3)
+      ORDER BY e.start_time NULLS LAST,e.id LIMIT 60`,[req.user?.id||null,one.date,one.title]);
+    const card=groupEventSlots(sib.rows.map(publicEvent)).find(c=>c.slots.some(slot=>slot.id===one.id));
+    res.json({event:card&&card.grouped?{...one,grouped:true,slot_count:card.slot_count,slots:card.slots}:{...one,grouped:false,slot_count:1,slots:card?card.slots:[]}});
   }));
   router.put('/events/:eventId/rsvp',...secured,write,H.wrap(async(req,res)=>{
     const eventId=H.id(req.params.eventId,'event'),me=req.user.id,b=req.body||{};
