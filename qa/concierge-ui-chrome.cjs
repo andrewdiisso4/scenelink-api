@@ -170,6 +170,73 @@ function staticServer(apiOrigin, state) {
       clean(errs); await p.close();
     });
 
+    async function launcherInfo(url) {
+      const p = await ctx.newPage(); const errs = [];
+      p.on('pageerror', e => errs.push(e.message.slice(0, 160)));
+      await p.goto(B + url, { waitUntil: 'domcontentloaded' });
+      await p.waitForSelector('.sl-concierge-launcher', { state: 'attached', timeout: 10000 });
+      await p.waitForTimeout(1200);
+      const info = await p.evaluate(() => {
+        const el = document.querySelector('.sl-concierge-launcher');
+        const r = el.getBoundingClientRect(); const cs = getComputedStyle(el);
+        const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+        const top = document.elementFromPoint(cx, cy);
+        // Interactive content only: the map surface itself may sit under a floating button, its controls may not.
+        const overlaps = [...document.querySelectorAll('body *')].filter(o => {
+          if (o === el || el.contains(o) || o.contains(el)) return false;
+          if (!o.matches('a, button, input, select, textarea, .leaflet-control')) return false;
+          const q = o.getBoundingClientRect(); const os = getComputedStyle(o);
+          if (!q.width || !q.height || os.visibility === 'hidden' || os.display === 'none') return false;
+          return q.left < r.right && q.right > r.left && q.top < r.bottom && q.bottom > r.top;
+        }).map(o => (o.tagName + '.' + String(o.className.baseVal !== undefined ? o.className.baseVal : o.className)).slice(0, 60));
+        return {
+          position: cs.position, bg: cs.backgroundColor, color: cs.color, radius: cs.borderRadius,
+          rect: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
+          vw: innerWidth, vh: innerHeight,
+          onScreen: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+          clickable: !!top && (top === el || el.contains(top)),
+          overlaps,
+        };
+      });
+      return { p, errs, info };
+    }
+
+    await step(vp + ' venue page: floating Concierge launcher matches the other pages and overlaps nothing', async () => {
+      const ref = await launcherInfo('/');
+      const v = await launcherInfo('/venues/' + encodeURIComponent(venueSlug));
+      console.log('LAUNCHER', vp, 'home', JSON.stringify(ref.info), 'venue', JSON.stringify(v.info));
+      const a = ref.info, b = v.info;
+      await shot(v.p, 'venue-launcher');
+      for (const k of ['position', 'bg', 'color', 'radius']) assert.equal(b[k], a[k], 'launcher ' + k + ' differs from the home page');
+      assert.equal(b.position, 'fixed', 'launcher is fixed');
+      assert.ok(b.onScreen, 'launcher is on screen: ' + JSON.stringify(b.rect));
+      assert.ok(Math.abs((b.vw - (b.rect[0] + b.rect[2])) - (a.vw - (a.rect[0] + a.rect[2]))) <= 2, 'same right offset as home');
+      // Pages with the mobile bottom tab bar lift the launcher above it; venue pages have no tab bar.
+      const tabs = await Promise.all([ref.p, v.p].map(pg => pg.evaluate(() => !!document.querySelector('.sl-bottom-tabs, #slBottomTabs') && getComputedStyle(document.querySelector('.sl-bottom-tabs, #slBottomTabs')).display !== 'none')));
+      const bOff = b.vh - (b.rect[1] + b.rect[3]), aOff = a.vh - (a.rect[1] + a.rect[3]);
+      if (tabs[0] === tabs[1]) assert.ok(Math.abs(bOff - aOff) <= 2, 'same bottom offset as home: ' + bOff + ' vs ' + aOff);
+      else assert.ok(bOff >= 12 && bOff <= 32, 'launcher sits just above the bottom edge when there is no tab bar: ' + bOff);
+      assert.ok(Math.abs(b.rect[2] - a.rect[2]) <= 2 && Math.abs(b.rect[3] - a.rect[3]) <= 2, 'same size as home');
+      assert.ok(b.clickable, 'launcher is not covered');
+      assert.deepEqual(b.overlaps, [], 'launcher overlaps page content at the top');
+      await v.p.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await v.p.waitForTimeout(600);
+      const bottom = await v.p.evaluate(() => {
+        const el = document.querySelector('.sl-concierge-launcher'); const r = el.getBoundingClientRect();
+        return [...document.querySelectorAll('main a, main button, main table, main .sl-minimap, main .leaflet-control, .sl-footer a, .sl-footer button')].filter(o => {
+          if (o === el || el.contains(o)) return false;
+          const q = o.getBoundingClientRect();
+          return q.width && q.height && q.left < r.right && q.right > r.left && q.top < r.bottom && q.bottom > r.top;
+        }).map(o => o.tagName + '.' + String(o.className)).slice(0, 5);
+      });
+      assert.deepEqual(bottom, [], 'launcher overlaps page content at the bottom');
+      await shot(v.p, 'venue-launcher-bottom');
+      await v.p.click('.sl-concierge-launcher');
+      await v.p.waitForSelector('.sl-concierge-panel.slc-panel-visible', { timeout: 8000 });
+      await shot(v.p, 'venue-launcher-opened');
+      clean(v.errs); await v.p.close(); await ref.p.close();
+    });
+
     await step(vp + ' venue page: open tonight uses the page context', async () => {
       const { p, errs } = await openPage('/venues/' + encodeURIComponent(venueSlug));
       const r = await ask(p, "What's open tonight?");
