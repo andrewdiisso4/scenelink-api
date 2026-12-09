@@ -426,7 +426,7 @@
   "js/sl-venue-detail.js": "894c0e25dd15491cf6507b5cc4d9d69477957643e8eb51a892002ce1e70bee06",
   "js/sl-venue-images.js": "49ee95152add5cf5f407e8f95bb74b5be2d18060824fc53efdbf80f6cdd43f38",
   "js/sl-verification-banner.js": "fca2348df1fea5ed7cbe749e5e367bc8206926e2c26c1483d04500e06fabce86",
-  "js/sl-version-marker.js": "c57a6c6cd2c660a9dadb0a2972c5bf73b04b3723be90dc86dd6d98bb82ced907",
+  "js/sl-version-marker.js": "8ef9f2a584276d8bc4a00e8e388c558f570404257a1e8d48df2f4f97e17f38e0",
   "js/sl-x-icon-fix.js": "ec7e6dc64d4918b9053ed030316110ec0b7ba22e17b037f5b9abd257db8dde1c",
   "js/smart-filtering-system.js": "50e7d7682b6527759e791fb5b2d782a3ed4d1b8c18089252fff9c58bd6ba6b28",
   "js/smart-routing.js": "4b04619f5d74c0b798cb6238fdc73597b3f7820fdd177c5630dd59669300f362",
@@ -488,7 +488,7 @@
   "vendor/fontawesome/webfonts/fa-v4compatibility.ttf": "09663a36fc05e7190af8324b855105c5bb511ad94f94b81b34afee503279eca2",
   "vendor/fontawesome/webfonts/fa-v4compatibility.woff2": "4d4a2d7fd1c6684845cb174fdd7fc073bd64cb741286fb247f8b76c2b7b852c4",
   "verify-email.html": "218814f1381924e0da95aaff952eb08fd3155fff6ae4c2beaf640eb17cd715e0",
-  "version.json": "b9349272acec3445493dc997f33d87041d588fc9be475b121fc06e7cb751c044",
+  "version.json": "7eb03b02bb6f88eb2349fb80d1bfc79264a8eace8cee69a8ef5f653aa52c1aae",
   "well-known-public/apple-app-site-association": "138006743408eaf7dc978ade07b7fce28acaaf489fe90ec40803418cab7022a1",
   "well-known-public/assetlinks.json": "3f072b8cdbd64d485f61b86b5931fe12dab74ba9d4d7aa132e8af27aa5d9b06d"
 }
