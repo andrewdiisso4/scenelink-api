@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {isOpenAt, openNowStatus, selectByListedHours} = require('../src/services/opening-hours');
+const {isOpenAt, openNowStatus, openCheckTime, selectByListedHours} = require('../src/services/opening-hours');
 
 const wednesdayEvening = new Date('2026-12-09T18:00:00-05:00');
 const wednesdayLate = new Date('2026-12-09T23:30:00-05:00');
@@ -46,4 +46,15 @@ test('a timed concierge match keeps only venues whose listed hours are open', ()
   assert.equal(none.rows.length, 1);
   assert.match(none.note, /None of these matches/);
   assert.equal(selectByListedHours(rows, [], wednesdayEvening).note, '');
+});
+
+test('an explicit after-10 request checks 22:00, and Sunday brunch checks Sunday at 11:00', () => {
+  const wednesdayMorning = new Date('2026-12-09T09:00:00-05:00');
+  const afterTen = openCheckTime(['tonight', 'after:22:00'], wednesdayMorning);
+  assert.equal(isOpenAt({periods: [{open: {day: 3, hour: 17, minute: 0}, close: {day: 3, hour: 23, minute: 0}}]}, '', afterTen), true);
+  assert.equal(isOpenAt({periods: [{open: {day: 3, hour: 11, minute: 0}, close: {day: 3, hour: 15, minute: 0}}]}, '', afterTen), false);
+  const sundayBrunch = openCheckTime(['brunch', 'dow:0'], wednesdayMorning);
+  assert.equal(isOpenAt({periods: [{open: {day: 0, hour: 10, minute: 0}, close: {day: 0, hour: 15, minute: 0}}]}, '', sundayBrunch), true);
+  assert.equal(isOpenAt({periods: [{open: {day: 3, hour: 10, minute: 0}, close: {day: 3, hour: 15, minute: 0}}]}, '', sundayBrunch), false);
+  assert.equal(isOpenAt(null, '', sundayBrunch), null);
 });

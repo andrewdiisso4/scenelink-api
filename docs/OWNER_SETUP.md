@@ -88,6 +88,25 @@ Checked against public DNS on 2026-12-09. Nameservers are NS1 (`dns1.p07.nsone.n
 
 Office 365 SMTP also requires SMTP AUTH to stay enabled for `info@scenelink.app`. The API log line `mailer ready` means the SMTP settings were loaded. It does not mean a message was accepted.
 
+## AI concierge
+
+Chat still works with no model key. It searches the venue directory and does not invent a reply.
+
+To answer with the model, set both of these on the API service. Do not put the key in the frontend or in git.
+
+- `CONCIERGE_LLM_ENABLED=true`
+- `OPENAI_API_KEY` — server-only key for the existing OpenAI Responses API
+
+Optional:
+
+- `OPENAI_MODEL` — defaults to `gpt-4o-mini`
+- `OPENAI_BASE_URL` — an OpenAI-compatible Responses host, without a trailing path. The API posts to `{OPENAI_BASE_URL}/responses`.
+- `OPENAI_TIMEOUT_MS` — defaults to `12000`
+
+The model can call venue search only. A recommendation is returned only when that search returned the venue. Neighborhood, category, price, hours, vibe, and tags come from the stored row. Missing values are described as not listed. `is_open_now` stays null. If the key is missing, the flag is off, or the provider errors or times out, the same directory search answers and the response says the assistant was not used.
+
+The older allowlist (`CONCIERGE_AI_PILOT_ENABLED` and `CONCIERGE_AI_PILOT_USER_IDS`) is unchanged. Leave it unset for the public directory-backed concierge.
+
 ## Deploy
 
 1. Do not run imports or `write-staging` against production.

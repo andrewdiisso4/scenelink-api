@@ -253,9 +253,12 @@
                 if (optIn && _typedPlan !== null) pageContext.typedPlan = _typedPlan;
                 _typedPlan = null;
 
+                var controller = new AbortController();
+                var timer = setTimeout(function () { controller.abort(); }, 20000);
                 var res = await fetch(API_BASE + '/concierge', {
                     method: 'POST',
                     headers: headers,
+                    signal: controller.signal,
                     body: JSON.stringify({
                         message: query,
                         ai: optIn,
@@ -264,6 +267,8 @@
                         context: pageContext
                     })
                 });
+                clearTimeout(timer);
+                timer = null;
                 if (!isCurrentSession(generation, tok)) return null;
                 if (res.status === 429) {
                     _backendAvailable = true;
@@ -297,7 +302,7 @@
                             notice: data.notice || null,
                             isLoggedIn: !!tok,
                             requiresLogin: !!data.requiresLogin,
-                            source: optIn && data.source === 'openai' ? 'openai' : data.source === 'openai' ? null : data.source,
+                            source: data.source || null,
                             intent: data.intent
                         };
                     }
@@ -312,7 +317,14 @@
                 }
                 _backendAvailable = false;
             } catch (err) {
+                if (timer) clearTimeout(timer);
                 if (!isCurrentSession(generation, tok)) return null;
+                if (err && err.name === 'AbortError') {
+                    return {
+                        text: 'That request timed out. Please try again.',
+                        plan: null, venueCards: [], quickReplies: [], requiresLogin: false, isLoggedIn: !!tok, notice: null, source: 'timeout'
+                    };
+                }
                 console.warn('[concierge] backend unavailable, using client fallback');
                 _backendAvailable = false;
             }
@@ -338,10 +350,10 @@
         if (!intent || !venues || !venues.length) return '';
         if (intent.is_booking) return 'Tap the book button on any card to reserve. I can also plan a night with friends — just ask!';
         if (intent.cuisines && intent.cuisines.indexOf('italian') !== -1 && intent.neighborhoods && intent.neighborhoods.indexOf('north end') !== -1) {
-            return 'Pro tip: pair dinner with cannoli from Mike\'s or Modern Pastry for the full North End experience.';
+            return 'Open a venue page for the stored neighborhood, price, and hours. Missing details are not filled in.';
         }
         if (intent.vibes && intent.vibes.indexOf('romantic') !== -1) {
-            return 'Follow dinner with cocktails at a speakeasy like Drink or Yvonne\'s for a perfect date night.';
+            return 'These are directory matches. Hours and seating still need confirmation with each venue.';
         }
         if (intent.times && intent.times.indexOf('tonight') !== -1) {
             return 'Tap any venue to save it, or "Plan with friends" to vote together.';
@@ -430,7 +442,7 @@
                 return {
                     text: venues.length ? "Matching " + (c.label || 'picks') + ":" : "Nothing matches right now.",
                     venues: venues,
-                    followUp: c.value === 'romantic' ? 'Pro tip: follow dinner with cocktails at a speakeasy like Drink or Yvonne\'s for the perfect night.' : ''
+                    followUp: c.value === 'romantic' ? 'These are directory matches. Hours and seating still need confirmation with each venue.' : ''
                 };
             }
 
@@ -476,6 +488,7 @@
 
         // Booking remains on SceneLink; a provider URL is not a supported integration.
         var bookBtn = venueId ? '<button class="slc-btn-book" data-venue-id="' + safeAttr(venueId) + '" title="Check in-site booking capability">Booking status</button>' : '';
+        var pageLink = v.slug ? '<a class="slc-venue-page" href="/venues/' + encodeURIComponent(v.slug) + '">Venue page</a>' : '';
 
         return '<div class="slc-venue-card"' + (licensedMarkup ? ' style="display:block"' : '') + ' data-venue-id="' + safeAttr(venueId) + '" data-venue-slug="' + safeAttr(venueSlug) + '">' +
             (licensedMarkup || ('<div class="slc-venue-img" style="background-image:url(\'' + img + '\')">' +
@@ -487,7 +500,9 @@
                 (desc ? '<div class="slc-venue-desc">' + safeAttr(desc) + '</div>' : '') +
                 '<div class="slc-venue-actions">' +
                     '<button class="slc-btn-view" data-action="view">View</button>' +
+                    pageLink +
                     bookBtn +
+                    (venueId ? '<button type="button" class="slc-btn-icon" data-action="save-list" data-venue-id="' + safeAttr(venueId) + '" data-venue-name="' + safeAttr(v.name) + '" aria-label="Save to a list">List</button>' : '') +
                     '<button class="slc-btn-icon" data-sl-action="save" data-sl-venue-id="' + safeAttr(venueId) + '" data-sl-venue-name="' + safeAttr(v.name) + '" data-sl-venue-type="' + safeAttr(type) + '" data-sl-venue-neighborhood="' + safeAttr(nbhd) + '" data-sl-venue-image="' + safeAttr(img) + '" aria-label="Save"><i class="far fa-heart"></i></button>' +
                     '<button class="slc-btn-icon" data-sl-action="plan" data-sl-venue-id="' + safeAttr(venueId) + '" data-sl-venue-name="' + safeAttr(v.name) + '" data-sl-venue-type="' + safeAttr(type) + '" data-sl-venue-neighborhood="' + safeAttr(nbhd) + '" data-sl-venue-image="' + safeAttr(img) + '" aria-label="Add to Plan"><i class="fas fa-plus"></i></button>' +
                 '</div>' +
@@ -651,6 +666,18 @@
                 });
             });
             // Whole-card click
+            w.querySelectorAll('[data-action="save-list"]').forEach(function (btn) {
+                btn.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    var id = btn.getAttribute('data-venue-id');
+                    var name = btn.getAttribute('data-venue-name') || 'This venue';
+                    if (window.SLVenueActions && typeof window.SLVenueActions.addToList === 'function') {
+                        window.SLVenueActions.addToList(id, btn);
+                        return;
+                    }
+                    saveVenueToList(id, name);
+                });
+            });
             w.querySelectorAll('.slc-venue-card').forEach(function (card) {
                 card.addEventListener('click', function (e) {
                     if (e.target.closest('button, a')) return;
@@ -1056,6 +1083,51 @@
             }
         }
 
+        async function saveVenueToList(venueId, venueName) {
+            var token = getAuthToken();
+            if (!token) return showLoginPromptMsg('save this to a list');
+            addMessage('Saving ' + escHtmlC(venueName) + ' to a list…', 'bot');
+            try {
+                var headers = { 'Authorization': 'Bearer ' + token, 'Accept': 'application/json', 'Content-Type': 'application/json' };
+                var listed = await fetch(API_BASE + '/lists', { headers: headers, cache: 'no-store' });
+                if (listed.status === 401 || listed.status === 403) return showLoginPromptMsg('save this to a list');
+                if (!listed.ok) throw new Error('Lists could not be loaded.');
+                var data = await listed.json();
+                var lists = Array.isArray(data.lists) ? data.lists.filter(function (list) {
+                    return list && (list.can_add_venues === true || list.is_owner === true);
+                }) : [];
+                var list = lists[0];
+                if (!list) {
+                    var created = await fetch(API_BASE + '/lists', {
+                        method: 'POST', headers: headers,
+                        body: JSON.stringify({
+                            client_id: (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : '00000000-0000-4000-8000-' + String(Date.now()).slice(-12).padStart(12, '0'),
+                            name: 'Concierge picks',
+                            description: 'Saved from SceneLink Concierge',
+                            is_public: false
+                        })
+                    });
+                    if (!created.ok) throw new Error('A list could not be created.');
+                    list = (await created.json()).list;
+                }
+                if (!list || !list.id) throw new Error('A list could not be created.');
+                var added = await fetch(API_BASE + '/lists/' + encodeURIComponent(list.id) + '/venues', {
+                    method: 'POST', headers: headers, body: JSON.stringify({ venue_id: venueId })
+                });
+                if (added.status === 404) throw new Error('That venue is not available to save.');
+                if (!added.ok) throw new Error('The venue could not be added.');
+                var confirmed = await fetch(API_BASE + '/lists/' + encodeURIComponent(list.id), { headers: headers, cache: 'no-store' });
+                var body = confirmed.ok ? await confirmed.json() : null;
+                var present = body && body.list && Array.isArray(body.list.venues) && body.list.venues.some(function (venue) {
+                    return (venue.venue_id || venue.id) === venueId;
+                });
+                if (!present) throw new Error('The list could not be read back.');
+                addMessage(escHtmlC(venueName) + ' is in ' + escHtmlC(list.name) + '.', 'bot');
+            } catch (err) {
+                addMessage(escHtmlC(err && err.message ? err.message : 'Could not save that venue.'), 'bot');
+            }
+        }
+
         function showLoginPromptMsg(action) {
             var w = document.createElement('div');
             w.className = 'slc-msg slc-msg-bot';
@@ -1212,7 +1284,7 @@
             addMessage(
                 '<div class="slc-ctx-badge"><i class="fas fa-location-dot"></i> ' + ctx.page + '</div>' +
                 '<strong>Ask SceneLink Concierge</strong><br>' +
-                getGreeting() + '! I can help you explore venues listed on SceneLink. Tell me what you\'re in the mood for, and I\'ll help you plan your night.',
+                getGreeting() + '! I can help you explore venues listed on SceneLink. I only recommend stored venues. If an AI key is configured, your message is sent to that model so it can search the directory. Missing hours, prices, and vibes stay missing.',
                 'bot'
             );
             var generation = sessionGeneration, token = getAuthToken();

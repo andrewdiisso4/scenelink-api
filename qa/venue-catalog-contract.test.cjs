@@ -71,7 +71,7 @@ test('list, map, featured, detail and universal search use the same safe venue c
   async function call(path,req){let result;const res={setHeader(){},status(code){assert.equal(code,200);return this;},json(value){result=value;}};
     await routes.get(path)({query:{},params:{},...req},res,error=>{throw error;});return result;
   }
-  const expected=publicVenue(fixture());
+  const expected={...publicVenue(fixture()), open_now_status:'unknown', is_open_now:null};
   for(const path of ['/venues','/venues/map','/venues/tonight','/venues/featured','/venues/nightlife','/venues/search']){
     const result=await call(path);assert.deepEqual(result.venues[0],expected,path);assert.equal(result.selection_basis,'catalog_not_live_availability');
   }
