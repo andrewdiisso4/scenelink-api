@@ -1,12 +1,12 @@
 {
   "phase": "release-acceptance",
-  "sw_version": "sl-connected-20261209-staging-socials-fab-tiles",
-  "timestamp": "2026-12-09T10:49:29.927711+00:00",
+  "sw_version": "sl-connected-20261209-staging-concierge-v2",
+  "timestamp": "2026-12-09T11:20:26.523553+00:00",
   "status": "versioned_build",
   "requires_paired_backend": true,
   "required_migration": "027_plan_itinerary.sql",
   "rollout_order": "paired_backend_then_frontend",
-  "summary": "Account and social release candidate: consistent sign-in and recovery, verified profile persistence, consent-aware people actions, recent-provider account deletion and branded welcome email. This build adds the social graph, a confirmable footer newsletter and optional scoped signup email transport, plus the interactive map of every located venue and upcoming event, sitewide search across venues, events, areas and categories, page-aware Concierge on every page, and grouped event time slots. Includes unified discovery, the floating Concierge entry, and safer multi-location owner controls with measured activity only. Adds the plan builder (ordered event and venue stops with times, notes, map, sharing), one consistent site footer with a working newsletter signup, and a single shared interactive map style with a working current-location button. Requires the paired API candidate (migration 027). External provider cleanup and native App Store acceptance remain release gates; AI and provider pilots remain off.",
+  "summary": "Account and social release candidate: consistent sign-in and recovery, verified profile persistence, consent-aware people actions, recent-provider account deletion and branded welcome email. This build adds the social graph, a confirmable footer newsletter and optional scoped signup email transport, plus the interactive map of every located venue and upcoming event, sitewide search across venues, events, areas and categories, page-aware Concierge on every page, and grouped event time slots. Includes unified discovery, the floating Concierge entry, and safer multi-location owner controls with measured activity only. Adds the plan builder (ordered event and venue stops with times, notes, map, sharing), one consistent site footer with a working newsletter signup, and a single shared interactive map style with a working current-location button. Requires the paired API candidate (migration 027). Adds Concierge v2: a streamed, tool-grounded assistant (venue and event search, hours, open tonight, your lists and taste) with rich venue cards, confirm-before-save actions, Stop, follow-ups and Show on map; it only answers from SceneLink data and stays on the directory fallback unless the API enables the model. External provider cleanup and native App Store acceptance remain release gates; provider pilots remain off.",
   "admin_auth_hotfix": {
     "id": "connected-20261124-admin-access",
     "source_frontend_base": "db579dbca96d57edcca5a36cb3d009c1724f2262",
@@ -15,6 +15,6 @@
     "pull_request": 40,
     "scope": "administrator authentication and session handling"
   },
-  "admin_controller_cache_key": "connected-20261209-staging-socials-fab-tiles",
-  "business_controller_cache_key": "connected-20261209-staging-socials-fab-tiles"
+  "admin_controller_cache_key": "connected-20261209-staging-concierge-v2",
+  "business_controller_cache_key": "connected-20261209-staging-concierge-v2"
 }
