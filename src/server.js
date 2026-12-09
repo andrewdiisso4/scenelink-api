@@ -110,7 +110,10 @@ app.use('/api/checkins', require('./routes/checkins'));
 app.use('/api/business', require('./routes/promotion-billing'));
 app.use('/api/business', require('./routes/business'));
 app.use('/api/analytics', require('./routes/analytics'));
-app.use('/api/concierge', require('./routes/concierge'));
+// Concierge v2 (POST /chat streaming, GET /usage admin) mounts first; the directory routes follow.
+const conciergeRouter = require('./routes/concierge');
+app.use('/api/concierge', require('./routes/concierge-chat').createChatRouter(conciergeRouter.pageContext));
+app.use('/api/concierge', conciergeRouter);
 app.use('/api/contact', require('./routes/contact'));
 app.use('/api/newsletter', require('./routes/newsletter')); // Newsletter subscriptions
 app.use('/api/support', require('./routes/support')); // Dedicated contact support AI (separate from /api/concierge)
