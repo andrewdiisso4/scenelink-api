@@ -2,7 +2,6 @@
 const crypto=require('node:crypto');
 const H=require('./shared');
 const {providerSubjectHash}=require('./session');
-const welcome=require('../services/welcome');
 const SELF='id,email,username,display_name,avatar_url,bio,neighborhood,city,role,created_at,is_private,allow_messages,profile_revision,social_links,discoverable,show_achievements,share_read_receipts,(email_verified_at IS NOT NULL AND verified_email=lower(email)) AS email_verified';
 function password(value){if(typeof value!=='string'||value.length<8||Buffer.byteLength(value,'utf8')>72||value.includes('\u0000'))throw new H.HttpError(400,'Use a password of at least 8 characters and at most 72 UTF-8 bytes');return value;}
 function email(value){const s=H.text(value,'email',254,{required:true}).toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s))throw new H.HttpError(400,'Enter a valid email');return s;}
@@ -17,7 +16,7 @@ function deletionConfirmation(user,session,now=Math.floor(Date.now()/1000)){
     proof.provider===provider&&proof.subject_hash===providerSubjectHash(provider,user.oauth_id));
   return{method,provider,recent_sign_in_required:method==='recent_provider_sign_in'&&!recent,recent_sign_in_window_seconds:DELETION_SIGN_IN_SECONDS,can_delete:method==='password'||(method==='recent_provider_sign_in'&&recent)};
 }
-function install({router,pool,auth,write,authLimit,resetLimit,bcrypt,mailer,env=process.env}){
+function install({router,pool,auth,write,authLimit,resetLimit,bcrypt,mailer,env=process.env,welcome=require('../services/welcome')}){
   const secured=[auth.requireAuth,H.noStore];
   router.get('/auth/username-available',H.noStore,H.wrap(async(req,res)=>{const name=username(req.query.u||req.query.username);const r=await pool.query('SELECT id FROM users WHERE lower(username)=$1',[name]);res.json({available:!r.rows.length,valid:true,username:name});}));
   router.post('/auth/signup',H.noStore,authLimit,H.wrap(async(req,res)=>{

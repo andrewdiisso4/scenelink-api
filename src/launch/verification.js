@@ -24,7 +24,7 @@ function install({router,pool,auth,mailer,env=process.env}){
   });
   if(user){
    const link=new URL('/verify-email.html',origin);link.hash='token='+raw;
-   let sent;try{sent=await mailer.sendMail({to:user.email,subject:'Verify your SceneLink email',text:'Confirm your email to participate on SceneLink. This link expires in 24 hours: '+link.href+'\nIf you did not request this, ignore this email.'});}catch(_){sent={ok:false};}
+   let sent;try{sent=await mailer.sendMail({to:user.email,...mailer.verificationEmail({verifyUrl:link.href}),retry:false,privateLog:true});}catch(_){sent={ok:false};}
    if(!sent?.ok){await pool.query('UPDATE email_verification_tokens SET consumed_at=NOW() WHERE token_hash=$1',[digest(raw)]);throw new H.HttpError(503,'Verification email could not be sent. Please retry later.','VERIFICATION_UNAVAILABLE');}
   }
   res.status(202).json(GENERIC);

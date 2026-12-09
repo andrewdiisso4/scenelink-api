@@ -55,6 +55,39 @@ No charge is created unless all of these are set:
 
 `POST /api/business/promotion-checkout` with a business session and `{ "venue_id": "<owned venue uuid>" }` opens a Stripe Checkout session. `POST /api/business/stripe-webhook` verifies the Stripe signature. A paid `checkout.session.completed` event marks that owned, claimed venue `featured`. It does not create a subscription and it does not turn the flag off when a period ends. Leave the variables unset until you want that behavior.
 
+## Welcome email
+
+Signup already queues one welcome in the same database transaction as the new account, then a background worker sends it. Login does not send another. A failed send does not fail signup. The worker uses the SMTP transport already configured on `scenelink-api-prod`: `EMAIL_PROVIDER=godaddy-m365`, host `smtp.office365.com`, port `587`, authenticated mailbox `info@scenelink.app`. Do not set `SIGNUP_MAIL_TRANSPORT=resend` on that service. That switch turns welcome mail off SMTP.
+
+Required for welcome, email verification, and password reset:
+
+- `EMAIL_PROVIDER` — `godaddy-m365` for the current Microsoft 365 mailbox
+- `SMTP_HOST` — `smtp.office365.com`
+- `SMTP_PORT` — `587` (or `465`). Port `25` is blocked on Render.
+- `SMTP_SECURE` — `false` on port 587, so STARTTLS is used. `true` only for port 465.
+- `SMTP_USER` — `info@scenelink.app`
+- `SMTP_PASS` — the mailbox password or app password. Render only. Never commit it.
+- `FROM_EMAIL` — `info@scenelink.app`. Microsoft 365 rejects a From address the mailbox is not allowed to send as. `SMTP_FROM` is used only when `FROM_EMAIL` is empty.
+- `FROM_NAME` — `SceneLink`
+- `REPLY_TO_EMAIL` — mailbox that should receive replies. Falls back to `SUPPORT_EMAIL`, then `info@scenelink.app`.
+- `SUPPORT_EMAIL` — `info@scenelink.app`
+- `APP_BASE_URL` — `https://scenelink.app`
+
+With those SMTP values missing, the process logs `[mailer] SMTP is not configured` and skips the send. Signup still returns success. The welcome row stays `pending` until SMTP is available. A send whose outcome is uncertain stays `unknown` and is not sent again.
+
+Verification and password reset use this same SMTP transport. They are not sent through the optional Resend signup switch. Password reset includes the link in the plain-text part. Verification is HTML plus plain text; the link is the first URL in the text part.
+
+### Sender DNS for scenelink.app
+
+Checked against public DNS on 2026-12-09. Nameservers are NS1 (`dns1.p07.nsone.net` and `dns2` through `dns4`). Do not add a second SPF or DMARC record.
+
+- MX is Zoho: `10 mx.zoho.com`, `20 mx2.zoho.com`, `50 mx3.zoho.com`. Inbound mail is not Microsoft 365.
+- SPF on `scenelink.app` is one TXT: `v=spf1 include:zohomail.com include:secureserver.net -all`. It does not include `spf.protection.outlook.com`. Mail the API sends through `smtp.office365.com` will fail SPF until that include is merged into this same record. Keep the Zoho and GoDaddy includes if those services still send. The replacement is one TXT: `v=spf1 include:zohomail.com include:secureserver.net include:spf.protection.outlook.com -all`.
+- DKIM: no TXT or CNAME was published at `zoho._domainkey`, `selector1._domainkey`, `selector2._domainkey`, `k1._domainkey`, `s1._domainkey`, or `s2._domainkey`. Turn on DKIM for the Office 365 mailbox and publish the CNAME records that dashboard shows. Selector names come from that page, not from this doc.
+- DMARC on `_dmarc.scenelink.app` is `v=DMARC1; p=none`. It has no aggregate mailbox. Add `rua=mailto:info@scenelink.app` only after that mailbox exists. Leave `p=none` until SPF and DKIM both pass for a real welcome; then `quarantine` or `reject` is a later change.
+
+Office 365 SMTP also requires SMTP AUTH to stay enabled for `info@scenelink.app`. The API log line `mailer ready` means the SMTP settings were loaded. It does not mean a message was accepted.
+
 ## Deploy
 
 1. Do not run imports or `write-staging` against production.

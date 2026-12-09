@@ -33,7 +33,7 @@ test('welcome provides the same useful destinations in HTML and plain text witho
  const mailer=require('../src/services/mailer');
  for(const email_verified of [false,true]){
   const message=mailer.welcomeEmail({display_name:'Casey Preview',email_verified});
-  for(const route of ['/explore.html','/profile','/contact.html','/privacy.html','/terms.html']){
+  for(const route of ['/','/explore.html','/my-lists','/profile','/contact.html','/privacy.html','/terms.html']){
    const url=new URL(route,mailer.APP_BASE_URL).href;
    assert(message.text.includes(url),'Plain text missing '+route);assert(message.html.includes('href="'+url+'"'),'HTML missing '+route);
   }
