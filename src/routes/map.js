@@ -21,10 +21,12 @@ const router = express.Router();
 
 const CATEGORY_TYPES = Object.freeze({
   dining: ['restaurant', 'dining'],
-  cafes: ['cafe', 'coffee', 'bakery'],
+  cafes: ['cafe', 'coffee', 'bakery', 'dessert'],
   bars: ['bar', 'lounge', 'pub', 'cocktail_bar', 'brewery', 'wine_bar'],
   nightlife: ['club', 'nightclub', 'music', 'entertainment', 'nightlife'],
 });
+
+const VENUE_POINT_LIMIT = 6000;
 
 function categoryOf(type, category) {
   const t = String(type || category || '').toLowerCase();
@@ -99,19 +101,26 @@ router.get('/points', optionalAuth, async (req, res) => {
       const where = ['v.is_active = true', visibleDiscoveryVenueSQL('v'), 'v.lat IS NOT NULL', 'v.lng IS NOT NULL'];
       if (category && category !== 'all') where.push(`lower(COALESCE(NULLIF(v.type,''), v.category, '')) = ANY(${bind(CATEGORY_TYPES[category])}::text[])`);
       if (neighborhood) where.push(`lower(COALESCE(v.neighborhood,'')) = ${bind(neighborhood.toLowerCase())}`);
+      if (box) where.push(`v.lat BETWEEN ${bind(box[0])} AND ${bind(box[2])}`, `v.lng BETWEEN ${bind(box[1])} AND ${bind(box[3])}`);
       if (q) {
         const p = bind(like(q));
         where.push(`(lower(v.name) LIKE ${p} OR lower(COALESCE(v.cuisine,'')) LIKE ${p} OR lower(COALESCE(v.neighborhood,'')) LIKE ${p} OR lower(COALESCE(v.type,'')) LIKE ${p} OR lower(COALESCE(v.category,'')) LIKE ${p})`);
       }
       const r = await pool.query(`SELECT v.id, v.slug, v.name, v.type, v.category, v.cuisine, v.neighborhood, v.lat, v.lng,
-          v.hours_json, v.hours_display, v.image_url, v.google_photo_names, v.rating
-        FROM venues v WHERE ${where.join(' AND ')} ORDER BY v.buzz_score DESC NULLS LAST, v.name LIMIT 5000`, values);
+          v.hours_json, v.hours_display, v.image_url, v.google_photo_names, v.rating, v.google_place_id, to_jsonb(v)->>'photo_source' AS photo_source
+        FROM venues v WHERE ${where.join(' AND ')} ORDER BY v.buzz_score DESC NULLS LAST, v.name LIMIT ${VENUE_POINT_LIMIT + 1}`, values);
+      // 5-15k venues: the full city returns the top VENUE_POINT_LIMIT; viewport (bbox) queries
+      // are filtered in SQL so zoomed-in views stay complete. Clients cluster pins.
+      out.venues_truncated = r.rows.length > VENUE_POINT_LIMIT;
+      if (out.venues_truncated) r.rows.length = VENUE_POINT_LIMIT;
       for (const row of r.rows) {
         const lat = coord(row.lat), lng = coord(row.lng);
         if (lat === null || lng === null || !inBox(lat, lng, box)) continue;
         if (openNow && isOpenAt(row.hours_json, row.hours_display, now) !== true) continue;
         const photo = Array.isArray(row.google_photo_names) && row.google_photo_names.length
-          ? '/api/photo?name=' + row.google_photo_names[0] + '&w=320' : publicVenueImage(row.image_url);
+          ? '/api/photo?name=' + row.google_photo_names[0] + '&w=320'
+          : row.photo_source === 'google_live' && /^[A-Za-z0-9_-]{10,300}$/.test(row.google_place_id || '')
+            ? '/api/photo?name=places/' + row.google_place_id + '/photos/latest&w=320' : publicVenueImage(row.image_url);
         out.venues.push({
           kind: 'venue', id: row.id, slug: row.slug, name: row.name, type: row.type || row.category || null,
           category: categoryOf(row.type, row.category), cuisine: row.cuisine || null, neighborhood: row.neighborhood || null,
