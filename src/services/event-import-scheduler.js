@@ -1,16 +1,18 @@
 'use strict';
 // Scheduled Ticketmaster import of real upcoming Boston events into the public events table.
-// Gated on TICKETMASTER_API_KEY: without it this module does nothing. Records come only from the
+// Gated on a Ticketmaster key (TICKETMASTER_API_KEY, or SCENELINK_API_CONSUMER_KEY): without one this module does nothing. Records come only from the
 // provider response (never invented), are deduplicated by (source, external_id), and past or
 // cancelled listings are never published. Existing non-Ticketmaster events are never touched.
 const { stageTicketmaster } = require('./ticketmaster-staging');
+const { ticketmasterKey, TICKETMASTER_KEY_NAMES } = require('./ticketmaster-key');
 
 const LOCK_KEY = 728341901; // pg advisory lock: one import at a time across instances
 const SEGMENTS = { music: 'music', sports: 'sports', 'arts & theatre': 'arts', film: 'film', miscellaneous: 'other' };
 
 function enabled(env = process.env) {
-  return !!(env.TICKETMASTER_API_KEY && env.TICKETMASTER_API_KEY.trim()) && env.EVENT_IMPORT_ENABLED !== 'false' && env.NODE_ENV !== 'test';
+  return !!ticketmasterKey(env) && env.EVENT_IMPORT_ENABLED !== 'false' && env.NODE_ENV !== 'test';
 }
+const noKeyMessage = `[events] scheduled import disabled: no Ticketmaster key (checked ${TICKETMASTER_KEY_NAMES.join(', ')})`;
 const clip = (v, n) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : null);
 function https(url) { try { const u = new URL(url); return u.protocol === 'https:' && !u.username && !u.password ? u.href : null; } catch { return null; } }
 function price(raw) {
@@ -41,15 +43,28 @@ function todayInBoston(now = new Date()) {
 const tmTime = d => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
 
 async function importOnce(pool, { env = process.env, collect = stageTicketmaster, now = () => new Date(), log = console } = {}) {
-  if (!enabled(env)) return { status: 'disabled' };
+  const cred = ticketmasterKey(env);
+  if (!enabled(env) || !cred) return { status: 'disabled' };
   const client = await pool.connect();
   try {
     const lock = await client.query('SELECT pg_try_advisory_lock($1) AS ok', [LOCK_KEY]);
     if (!lock.rows[0].ok) return { status: 'busy' };
     try {
+      let batch;
       const start = now(), days = Math.min(90, Math.max(1, parseInt(env.EVENT_IMPORT_WINDOW_DAYS || '30', 10) || 30));
-      const batch = await collect({ apiKey: env.TICKETMASTER_API_KEY.trim(), city: env.EVENT_CITY || 'Boston',
-        startDateTime: tmTime(start), endDateTime: tmTime(new Date(start.getTime() + days * 86400000)) });
+      try {
+        batch = await collect({ apiKey: cred.key, city: env.EVENT_CITY || 'Boston',
+          startDateTime: tmTime(start), endDateTime: tmTime(new Date(start.getTime() + days * 86400000)) });
+      } catch (err) {
+        const m = /^Ticketmaster HTTP (\d{3})/.exec(String(err && err.message || ''));
+        const status = m ? Number(m[1]) : null;
+        if (status === 401 || status === 403) {
+          // Key rejected: don't retry early and don't hammer the provider; wait for the next interval.
+          log.error(`[events] ticketmaster key rejected status=${status} (key from ${cred.name}); skipping until the next scheduled run`);
+          return { status: 'key_rejected', httpStatus: status, keyName: cred.name };
+        }
+        throw err;
+      }
       const today = todayInBoston(start);
       const stats = { status: 'ok', fetched: batch.records.length, inserted: 0, updated: 0, deactivated: 0, skipped: 0 };
       for (const rec of batch.records) {
@@ -80,12 +95,13 @@ async function importOnce(pool, { env = process.env, collect = stageTicketmaster
 
 let timer = null;
 function start(pool, { env = process.env, log = console } = {}) {
-  if (!enabled(env)) { log.log('[events] scheduled import disabled: TICKETMASTER_API_KEY is not set'); return null; }
+  const cred = ticketmasterKey(env);
+  if (!enabled(env)) { log.log(cred ? '[events] scheduled import disabled: EVENT_IMPORT_ENABLED=false or NODE_ENV=test' : noKeyMessage); return null; }
   const hours = Math.min(24, Math.max(1, Number(env.EVENT_IMPORT_INTERVAL_HOURS) || 6));
   const run = () => importOnce(pool, { env, log }).catch(err => log.error('[events] import failed:', String(err && err.message || err).replace(/apikey=[^&\s]+/gi, 'apikey=[redacted]').slice(0, 200)));
   const first = setTimeout(run, 120000); first.unref?.();
   timer = setInterval(run, hours * 3600000); timer.unref?.();
-  log.log(`[events] scheduled Ticketmaster import every ${hours}h (first run in 2 min)`);
+  log.log(`[events] scheduled Ticketmaster import every ${hours}h (first run in 2 min), key from ${cred.name}`);
   return timer;
 }
 module.exports = { start, importOnce, toEventRow, enabled, todayInBoston };
