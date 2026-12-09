@@ -4,6 +4,7 @@
 // provider response (never invented), are deduplicated by (source, external_id), and past or
 // cancelled listings are never published. Existing non-Ticketmaster events are never touched.
 const { stageTicketmaster } = require('./ticketmaster-staging');
+const { confirmedTimedEntry } = require('./event-grouping');
 const { ticketmasterKey, TICKETMASTER_KEY_NAMES } = require('./ticketmaster-key');
 
 const LOCK_KEY = 728341901; // pg advisory lock: one import at a time across instances
@@ -41,8 +42,17 @@ function toEventRow(rec, today) {
     start_time: /^\d{2}:\d{2}(:\d{2})?$/.test(rec.local_time || '') ? rec.local_time : null,
     category: SEGMENTS[segment] || clip(segment, 100), venue_name: clip(venue.name, 255),
     venue_city: clip(venue.city?.name, 100), price: price(raw), source_url,
-    ...coordinates(venue.location), attraction_key: clip(raw._embedded?.attractions?.[0]?.id, 120),
+    ...coordinates(venue.location), attraction_key: clip(raw._embedded?.attractions?.[0]?.id, 120), event_class: classification(raw),
   };
+}
+// Provider classification names, lower case, joined with '|'. Used only as a positive
+// signal for timed-entry grouping; never shown to users.
+function classification(raw) {
+  const names = [];
+  const add = c => { for (const k of ['segment', 'genre', 'subGenre', 'type', 'subType']) { const n = c?.[k]?.name; if (typeof n === 'string' && n.trim()) names.push(n.trim().toLowerCase()); } };
+  add(raw?.classifications?.[0]);
+  add(raw?._embedded?.attractions?.[0]?.classifications?.[0]);
+  return clip([...new Set(names)].join('|'), 300);
 }
 function todayInBoston(now = new Date()) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
@@ -74,6 +84,7 @@ async function importOnce(pool, { env = process.env, collect = stageTicketmaster
       }
       const today = todayInBoston(start);
       const stats = { status: 'ok', fetched: batch.records.length, inserted: 0, updated: 0, deactivated: 0, skipped: 0 };
+      const seen = new Map();
       for (const rec of batch.records) {
         const row = toEventRow(rec, today);
         if (!row) {
@@ -84,17 +95,20 @@ async function importOnce(pool, { env = process.env, collect = stageTicketmaster
           }
           stats.skipped++; continue;
         }
+        { const k = [row.title, row.venue_name, row.date, row.attraction_key].join('|'); (seen.get(k) || seen.set(k, []).get(k)).push(row); }
         const match = row.venue_name ? await client.query(`SELECT id FROM venues WHERE lower(name)=lower($1) AND is_active IS TRUE LIMIT 2`, [row.venue_name]) : { rows: [] };
         const venueId = match.rows.length === 1 ? match.rows[0].id : null;
-        const values = [row.title, row.category, venueId, row.venue_name, row.venue_city, row.date, row.start_time, row.price, row.source_url, row.external_id, row.lat ?? null, row.lng ?? null, row.attraction_key ?? null];
+        const values = [row.title, row.category, venueId, row.venue_name, row.venue_city, row.date, row.start_time, row.price, row.source_url, row.external_id, row.lat ?? null, row.lng ?? null, row.attraction_key ?? null, row.event_class ?? null];
         const up = await client.query(`UPDATE events SET title=$1,category=$2,venue_id=$3,venue_name=$4,venue_neighborhood=$5,date=$6,start_time=$7,price=$8,
-            source_url=$9,event_url=$9,lat=$11,lng=$12,attraction_key=$13,is_active=true,updated_at=NOW() WHERE source='ticketmaster' AND external_id=$10`, values);
+            source_url=$9,event_url=$9,lat=$11,lng=$12,attraction_key=$13,event_class=$14,is_active=true,updated_at=NOW() WHERE source='ticketmaster' AND external_id=$10`, values);
         if (up.rowCount) { stats.updated++; continue; }
         await client.query(`INSERT INTO events(title,category,venue_id,venue_name,venue_neighborhood,date,start_time,price,source_url,event_url,external_id,source,
-            is_active,source_review_status,source_reviewed_at,updated_at,lat,lng,attraction_key) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,'ticketmaster',true,'reviewed',NOW(),NOW(),$11,$12,$13)`, values);
+            is_active,source_review_status,source_reviewed_at,updated_at,lat,lng,attraction_key,event_class) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,'ticketmaster',true,'reviewed',NOW(),NOW(),$11,$12,$13,$14)`, values);
         stats.inserted++;
       }
-      log.log(`[events] import ${stats.status} fetched=${stats.fetched} inserted=${stats.inserted} updated=${stats.updated} deactivated=${stats.deactivated} skipped=${stats.skipped} complete=${batch.complete === true}`);
+      // Diagnostic for staging: how many same-day start-time series the provider data confirms as timed entry.
+      const timedEntryGroups = [...seen.values()].filter(rows => rows.length > 1 && confirmedTimedEntry(rows)).length;
+      log.log(`[events] import ${stats.status} fetched=${stats.fetched} inserted=${stats.inserted} updated=${stats.updated} deactivated=${stats.deactivated} skipped=${stats.skipped} timed_entry_groups=${timedEntryGroups} complete=${batch.complete === true}`);
       return stats;
     } finally { await client.query('SELECT pg_advisory_unlock($1)', [LOCK_KEY]).catch(() => {}); }
   } finally { client.release(); }
@@ -111,4 +125,4 @@ function start(pool, { env = process.env, log = console } = {}) {
   log.log(`[events] scheduled Ticketmaster import every ${hours}h (first run in 2 min), key from ${cred.name}`);
   return timer;
 }
-module.exports = { start, importOnce, toEventRow, enabled, todayInBoston, coordinates };
+module.exports = { start, importOnce, toEventRow, enabled, todayInBoston, coordinates, classification };

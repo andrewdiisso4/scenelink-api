@@ -26,7 +26,7 @@ test('release marker, service-worker shell and every published asset hash agree'
   assert.equal(metadata.sw_version, version);
   assert.equal(metadata.status, 'versioned_build');
   assert.equal(metadata.requires_paired_backend, true);
-  assert.equal(metadata.required_migration, '022_event_locations.sql');
+  assert.equal(metadata.required_migration, '026_event_locations.sql');
   assert.equal(metadata.rollout_order, 'paired_backend_then_frontend');
   assert.equal(metadata.phase, 'release-acceptance');
   assert(read('js/sl-version-marker.js').includes("backend_change: 'paired-release-candidate'"));
