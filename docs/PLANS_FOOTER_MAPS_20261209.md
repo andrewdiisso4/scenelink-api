@@ -29,3 +29,16 @@ Asset tag: `connected-20261209-staging-plans-footer` · Migration: `027_plan_iti
 4. **Press & Media** page is deleted; confirm `/press` → About redirect is acceptable.
 5. **Footer on venue pages** — optional follow-up (generate the same footer inside `venue-html.js`).
 6. **Plan invites** require accepted friends. If you want "invite anyone you follow", that is a product decision (privacy of private plans).
+
+## Follow-up (Dec 9, 2026): social links, Concierge button clearance, basemap provider
+
+- Footer socials (footer.py, regenerated on every page) and the contact page "Follow Us" block: Instagram
+  https://www.instagram.com/scenelink.app/ , Facebook https://www.facebook.com/share/1MvZJkyhtM/ (tracking removed),
+  YouTube https://www.youtube.com/@scenelinkapp . The X icon is removed. All open with target=_blank rel="noopener noreferrer" and aria-labels.
+  There is no Organization / sameAs JSON-LD on the site (only neighborhood CollectionPage and venue schemas), so nothing to update there.
+- Concierge launcher: neighborhood pages do not load the design system, so their launcher was an unstyled in-flow button below the footer.
+  sl-footer.css now gives it the same fixed gold pill (bottom-right) and hides its label on phones. No overlap between any floating
+  Concierge button and footer links was found on 16 pages x desktop/mobile (screenshots: /workspace/scenelink-mapqa/footer-v2/).
+- Basemaps: optional CARTO preset (Positron light / Dark Matter dark raster) in sl-map-core.js, used only when a key exists in
+  `window.__SL_ENV.mapTilesKey` (Netlify build writes it from `SL_MAP_TILES_KEY` via scripts/generate-env.js) or `window.SL_MAP_CONFIG.key`.
+  No key, or provider tiles failing (3 errors, none loaded), falls back to key-less OSM. Explicit `SL_MAP_CONFIG.tiles` still overrides everything.
