@@ -32,10 +32,28 @@ try { nodemailer = require('nodemailer'); }
 catch (e) { console.warn('[mailer] nodemailer not installed:', e.message); }
 
 const APP_BASE_URL = process.env.APP_BASE_URL || 'https://scenelink.app';
-const FROM_EMAIL   = process.env.FROM_EMAIL   || process.env.SMTP_USER || 'info@scenelink.app';
+const FROM_EMAIL   = process.env.FROM_EMAIL   || process.env.SMTP_FROM || process.env.SMTP_USER || 'info@scenelink.app';
 const FROM_NAME    = process.env.FROM_NAME    || 'SceneLink';
 const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || 'info@scenelink.app';
 const CONTACT_FORWARD_TO = process.env.CONTACT_FORWARD_TO || SUPPORT_EMAIL;
+
+// One mailbox, no display-name or header folding. Read at send time so
+// FROM_EMAIL / SMTP_FROM / REPLY_TO_EMAIL stay the operator's settings.
+function mailbox(value) {
+  const address = String(value || '').trim();
+  if (!/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(address) || /[^\x21-\x7e]/.test(address)) return '';
+  return address;
+}
+function headerName(value) {
+  const name = String(value || 'SceneLink').replace(/[\r\n<>"]/g, '').trim().slice(0, 80);
+  return name || 'SceneLink';
+}
+function fromAddress() {
+  return mailbox(process.env.FROM_EMAIL) || mailbox(process.env.SMTP_FROM) || mailbox(process.env.SMTP_USER) || 'info@scenelink.app';
+}
+function replyAddress() {
+  return mailbox(process.env.REPLY_TO_EMAIL) || mailbox(process.env.SUPPORT_EMAIL) || SUPPORT_EMAIL;
+}
 
 // ── Transport selection (preset-aware) ──────────────────────────────────────
 function buildTransportOptions() {
@@ -134,15 +152,26 @@ function _isTransientSmtp(err) {
   return false;
 }
 
+function warnIfUnconfigured() {
+  // Production sends through SMTP. The optional Resend switch already exists;
+  // when it is selected but not ready it replaces SMTP for welcome only.
+  if (process.env.SIGNUP_MAIL_TRANSPORT === 'resend' && !signupResend.ready('signup-welcome')) {
+    console.warn('[mailer] SIGNUP_MAIL_TRANSPORT=resend is set, but that optional transport is not ready. Welcome mail will not use SMTP until SIGNUP_MAIL_TRANSPORT is removed. Signup still succeeds.');
+  }
+  if (!transportReady) {
+    console.warn('[mailer] SMTP is not configured — welcome, verification, and password reset emails are skipped and signup still succeeds. Set EMAIL_PROVIDER, SMTP_HOST, SMTP_PORT, SMTP_USER, and SMTP_PASS.');
+  }
+}
+
 function initTransport() {
-  if (!nodemailer) return;
-  const opts = buildTransportOptions();
-  if (!opts) {
-    console.log('[mailer] disabled — no SMTP env configured (signup will still work; emails skipped).');
+  if (!nodemailer) {
+    console.warn('[mailer] nodemailer is not installed. Email will be skipped and signup will still succeed.');
+    warnIfUnconfigured();
     return;
   }
-  if (!opts.auth || !opts.auth.user || !opts.auth.pass) {
-    console.log('[mailer] disabled — SMTP_USER / SMTP_PASS missing.');
+  const opts = buildTransportOptions();
+  if (!opts || !opts.auth || !opts.auth.user || !opts.auth.pass) {
+    warnIfUnconfigured();
     return;
   }
   try {
@@ -150,10 +179,14 @@ function initTransport() {
     transportReady = true;
     // NEVER log SMTP_PASS. Log host/port/user only.
     console.log(`[mailer] ready — provider=${process.env.EMAIL_PROVIDER || 'smtp'} host=${opts.host} port=${opts.port} secure=${opts.secure} user=${opts.auth.user} maxConcurrency=${MAILER_MAX_CONCURRENCY}`);
+    if (Number(opts.port) === 25) {
+      console.warn('[mailer] SMTP port 25 is blocked on every Render service. Use port 587 or 465.');
+    }
   } catch (e) {
     transportError = e.message;
     console.error('[mailer] init failed:', e.message);
   }
+  warnIfUnconfigured();
 }
 initTransport();
 
@@ -194,8 +227,8 @@ async function sendMail(opts) {
   if (!isReady()) {
     return { ok: false, skipped: true, reason: 'mailer-not-ready' };
   }
-  const fromEmail = opts.from || FROM_EMAIL;
-  const fromName  = opts.fromName || FROM_NAME;
+  const fromEmail = mailbox(opts.from) || fromAddress();
+  const fromName  = headerName(opts.fromName || FROM_NAME);
 
   // Acquire concurrency slot (Phase 5G — caps M365 outbound parallelism).
   await _acquireSlot();
@@ -212,7 +245,7 @@ async function sendMail(opts) {
           subject: opts.subject,
           html: opts.html,
           text: opts.text || stripHtml(opts.html || ''),
-          replyTo: opts.replyTo || undefined,
+          replyTo: mailbox(opts.replyTo) || replyAddress(),
         });
         if (Array.isArray(info.accepted) && info.accepted.length === 0) {
           if (opts.privateLog) console.error('[mailer] transactional-email-not-accepted');
@@ -255,8 +288,9 @@ function stripHtml(s) {
 function brandedLayout({ title, bodyHtml, ctaUrl, ctaLabel }) {
   const cta = ctaUrl
     ? `<div style="text-align:center;margin:32px 0">
-         <a href="${ctaUrl}" style="background:#D4AF37;color:#000;text-decoration:none;padding:14px 32px;border-radius:8px;font-weight:700;font-size:15px;display:inline-block">${ctaLabel || 'Open SceneLink'} →</a>
-       </div>` : '';
+         <a href="${escapeHtml(ctaUrl)}" style="background:#D4AF37;color:#000;text-decoration:none;padding:14px 32px;border-radius:8px;font-weight:700;font-size:15px;display:inline-block">${escapeHtml(ctaLabel || 'Open SceneLink')} →</a>
+       </div>
+       <p style="color:#888;font-size:12px;line-height:1.6;word-break:break-all">${escapeHtml(ctaUrl)}</p>` : '';
   return `<div style="font-family:Inter,Helvetica,Arial,sans-serif;background:#000;padding:24px 0">
     <div style="max-width:560px;margin:0 auto;padding:32px 28px;background:#0d0d0d;color:#fff;border-radius:14px;border:1px solid #1a1a1a">
       <div style="text-align:center;margin-bottom:24px">
@@ -286,25 +320,29 @@ function welcomeEmail(user = {}) {
     ? '' : 'To post, connect with friends and send messages, sign in and verify your email first. Use the verification option in your account to request a separate confirmation link.';
   const origin = new URL(APP_BASE_URL);
   if (origin.username || origin.password || (origin.protocol !== 'https:' && !(process.env.NODE_ENV !== 'production' && origin.protocol === 'http:' && ['127.0.0.1','[::1]','localhost'].includes(origin.hostname)))) throw new Error('Welcome email origin is misconfigured');
+  const homeUrl = new URL('/', origin).href;
   const exploreUrl = new URL('/explore.html', origin).href;
+  const listsUrl = new URL('/my-lists', origin).href;
   const profileUrl = new URL('/profile', origin).href;
   const contactUrl = new URL('/contact.html', origin).href;
   const privacyUrl = new URL('/privacy.html', origin).href;
   const termsUrl = new URL('/terms.html', origin).href;
   const logoUrl = new URL('/images/brand/scenelink-full.png', origin).href;
-  const introduction = 'Thanks for signing up for SceneLink. Find your next dinner spot, discover places to go out in Boston, and save ideas for plans with friends.';
+  const introduction = 'Thanks for creating a SceneLink account. Discover Boston restaurants, bars, and nightlife. Confirm current details with each venue.';
+  const conciergeCopy = 'Ask AI Concierge for venue ideas. Open it from the SceneLink app.';
+  const listsCopy = 'Save venues to lists and plan nights with friends.';
   const profileCopy = 'Add a name and bio, then choose how people can find and message you.';
   // Welcome has its own email-safe layout; other transactional templates and
   // the signup-only dispatcher retain their existing behavior.
   return {
     subject: 'Welcome to SceneLink',
-    replyTo: SUPPORT_EMAIL,
-    text: `${greeting}\n\n${introduction}\n\nExplore Boston: ${exploreUrl}\n\n${verification ? verification + '\n\n' : ''}Make SceneLink yours. ${profileCopy}\nComplete your profile: ${profileUrl}\n\nNeed a hand? Contact ${SUPPORT_EMAIL} or visit ${contactUrl}\n\nPrivacy: ${privacyUrl}\nTerms: ${termsUrl}\n\nSceneLink · Boston, MA\nYou are receiving this because a SceneLink account was created with your email address. If you did not create this account, you can ignore this email.`,
+    replyTo: replyAddress(),
+    text: `${greeting}\n\n${introduction}\n\nOpen SceneLink: ${homeUrl}\nExplore Boston: ${exploreUrl}\n\n${conciergeCopy}\n${homeUrl}\n\n${listsCopy}\nMy Lists: ${listsUrl}\n\n${verification ? verification + '\n\n' : ''}Make SceneLink yours. ${profileCopy}\nComplete your profile: ${profileUrl}\n\nNeed a hand? Contact ${SUPPORT_EMAIL} or visit ${contactUrl}\n\nPrivacy: ${privacyUrl}\nTerms: ${termsUrl}\n\nSceneLink · Boston, MA\nYou are receiving this because a SceneLink account was created with your email address. If you did not create this account, you can ignore this email.\nAccount preferences: ${profileUrl}`,
     html: `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="x-apple-disable-message-reformatting"><title>Welcome to SceneLink</title></head>
 <body style="margin:0;padding:0;width:100%;background-color:#f4f1e8;font-family:Arial,Helvetica,sans-serif;-webkit-text-size-adjust:100%">
-  <div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all">Discover Boston, save your next stop, and make SceneLink your own.</div>
+  <div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all">Discover Boston venues, ask AI Concierge for ideas, and save lists.</div>
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f4f1e8" style="width:100%;border-collapse:collapse">
     <tr><td align="center" style="padding:24px 12px">
       <!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
@@ -318,6 +356,16 @@ function welcomeEmail(user = {}) {
           <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;margin:26px 0 0">
             <tr><td align="center" bgcolor="#e3bc54" style="border-radius:9px;mso-padding-alt:15px 24px"><a href="${escapeHtml(exploreUrl)}" style="display:inline-block;padding:15px 24px;border:1px solid #e3bc54;border-radius:9px;color:#18150d;font-size:16px;font-weight:bold;line-height:20px;text-align:center;text-decoration:none;mso-padding-alt:0">Explore Boston</a></td></tr>
           </table>
+        </td></tr>
+        <tr><td style="padding:0 28px 8px">
+          <h2 style="margin:0 0 8px;color:#f5f2e8;font-size:20px;line-height:27px">AI Concierge</h2>
+          <p style="margin:0 0 12px;color:#c4c9cc;font-size:15px;line-height:24px">${conciergeCopy}</p>
+          <a href="${escapeHtml(homeUrl)}" style="display:inline-block;padding:8px 0;color:#e3bc54;font-size:15px;font-weight:bold;line-height:24px;text-decoration:underline">Open SceneLink</a>
+        </td></tr>
+        <tr><td style="padding:0 28px 28px">
+          <h2 style="margin:0 0 8px;color:#f5f2e8;font-size:20px;line-height:27px">Lists</h2>
+          <p style="margin:0 0 12px;color:#c4c9cc;font-size:15px;line-height:24px">${listsCopy}</p>
+          <a href="${escapeHtml(listsUrl)}" style="display:inline-block;padding:8px 0;color:#e3bc54;font-size:15px;font-weight:bold;line-height:24px;text-decoration:underline">My Lists</a>
         </td></tr>
         ${verification ? `<tr><td style="padding:0 28px 26px">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#252a2c" style="width:100%;border-collapse:separate;border-left:3px solid #e3bc54;border-radius:0 8px 8px 0">
@@ -338,6 +386,7 @@ function welcomeEmail(user = {}) {
           <p style="margin:0 0 12px"><a href="${escapeHtml(privacyUrl)}" style="color:#c4c9cc;text-decoration:underline">Privacy</a><span aria-hidden="true"> &nbsp;·&nbsp; </span><a href="${escapeHtml(termsUrl)}" style="color:#c4c9cc;text-decoration:underline">Terms</a></p>
           <p style="margin:0 0 8px">SceneLink · Boston, MA</p>
           <p style="margin:0">You are receiving this because a SceneLink account was created with your email address. If you did not create this account, you can ignore this email.</p>
+          <p style="margin:8px 0 0"><a href="${escapeHtml(profileUrl)}" style="color:#c4c9cc;text-decoration:underline">Account preferences</a></p>
         </td></tr>
       </table>
       <!--[if mso]></td></tr></table><![endif]-->
@@ -437,16 +486,36 @@ function contactAckEmail({ name }) {
 
 function passwordResetEmail({ name, resetUrl }) {
   const safeName = escapeHtml(name || 'friend');
+  const plainName = String(name || 'friend').replace(/[\r\n]/g, ' ').slice(0, 80);
+  const url = String(resetUrl || '');
   return {
     subject: 'Reset your SceneLink password',
+    replyTo: replyAddress(),
+    text: `Hi ${plainName},\n\nA password reset was requested for your SceneLink account. This link expires in 1 hour:\n${url}\n\nIf you did not request this, you can ignore this email.\n`,
     html: brandedLayout({
       title: 'Reset your password',
       bodyHtml: `
         <p>Hi ${safeName}, you (or someone) requested a password reset for your SceneLink account.</p>
-        <p>Click the button below to set a new password. The link expires in 1 hour.</p>
+        <p>Use the link below to set a new password. The link expires in 1 hour.</p>
         <p style="color:#666;font-size:12px;margin-top:18px">If you didn't request this, you can safely ignore this email.</p>`,
-      ctaUrl: resetUrl,
+      ctaUrl: url,
       ctaLabel: 'Reset password',
+    }),
+  };
+}
+
+function verificationEmail({ verifyUrl }) {
+  const url = String(verifyUrl || '');
+  return {
+    subject: 'Verify your SceneLink email',
+    replyTo: replyAddress(),
+    // The verify URL stays the first link. The account-verification gate reads it from the text part.
+    text: `Confirm your email to participate on SceneLink. This link expires in 24 hours: ${url}\nIf you did not request this, ignore this email.`,
+    html: brandedLayout({
+      title: 'Verify your email',
+      bodyHtml: `<p>Confirm your email to participate on SceneLink. This link expires in 24 hours.</p><p style="color:#666;font-size:12px;margin-top:18px">If you did not request this, you can ignore this email.</p>`,
+      ctaUrl: url,
+      ctaLabel: 'Verify email',
     }),
   };
 }
@@ -462,7 +531,7 @@ module.exports = {
   welcomeNotBefore: signupResend.welcomeNotBefore,
   // templates
   welcomeEmail, newsletterConfirmEmail,
-  contactNotifyAdminEmail, contactAckEmail, passwordResetEmail,
+  contactNotifyAdminEmail, contactAckEmail, passwordResetEmail, verificationEmail,
   // constants
   APP_BASE_URL, FROM_EMAIL, FROM_NAME, SUPPORT_EMAIL, CONTACT_FORWARD_TO,
   // Phase 5G — observability for the in-process queue (no PII, no creds).

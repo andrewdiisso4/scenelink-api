@@ -11,11 +11,15 @@ async function enqueue(db, user) {
 }
 
 function createDispatcher({ pool, mailer, logger = console, sendTimeoutMs = 30000 }) {
-  let running = null, scheduled = null, interval = null;
+  let running = null, scheduled = null, interval = null, reportedIdle = false;
   const report = event => logger.warn('[welcome-email] ' + event); // No IDs, addresses, tokens or provider errors.
   const isReady = () => mailer.isReadyFor ? mailer.isReadyFor('signup-welcome') : mailer.isReady();
   async function dispatch() {
-    if (!isReady()) return;
+    if (!isReady()) {
+      // Pending rows stay queued. Signup already succeeded; do not claim or send.
+      if (!reportedIdle) { reportedIdle = true; report('transport-not-configured; pending welcomes stay queued and signup is unaffected'); }
+      return;
+    }
     for (let i = 0; i < 10; i++) {
       if (!isReady()) return;
       // Single atomic claim across processes. No network I/O while a DB lock is held.

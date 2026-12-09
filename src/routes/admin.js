@@ -364,6 +364,7 @@ router.post('/test-email', requireAdmin, async (req, res) => {
                 'SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURE',
                 'SMTP_USER (info@scenelink.app)', 'SMTP_PASS (Render env only)',
                 'FROM_EMAIL (info@scenelink.app)', 'FROM_NAME',
+                'REPLY_TO_EMAIL (falls back to SUPPORT_EMAIL)',
                 'SUPPORT_EMAIL', 'CONTACT_FORWARD_TO', 'APP_BASE_URL',
             ],
             current: {
