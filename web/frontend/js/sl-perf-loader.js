@@ -67,9 +67,9 @@
     var me = document.querySelector('script[src*="sl-perf-loader"]'), m = me && /[?&]v=([^&]+)/.exec(me.getAttribute('src') || ''), v = m ? '?v=' + m[1] : '';
     corePromise = new Promise(function (resolve, reject) {
       if (!document.querySelector('link[data-sl-map-core]')) {
-        var css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/css/sl-map-core.css?v=connected-20261209-staging-socials-fab-tiles' + v; css.dataset.slMapCore = '1'; document.head.appendChild(css);
+        var css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/css/sl-map-core.css?v=connected-20261209-staging-combined-v1' + v; css.dataset.slMapCore = '1'; document.head.appendChild(css);
       }
-      var s = document.createElement('script'); s.src = '/js/sl-map-core.js?v=connected-20261209-staging-socials-fab-tiles' + v; s.async = true;
+      var s = document.createElement('script'); s.src = '/js/sl-map-core.js?v=connected-20261209-staging-combined-v1' + v; s.async = true;
       s.onload = function () { window.SLMapCore ? resolve() : reject(new Error('Map style unavailable.')); };
       s.onerror = function () { corePromise = null; reject(new Error('Map style failed to load.')); };
       document.head.appendChild(s);
