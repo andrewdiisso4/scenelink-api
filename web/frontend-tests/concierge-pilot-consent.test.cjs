@@ -20,6 +20,7 @@ async function browser(t, opts = {}) {
     w.fetch = async (url, req = {}) => {
         const body = req.body && JSON.parse(req.body);
         calls.push({ url, body, token: req.headers?.Authorization });
+        if (url.endsWith('/concierge/chat')) return reply({ error: 'not found' }, false, 404);
         if (url.endsWith('/capabilities')) return opts.capability ? opts.capability() : reply({ ai_pilot: !opts.denied });
         if (opts.request) return opts.request(url, req, body);
         if (!body) return reply({}, false);
@@ -33,8 +34,9 @@ async function browser(t, opts = {}) {
     const input = w.document.querySelector('.slc-input');
     const type = msg => { input.value = msg; input.dispatchEvent(new w.Event('input', { bubbles: true })); };
     const send = () => w.document.querySelector('.slc-send').click();
-    const posts = () => calls.filter(c => c.body);
-    return { w, token: v => { token = v; }, button, click, input, type, send, posts, calls, notices, app: w.SLConcierge };
+    const posts = () => calls.filter(c => c.body && !c.url.endsWith('/concierge/chat'));
+    const chatPosts = () => calls.filter(c => c.url.endsWith('/concierge/chat'));
+    return { w, token: v => { token = v; }, button, click, input, type, send, posts, chatPosts, calls, notices, app: w.SLConcierge };
 }
 function pause(ms = 20) { return new Promise(resolve => setTimeout(resolve, ms)); }
 async function until(fn) {
@@ -145,6 +147,8 @@ test('guests and non-pilot accounts use only the directory', async t => {
         assert.equal(b.posts()[0].body.ai, false);
         assert.equal(b.button('Use AI once'), undefined);
         assert.equal(b.calls.some(c => c.url.endsWith('/capabilities')), !guest);
+        assert.equal(b.chatPosts().length, 1, 'v2 chat tried once, then the directory route');
+        assert.equal(b.chatPosts()[0].body.ai, undefined);
     }
 });
 
