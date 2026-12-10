@@ -37,7 +37,7 @@
 .slm-dot{flex:none;width:12px;height:12px;border-radius:50%;background:var(--pin);margin-top:5px;box-shadow:0 0 0 2px #0b0d10}
 .slm-empty{padding:16px 4px;color:#b9c1ca}
 .slm-coverage{color:#8c96a0;font-size:12px;margin:10px 0 0}
-.slm-mapbar{position:absolute;top:10px;left:56px;right:10px;display:flex;gap:6px;z-index:900;flex-wrap:wrap;justify-content:flex-end;pointer-events:none}.slm-mapbar>*{pointer-events:auto}
+.slm-mapbar{position:absolute;top:10px;left:56px;right:62px;display:flex;gap:6px;z-index:900;flex-wrap:wrap;justify-content:flex-end;pointer-events:none}.slm-mapbar>*{pointer-events:auto}
 .slm-pill{min-height:38px;padding:8px 14px;border-radius:999px;border:0;background:#e3bc54;color:#18150d;font:inherit;font-weight:600;font-size:14px;box-shadow:0 6px 20px rgb(0 0 0 / 40%);cursor:pointer}
 .slm-pill--ghost{background:#191e23;color:#f5f6f7;border:1px solid #49535e}
 .slm-mapnote{position:absolute;left:12px;right:12px;bottom:12px;z-index:900;background:#191e23;border:1px solid #49535e;border-radius:10px;padding:10px;margin:0}
