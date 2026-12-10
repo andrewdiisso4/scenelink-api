@@ -51,6 +51,7 @@ function mapApiVenue(v, idx) {
         _rawBuzz: null,
         dist: v.distance ? (parseFloat(v.distance).toFixed(1) + ' mi') : '',
         trending: false,
+        mapImg: (window.SLVenueImages && SLVenueImages.pickForMap && SLVenueImages.pickForMap(v)) || '/assets/img/placeholder-venue.svg',
         img: (window.SLVenueImages && SLVenueImages.pick(v)) ||
              v.thumbnail_url || v.cover_image_url || v.image_url || (v.image_urls && v.image_urls[0]) ||
              (window.SLPhoto && SLPhoto.fallbackFor(v)) || '/assets/img/placeholder-venue.svg',
@@ -192,8 +193,10 @@ function selectVenue(id){
 
     // Update card
     var w = document.getElementById('slVenueWrap');
-    document.getElementById('slCardImg').src = v.img;
-    document.getElementById('slCardImg').alt = v.img.includes('placeholder-') ? 'Venue photo unavailable' : v.name;
+    // Map preview card: no Google Places photos on our own maps.
+    var mapImg = v.mapImg || '/assets/img/placeholder-venue.svg';
+    document.getElementById('slCardImg').src = mapImg;
+    document.getElementById('slCardImg').alt = mapImg.includes('placeholder-') ? 'Venue photo unavailable' : v.name;
     document.getElementById('slCardName').textContent = v.name;
     document.getElementById('slCardRating').innerHTML = v.rating == null ? 'Not yet verified' : '★ '+v.rating;
     // Phase 6D: removed 'N here' label — backend does not currently provide live presence counts; see TODO when /api/venues/:id/presence ships
