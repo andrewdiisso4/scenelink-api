@@ -110,6 +110,7 @@
     getFeed:        function (cursor, limit, scope) {
       var qp = '?limit=' + (limit || 20);
       if (scope === 'friends') qp += '&scope=friends';
+      else if (scope === 'following') qp += '&scope=following';
       if (cursor) qp += '&cursor=' + encodeURIComponent(cursor);
       return GET('/posts/feed' + qp);
     },

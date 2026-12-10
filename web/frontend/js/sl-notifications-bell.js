@@ -209,6 +209,18 @@
         text = '<b>' + esc(actor) + '</b> sent you a friend request';
         href = '/profile.html';
         break;
+      case 'follow':
+        text = '<b>' + esc(actor) + '</b> started following you';
+        href = n.actor_username ? '/profile?u=' + encodeURIComponent(n.actor_username) : '/profile';
+        break;
+      case 'follow_request':
+        text = '<b>' + esc(actor) + '</b> requested to follow you';
+        href = '/profile';
+        break;
+      case 'follow_accepted':
+        text = '<b>' + esc(actor) + '</b> accepted your follow request';
+        href = n.actor_username ? '/profile?u=' + encodeURIComponent(n.actor_username) : '/profile';
+        break;
       case 'friend_accept':
         text = '<b>' + esc(actor) + '</b> accepted your friend request';
         href = '/profile.html';

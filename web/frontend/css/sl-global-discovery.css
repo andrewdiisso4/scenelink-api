@@ -1,0 +1,14 @@
+/* Sitewide discovery layer: Concierge dock, mini maps, Map nav link. */
+.slc-dock-btn{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:calc(16px + env(safe-area-inset-bottom));z-index:9990;display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 18px;border-radius:999px;border:0;background:#e3bc54;color:#18150d;font:600 15px/1 Inter,system-ui,sans-serif;box-shadow:0 10px 30px rgb(0 0 0 / 45%);cursor:pointer}
+.slc-dock-btn:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.slc-dock-btn svg{width:18px;height:18px}
+body.sl-has-bottom-tabs .slc-dock-btn{bottom:calc(78px + env(safe-area-inset-bottom))}
+.slm-body .slc-dock-btn{bottom:calc(64px + env(safe-area-inset-bottom))}
+@media (min-width:761px){.slm-body .slc-dock-btn{bottom:24px}}
+@media (max-width:480px){.slc-dock-btn span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.slc-dock-btn{width:52px;padding:0;justify-content:center}}
+.sl-minimap{height:220px;border-radius:12px;overflow:hidden;background:#15191e;border:1px solid #303841;margin:8px 0}
+.sl-minimap--tall{height:320px}
+.sl-minimap-fallback{padding:12px;color:#b9c1ca}
+.sl-map-nav-link{white-space:nowrap}
+.sl-fullmap-link{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:6px 12px;border-radius:999px;background:#e3bc54;color:#18150d!important;font-weight:600;text-decoration:none;font-size:14px}
+.sl-fullmap-link--float{position:absolute;right:12px;bottom:12px;z-index:900}

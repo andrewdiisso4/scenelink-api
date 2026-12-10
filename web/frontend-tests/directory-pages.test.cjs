@@ -7,17 +7,21 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '../frontend');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 
-test('careers is gone, press does not pretend a kit was sent, and neighborhood routes exist', () => {
+test('careers and press are gone with redirects, and neighborhood routes exist', () => {
   assert.equal(fs.existsSync(path.join(root, 'careers.html')), false);
   for (const file of fs.readdirSync(root).filter(name => name.endsWith('.html'))) {
     assert.equal(read(file).includes('/careers'), false, file);
   }
-  const press = read('press.html');
-  assert.equal(press.includes('downloadAsset'), false);
-  assert.match(press, /No press kit is available for download/);
+  assert.equal(fs.existsSync(path.join(root, 'press.html')), false);
+  for (const file of fs.readdirSync(root).filter(name => name.endsWith('.html'))) {
+    assert.doesNotMatch(read(file), /href=["']\/?press(?:\.html)?["']/, file);
+  }
+  assert.doesNotMatch(read('sitemap-pages.xml'), /\/press/);
   assert.doesNotMatch(read('about.html'), /learn your preferences/);
   const redirects = read('_redirects');
   assert.match(redirects, /\/careers\s+\/about\.html\s+301/);
+  assert.match(redirects, /^\/press\s+\/about\.html\s+301/m);
+  assert.match(redirects, /^\/press\.html\s+\/about\.html\s+301/m);
   assert.match(redirects, /\/neighborhoods\/back-bay\s+\/neighborhoods\/back-bay\.html\s+200/);
   assert.match(redirects, /\/venues\/\*\s+https:\/\/scenelink-api-prod\.onrender\.com\/venues\/:splat\s+200/);
   assert.match(read('sitemap.xml'), /sitemap-venues\.xml/);

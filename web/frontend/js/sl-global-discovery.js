@@ -1,0 +1,203 @@
+/* SceneLink sitewide discovery layer, loaded on every page:
+   - window.SLPageContext(): what the user is looking at (venue, event, neighborhood),
+     sent to Concierge as a pointer only; the API re-reads every fact.
+   - one consistent header search (loads the universal search where a page lacks it),
+   - an always-reachable Concierge button (hands off to the shared Concierge panel),
+   - a Map link in the primary nav, and mini maps for [data-sl-minimap]. */
+(function () {
+  'use strict';
+  if (window.__SL_GLOBAL_DISCOVERY__) return;
+  window.__SL_GLOBAL_DISCOVERY__ = true;
+  var TAG = 'connected-20261209-staging-combined-v1';
+  var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  function $(s, r) { return (r || document).querySelector(s); }
+  function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function loadScript(src) {
+    return new Promise(function (resolve, reject) {
+      var bare = src.split('?')[0];
+      if ($$('script[src]').some(function (s) { return s.getAttribute('src').split('?')[0].replace(/^\//, '') === bare.replace(/^\//, ''); })) return resolve();
+      var s = document.createElement('script'); s.src = src; s.defer = true; s.onload = resolve; s.onerror = reject; document.head.appendChild(s);
+    });
+  }
+  function loadCss(href) {
+    var bare = href.split('?')[0];
+    if ($$('link[rel=stylesheet]').some(function (l) { return (l.getAttribute('href') || '').split('?')[0].replace(/^\//, '') === bare.replace(/^\//, ''); })) return;
+    var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; document.head.appendChild(l);
+  }
+
+  // ---------- page context ----------
+  function pageContext() {
+    var meta = $('meta[name="sl-page-context"]');
+    if (meta) { try { var c = JSON.parse(meta.getAttribute('content') || 'null'); if (c && c.type) return c; } catch (_) {} }
+    var hash = /^#event=([0-9a-f-]{36})$/i.exec(location.hash || '');
+    if (hash && /\/events(\.html)?$/.test(location.pathname)) return { type: 'event', id: hash[1].toLowerCase() };
+    var nb = $('#sl-neighborhood-results[data-neighborhood]');
+    if (nb) return { type: 'neighborhood', name: nb.getAttribute('data-neighborhood') };
+    var p = new URLSearchParams(location.search);
+    var venue = p.get('venue') || p.get('venue_id');
+    if (venue && /\/(explore|nightlife)(\.html)?$/.test(location.pathname)) return UUID.test(venue) ? { type: 'venue', id: venue } : { type: 'venue', slug: venue.slice(0, 200) };
+    var hood = p.get('neighborhood');
+    if (hood) return { type: 'neighborhood', name: hood.slice(0, 80) };
+    return null;
+  }
+  window.SLPageContext = pageContext;
+
+  // ---------- search + concierge ----------
+  // Concierge first, so the shared search can attach its floating Concierge launcher.
+  var ASK = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M10 3.5 12 9l5.5 2-5.5 2-2 5.5L8 13l-5.5-2L8 9zM18.5 3l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>';
+  function ensureSearchAndConcierge() {
+    var concierge = window.__SL_PHASE8D_RECOVERY__ ? Promise.resolve() : loadScript('/js/sl-phase8d-recovery.js?v=' + TAG);
+    return concierge.catch(function () {}).then(function () {
+      if ($('.sl-universal-search') || window.__SL_UNIVERSAL_SEARCH_BOOTED__) return;
+      loadCss('/css/sl-universal-search.css?v=' + TAG);
+      return loadScript('/js/sl-universal-search.js?v=' + TAG).catch(function () {});
+    }).then(function () { setTimeout(ensureDock, 400); });
+  }
+  // A floating Concierge button on every page. The shared search adds one where it
+  // runs with the Concierge loader; this covers every other page (venue pages,
+  // neighborhoods, pages where the loader came later).
+  function ensureDock() {
+    if (/\/(?:admin|offline|404)(?:\.html)?\/?$/.test(location.pathname)) return;
+    if ($('.sl-concierge-launcher') || $('.slc-dock-btn')) return;
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'slc-dock-btn';
+    btn.setAttribute('data-sl-concierge', '');
+    btn.setAttribute('aria-haspopup', 'dialog');
+    btn.setAttribute('aria-label', 'Ask SceneLink Concierge');
+    btn.innerHTML = ASK + '<span>Ask Concierge</span>';
+    btn.addEventListener('click', function (e) {
+      if (!window.__SL_PHASE8D_RECOVERY__) { e.preventDefault(); location.href = '/explore?ask='; }
+    });
+    document.body.appendChild(btn);
+    function sync() {
+      btn.hidden = !!($('.sl-concierge-launcher') || $('.sl-concierge-fab-v5'));
+      if ($('.sl-bottom-tabs,#slBottomTabs')) document.body.classList.add('sl-has-bottom-tabs');
+    }
+    sync();
+    new MutationObserver(sync).observe(document.body, { childList: true });
+  }
+
+  // ---------- nav ----------
+  function ensureMapLink() {
+    if (/^\/map(\.html)?$/.test(location.pathname)) return;
+    var navs = $$('.sl-header-nav, #phase8NavLinks, .sl-phase8-links, .slv-nav, .nav-links, .nav-menu, header nav');
+    navs.forEach(function (nav) {
+      if (nav.__slMapLink || $('a[href="/map"],a[href="/map.html"],a[href="map.html"]', nav)) return;
+      var anchors = $$('a', nav);
+      if (!anchors.length) return;
+      nav.__slMapLink = true;
+      var model = anchors.filter(function (a) { return /explore|events/i.test(a.getAttribute('href') || ''); })[0];
+      if (!model) return;
+      var a = document.createElement('a');
+      a.href = '/map';
+      a.className = (model.className || '').replace(/\bactive\b/g, '').trim() + ' sl-map-nav-link';
+      a.setAttribute('data-page', 'map');
+      a.textContent = 'Map';
+      if (model.nextSibling) model.parentNode.insertBefore(a, model.nextSibling); else model.parentNode.appendChild(a);
+    });
+  }
+
+  // ---------- explore/nightlife: link the paged list map to the full map ----------
+  function ensureFullMapLink() {
+    var canvas = $('#slMapCanvas');
+    if (!canvas || $('.sl-fullmap-link')) return;
+    var a = document.createElement('a');
+    a.className = 'sl-fullmap-link sl-fullmap-link--float';
+    var cat = /nightlife/.test(location.pathname) ? '?category=nightlife' : '';
+    a.href = '/map' + cat;
+    a.textContent = 'Full map: every venue + event';
+    var host = canvas.parentNode;
+    if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+    host.appendChild(a);
+  }
+
+  // ---------- mini maps ----------
+  var leafletPromise = null, coreP = null;
+  function core(L) {
+    if (window.SLMapCore) return Promise.resolve(L);
+    if (!coreP) coreP = new Promise(function (resolve, reject) {
+      loadCss('/css/sl-map-core.css?v=' + TAG);
+      var s = document.createElement('script'); s.src = '/js/sl-map-core.js?v=' + TAG; s.async = true;
+      s.onload = function () { window.SLMapCore ? resolve() : reject(new Error('Map style unavailable')); };
+      s.onerror = function () { coreP = null; reject(new Error('Map style failed')); };
+      document.head.appendChild(s);
+    });
+    return coreP.then(function () { return L; });
+  }
+  function leaflet() {
+    if (window.SLLeaflet) return window.SLLeaflet.load();
+    if (window.L && window.L.map) return core(window.L);
+    if (leafletPromise) return leafletPromise;
+    leafletPromise = new Promise(function (resolve, reject) {
+      loadCss('https://unpkg.com/leaflet@1.9.4/dist/leaflet.css');
+      var s = document.createElement('script');
+      s.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+      s.async = true;
+      s.onload = function () { window.L && window.L.map ? resolve(window.L) : reject(new Error('Leaflet unavailable')); };
+      s.onerror = function () { leafletPromise = null; reject(new Error('Leaflet failed')); };
+      document.head.appendChild(s);
+    }).then(core);
+    return leafletPromise;
+  }
+  function mountMiniMap(el) {
+    if (el.__slMini) return; el.__slMini = true;
+    var rawLat = el.getAttribute('data-lat'), rawLng = el.getAttribute('data-lng');
+    var hasPoint = rawLat != null && rawLng != null && rawLat.trim() !== '' && rawLng.trim() !== '';
+    var lat = hasPoint ? Number(rawLat) : NaN, lng = hasPoint ? Number(rawLng) : NaN;
+    var hood = el.getAttribute('data-neighborhood');
+    leaflet().then(function (L) {
+      var C = window.SLMapCore;
+      var map = L.map(el, { scrollWheelZoom: false, zoomControl: true, attributionControl: true, dragging: !L.Browser.mobile, tap: false, zoomSnap: 0.5 });
+      C.decorate(L, map, { label: (el.getAttribute('data-label') || hood || 'Location') + ' map' });
+      if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0)) {
+        var isEvent = el.getAttribute('data-kind') === 'event';
+        L.marker([lat, lng], { icon: C.pin(L, { category: isEvent ? 'event' : (el.getAttribute('data-category') || 'other'), selected: true }), title: el.getAttribute('data-label') || 'Location', alt: el.getAttribute('data-label') || 'Location', keyboard: true }).addTo(map);
+        map.setView([lat, lng], 16);
+        return;
+      }
+      if (hood) {
+        map.setView(C.BOSTON, 13);
+        fetch('/api/map/points?kinds=venue,event&neighborhood=' + encodeURIComponent(hood), { headers: { Accept: 'application/json' } })
+          .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+          .then(function (d) {
+            var pts = (d.venues || []).concat(d.events || []);
+            if (!pts.length) return;
+            pts.forEach(function (p) {
+              var name = p.name || p.title;
+              var m = L.marker([p.lat, p.lng], { icon: C.pin(L, { item: p, category: p.kind === 'event' ? 'event' : C.categoryOf(p) }), title: name, alt: name, keyboard: true })
+                .bindPopup(C.previewCard({ name: name, image: p.thumbnail_url, kicker: p.kind === 'event' ? 'Event' : (p.category || 'Venue'), meta: [p.cuisine, p.neighborhood || p.venue_neighborhood].filter(Boolean).join(' \u00b7 '), href: p.url, cta: p.kind === 'event' ? 'Event page' : 'Venue page' }), { closeButton: true }).addTo(map);
+              C.previewOnHover(m);
+            });
+            map.fitBounds(L.latLngBounds(pts.map(function (p) { return [p.lat, p.lng]; })).pad(0.1), { maxZoom: 16 });
+          }).catch(function () { C.status(map, 'Places in this area couldn\u2019t load. Try again in a moment.', 'warn', 6000); });
+      }
+    }).catch(function () {
+      el.innerHTML = '<p class="sl-minimap-fallback">The map couldn\u2019t load. ' + (Number.isFinite(lat) ? '<a href="https://www.openstreetmap.org/?mlat=' + lat + '&mlon=' + lng + '#map=17/' + lat + '/' + lng + '" rel="noopener">Open in OpenStreetMap</a>' : '') + '</p>';
+    });
+  }
+  function mountMiniMaps(root) {
+    var els = $$('[data-sl-minimap]', root);
+    if (!els.length) return;
+    if (!('IntersectionObserver' in window)) { els.forEach(mountMiniMap); return; }
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) { if (e.isIntersecting) { io.unobserve(e.target); mountMiniMap(e.target); } });
+    }, { rootMargin: '200px' });
+    els.forEach(function (el) { if (!el.__slMini) io.observe(el); });
+  }
+  window.SLMiniMap = { mount: mountMiniMaps };
+
+  function boot() {
+    ensureSearchAndConcierge();
+    ensureMapLink();
+    ensureFullMapLink();
+    mountMiniMaps(document);
+    // Late-rendered navs (bundled headers) and event pages.
+    setTimeout(ensureMapLink, 1200);
+    new MutationObserver(function (records) {
+      records.forEach(function (r) { r.addedNodes && Array.prototype.forEach.call(r.addedNodes, function (n) { if (n.nodeType === 1 && (n.matches && n.matches('[data-sl-minimap]') || n.querySelector && n.querySelector('[data-sl-minimap]'))) mountMiniMaps(n.parentNode || document); }); });
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+})();

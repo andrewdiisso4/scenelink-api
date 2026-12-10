@@ -205,6 +205,9 @@
     var actor=n.actor_display_name||n.actor_username||'Someone';
     switch(n.type){
       case 'friend_request': return actor+' sent you a friend request';
+      case 'follow': return actor+' started following you';
+      case 'follow_request': return actor+' requested to follow you';
+      case 'follow_accepted': return actor+' accepted your follow request';
       case 'friend_accept': case 'friend_accepted': return actor+' accepted your friend request';
       case 'post_like': return actor+' liked your post';
       case 'post_comment': return actor+' commented on your post';
@@ -220,7 +223,7 @@
   }
   function notifIcon(n){
     switch(n.type){
-      case 'friend_request': case 'friend_accept': case 'friend_accepted': return 'fas fa-user-plus';
+      case 'friend_request': case 'friend_accept': case 'friend_accepted': case 'follow': case 'follow_request': case 'follow_accepted': return 'fas fa-user-plus';
       case 'post_like': return 'fas fa-heart';
       case 'post_comment': return 'fas fa-comment';
       case 'message': case 'new_message': return 'fas fa-paper-plane';
@@ -233,7 +236,8 @@
     var d=n.data||{}, validId=function(v){ return typeof v==='string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v); };
     if(n.type==='list_invitation') return '/my-lists'+(n.ref_type==='list' && validId(n.ref_id)?'?list='+encodeURIComponent(n.ref_id):'');
     if(n.type==='message' || n.type==='new_message') return '/messages'+(n.ref_type==='conversation' && validId(n.ref_id)?'?conversation='+encodeURIComponent(n.ref_id):'');
-    if(n.type==='friend_request' || n.type==='friend_accept' || n.type==='friend_accepted'){
+    if(n.type==='follow_request') return '/profile';
+    if(n.type==='friend_request' || n.type==='friend_accept' || n.type==='friend_accepted' || n.type==='follow' || n.type==='follow_accepted'){
       var actor=n.actor_username || (validId(n.actor_id)?n.actor_id:null) || d.username;
       return actor?'/profile?u='+encodeURIComponent(actor):'/profile#friends';
     }

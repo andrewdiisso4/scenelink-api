@@ -10,7 +10,7 @@ const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '../frontend');
-const tag = 'connected-20261209-flow-qa';
+const tag = 'connected-20261209-staging-combined-v1';
 const version = 'sl-' + tag;
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 
@@ -26,7 +26,7 @@ test('release marker, service-worker shell and every published asset hash agree'
   assert.equal(metadata.sw_version, version);
   assert.equal(metadata.status, 'versioned_build');
   assert.equal(metadata.requires_paired_backend, true);
-  assert.equal(metadata.required_migration, '019_newsletter_opt_in.sql');
+  assert.equal(metadata.required_migration, '027_plan_itinerary.sql');
   assert.equal(metadata.rollout_order, 'paired_backend_then_frontend');
   assert.equal(metadata.phase, 'release-acceptance');
   assert(read('js/sl-version-marker.js').includes("backend_change: 'paired-release-candidate'"));
@@ -36,7 +36,7 @@ test('release marker, service-worker shell and every published asset hash agree'
   assert(read('js/sl-version-marker.js').includes("sw_version: '" + version + "'"));
   assert(read('js/sl-version-marker.js').includes("deploy: '" + tag + "'"));
   assert(read('js/sl-version-marker.js').includes("built: '" + metadata.timestamp + "'"));
-  const priorTag = 'connected-20261128-owner-integrity';
+  const priorTag = 'connected-20261209-social-graph';
   for (const file of ['index.html', 'explore.html', 'tonight.html', 'events.html', 'plan-with-friends.html']) {
     assert(!read(file).includes(priorTag), file);
     assert(read(file).includes('js/sl-phase8d-recovery.js?v=' + tag), file);
@@ -142,7 +142,7 @@ test('Netlify build entrypoint generates only its expected public fields in an i
     const context = { window: {} };
     vm.runInNewContext(output, context);
     const actual = context.window.__SL_ENV;
-    assert.deepEqual(Object.keys(actual).sort(), ['buildTime', 'env', 'gaId', 'release', 'sentryDsn', 'tracesSampleRate']);
+    assert.deepEqual(Object.keys(actual).sort(), ['buildTime', 'env', 'gaId', 'mapTilesKey', 'release', 'sentryDsn', 'tracesSampleRate']);
     assert.equal(actual.env, 'test');
     assert.equal(actual.release, 'release-cache-fixture');
     assert.equal(actual.gaId, '');

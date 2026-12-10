@@ -45,8 +45,13 @@ function friendSQL(owner, viewer = '$1') {
   return `EXISTS (SELECT 1 FROM friendships f WHERE f.status = 'accepted'
     AND f.user_a_id = LEAST(${owner}, ${viewer}::uuid) AND f.user_b_id = GREATEST(${owner}, ${viewer}::uuid))`;
 }
+// Accepted followers of a private account may view it (Instagram model). Pending
+// follow requests grant nothing. "friends" audience content stays friends-only.
+function followSQL(owner, viewer = '$1') {
+  return `EXISTS (SELECT 1 FROM user_follows uf WHERE uf.follower_id = ${viewer}::uuid AND uf.followee_id = ${owner} AND uf.status = 'accepted')`;
+}
 function profileSQL(alias = 'u', viewer = '$1') {
-  return `(${actorSQL(alias, viewer)} AND (${alias}.id = ${viewer}::uuid OR COALESCE(${alias}.is_private, false) = false OR ${friendSQL(alias + '.id', viewer)}))`;
+  return `(${actorSQL(alias, viewer)} AND (${alias}.id = ${viewer}::uuid OR COALESCE(${alias}.is_private, false) = false OR ${friendSQL(alias + '.id', viewer)} OR ${followSQL(alias + '.id', viewer)}))`;
 }
 function audienceSQL(owner, expression, viewer = '$1') {
   return `(${owner} = ${viewer}::uuid OR ${expression} = 'public' OR (${expression} = 'friends' AND ${friendSQL(owner, viewer)}))`;
@@ -65,7 +70,7 @@ function cursor(value, scope) {
     if (typeof value !== 'string' || value.length > 1000 || !/^[A-Za-z0-9_-]+$/.test(value)) throw Error();
     const c = JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
     if (c.v !== 1 || c.s !== scope || typeof c.t !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/.test(c.t) || !Number.isFinite(Date.parse(c.t))) throw Error();
-    id(c.i); if (!['post','checkin','review','comment','message'].includes(c.k)) throw Error();
+    id(c.i); if (!['post','checkin','review','ranking','comment','message'].includes(c.k)) throw Error();
     return c;
   } catch (_) { throw new HttpError(400, 'Invalid or expired pagination cursor', 'INVALID_CURSOR'); }
 }
@@ -114,4 +119,4 @@ function wrap(fn) { return async (req,res,next) => {
 }; }
 function noStore(req,res,next) { res.setHeader('Cache-Control','private, no-store'); res.vary('Authorization'); next(); }
 function newId(value) { return value === undefined ? crypto.randomUUID() : id(value, 'client_id'); }
-module.exports = { UUID,HttpError,id,text,integer,audience,like,https,actorSQL,friendSQL,profileSQL,audienceSQL,postSQL,cursor,encodeCursor,page,timeSQL,transaction,lockPair,relation,notify,wrap,noStore,newId };
+module.exports = { UUID,HttpError,id,text,integer,audience,like,https,actorSQL,friendSQL,followSQL,profileSQL,audienceSQL,postSQL,cursor,encodeCursor,page,timeSQL,transaction,lockPair,relation,notify,wrap,noStore,newId };

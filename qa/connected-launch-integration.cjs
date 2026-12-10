@@ -406,6 +406,33 @@ async function main(){
   await api('PUT','/rooms/'+roomId+'/options/'+venue+'/vote',{choice:'no'},b.token,409);
   rev=(await api('GET','/rooms/'+roomId,undefined,a.token)).room.revision;await api('PUT','/rooms/'+roomId+'/state',{state:'planning',revision:rev},a.token);
  });
+ await check('plan builder: event stops, ordering, times, notes and stale-order rejection',async()=>{
+  const annex=(await pool.query("SELECT id FROM venues WHERE slug='test-harbor-pine-annex'")).rows[0].id;
+  await api('PUT','/rooms/'+roomId+'/options/'+annex,{start_time:'25:99'},a.token,400);
+  await api('PUT','/rooms/'+roomId+'/options/'+annex,{note:'x'.repeat(281)},a.token,400);
+  await api('PUT','/rooms/'+roomId+'/options/'+annex,{event_id:crypto.randomUUID()},a.token,404);
+  await api('PUT','/rooms/'+roomId+'/options/'+annex,{event_id:eventId},a.token,404); // event belongs to a different venue
+  await api('PUT','/rooms/'+roomId+'/options/'+annex,{start_time:'19:30',note:'Drinks first'},a.token);
+  await api('PUT','/rooms/'+roomId+'/options/'+venue,{event_id:eventId},b.token); // attaches event to the existing stop, no duplicate stop
+  let r=(await api('GET','/rooms/'+roomId,undefined,a.token)).room;
+  assert.deepEqual(r.options.map(o=>o.venue_id),[venue,annex]);assert.equal(r.options[0].event_id,eventId);assert.equal(r.options[0].event_title,'Fictional QA Event');
+  assert.equal(r.options[1].start_time,'19:30');assert.equal(r.options[1].note,'Drinks first');assert.equal(r.options[1].position,2);assert.equal(typeof r.options[1].lat,'number');
+  await api('PUT','/rooms/'+roomId+'/order',{venue_ids:[annex,venue],revision:r.revision},b.token,404); // owner only
+  await api('PUT','/rooms/'+roomId+'/order',{venue_ids:[annex],revision:r.revision},a.token,409);
+  await api('PUT','/rooms/'+roomId+'/order',{venue_ids:[annex,annex],revision:r.revision},a.token,400);
+  await api('PUT','/rooms/'+roomId+'/order',{venue_ids:[annex,venue]},a.token,428);
+  await api('PUT','/rooms/'+roomId+'/order',{venue_ids:[annex,venue],revision:r.revision-1},a.token,409);
+  await api('PUT','/rooms/'+roomId+'/order',{venue_ids:[annex,venue],revision:r.revision},a.token);
+  r=(await api('GET','/rooms/'+roomId,undefined,a.token)).room;assert.deepEqual(r.options.map(o=>o.venue_id),[annex,venue]);
+  await api('PUT','/rooms/'+roomId+'/options/'+annex+'/stop',{start_time:'20:15',note:'',revision:r.revision},b.token,404);
+  await api('PUT','/rooms/'+roomId+'/options/'+annex+'/stop',{start_time:'20:15',note:'Changed',revision:r.revision-1},a.token,409);
+  await api('PUT','/rooms/'+roomId+'/options/'+annex+'/stop',{start_time:'20:15',note:'Changed',revision:r.revision},a.token);
+  r=(await api('GET','/rooms/'+roomId,undefined,a.token)).room;assert.equal(r.options[0].start_time,'20:15');assert.equal(r.options[0].note,'Changed');
+  await api('PUT','/rooms/'+roomId+'/options/'+annex+'/stop',{start_time:'',note:'',revision:r.revision},a.token);
+  r=(await api('GET','/rooms/'+roomId,undefined,a.token)).room;assert.equal(r.options[0].start_time,null);assert.equal(r.options[0].note,'');
+  await api('DELETE','/rooms/'+roomId+'/options/'+annex,{revision:r.revision},a.token);
+  r=(await api('GET','/rooms/'+roomId,undefined,a.token)).room;assert.deepEqual(r.options.map(o=>o.venue_id),[venue]);rev=r.revision;
+ });
  await check('leaving revokes access and removes former votes and notifications',async()=>{
   await api('DELETE','/rooms/'+roomId+'/members/'+b.user.id,undefined,b.token);
   await api('GET','/rooms/'+roomId,undefined,b.token,404);

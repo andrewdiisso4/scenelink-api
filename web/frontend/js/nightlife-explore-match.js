@@ -51,6 +51,7 @@ function mapApiVenue(v, idx) {
         _rawBuzz: null,
         dist: v.distance ? (parseFloat(v.distance).toFixed(1) + ' mi') : '',
         trending: false,
+        mapImg: (window.SLVenueImages && SLVenueImages.pickForMap && SLVenueImages.pickForMap(v)) || '/assets/img/placeholder-venue.svg',
         img: (window.SLVenueImages && SLVenueImages.pick(v)) ||
              v.thumbnail_url || v.cover_image_url || v.image_url || (v.image_urls && v.image_urls[0]) ||
              (window.SLPhoto && SLPhoto.fallbackFor(v)) || '/assets/img/placeholder-venue.svg',
@@ -162,7 +163,7 @@ function renderMarkers(){
             var lat=0,lng=0; group.venues.forEach(function(v){ lat+=Number(v.lat); lng+=Number(v.lng); });
             lat/=group.venues.length; lng/=group.venues.length;
             var count=group.venues.length;
-            var icon=L.divIcon({html:'<div class="sl-pin cat-lounge"><div class="sl-pin-body">'+count+'</div></div>', className:'', iconSize:[38,42], iconAnchor:[19,42]});
+            var icon=window.SLMapCore ? window.SLMapCore.clusterIcon(L, count) : L.divIcon({ html:'<div class="sl-pin cat-lounge"><div class="sl-pin-body">'+count+'</div></div>', className:'', iconSize:[38,42], iconAnchor:[19,42] });
             try {
                 var cluster=L.marker([lat,lng],{icon:icon,keyboard:true,title:count+' matching venues',alt:count+' matching venues'}).addTo(map);
                 cluster.on('click', function(){ if(map.fitBounds) map.fitBounds(group.venues.map(function(v){ return [Number(v.lat), Number(v.lng)]; }), {padding:[40,40], maxZoom:16}); });
@@ -174,7 +175,7 @@ function renderMarkers(){
         var ci = catIcons[v.cat]||catIcons.bar;
         var pulse = v.trending ? '<div class="sl-pin-pulse"></div>' : '';
         var html = '<div class="sl-pin '+ci.cls+'" data-id="'+slEsc(v.id)+'">'+pulse+'<div class="sl-pin-body"><i class="fas '+ci.icon+'"></i></div></div>';
-        var icon = L.divIcon({ html:html, className:'', iconSize:[38,42], iconAnchor:[19,42] });
+        var icon = window.SLMapCore ? window.SLMapCore.pin(L,{item:v,category:window.SLMapCore.categoryOf({type:v.cat||v.type,category:v.category}),selected:v.id===activeId,badge:''}) : L.divIcon({ html:html, className:'', iconSize:[38,42], iconAnchor:[19,42] });
         var lm = L.marker([v.lat,v.lng],{icon:icon,keyboard:true,title:v.name,alt:v.name}).addTo(map);
         var markerElement = lm.getElement && lm.getElement();
             if(markerElement) { markerElement.setAttribute('aria-label',v.name); markerElement.setAttribute('role','button'); }
@@ -192,8 +193,10 @@ function selectVenue(id){
 
     // Update card
     var w = document.getElementById('slVenueWrap');
-    document.getElementById('slCardImg').src = v.img;
-    document.getElementById('slCardImg').alt = v.img.includes('placeholder-') ? 'Venue photo unavailable' : v.name;
+    // Map preview card: no Google Places photos on our own maps.
+    var mapImg = v.mapImg || '/assets/img/placeholder-venue.svg';
+    document.getElementById('slCardImg').src = mapImg;
+    document.getElementById('slCardImg').alt = mapImg.includes('placeholder-') ? 'Venue photo unavailable' : v.name;
     document.getElementById('slCardName').textContent = v.name;
     document.getElementById('slCardRating').innerHTML = v.rating == null ? 'Not yet verified' : '★ '+v.rating;
     // Phase 6D: removed 'N here' label — backend does not currently provide live presence counts; see TODO when /api/venues/:id/presence ships

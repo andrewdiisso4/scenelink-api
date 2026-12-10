@@ -59,7 +59,26 @@
     });
     return leafletPromise;
   }
-  window.SLLeaflet = { load: loadLeaflet };
+  // The shared SceneLink map layer (tiles, pins, location button) loads right after Leaflet.
+  var corePromise = null;
+  function loadCore(L) {
+    if (window.SLMapCore) return Promise.resolve(L);
+    if (corePromise) return corePromise.then(function () { return L; });
+    var me = document.querySelector('script[src*="sl-perf-loader"]'), m = me && /[?&]v=([^&]+)/.exec(me.getAttribute('src') || ''), v = m ? '?v=' + m[1] : '';
+    corePromise = new Promise(function (resolve, reject) {
+      if (!document.querySelector('link[data-sl-map-core]')) {
+        var css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/css/sl-map-core.css?v=connected-20261209-staging-combined-v1' + v; css.dataset.slMapCore = '1'; document.head.appendChild(css);
+      }
+      var s = document.createElement('script'); s.src = '/js/sl-map-core.js?v=connected-20261209-staging-combined-v1' + v; s.async = true;
+      s.onload = function () { window.SLMapCore ? resolve() : reject(new Error('Map style unavailable.')); };
+      s.onerror = function () { corePromise = null; reject(new Error('Map style failed to load.')); };
+      document.head.appendChild(s);
+    });
+    return corePromise.then(function () { return L; });
+  }
+  // Pages that draw SceneLink pins include sl-map-core statically; load() stays Leaflet-only so an unavailable
+  // style layer can never block a map. core() is for pages without the static include.
+  window.SLLeaflet = { load: loadLeaflet, core: function () { return loadLeaflet().then(loadCore); } };
   function maybeBootLeafletObserver() {
     var targets = document.querySelectorAll('[data-needs-leaflet]');
     if (!targets.length) return;

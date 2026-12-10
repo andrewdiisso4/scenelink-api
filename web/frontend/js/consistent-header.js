@@ -252,7 +252,6 @@ class ConsistentHeader {
                                 <li><a href="about.html">About Us</a></li>
                                 <li><a href="contact.html">Contact</a></li>
                                 <li><a href="about.html">About</a></li>
-                                <li><a href="about.html#press">Press</a></li>
                             </ul>
                         </div>
                         

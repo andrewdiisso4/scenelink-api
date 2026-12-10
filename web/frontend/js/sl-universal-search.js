@@ -34,12 +34,20 @@
         '<span class="slus-copy"><span class="slus-name">'+esc(obj.display_name||obj.username||'SceneLink user')+'</span> <span class="slus-meta">@'+esc(obj.username||'user')+(obj.neighborhood?' · '+esc(obj.neighborhood):'')+'</span></span>'+
         '<span class="slus-kind">Person</span></a>';
     }
+    if(kind==='event'){
+      var when=[eventDay(obj.date), obj.slot_count>1 ? obj.slot_count+' times' : clock(obj.start_time), obj.venue_name].filter(Boolean).join(' · ');
+      return '<a class="slus-item" data-slus-item href="/events#event='+encodeURIComponent(obj.id||'')+'" data-slus-label="'+esc(obj.title)+'">'+
+        '<span class="slus-thumb" aria-hidden="true">★</span><span class="slus-copy"><span class="slus-name">'+esc(obj.title||'Event')+'</span> <span class="slus-meta">'+esc(when||'Upcoming event')+'</span></span><span class="slus-kind">Event</span></a>';
+    }
     if(kind==='neighborhood'){
       return '<a class="slus-item" data-slus-item href="/explore.html?neighborhood='+encodeURIComponent(obj.name||obj.neighborhood||obj.label||'')+'" data-slus-label="'+esc(obj.name||obj.neighborhood||obj.label)+'">'+
         '<span class="slus-thumb"><i class="fas fa-map"></i></span><span class="slus-copy"><span class="slus-name">'+esc(obj.name||obj.neighborhood||obj.label)+'</span> <span class="slus-meta">'+esc(obj.count||'')+' Boston venues</span></span><span class="slus-kind">Area</span></a>';
     }
     return '<a class="slus-item" data-slus-item href="/explore.html?q='+encodeURIComponent(obj.name||obj.label||'')+'" data-slus-label="'+esc(obj.name||obj.label)+'"><span class="slus-thumb"><i class="fas fa-tags"></i></span><span class="slus-copy"><span class="slus-name">'+esc(obj.name||obj.label||'Category')+'</span> <span class="slus-meta">'+esc(obj.count||'')+' matches</span></span><span class="slus-kind">Type</span></a>';
   }
+  function eventDay(d){ var m=/^(\d{4})-(\d{2})-(\d{2})/.exec(d||''); if(!m) return ''; return new Date(+m[1],+m[2]-1,+m[3],12).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}); }
+  function clock(t){ var m=/^(\d{2}):(\d{2})/.exec(t||''); if(!m) return ''; var h=+m[1]; return (h%12||12)+':'+m[2]+(h>=12?' PM':' AM'); }
+  function mapRow(q){ return '<div class="slus-section slus-assist"><a class="slus-item" data-slus-item href="/map?q='+encodeURIComponent(q)+'" data-slus-label="'+esc(q)+'"><span class="slus-thumb" aria-hidden="true">⌖</span><span class="slus-copy"><span class="slus-name">Show on the map</span> <span class="slus-meta">Venues and events matching “'+esc(q)+'”</span></span><span class="slus-kind">Map</span></a></div>'; }
   function openConcierge(q){
     q = String(q || '').trim();
     q = q.slice(0,500);
@@ -56,7 +64,7 @@
     wrap.setAttribute('role','search');
     wrap.setAttribute('aria-label','Sitewide search');
     wrap.innerHTML='<div class="slus-box"><span class="slus-icon">'+SEARCH_ICON+'</span>'+
-      '<input class="slus-input" type="search" maxlength="120" enterkeyhint="search" placeholder="Venues, areas, people…" aria-label="Search SceneLink" role="combobox" aria-autocomplete="list" aria-controls="slusSuggestions" aria-expanded="false" autocomplete="off">'+
+      '<input class="slus-input" type="search" maxlength="120" enterkeyhint="search" placeholder="Venues, events, areas, people…" aria-label="Search SceneLink" role="combobox" aria-autocomplete="list" aria-controls="slusSuggestions" aria-expanded="false" autocomplete="off">'+
       '<button class="slus-clear" type="button" aria-label="Clear search" hidden><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m7 7 10 10M17 7 7 17"/></svg></button>'+
       '<kbd class="slus-shortcut" aria-hidden="true">'+(/Mac|iPad|iPhone/.test((window.navigator && window.navigator.platform || ''))?'⌘ K':'Ctrl K')+'</kbd></div>'+
       '<button class="slus-ai" type="button" aria-label="Ask Concierge" aria-haspopup="dialog" title="Open Concierge. Your search stays a draft until you send it.">'+ASK_ICON+'<span>Ask Concierge</span></button>'+
@@ -75,7 +83,7 @@
   function chips(title, arr){ if(!arr||!arr.length)return ''; return '<div class="slus-section"><div class="slus-title">'+esc(title)+'</div><div class="slus-chiprow">'+arr.map(function(x){return '<button class="slus-chip" type="button" data-slus-item data-slus-chip="'+esc(x)+'">'+esc(x)+'</button>';}).join('')+'</div></div>'; }
   function renderDefault(root){
     var sc=qs('.slus-scroll',root), recent=getRecent();
-    sc.innerHTML = (recent.length?chips('Recent searches',recent):'') + chips('Try a Boston search', TRENDING) + '<div class="slus-empty">Try a venue, neighborhood or username. Press Enter to search Explore.</div>';
+    sc.innerHTML = (recent.length?chips('Recent searches',recent):'') + chips('Try a Boston search', TRENDING) + '<div class="slus-empty">Try a venue, event, neighborhood or username. Press Enter to search Explore.</div>';
     announce(root,'');
     setActive(root,-1);
   }
@@ -90,15 +98,16 @@
 
   function renderResults(root, data, q){
     var sc=qs('.slus-scroll',root);
-    var venues=Array.isArray(data&&data.venues)?data.venues:[], people=Array.isArray(data&&data.users)?data.users:[], hoods=Array.isArray(data&&data.neighborhoods)?data.neighborhoods:[], cats=Array.isArray(data&&data.categories)?data.categories:[];
+    var venues=Array.isArray(data&&data.venues)?data.venues:[], people=Array.isArray(data&&data.users)?data.users:[], hoods=Array.isArray(data&&data.neighborhoods)?data.neighborhoods:[], cats=Array.isArray(data&&data.categories)?data.categories:[], events=Array.isArray(data&&data.events)?data.events:[];
     var html='';
     html += section('Venues', venues.slice(0,6).map(function(v){return itemHtml('venue',v);}).join(''));
+    html += section('Events', events.slice(0,4).map(function(ev){return itemHtml('event',ev);}).join(''));
     html += section('People', people.slice(0,4).map(function(u){return itemHtml('person',u);}).join(''));
     html += section('Neighborhoods', hoods.slice(0,4).map(function(n){return itemHtml('neighborhood',n);}).join(''));
     html += section('Categories', cats.slice(0,4).map(function(c){return itemHtml('category',c);}).join(''));
-    var count=Math.min(6,venues.length)+Math.min(4,people.length)+Math.min(4,hoods.length)+Math.min(4,cats.length);
+    var count=Math.min(6,venues.length)+Math.min(4,events.length)+Math.min(4,people.length)+Math.min(4,hoods.length)+Math.min(4,cats.length);
     if(!count) html='<div class="slus-empty"><strong>No matches for “'+esc(q)+'”</strong><br>Try a shorter search or a different neighborhood.</div>';
-    sc.innerHTML=html+askRow(q);
+    sc.innerHTML=html+askRow(q)+(count?mapRow(q):'');
     announce(root,count ? count+' search suggestion'+(count===1?'':'s')+'.' : 'No direct matches.');
     setActive(root,-1);
   }

@@ -35,7 +35,7 @@ before(async()=>{
  const app=express(); app.use(express.json()); app.use('/api/newsletter',createRouter({pool,mailer:{
    isReadyFor:p=>ready && p==='newsletter-confirm',newsletterConfirmEmail:templates.newsletterConfirmEmail,
    sendMail:async msg=>{sends.push(msg);return result;},
- },logger:{warn(){}}}));
+ },logger:{warn(){}},limiter:(_q,_s,next)=>next()}));
  server=app.listen(0,'127.0.0.1');await once(server,'listening');origin='http://127.0.0.1:'+server.address().port;
 });
 after(async()=>{if(server)await new Promise(resolve=>server.close(resolve)); await close?.();});
@@ -87,4 +87,32 @@ test('native waitlist does not opt into newsletter or consume a confirmation ema
  assert.equal((await req('subscribe',{email,source:'app_waitlist_ios'}))[0],200);
  assert.equal((await pool.query('SELECT platform FROM app_launch_waitlist WHERE email=$1',[email])).rows[0].platform,'ios');
  assert.equal(await row(email),undefined); assert.equal(sends.length,n);
+});
+
+test('honeypot submissions look like success but store nothing and send nothing',async()=>{
+ const n=sends.length,email='bot@example.invalid';
+ const [status,body]=await req('subscribe',{email,company_website:'https://spam.example.invalid'});
+ assert.equal(status,202);assert.equal(body.ok,true);
+ assert.equal(await row(email),undefined);assert.equal(sends.length,n);
+ // an empty trap (real browser) is a normal signup
+ assert.equal((await req('subscribe',{email:'human@example.invalid',company_website:''}))[0],202);
+ assert.equal(sends.length,n+1);
+});
+test('an already confirmed address gets the same neutral answer and no second email; bad input is a clear 400',async()=>{
+ const email='dupe@example.invalid';
+ assert.equal((await req('subscribe',{email}))[0],202);
+ const token=tokenOf(sends.at(-1),'confirm');assert.equal((await req('confirm',{token}))[0],200);
+ const n=sends.length;const [s,b]=await req('subscribe',{email});
+ assert.equal(s,202);assert.equal(b.ok,true);assert.equal(sends.length,n);
+ const [s2,b2]=await req('subscribe',{email:'not-an-email'});assert.equal(s2,400);assert.match(b2.error,/valid email/i);
+});
+test('signup is rate limited per IP with a readable message (production limiter, 6 per 10 minutes)',async()=>{
+ const limited=express();limited.use(express.json());
+ limited.use('/api/newsletter',createRouter({pool,mailer:{isReadyFor:()=>true,newsletterConfirmEmail:templates.newsletterConfirmEmail,sendMail:async()=>({ok:true})},logger:{warn(){}}}));
+ const srv=limited.listen(0,'127.0.0.1');await once(srv,'listening');
+ try{
+  const url='http://127.0.0.1:'+srv.address().port+'/api/newsletter/subscribe';const codes=[];let last;
+  for(let i=0;i<8;i++){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'rl'+i+'@example.invalid'})});codes.push(r.status);last=await r.json();}
+  assert.deepEqual(codes,[202,202,202,202,202,202,429,429]);assert.match(last.error,/Too many signup attempts/);
+ }finally{await new Promise(r=>srv.close(r));}
 });

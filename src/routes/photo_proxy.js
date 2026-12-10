@@ -142,6 +142,40 @@ router.get('/', (req, res) => {
   }
   const cached = fresh.get(placeId);
   if (cached && Date.now() - cached.at < FRESH_TTL_MS && cached.name !== name) return load(media(cached.name), false, null);
+  // 'places/<id>/photos/latest' = venue stores only its place ID (the one Google field that may be
+  // stored indefinitely). Resolve the current first photo with Place Details IDs Only (fields=photos,
+  // a no-charge SKU), then fetch the media (billed per photo).
+  if (name.endsWith('/photos/latest')) return refresh();
   load(media(name), false, refresh);
+});
+
+// Google requires photo author attribution and a link to the photo on Google Maps.
+// Place Details IDs Only (fields=photos) is a no-charge SKU. Nothing is stored or cached.
+const PLACE = /^[A-Za-z0-9_-]{10,300}$/;
+router.get('/attribution', (req, res) => {
+  res.set({'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'});
+  const placeId = String(req.query.place || '');
+  if (!PLACE.test(placeId)) return res.status(400).json({error: 'invalid place'});
+  const key = process.env.GOOGLE_PLACES_API_KEY;
+  if (!key) return res.status(503).json({error: 'photo attribution unavailable'});
+  let done = false;
+  const finish = (status, body) => { if (!done && !res.headersSent) { done = true; res.status(status).json(body); } };
+  try {
+    const request = https.get(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}?fields=photos&key=${encodeURIComponent(key)}`, upstream => {
+      readSmall(upstream, body => {
+        if (upstream.statusCode !== 200) { logUpstream('attribution', upstream.statusCode, reasonOf(body)); return finish(upstream.statusCode === 404 ? 404 : 502, {error: 'photo attribution unavailable'}); }
+        let photo = null;
+        try { const photos = JSON.parse(body).photos; photo = Array.isArray(photos) ? photos[0] : null; } catch {}
+        if (!photo) return finish(404, {error: 'no photo'});
+        const safe = u => { try { const x = new URL(u); return x.protocol === 'https:' && /(^|\.)(google\.com|googleusercontent\.com|goo\.gl)$/.test(x.hostname) ? x.href : null; } catch { return null; } };
+        const authors = (Array.isArray(photo.authorAttributions) ? photo.authorAttributions : []).slice(0, 3)
+          .map(a => ({name: String(a.displayName || '').slice(0, 120), uri: safe(a.uri)})).filter(a => a.name);
+        finish(200, {provider: 'Google Maps', authors, google_maps_uri: safe(photo.googleMapsUri), flag_content_uri: safe(photo.flagContentUri)});
+      }, DETAILS_MAX);
+    });
+    request.setTimeout(10000, () => { finish(504, {error: 'photo attribution unavailable'}); request.destroy(); });
+    request.on('error', () => finish(502, {error: 'photo attribution unavailable'}));
+    res.on('close', () => request.destroy());
+  } catch { finish(502, {error: 'photo attribution unavailable'}); }
 });
 module.exports = router;

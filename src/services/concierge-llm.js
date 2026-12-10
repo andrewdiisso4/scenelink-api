@@ -35,6 +35,62 @@ const TOOL = {
     }
 };
 
+// Grounded event search over the public events table (Ticketmaster and reviewed
+// sources). Time slots of one listing come back as one card with its slots.
+const EVENT_TOOL = {
+    type: 'function',
+    name: 'search_events',
+    description: 'Search upcoming SceneLink events (concerts, games, shows, tours). This is the only source of events you may mention. Results are real rows; repeated time slots of one listing are grouped with their times.',
+    strict: true,
+    parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['window', 'date', 'kinds', 'neighborhoods', 'venue_name'],
+        properties: {
+            window: { type: ['string', 'null'], enum: ['today', 'weekend', 'date', 'week', null] },
+            date: { type: ['string', 'null'] },
+            kinds: { type: 'array', items: { type: 'string' } },
+            neighborhoods: { type: 'array', items: { type: 'string' } },
+            venue_name: { type: ['string', 'null'] }
+        }
+    }
+};
+const EVENT_KIND_NAMES = ['concert', 'comedy', 'theater', 'dj', 'festival', 'lecture'];
+
+function resolveEventArgs(args) {
+    const intent = { eventWindow: null, eventKinds: [], neighborhoods: [] };
+    const window = args && typeof args.window === 'string' ? args.window : null;
+    const date = args && typeof args.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(args.date) ? args.date : null;
+    if (window === 'today' || window === 'weekend') intent.eventWindow = { kind: window };
+    else if (window === 'date' && date) intent.eventWindow = { kind: 'date', date };
+    intent.eventKinds = listed(args && args.kinds, EVENT_KIND_NAMES);
+    intent.neighborhoods = Array.isArray(args && args.neighborhoods)
+        ? args.neighborhoods.map(n => clip(n, 60)).filter(Boolean).slice(0, 4).map(n => n.toLowerCase()) : [];
+    const venue = clip(args && args.venue_name, 120);
+    if (venue) intent.venueName = venue;
+    return intent;
+}
+
+function summarizeEvent(event) {
+    const slots = Array.isArray(event.slots) ? event.slots : [];
+    return {
+        id: String(event.id),
+        title: event.title || null,
+        venue: event.venue_name || null,
+        neighborhood: event.venue_neighborhood || null,
+        category: event.category || null,
+        date: event.date || null,
+        start_times: (slots.length ? slots.map(s => s.start_time) : [event.start_time]).filter(Boolean).slice(0, 12),
+        price: event.price || null
+    };
+}
+
+function eventLine(event) {
+    const slots = Array.isArray(event.slots) && event.slots.length > 1 ? event.slots : null;
+    const times = slots ? slots.length + ' times from ' + String(slots[0].start_time || '').slice(0, 5) : (event.start_time ? String(event.start_time).slice(0, 5) : 'time not listed');
+    return [event.title, event.venue_name || 'venue not listed', event.date || 'date not listed', times].join(' · ');
+}
+
 function publicLlmEnabled() {
     return process.env.CONCIERGE_LLM_ENABLED === 'true' && Boolean(process.env.OPENAI_API_KEY && process.env.OPENAI_API_KEY.trim());
 }
@@ -128,7 +184,7 @@ function summarize(venue) {
 }
 
 function allowedText(venues) {
-    return venues.flatMap(venue => [venue.name, venue.neighborhood, venue.cuisine, venue.category, venue.type, venue.city, venue.vibe]
+    return venues.flatMap(venue => [venue.name, venue.title, venue.venue_name, venue.venue_neighborhood, venue.neighborhood, venue.cuisine, venue.category, venue.type, venue.city, venue.vibe]
         .filter(value => typeof value === 'string' && value.trim())
         .map(value => value.toLowerCase()));
 }
@@ -168,14 +224,23 @@ function directoryReply(venues, { hoursNote, ignored, partySize }) {
     return text;
 }
 
-function composeReply(modelReply, venues, notes) {
-    const facts = directoryReply(venues, notes);
+function composeReply(modelReply, venues, notes, events = []) {
+    let facts = venues.length || !events.length ? directoryReply(venues, notes) : '';
+    if (events.length) facts = (facts ? facts + ' ' : '') + events.length + (events.length === 1 ? ' SceneLink event. ' : ' SceneLink events. ') + events.map(eventLine).join(' ');
     const lead = clip(modelReply, 500);
-    if (!lead || !replyIsGrounded(lead, venues)) return facts;
+    if (!lead || !replyIsGrounded(lead, [...venues, ...events])) return facts;
     return lead + ' ' + facts;
 }
 
-function userPrompt(message, history, filters) {
+function pageLine(page) {
+    if (!page || typeof page !== 'object') return '';
+    if (page.type === 'venue' && page.name) return 'The user is viewing the SceneLink venue page for ' + clip(page.name, 120) + (page.neighborhood ? ' in ' + clip(page.neighborhood, 60) : '') + '. "Here", "nearby" or "this place" refer to it.';
+    if (page.type === 'event' && page.title) return 'The user is viewing the SceneLink event ' + clip(page.title, 160) + (page.venue_name ? ' at ' + clip(page.venue_name, 120) : '') + (page.date ? ' on ' + page.date : '') + '. "Before the show" or "nearby" refer to it.';
+    if (page.type === 'neighborhood' && page.name) return 'The user is browsing the ' + clip(page.name, 60) + ' neighborhood page.';
+    return '';
+}
+
+function userPrompt(message, history, filters, { events = false, page = null } = {}) {
     const prior = boundedHistory(history);
     const preference = {
         neighborhoods: filters.neighborhoods || [],
@@ -186,6 +251,17 @@ function userPrompt(message, history, filters) {
         times: filters.times || [],
         party_size: filters.group_size || null
     };
+    const context = pageLine(page);
+    if (events) {
+        return [
+            prior.length ? 'Earlier turns:\n' + prior.map(turn => turn.role + ': ' + turn.content).join('\n') : 'Earlier turns: none',
+            context || 'Page context: none',
+            'Current message: ' + clip(message, 500),
+            'Preferences already understood from this chat (keep a field by omitting it; pass a new value to change it): ' + JSON.stringify(preference),
+            'Call search_venues for places and search_events for concerts, games, shows or anything happening on a date. Then reply with JSON only: {"reply":"one or two sentences","venue_ids":["id"],"event_ids":["id"]}.',
+            'venue_ids and event_ids must be ids returned by the tools. Do not invent venues, events, times, hours, prices, vibes, tickets or availability. If a field in the tool result is null, say it is not listed.'
+        ].join('\n\n');
+    }
     return [
         prior.length ? 'Earlier turns:\n' + prior.map(turn => turn.role + ': ' + turn.content).join('\n') : 'Earlier turns: none',
         'Current message: ' + clip(message, 500),
@@ -197,7 +273,7 @@ function userPrompt(message, history, filters) {
 
 function functionCalls(resp) {
     const output = Array.isArray(resp && resp.output) ? resp.output : [];
-    return output.filter(item => item && item.type === 'function_call' && item.name === 'search_venues' && typeof item.call_id === 'string');
+    return output.filter(item => item && item.type === 'function_call' && (item.name === 'search_venues' || item.name === 'search_events') && typeof item.call_id === 'string');
 }
 
 function outputText(resp) {
@@ -221,7 +297,8 @@ function parseFinal(text) {
         const value = JSON.parse(text.slice(start, end + 1));
         return {
             reply: typeof value.reply === 'string' ? value.reply : '',
-            venueIds: Array.isArray(value.venue_ids) ? value.venue_ids : null
+            venueIds: Array.isArray(value.venue_ids) ? value.venue_ids : null,
+            eventIds: Array.isArray(value.event_ids) ? value.event_ids : null
         };
     } catch (_) {
         return { reply: '', venueIds: null };
@@ -248,7 +325,7 @@ async function defaultTransport(body, signal) {
     return response.json();
 }
 
-async function runToolConcierge({ message, history = [], filters = {}, search, transport = defaultTransport, timeoutMs } = {}) {
+async function runToolConcierge({ message, history = [], filters = {}, search, searchEvents = null, page = null, transport = defaultTransport, timeoutMs } = {}) {
     if (!publicLlmEnabled()) throw new Error('Concierge model is not configured');
     if (typeof search !== 'function') throw new Error('Venue search is unavailable');
     const started = Date.now();
@@ -256,36 +333,54 @@ async function runToolConcierge({ message, history = [], filters = {}, search, t
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), limit);
     const found = new Map();
+    const foundEvents = new Map();
+    const withEvents = typeof searchEvents === 'function';
+    const used = new Set();
     const notes = [];
     const ignored = [];
     let partySize = filters.group_size || null;
-    let input = [{ role: 'user', content: [{ type: 'input_text', text: userPrompt(message, history, filters) }] }];
+    let input = [{ role: 'user', content: [{ type: 'input_text', text: userPrompt(message, history, filters, { events: withEvents, page }) }] }];
     try {
         for (let round = 0; round < 3; round++) {
             const body = {
                 model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
                 store: false,
-                instructions: 'You are SceneLink Concierge for Boston venues. Recommend only venues returned by search_venues. Never invent a venue or a fact that is null in the tool result. Do not claim a table, ticket, or current availability. Reply in JSON after the tool returns.',
+                instructions: withEvents
+                    ? 'You are SceneLink Concierge for Boston venues and events. Recommend only venues returned by search_venues and events returned by search_events. Never invent a venue, event or a fact that is null in the tool result. Do not claim a table, ticket, or current availability. Reply in JSON after the tools return.'
+                    : 'You are SceneLink Concierge for Boston venues. Recommend only venues returned by search_venues. Never invent a venue or a fact that is null in the tool result. Do not claim a table, ticket, or current availability. Reply in JSON after the tool returns.',
                 input,
-                tools: [TOOL],
+                tools: withEvents ? [TOOL, EVENT_TOOL] : [TOOL],
                 tool_choice: 'auto',
                 max_output_tokens: parseInt(process.env.OPENAI_MAX_OUTPUT_TOKENS || '700', 10)
             };
             const raw = await transport(body, controller.signal);
             const calls = functionCalls(raw);
             if (!calls.length) {
-                if (!found.size) throw new Error('Model skipped venue search');
+                if (!found.size && !foundEvents.size) throw new Error('Model skipped venue search');
                 const final = parseFinal(outputText(raw));
-                const picked = selectVenues(final.venueIds, found);
-                return {
+                const picked = found.size ? selectVenues(final.venueIds, found) : [];
+                const pickedEvents = foundEvents.size ? selectVenues(final.eventIds, foundEvents) : [];
+                const result = {
                     source: 'openai',
-                    reply: composeReply(final.reply, picked, { hoursNote: notes.filter(Boolean).join(' '), ignored: [...new Set(ignored)], partySize }),
+                    reply: composeReply(final.reply, picked, { hoursNote: notes.filter(Boolean).join(' '), ignored: [...new Set(ignored)], partySize }, pickedEvents),
                     venues: picked,
-                    tools_used: ['search_venues'],
+                    tools_used: withEvents ? [...used] : ['search_venues'],
                     ms: Date.now() - started
                 };
+                if (withEvents) result.events = pickedEvents;
+                return result;
             }
             for (const call of calls) {
+                used.add(call.name);
+                if (call.name === 'search_events') {
+                    input.push({ type: 'function_call', call_id: call.call_id, name: call.name, arguments: typeof call.arguments === 'string' ? call.arguments : JSON.stringify(call.arguments || {}) });
+                    let eventArgs = {};
+                    try { eventArgs = JSON.parse(call.arguments || '{}'); } catch (_) { eventArgs = {}; }
+                    const events = withEvents ? (await searchEvents(resolveEventArgs(eventArgs)) || []).slice(0, 6) : [];
+                    for (const event of events) if (event && UUID.test(String(event.id))) foundEvents.set(String(event.id), event);
+                    input.push({ type: 'function_call_output', call_id: call.call_id, output: JSON.stringify({ events: events.map(summarizeEvent), available: withEvents }) });
+                    continue;
+                }
                 input.push({ type: 'function_call', call_id: call.call_id, name: call.name, arguments: typeof call.arguments === 'string' ? call.arguments : JSON.stringify(call.arguments || {}) });
                 let args = {};
                 try { args = JSON.parse(call.arguments || '{}'); } catch (_) { args = {}; }
@@ -311,13 +406,17 @@ async function runToolConcierge({ message, history = [], filters = {}, search, t
             }
         }
         const picked = [...found.values()].slice(0, 6);
-        return {
+        const pickedEvents = [...foundEvents.values()].slice(0, 6);
+        const result = {
             source: 'openai',
-            reply: directoryReply(picked, { hoursNote: notes.filter(Boolean).join(' '), ignored: [...new Set(ignored)], partySize }),
+            reply: withEvents ? composeReply('', picked, { hoursNote: notes.filter(Boolean).join(' '), ignored: [...new Set(ignored)], partySize }, pickedEvents)
+                : directoryReply(picked, { hoursNote: notes.filter(Boolean).join(' '), ignored: [...new Set(ignored)], partySize }),
             venues: picked,
-            tools_used: ['search_venues'],
+            tools_used: withEvents ? [...used] : ['search_venues'],
             ms: Date.now() - started
         };
+        if (withEvents) result.events = pickedEvents;
+        return result;
     } finally {
         clearTimeout(timer);
     }
@@ -334,6 +433,8 @@ function selectVenues(ids, found) {
 }
 
 module.exports = {
+    EVENT_TOOL,
+    resolveEventArgs,
     publicLlmEnabled,
     runToolConcierge,
     resolveToolFilters,

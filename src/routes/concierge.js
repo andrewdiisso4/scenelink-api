@@ -25,6 +25,51 @@ const { optionalAuth } = require('../middleware/auth');
 const { runAIConcierge, isEnabled: aiEnabled } = require('./conciergeAI');
 const { modeFor } = require('../services/concierge-typed-plan');
 const { publicLlmEnabled, runToolConcierge } = require('../services/concierge-llm');
+const { groupEventSlots } = require('../services/event-grouping');
+const { PUBLIC_EVENT, EVENT_COLUMNS, publicEvent } = require('../launch/events');
+const { parseNeighborhoods } = require('../services/concierge-constraints');
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,200}$/;
+const NEARBY_RE = /\b(near(by)?|around( here)?|close( by)?|this (area|place|neighborhood|spot)|walking distance|walk(able)?|before|after|here|same area)\b/i;
+
+// Page context is a pointer only (type + id/slug/name). Every fact used is
+// re-read from the database, so a client cannot inject venue or event details.
+async function resolvePage(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    try {
+        if (raw.type === 'venue' && (UUID_RE.test(String(raw.id || '')) || SLUG_RE.test(String(raw.slug || '')))) {
+            const r = await pool.query(`SELECT v.id, v.slug, v.name, v.neighborhood FROM venues v
+                WHERE (v.id::text = $1 OR v.slug = $2) AND ${availableVenueSQL('v')} AND ${visibleDiscoveryVenueSQL('v')} LIMIT 1`,
+                [UUID_RE.test(String(raw.id || '')) ? String(raw.id) : '', SLUG_RE.test(String(raw.slug || '')) ? String(raw.slug) : '']);
+            const v = r.rows[0];
+            return v ? { type: 'venue', id: v.id, slug: v.slug, name: v.name, neighborhood: v.neighborhood || null } : null;
+        }
+        if (raw.type === 'event' && UUID_RE.test(String(raw.id || ''))) {
+            const r = await pool.query(`SELECT ${EVENT_COLUMNS} FROM events e LEFT JOIN venues v ON v.id=e.venue_id WHERE e.id=$1 AND ${PUBLIC_EVENT()}`, [String(raw.id)]);
+            const e = r.rows[0] && publicEvent(r.rows[0]);
+            return e ? { type: 'event', id: e.id, title: e.title, venue_name: e.venue_name || null, neighborhood: e.venue_neighborhood || null, date: e.date } : null;
+        }
+        if (raw.type === 'neighborhood' && typeof raw.name === 'string' && raw.name.trim() && raw.name.length <= 80) {
+            const found = parseNeighborhoods(raw.name.trim());
+            return found.length === 1 ? { type: 'neighborhood', name: found[0], neighborhood: found[0] } : null;
+        }
+    } catch (err) {
+        console.warn('[concierge] page context unavailable');
+    }
+    return null;
+}
+
+function applyPageContext(intent, page, message) {
+    if (!page || !intent || !Array.isArray(intent.neighborhoods) || intent.neighborhoods.length) return false;
+    const area = page.neighborhood && parseNeighborhoods(String(page.neighborhood));
+    if (!area || area.length !== 1 || area[0] === 'Boston') return false;
+    if (page.type !== 'neighborhood' && !NEARBY_RE.test(message)) return false;
+    intent.neighborhoods = [area[0]];
+    if (intent.primary === 'help' || intent.primary === 'unknown') intent.primary = 'recommend';
+    intent.is_help = false;
+    return true;
+}
 
 const router = express.Router();
 const { aiLimiter } = require('../middleware/rateLimits');
@@ -219,6 +264,8 @@ router.post('/', aiLimiter, optionalAuth, async (req, res) => {
             history: revising ? [] : history, context: revising ? {} : context, parse: classifyIntent });
         const intent = request.filters;
         let llmNotice = '';
+        const page = await resolvePage(req.body.page);
+        const usedPage = !revising && applyPageContext(intent, page, message);
         if (request.clarification) {
             return res.json({ ok: true, source: 'rule-based', response: request.clarification,
                 venues: [], events: [], itinerary: null, actions: [], tools_used: [],
@@ -288,7 +335,8 @@ router.post('/', aiLimiter, optionalAuth, async (req, res) => {
         if (!llmNotice && publicLlmEnabled() && !revising && !intent.is_event && !intent.is_help && !intent.is_greeting && !intent.venueName && !request.reset) {
             try {
                 const result = await runToolConcierge({
-                    message, history, filters: intent,
+                    message, history, filters: intent, page,
+                    searchEvents: async eventIntent => groupEventSlots(await queryConciergeEvents(pool, eventIntent, 40)).slice(0, 6),
                     search: async toolFilters => {
                         const query = { ...intent, ...toolFilters, budget: toolFilters.priceMax, original: message };
                         const venues = await queryVenues(query, 6);
@@ -304,7 +352,7 @@ router.post('/', aiLimiter, optionalAuth, async (req, res) => {
                          source: 'openai',
                          tools_used: result.tools_used,
                          matches: result.venues.length,
-                         events: 0,
+                         events: (result.events || []).length,
                          ms: Date.now() - startedAt
                      })], req.user?.id || null
                 ).catch(()=>{});
@@ -313,7 +361,8 @@ router.post('/', aiLimiter, optionalAuth, async (req, res) => {
                     source: 'openai',
                     response: result.reply,
                     venues: result.venues.map(venue => ({ ...venue, is_open_now: null })),
-                    events: [],
+                    events: Array.isArray(result.events) ? result.events : [],
+                    page_context: page ? { type: page.type, applied: usedPage } : null,
                     itinerary: null,
                     actions: generateActions(intent, result.venues),
                     intent: {
@@ -344,7 +393,7 @@ router.post('/', aiLimiter, optionalAuth, async (req, res) => {
         if (revising) {
             // Never reuse arbitrary client filters or show irrelevant candidates on failed edits.
         } else if (intent.primary === 'event') {
-            events = await queryEvents(intent, limit);
+            events = groupEventSlots(await queryEvents(intent, 40)).slice(0, limit);
         } else if (intent.primary === 'recommend' || intent.primary === 'search' || intent.primary === 'book') {
             venues = await queryVenues(intent, limit);
             hoursNote = intent.hoursNote || '';
@@ -370,6 +419,7 @@ router.post('/', aiLimiter, optionalAuth, async (req, res) => {
             notice: llmNotice || null,
             venues,
             events,
+            page_context: page ? { type: page.type, applied: usedPage } : null,
             itinerary: null,
             actions,
             intent: {
@@ -400,7 +450,7 @@ router.get('/capabilities', optionalAuth, (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     res.vary('Authorization');
     const body = { ai_pilot: aiEnabled({ userId: req.user?.id, optedIn: true }) };
-    if (publicLlmEnabled()) body.llm = true;
+    if (publicLlmEnabled()) { body.llm = true; body.chat = 'v2'; body.stream = true; }
     res.json(body);
 });
 
@@ -474,4 +524,7 @@ router.get('/suggestions', async (req, res) => {
 function cap(s){ return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
 function capWords(s){ return s.split(' ').map(cap).join(' '); }
 
+// Concierge v2 (POST /chat, GET /usage) lives in ./concierge-chat.js and is mounted in server.js before this router.
+
 module.exports = router;
+module.exports.pageContext = { resolvePage, applyPageContext };

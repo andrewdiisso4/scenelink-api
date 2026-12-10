@@ -207,7 +207,7 @@ function renderMarkers(){
             lat /= group.venues.length; lng /= group.venues.length;
             var count = group.venues.length;
             var html = '<div class="sl-pin cat-lounge" data-cluster="'+count+'"><div class="sl-pin-body">'+count+'</div></div>';
-            var icon = L.divIcon({ html:html, className:'', iconSize:[38,42], iconAnchor:[19,42] });
+            var icon = window.SLMapCore ? window.SLMapCore.clusterIcon(L, count) : L.divIcon({ html:'<div class="sl-pin cat-lounge"><div class="sl-pin-body">'+count+'</div></div>', className:'', iconSize:[38,42], iconAnchor:[19,42] });
             try {
                 var cluster = L.marker([lat, lng], {icon:icon, keyboard:true, title:count+' matching venues', alt:count+' matching venues'}).addTo(map);
                 cluster.on('click', function(){
@@ -222,7 +222,7 @@ function renderMarkers(){
         var isTrending = v.trending || (v.buzz_score && v.buzz_score > 80);
         var pulse = isTrending ? '<div class="sl-pin-pulse"></div>' : '';
         var html = '<div class="sl-pin '+ci.cls+'" data-id="'+slEsc(v.id)+'">'+pulse+'<div class="sl-pin-body"><i class="fas '+ci.icon+'"></i></div></div>';
-        var icon = L.divIcon({ html:html, className:'', iconSize:[38,42], iconAnchor:[19,42] });
+        var icon = window.SLMapCore ? window.SLMapCore.pin(L,{item:v,category:window.SLMapCore.categoryOf(v),selected:v.id===activeId,badge:''}) : L.divIcon({ html:html, className:'', iconSize:[38,42], iconAnchor:[19,42] });
         try {
             var lm = L.marker([parseFloat(v.lat),parseFloat(v.lng)],{icon:icon,keyboard:true,title:v.name,alt:v.name}).addTo(map);
             var markerElement = lm.getElement && lm.getElement();
@@ -241,9 +241,9 @@ function selectVenue(id){
     pendingMapSelection = id;
 
     var w = document.getElementById('slVenueWrap');
-    var imgSrc = (window.SLVenueImages && SLVenueImages.pick(v)) ||
-                 v.thumbnail_url || v.cover_image_url || v.image_url || (v.image_urls && v.image_urls[0]) ||
-                 (window.SLPhoto && SLPhoto.fallbackFor(v)) || '/assets/img/placeholder-venue.svg';
+    // Map preview card: no Google Places photos on our own maps (they stay on list cards and venue pages with attribution).
+    var imgSrc = (window.SLVenueImages && SLVenueImages.pickForMap && SLVenueImages.pickForMap(v)) ||
+                 '/assets/img/placeholder-venue.svg';
 
     var imgEl = document.getElementById('slCardImg');
     if(imgEl) { imgEl.src = imgSrc; imgEl.alt = imgSrc.includes('placeholder-') ? 'Venue photo unavailable' : v.name; }
