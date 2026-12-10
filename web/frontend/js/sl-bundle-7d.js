@@ -5832,9 +5832,24 @@ if (typeof module !== 'undefined' && module.exports) {
         return pool[idx];
     }
 
+    // Google Places photos (the /api/photo proxy and Google image hosts) are shown on venue pages with attribution,
+    // but not on our own Leaflet/OSM/CARTO maps: Google asks that its Places photos appear alongside Google maps.
+    var GOOGLE_IMG = /(?:^|[\/\.])(?:api\/photo(?:[?\/]|$)|places\.googleapis\.com|maps\.googleapis\.com|maps\.gstatic\.com|lh\d*\.googleusercontent\.com|googleusercontent\.com)/i;
+    function isGoogleImage(url){ return !!url && GOOGLE_IMG.test(String(url)); }
+    function pickForMap(venue){
+        if (!venue) return pickImage(venue);
+        var v = {};
+        for (var k in venue) if (Object.prototype.hasOwnProperty.call(venue, k)) v[k] = venue[k];
+        ['thumbnail_url','cover_image_url','image_url'].forEach(function(f){ if (isGoogleImage(v[f])) v[f] = null; });
+        if (v.image_urls && v.image_urls.length) v.image_urls = v.image_urls.filter(function(u){ return !isGoogleImage(u); });
+        return pickImage(v);
+    }
+
     // Expose globally for all frontend pages
     window.SLVenueImages = {
         pick: pickImage,
+        pickForMap: pickForMap,
+        isGoogleImage: isGoogleImage,
         categorize: categorize,
         pool: IMAGE_POOL
     };
