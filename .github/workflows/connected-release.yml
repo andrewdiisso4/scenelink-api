@@ -85,6 +85,9 @@ jobs:
       - name: Native Concierge conversation acceptance
         if: matrix.suite == 'concierge'
         run: node --unhandled-rejections=strict qa/concierge-conversation-native.cjs
+      - name: Native Concierge v2 (tools, streaming, grounding; scripted local model, never OpenAI)
+        if: matrix.suite == 'concierge'
+        run: node --unhandled-rejections=strict qa/concierge-v2-native.cjs
 
   acceptance_host:
     runs-on: ubuntu-latest
