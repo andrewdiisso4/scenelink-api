@@ -182,7 +182,11 @@
     marker.on('mouseout', function () { timer = setTimeout(function () { if (!pinned && marker.isPopupOpen()) marker.closePopup(); }, 350); });
     return marker;
   }
+  // Google Places photos are not shown on our own maps (Google prefers them next to Google maps); venue pages keep them with attribution.
+  var GOOGLE_IMG = /(?:^|[\/\.])(?:api\/photo(?:[?\/]|$)|places\.googleapis\.com|maps\.googleapis\.com|maps\.gstatic\.com|lh\d*\.googleusercontent\.com|googleusercontent\.com)/i;
+  function mapImage(url) { return url && !GOOGLE_IMG.test(String(url)) ? url : ''; }
   function previewCard(o) {
+    o = Object.assign({}, o, { image: mapImage(o.image) });
     var stars = o.rating ? '<span class="slmc-rate" aria-label="Rated ' + esc(Number(o.rating).toFixed(1)) + ' out of 5">\u2605 ' + esc(Number(o.rating).toFixed(1)) + '</span>' : '';
     return '<article class="slmc-card">' + (o.image ? '<img src="' + esc(o.image) + '" alt="" loading="lazy" onerror="this.remove()">' : '') +
       '<div class="slmc-card-body">' + (o.kicker ? '<p class="slmc-kicker">' + esc(o.kicker) + '</p>' : '') +
@@ -299,7 +303,7 @@
   window.SLMapCore = {
     BOSTON: BOSTON, messages: MESSAGES, categories: CATS, config: cfg, theme: theme, setTheme: setTheme,
     tileLayer: tileLayer, applyTheme: applyTheme, decorate: decorate, addControls: addControls, status: status,
-    pin: pin, pinHtml: pinHtml, categoryOf: categoryOf, clusterIcon: clusterIcon, previewOnHover: previewOnHover, previewCard: previewCard,
+    mapImage: mapImage, pin: pin, pinHtml: pinHtml, categoryOf: categoryOf, clusterIcon: clusterIcon, previewOnHover: previewOnHover, previewCard: previewCard,
     locate: locate, bindLocate: bindLocate, clearLocation: clearLocation, origin: function () { return origin ? { lat: origin.lat, lng: origin.lng, accuracy: origin.accuracy } : null; },
     sortByDistance: sortByDistance, formatMi: formatMi, miBetween: miBetween, tileErrors: function (map) { return st(map).tileErrors; }
   };

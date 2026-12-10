@@ -13,6 +13,8 @@
   var KIND_COLOR = { dining: '#ff8a65', cafes: '#c8a27a', bars: '#d4af37', nightlife: '#e040fb', other: '#9aa0a6', event: '#7c6cff' };
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  // No Google Places photos on our own maps (they stay on venue pages with attribution).
+  function mapImg(u) { if (window.SLMapCore && window.SLMapCore.mapImage) return window.SLMapCore.mapImage(u); return u && !/api\/photo(?:[?\/]|$)|googleapis\.com|googleusercontent\.com/i.test(String(u)) ? u : ''; }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function time12(t) {
     var m = /^(\d{2}):(\d{2})/.exec(t || ''); if (!m) return '';
@@ -104,6 +106,7 @@
       var c = d.coverage || {};
       var missing = d.events_without_coords || 0;
       els.coverage.textContent = c.venues ? (c.venues.with_coords + ' of ' + c.venues.total + ' venues and ' + c.events.with_coords + ' of ' + c.events.total + ' upcoming event listings have a map location.' + (missing ? ' ' + missing + ' matching event' + (missing === 1 ? '' : 's') + ' can’t be pinned yet; find them on the Events page.' : '')) : '';
+      if (d.venues_truncated) els.coverage.textContent += ' Showing the top ' + (d.venues || []).length + ' venues for this view; zoom in and choose “Search this area” to see every place there.';
       draw();
       if (state.focus) focusKey(state.focus, true);
       else if (!state.bbox && map && points.length && moved === false) fitAll();
@@ -143,7 +146,7 @@
         '<h3><a href="' + esc(p.url) + '">' + esc(p.title) + '</a></h3><p class="slm-meta">' + esc([p.venue_name, p.venue_neighborhood].filter(Boolean).join(' · ')) + '</p>' + times +
         '<p class="slm-actions"><a href="' + esc(p.url) + '">Event page</a><button type="button" data-sl-concierge="' + esc('Where should I eat or drink before ' + p.title + (p.venue_name ? ' at ' + p.venue_name : '') + '?') + '">Ask Concierge</button></p></article>';
     }
-    return '<article class="slm-card">' + (p.thumbnail_url ? '<img src="' + esc(p.thumbnail_url) + '" alt="" loading="lazy" onerror="this.remove()">' : '') +
+    return '<article class="slm-card">' + (mapImg(p.thumbnail_url) ? '<img src="' + esc(mapImg(p.thumbnail_url)) + '" alt="" loading="lazy" onerror="this.remove()">' : '') +
       '<p class="slm-kicker">' + esc(CAT_LABEL[p.category] || 'Venue') + ' · ' + esc(openLabel(p.open_now_status)) + '</p>' +
       '<h3><a href="' + esc(p.url) + '">' + esc(p.name) + '</a></h3><p class="slm-meta">' + (p.rating ? '<b class="slm-rate">★ ' + p.rating.toFixed(1) + '</b> · ' : '') + esc([p.cuisine, p.neighborhood].filter(Boolean).join(' · ') || 'Boston') + '</p>' +
       '<p class="slm-actions"><a href="' + esc(p.url) + '">Venue page</a><button type="button" data-sl-concierge="' + esc('What pairs well with ' + p.name + ' nearby?') + '">Ask Concierge</button></p></article>';

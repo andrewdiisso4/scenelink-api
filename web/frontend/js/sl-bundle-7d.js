@@ -5355,6 +5355,45 @@ if (typeof module !== 'undefined' && module.exports) {
       draw(visits.get(v.id),true);
     };
   }
+  // Google Places photos (resolved live from the stored place ID) must credit the photo author and
+  // link to the photo on Google Maps. Attribution comes from /api/photo/attribution (nothing cached).
+  function googlePhotoCredit(v, url, image) {
+    const m = /^\/api\/photo\?name=places\/([A-Za-z0-9_-]{10,300})\/photos\//.exec(String(url || ''));
+    if (!m || !image || !image.parentNode) return;
+    const credit = document.createElement('p');
+    credit.className = 'sl-photo-credit sl-google-photo-credit';
+    credit.textContent = 'Photo: Google Maps';
+    image.parentNode.insertBefore(credit, image.nextSibling);
+    if (typeof fetch !== 'function') return;
+    fetch('/api/photo/attribution?place=' + encodeURIComponent(m[1]), {credentials: 'omit'}).then(r => r.ok ? r.json() : null).then(a => {
+      if (!a || !credit.isConnected) return;
+      credit.textContent = 'Photo: ';
+      (a.authors || []).forEach((au, i) => {
+        if (i) credit.appendChild(document.createTextNode(', '));
+        const safe = au.uri && C().safeUrl(au.uri);
+        const el = document.createElement(safe ? 'a' : 'span'); el.textContent = au.name;
+        if (safe) { el.href = safe; el.target = '_blank'; el.rel = 'noopener noreferrer'; }
+        credit.appendChild(el);
+      });
+      credit.appendChild(document.createTextNode((a.authors || []).length ? ' · Google Maps' : 'Google Maps'));
+      const link = a.google_maps_uri && C().safeUrl(a.google_maps_uri);
+      if (link) { const l = document.createElement('a'); l.href = link; l.target = '_blank'; l.rel = 'noopener noreferrer'; l.textContent = 'View on Google Maps'; credit.appendChild(document.createTextNode(' · ')); credit.appendChild(l); }
+    }).catch(() => {});
+  }
+  // Open-data venue facts (OpenStreetMap ODbL, Overture CDLA) require visible attribution.
+  function dataCredit(v, content) {
+    const list = Array.isArray(v.data_attribution) ? v.data_attribution.filter(a => a && typeof a.text === 'string') : [];
+    if (!list.length) return;
+    const p = document.createElement('p'); p.className = 'sl-muted sl-data-credit'; p.textContent = 'Venue data: ';
+    list.slice(0, 3).forEach((a, i) => {
+      if (i) p.appendChild(document.createTextNode(' · '));
+      const safe = a.url && C().safeUrl(a.url);
+      const el = document.createElement(safe ? 'a' : 'span'); el.textContent = a.text.slice(0, 80);
+      if (safe) { el.href = safe; el.target = '_blank'; el.rel = 'noopener noreferrer'; }
+      p.appendChild(el);
+    });
+    content.appendChild(p);
+  }
   function render(v, content) {
     const photo = window.SLVenueData.licensedPhoto && window.SLVenueData.licensedPhoto(v);
     const photoUrl = photo ? photo.url : v.thumbnail_url;
@@ -5424,6 +5463,8 @@ if (typeof module !== 'undefined' && module.exports) {
       if (image.getAttribute('src') !== placeholder) image.src = placeholder;
     }
     image.addEventListener('error', photoUnavailable, {once:true});
+    googlePhotoCredit(v, photo ? '' : photoUrl, image);
+    dataCredit(v, content);
     // A cached failure may have completed before the handler was attached.
     if (image.complete && image.naturalWidth === 0) photoUnavailable();
     content.querySelector('[data-save-venue]').onclick = async function () {
@@ -5791,9 +5832,24 @@ if (typeof module !== 'undefined' && module.exports) {
         return pool[idx];
     }
 
+    // Google Places photos (the /api/photo proxy and Google image hosts) are shown on venue pages with attribution,
+    // but not on our own Leaflet/OSM/CARTO maps: Google asks that its Places photos appear alongside Google maps.
+    var GOOGLE_IMG = /(?:^|[\/\.])(?:api\/photo(?:[?\/]|$)|places\.googleapis\.com|maps\.googleapis\.com|maps\.gstatic\.com|lh\d*\.googleusercontent\.com|googleusercontent\.com)/i;
+    function isGoogleImage(url){ return !!url && GOOGLE_IMG.test(String(url)); }
+    function pickForMap(venue){
+        if (!venue) return pickImage(venue);
+        var v = {};
+        for (var k in venue) if (Object.prototype.hasOwnProperty.call(venue, k)) v[k] = venue[k];
+        ['thumbnail_url','cover_image_url','image_url'].forEach(function(f){ if (isGoogleImage(v[f])) v[f] = null; });
+        if (v.image_urls && v.image_urls.length) v.image_urls = v.image_urls.filter(function(u){ return !isGoogleImage(u); });
+        return pickImage(v);
+    }
+
     // Expose globally for all frontend pages
     window.SLVenueImages = {
         pick: pickImage,
+        pickForMap: pickForMap,
+        isGoogleImage: isGoogleImage,
         categorize: categorize,
         pool: IMAGE_POOL
     };

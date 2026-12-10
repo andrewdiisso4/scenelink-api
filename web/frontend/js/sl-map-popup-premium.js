@@ -229,9 +229,8 @@
         // Thumbnail image — use SLVenueImages with premium fallback
         var img = card.querySelector('#slCardImg');
         if (img) {
-            var src = (window.SLVenueImages && SLVenueImages.pick && SLVenueImages.pick(venue)) ||
-                      venue.thumbnail_url || venue.cover_image_url || venue.image_url ||
-                      (venue.image_urls && venue.image_urls[0]) || null;
+            // Map preview card: never a Google Places photo (see SLVenueImages.pickForMap).
+            var src = (window.SLVenueImages && SLVenueImages.pickForMap && SLVenueImages.pickForMap(venue)) || null;
             if (!src) {
                 src = premiumFallback(venue);
             }

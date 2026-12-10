@@ -8,6 +8,9 @@ const pool = new Pool({
   max: process.env.NODE_ENV === 'test' && process.env.SCENELINK_TEST_ENGINE === 'pglite' ? 1 : 10,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 10000, // Increased for Render cold-start tolerance
+  // Short OLTP queries: the discovery predicate's large cost estimate made Postgres JIT-compile
+  // (~0.6 s) on every venue list/map/search call; execution itself is ~0.1 s at 7k venues.
+  ...(process.env.SCENELINK_TEST_ENGINE === 'pglite' || process.env.SCENELINK_PG_JIT === 'on' ? {} : {options: '-c jit=off'}),
 });
 
 // Log DB config on startup (safe — no secrets)

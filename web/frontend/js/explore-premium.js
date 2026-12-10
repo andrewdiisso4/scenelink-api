@@ -241,9 +241,9 @@ function selectVenue(id){
     pendingMapSelection = id;
 
     var w = document.getElementById('slVenueWrap');
-    var imgSrc = (window.SLVenueImages && SLVenueImages.pick(v)) ||
-                 v.thumbnail_url || v.cover_image_url || v.image_url || (v.image_urls && v.image_urls[0]) ||
-                 (window.SLPhoto && SLPhoto.fallbackFor(v)) || '/assets/img/placeholder-venue.svg';
+    // Map preview card: no Google Places photos on our own maps (they stay on list cards and venue pages with attribution).
+    var imgSrc = (window.SLVenueImages && SLVenueImages.pickForMap && SLVenueImages.pickForMap(v)) ||
+                 '/assets/img/placeholder-venue.svg';
 
     var imgEl = document.getElementById('slCardImg');
     if(imgEl) { imgEl.src = imgSrc; imgEl.alt = imgSrc.includes('placeholder-') ? 'Venue photo unavailable' : v.name; }
