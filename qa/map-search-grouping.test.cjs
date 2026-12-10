@@ -169,7 +169,9 @@ test('GET /api/map/points returns every located venue and grouped located events
     assert.equal(all.body.venues.length, 2);
     assert.equal(all.body.venues[0].url, '/venues/harbor-bar');
     assert.equal(all.body.venues[0].category, 'bars');
-    assert.equal(all.body.venues[1].thumbnail_url, '/api/photo?name=places/p/photos/q&w=320');
+    // Map preview cards carry no Google Places photos (venue pages keep them with attribution).
+    assert.equal(all.body.venues[1].thumbnail_url, null);
+    assert(all.body.venues.every(v => !/\/api\/photo|googleapis|googleusercontent/i.test(v.thumbnail_url || '')));
     assert.deepEqual(all.body.events.map(e => [e.title, e.slot_count]), [['The Sports Museum Tour', 3], ['Concert', 1]], 'one pin per grouped card');
     assert.deepEqual(all.body.events[0].slots.map(s => s.event_url), ['https://tm.example/tour0', 'https://tm.example/tour1', 'https://tm.example/tour2']);
     assert.equal(all.body.events_without_coords, 1);

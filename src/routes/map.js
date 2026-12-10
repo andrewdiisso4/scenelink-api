@@ -107,7 +107,7 @@ router.get('/points', optionalAuth, async (req, res) => {
         where.push(`(lower(v.name) LIKE ${p} OR lower(COALESCE(v.cuisine,'')) LIKE ${p} OR lower(COALESCE(v.neighborhood,'')) LIKE ${p} OR lower(COALESCE(v.type,'')) LIKE ${p} OR lower(COALESCE(v.category,'')) LIKE ${p})`);
       }
       const r = await pool.query(`SELECT v.id, v.slug, v.name, v.type, v.category, v.cuisine, v.neighborhood, v.lat, v.lng,
-          v.hours_json, v.hours_display, v.image_url, v.google_photo_names, v.rating, v.google_place_id, to_jsonb(v)->>'photo_source' AS photo_source
+          v.hours_json, v.hours_display, v.image_url, v.rating
         FROM venues v WHERE ${where.join(' AND ')} ORDER BY v.buzz_score DESC NULLS LAST, v.name LIMIT ${VENUE_POINT_LIMIT + 1}`, values);
       // 5-15k venues: the full city returns the top VENUE_POINT_LIMIT; viewport (bbox) queries
       // are filtered in SQL so zoomed-in views stay complete. Clients cluster pins.
@@ -117,10 +117,9 @@ router.get('/points', optionalAuth, async (req, res) => {
         const lat = coord(row.lat), lng = coord(row.lng);
         if (lat === null || lng === null || !inBox(lat, lng, box)) continue;
         if (openNow && isOpenAt(row.hours_json, row.hours_display, now) !== true) continue;
-        const photo = Array.isArray(row.google_photo_names) && row.google_photo_names.length
-          ? '/api/photo?name=' + row.google_photo_names[0] + '&w=320'
-          : row.photo_source === 'google_live' && /^[A-Za-z0-9_-]{10,300}$/.test(row.google_place_id || '')
-            ? '/api/photo?name=places/' + row.google_place_id + '/photos/latest&w=320' : publicVenueImage(row.image_url);
+        // Map preview cards carry no Google Places photos (Google prefers them next to Google maps); venue pages keep them with attribution.
+        const img = publicVenueImage(row.image_url);
+        const photo = img && !/^\/api\/photo(?:[?/]|$)|googleapis\.com|googleusercontent\.com/i.test(img) ? img : null;
         out.venues.push({
           kind: 'venue', id: row.id, slug: row.slug, name: row.name, type: row.type || row.category || null,
           category: categoryOf(row.type, row.category), cuisine: row.cuisine || null, neighborhood: row.neighborhood || null,
