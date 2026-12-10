@@ -38,6 +38,21 @@ exports.aiLimiter = rateLimit({
     message: { error: 'Rate limit reached for AI requests. Please wait a few minutes.' },
 });
 
+// ── Concierge v2 chat: 30 per 10 min per IP, plus 60 per hour per signed-in user ──
+exports.conciergeChatLimiter = rateLimit({
+    ...common,
+    windowMs: 10 * 60 * 1000,
+    max: 30,
+    message: { error: 'You’re sending messages quickly. Please wait a few minutes and try again.' },
+});
+exports.conciergeUserLimiter = rateLimit({
+    ...common,
+    windowMs: 60 * 60 * 1000,
+    max: 60,
+    keyGenerator: req => (req.user && req.user.id ? 'u:' + req.user.id : 'ip:' + req.ip),
+    message: { error: 'You’ve reached the hourly Concierge limit. Please try again a bit later.' },
+});
+
 // ── Contact form / newsletter: 8 per 10 min per IP ───────────────────────────
 exports.contactLimiter = rateLimit({
     ...common,

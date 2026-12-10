@@ -450,7 +450,7 @@ router.get('/capabilities', optionalAuth, (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     res.vary('Authorization');
     const body = { ai_pilot: aiEnabled({ userId: req.user?.id, optedIn: true }) };
-    if (publicLlmEnabled()) body.llm = true;
+    if (publicLlmEnabled()) { body.llm = true; body.chat = 'v2'; body.stream = true; }
     res.json(body);
 });
 
@@ -523,6 +523,8 @@ router.get('/suggestions', async (req, res) => {
 // Helpers
 function cap(s){ return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
 function capWords(s){ return s.split(' ').map(cap).join(' '); }
+
+// Concierge v2 (POST /chat, GET /usage) lives in ./concierge-chat.js and is mounted in server.js before this router.
 
 module.exports = router;
 module.exports.pageContext = { resolvePage, applyPageContext };

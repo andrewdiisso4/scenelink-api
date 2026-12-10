@@ -1,0 +1,196 @@
+'use strict';
+
+// POST /api/concierge/chat — Concierge v2 (streaming, tool-using, grounded).
+// Accept: text/event-stream  -> SSE events: status, delta, reset, done, error
+// otherwise                  -> one JSON body equal to the "done" payload.
+// Read-only: no route here writes venues, lists or plans. Logs never include message text.
+
+const express = require('express');
+const pool = require('../config/database');
+const analyticsWrites = require('../services/analytics-writes');
+const { optionalAuth, requireAdmin } = require('../middleware/auth');
+const { conciergeChatLimiter, conciergeUserLimiter } = require('../middleware/rateLimits');
+const { classifyIntent } = require('../services/concierge-intent');
+const { resolveConversation, searchContextFor } = require('../services/concierge-conversation');
+const { createConciergeTools, cleanLocation } = require('../services/concierge-tools');
+const agent = require('../services/concierge-agent');
+
+const STATUS_LABELS = {
+    search_venues: 'Searching Boston spots…',
+    get_venue_details: 'Checking the details…',
+    search_events: 'Looking at events…',
+    whats_open_tonight: 'Checking what’s open tonight…',
+    get_my_saved: 'Looking at your lists…',
+    get_my_taste: 'Using your rankings…'
+};
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NEAR_RE = /\b(near me|nearby|closest|close to me|around me|walking distance|closer)\b/i;
+const VIBE_TEXT = { livemusic: 'live music', fine: 'fine dining', cocktail: 'cocktail', romantic: 'romantic', rooftop: 'rooftop', brunch: 'brunch', sports: 'sports', casual: 'casual', nightclub: 'club', lgbtq: 'lgbtq' };
+const TYPE_MAP = { restaurant: 'restaurant', bar: 'bar', pub: 'bar', lounge: 'bar', cocktail_bar: 'cocktail_bar', cafe: 'cafe', club: 'nightlife', nightlife: 'nightlife' };
+
+function shownIds(state) {
+    const list = state && typeof state === 'object' && Array.isArray(state.shown) ? state.shown : [];
+    return [...new Set(list.filter(id => typeof id === 'string' && UUID.test(id)))].slice(0, 12);
+}
+
+// Deterministic, model-free path: used when the model is off, over budget, or failing.
+async function deterministicTurn({ message, history, state, page, tools, applyPageContext, hasLocation }) {
+    const context = state && state.search && typeof state.search === 'object' ? { search: state.search } : {};
+    const request = await resolveConversation({ pool, message, history: Array.isArray(history) ? history.slice(-6) : [], context, parse: classifyIntent });
+    if (request.clarification) {
+        return { reply: request.clarification, venues: [], events: [], suggestions: agent.defaultSuggestions({ venues: [], events: [], hasLocation }), search: null };
+    }
+    const f = request.filters;
+    if (applyPageContext) applyPageContext(f, page, message);
+    if (f.is_greeting || f.is_help) {
+        return { reply: 'Hi! Tell me what you’re in the mood for — a cuisine, a neighborhood, a vibe or a night out — and I’ll pull real SceneLink picks.', venues: [], events: [], suggestions: agent.defaultSuggestions({ venues: [], events: [], hasLocation }), search: null };
+    }
+    if (f.primary === 'event' || f.is_event) {
+        const w = f.eventWindow || null;
+        const r = await tools.searchEvents({ window: w ? w.kind : null, date: w && w.date || null, kinds: f.eventKinds || [], neighborhoods: f.neighborhoods || [], venue_name: null, query_text: null });
+        return { reply: agent.safeReply([], r.cards), venues: [], events: r.cards, suggestions: agent.defaultSuggestions({ venues: [], events: r.cards, hasLocation }), search: searchContextFor(f, r.cards.map(e => ({ name: e.venue_name, neighborhood: e.neighborhood }))) };
+    }
+    const times = Array.isArray(f.times) ? f.times : [];
+    const after = times.find(t => /^after:\d{2}:\d{2}$/.test(t));
+    const r = await tools.searchVenues({
+        query_text: null,
+        neighborhoods: f.neighborhoods || [],
+        cuisines: f.cuisines || [],
+        vibes: (f.vibes || []).map(v => VIBE_TEXT[v]).filter(Boolean),
+        venue_type: TYPE_MAP[f.venueType] || null,
+        price_max: f.priceMax || f.budget || null,
+        open: after ? null : times.includes('latenight') ? 'late' : times.includes('tonight') ? 'tonight' : null,
+        open_at: after ? after.slice(6) : null,
+        near_me: hasLocation && NEAR_RE.test(message),
+        near_venue_id: page && page.type === 'venue' && NEAR_RE.test(message) ? page.id : null,
+        radius_miles: null, sort: 'best', exclude_ids: [], limit: 6
+    });
+    return { reply: agent.safeReply(r.cards, [], { note: r.note, relaxed: r.relaxed }), venues: r.cards, events: [], needs_location: Boolean(r.needs_location),
+        suggestions: agent.defaultSuggestions({ venues: r.cards, events: [], hasLocation }), search: searchContextFor(f, r.cards) };
+}
+
+function createChatRouter({ resolvePage = async () => null, applyPageContext = null } = {}) {
+    const router = express.Router();
+
+    router.post('/chat', conciergeChatLimiter, optionalAuth, conciergeUserLimiter, async (req, res) => {
+        const started = Date.now();
+        res.setHeader('Cache-Control', 'private, no-store');
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        if (typeof body.message !== 'string') return res.status(400).json({ error: 'message must be text' });
+        const message = body.message.trim();
+        if (!message) return res.status(400).json({ error: 'message required' });
+        if (message.length > agent.MAX_MESSAGE) return res.status(400).json({ error: 'message too long' });
+        const history = Array.isArray(body.history) ? body.history : [];
+        const sessionId = typeof body.session_id === 'string' && /^[A-Za-z0-9_-]{4,64}$/.test(body.session_id) ? body.session_id : 'sess_' + Date.now().toString(36);
+        const stream = /text\/event-stream/i.test(req.get('accept') || '');
+        const controller = new AbortController();
+        let closed = false, heartbeat = null;
+        res.on('close', () => { if (!res.writableEnded) { closed = true; controller.abort(); } });
+        const send = (event, data) => {
+            if (!stream || closed || res.writableEnded) return;
+            res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n');
+            if (typeof res.flush === 'function') res.flush();
+        };
+        if (stream) {
+            res.status(200);
+            res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+            res.setHeader('X-Accel-Buffering', 'no');
+            res.setHeader('Connection', 'keep-alive');
+            if (typeof res.flushHeaders === 'function') res.flushHeaders();
+            res.write(': concierge\n\n');
+            heartbeat = setInterval(() => { if (!closed && !res.writableEnded) { res.write(': ping\n\n'); if (typeof res.flush === 'function') res.flush(); } }, 15000);
+        }
+        const finish = payload => {
+            clearInterval(heartbeat);
+            if (closed || res.writableEnded) return;
+            if (stream) { send('done', payload); res.end(); } else res.json(payload);
+        };
+        agent.usage.requests++;
+        try {
+            const userTurns = history.filter(t => t && t.role === 'user').length;
+            if (userTurns >= agent.MAX_SESSION_TURNS) {
+                return finish({ ok: true, source: 'limit', reply: 'This chat is getting long. Start a new chat and I’ll pick up fresh.', venues: [], events: [], suggestions: ['New chat'], needs_location: false, show_on_map: false, action: null, notes: [], state: null, session_id: sessionId });
+            }
+            const page = await resolvePage(body.page);
+            const location = cleanLocation(body.location);
+            const user = req.user && req.user.id ? { id: req.user.id } : null;
+            const personalize = body.personalize !== false;
+            const tools = createConciergeTools({ pool, user, location, page, personalize });
+            const cfg = agent.modelConfig();
+            const key = user ? 'u:' + user.id : 'ip:' + req.ip;
+            const turns = agent.takeTurn(key);
+            const overBudget = cfg.dailyTokenBudget > 0 && agent.usageSnapshot().today_tokens >= cfg.dailyTokenBudget;
+            let result = null, fallbackReason = null;
+            if (!agent.llmEnabled()) fallbackReason = 'llm_off';
+            else if (turns > cfg.perKeyDailyTurns) fallbackReason = 'daily_turns';
+            else if (overBudget) fallbackReason = 'budget';
+            else {
+                try {
+                    const shown = await tools.venuesByIds(shownIds(body.state));
+                    result = await agent.runConciergeAgent({
+                        message, history, page, tools, shown, signedIn: Boolean(user), personalize, hasLocation: Boolean(location),
+                        signal: controller.signal, safetyKey: agent.safetyIdentifier(key),
+                        onDelta: text => send('delta', { text }),
+                        onStatus: tool => send('status', { tool, label: STATUS_LABELS[tool] || 'Working…' }),
+                        onReset: () => send('reset', {})
+                    });
+                    agent.recordUsage(result.model, result.usage);
+                    agent.usage.llm_turns++; agent.usage.rounds += result.rounds; agent.usage.tool_calls += result.tools_used.length;
+                } catch (err) {
+                    if (closed) { clearInterval(heartbeat); return; }
+                    fallbackReason = err && err.name === 'AbortError' ? 'timeout' : err && err.status ? 'provider_' + err.status : 'model_error';
+                    agent.usage.errors++;
+                    console.warn('[concierge-v2] model unavailable reason=%s', fallbackReason);
+                    send('reset', {});
+                    result = null;
+                }
+            }
+            let payload;
+            if (result) {
+                payload = { ok: true, source: 'openai', grounded: result.grounded, reply: result.reply, venues: result.venues, events: result.events,
+                    suggestions: result.suggestions, needs_location: result.needs_location, show_on_map: result.show_on_map, action: result.action, notes: result.notes,
+                    state: { search: null, shown: result.venues.map(v => v.id) }, session_id: sessionId };
+            } else {
+                send('status', { tool: 'directory', label: 'Searching the SceneLink directory…' });
+                const d = await deterministicTurn({ message, history, state: body.state, page, tools, applyPageContext, hasLocation: Boolean(location) });
+                agent.usage.fallback_turns++;
+                const showMap = /\bmap\b/i.test(message);
+                payload = { ok: true, source: 'directory', grounded: true, reply: d.reply, venues: d.venues, events: d.events, suggestions: d.suggestions,
+                    needs_location: Boolean(d.needs_location) && !location, show_on_map: showMap, action: null, notes: [],
+                    notice: fallbackReason && fallbackReason !== 'llm_off' ? 'The AI assistant is busy right now, so these are straight SceneLink directory results.' : null,
+                    state: { search: d.search || null, shown: d.venues.map(v => v.id) }, session_id: sessionId };
+            }
+            const ms = Date.now() - started;
+            console.log('[concierge-v2] source=%s model=%s rounds=%d tools=%s venues=%d events=%d grounded=%s fallback=%s ms=%d tokens_in=%d tokens_out=%d',
+                payload.source, result ? result.model : '-', result ? result.rounds : 0, result ? result.tools_used.join('+') || '-' : '-', payload.venues.length, payload.events.length,
+                payload.grounded, fallbackReason || '-', ms, result ? result.usage.input_tokens : 0, result ? result.usage.output_tokens : 0);
+            analyticsWrites.insert(pool, `INSERT INTO analytics_events (event, user_id, anon, session_id, properties) VALUES ($1, $2, $3, $4, $5)`,
+                ['concierge_chat', user ? user.id : null, !user, sessionId, JSON.stringify({
+                    message_length: message.length, source: payload.source, model: result ? result.model : null, rounds: result ? result.rounds : 0,
+                    tools_used: result ? result.tools_used : [], matches: payload.venues.length, events: payload.events.length, grounded: payload.grounded,
+                    fallback: fallbackReason, input_tokens: result ? result.usage.input_tokens : 0, output_tokens: result ? result.usage.output_tokens : 0,
+                    est_cost_usd: result ? result.usage.est_cost_usd : 0, ms, streamed: stream
+                })], user ? user.id : null).catch(() => {});
+            return finish(payload);
+        } catch (err) {
+            agent.usage.errors++;
+            console.error('[concierge-v2] request failed code=%s', err && (err.code || err.name) || 'unknown');
+            clearInterval(heartbeat);
+            if (closed || res.writableEnded) return;
+            const failure = { ok: false, error: 'Concierge is having trouble right now. Try again in a moment, or browse Explore.' };
+            if (stream) { send('error', failure); return res.end(); }
+            return res.status(500).json(failure);
+        }
+    });
+
+    // Aggregate counters only (no message content). Admin session required.
+    router.get('/usage', requireAdmin, (req, res) => {
+        res.setHeader('Cache-Control', 'private, no-store');
+        const cfg = agent.modelConfig();
+        res.json({ model: cfg.model, fallback_model: cfg.fallbackModel, llm_enabled: agent.llmEnabled(), usage: agent.usageSnapshot() });
+    });
+
+    return router;
+}
+
+module.exports = { createChatRouter, deterministicTurn, STATUS_LABELS };
