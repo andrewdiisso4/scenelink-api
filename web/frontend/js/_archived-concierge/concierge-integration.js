@@ -6,11 +6,11 @@
 // Load the new concierge modules in the correct order
 function loadConciergeModules() {
     const modules = [
-        'js/mockVenues.js?v=connected-20261209-staging-socials-fab-tiles',
-        'js/conciergeRecommender.js?v=connected-20261209-staging-socials-fab-tiles',
-        'js/conciergeState.js?v=connected-20261209-staging-socials-fab-tiles',
-        'js/conciergeWidget.js?v=connected-20261209-staging-socials-fab-tiles',
-        'js/conciergeLogic.js?v=connected-20261209-staging-socials-fab-tiles'
+        'js/mockVenues.js?v=connected-20261209-staging-combined-v1',
+        'js/conciergeRecommender.js?v=connected-20261209-staging-combined-v1',
+        'js/conciergeState.js?v=connected-20261209-staging-combined-v1',
+        'js/conciergeWidget.js?v=connected-20261209-staging-combined-v1',
+        'js/conciergeLogic.js?v=connected-20261209-staging-combined-v1'
     ];
 
     modules.forEach((src, index) => {
@@ -34,7 +34,7 @@ function loadConciergeModules() {
 function loadConciergeStyles() {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = 'css/concierge-styles.css?v=connected-20261209-staging-socials-fab-tiles';
+    link.href = 'css/concierge-styles.css?v=connected-20261209-staging-combined-v1';
     link.onload = () => {
         console.log('✅ Concierge styles loaded');
     };
