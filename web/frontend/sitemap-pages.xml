@@ -22,4 +22,49 @@
   <url><loc>https://scenelink.app/neighborhoods/fenway</loc><changefreq>daily</changefreq><priority>0.8</priority></url>
   <url><loc>https://scenelink.app/neighborhoods/beacon-hill</loc><changefreq>daily</changefreq><priority>0.8</priority></url>
   <url><loc>https://scenelink.app/neighborhoods/downtown</loc><changefreq>daily</changefreq><priority>0.8</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/chinatown</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/west-end</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/south-boston</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/east-boston</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/charlestown</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/allston</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/brighton</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/jamaica-plain</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/dorchester</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/roxbury</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/mission-hill</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/hyde-park</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/mattapan</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/roslindale</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/west-roxbury</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/kendall-square</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/central-square</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/harvard-square</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/inman-square</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/north-cambridge</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/west-cambridge</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/cambridge-highlands</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/strawberry-hill</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/baldwin</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/malden</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/somerville</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/medford</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/waltham</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/revere</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/watertown</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/newton</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/chelsea</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/belmont</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/everett</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/arlington</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/dedham</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/quincy</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/lexington</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/melrose</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/brookline</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/milton</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/needham</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/winthrop</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://scenelink.app/neighborhoods/braintree</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
 </urlset>
+

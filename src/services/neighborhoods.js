@@ -8,6 +8,26 @@ const path = require('path');
 
 const FILE = path.join(__dirname, '..', '..', 'data', 'neighborhoods', 'boundaries.geojson');
 const PAGE_SLUGS = new Set(['back-bay', 'north-end', 'seaport', 'south-end', 'cambridge', 'fenway', 'beacon-hill', 'downtown']);
+const REGIONS = [
+  ['boston-core', 'Boston Core'],
+  ['waterfront', 'Waterfront & Harbor'],
+  ['cambridge-somerville', 'Cambridge & Somerville'],
+  ['inner-suburbs', 'Inner Suburbs'],
+  ['greater-boston', 'Greater Boston'],
+];
+const REGION_OF = {
+  'back-bay': 'boston-core', 'beacon-hill': 'boston-core', 'downtown': 'boston-core', 'north-end': 'boston-core',
+  'south-end': 'boston-core', 'fenway': 'boston-core', 'chinatown': 'boston-core', 'west-end': 'boston-core', 'mission-hill': 'boston-core',
+  seaport: 'waterfront', 'south-boston': 'waterfront', 'east-boston': 'waterfront', charlestown: 'waterfront',
+  chelsea: 'waterfront', revere: 'waterfront', winthrop: 'waterfront',
+  cambridge: 'cambridge-somerville', 'kendall-square': 'cambridge-somerville', 'central-square': 'cambridge-somerville',
+  'harvard-square': 'cambridge-somerville', 'inman-square': 'cambridge-somerville', 'north-cambridge': 'cambridge-somerville',
+  'west-cambridge': 'cambridge-somerville', 'cambridge-highlands': 'cambridge-somerville', 'strawberry-hill': 'cambridge-somerville',
+  baldwin: 'cambridge-somerville', somerville: 'cambridge-somerville',
+  allston: 'inner-suburbs', brighton: 'inner-suburbs', brookline: 'inner-suburbs', 'jamaica-plain': 'inner-suburbs',
+  roxbury: 'inner-suburbs', watertown: 'inner-suburbs', medford: 'inner-suburbs', arlington: 'inner-suburbs',
+  belmont: 'inner-suburbs', everett: 'inner-suburbs', malden: 'inner-suburbs', newton: 'inner-suburbs',
+};
 const DINING = new Set(['restaurant', 'dining']);
 const CAFES = new Set(['cafe', 'coffee', 'bakery', 'dessert']);
 const BARS = new Set(['bar', 'lounge', 'pub', 'cocktail_bar', 'brewery', 'wine_bar', 'beer_hall', 'dive_bar', 'rooftop_bar']);
@@ -52,7 +72,9 @@ function load() {
       bbox: p.bbox,
       sort_order: p.sort_order || 0,
       is_featured: Boolean(p.is_featured),
-      has_page: Boolean(p.has_page) || PAGE_SLUGS.has(p.slug),
+      // Every curated area has a neighborhood page. The original eight stay as
+      // their own files; the rest use the shared /neighborhoods/:slug template.
+      has_page: true,
       source: p.source || null,
       source_url: p.source_url || null,
       license: p.license || null,
@@ -65,6 +87,12 @@ function load() {
 function reload() { CACHE = null; return load(); }
 function list() { return load().slice().sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name)); }
 function bySlug(slug) { return load().find(n => n.slug === slug) || null; }
+function regionFor(slug) {
+  const id = REGION_OF[slug] || 'greater-boston';
+  const label = REGIONS.find(row => row[0] === id);
+  return {id, label: label ? label[1] : 'Greater Boston'};
+}
+function regions() { return REGIONS.map(([id, label]) => ({id, label})); }
 function childrenOf(slug) { return load().filter(n => n.parent_slug === slug); }
 function publicShape(n, extra = {}) {
   return {
@@ -341,8 +369,8 @@ async function suggest(pool, query, limit) {
 }
 
 module.exports = {
-  FILE, PAGE_SLUGS, DINING, CAFES, BARS, NIGHTLIFE,
-  load, reload, list, bySlug, childrenOf, publicShape, assignNeighborhood, expand,
+  FILE, PAGE_SLUGS, REGIONS, DINING, CAFES, BARS, NIGHTLIFE,
+  load, reload, list, bySlug, regionFor, regions, childrenOf, publicShape, assignNeighborhood, expand,
   venuePredicateSQL, groupSlugs, legacyLabels, attachCounts, searchHits, resolveQuery,
   labelDiff, seed, emptyCounts, countBuckets, suggest,
 };

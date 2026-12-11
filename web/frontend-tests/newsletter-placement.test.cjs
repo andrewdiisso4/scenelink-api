@@ -59,7 +59,7 @@ test('inline newsletter bands and compact modules sit on the pages that need the
   assert(!read('js/sl-phase8-completion.js').includes('function wireNewsletter'));
   assert(!read('css/footer-unified.css').includes('footer-newsletter-bar'));
   const hoodCss = read('css/sl-neighborhood.css');
-  assert(/header\s*,\s*main\{[^}]*max-width:\s*960px/.test(hoodCss));
+  assert(/footer\.sl-footer[\s\S]*max-width:\s*none/.test(hoodCss));
   assert(!/header\s*,\s*main\s*,\s*footer\{[^}]*max-width:\s*960px/.test(hoodCss));
   const footerCss = read('css/sl-footer.css');
   assert(/height:\s*38px\s*!important/.test(footerCss));

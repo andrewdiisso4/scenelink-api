@@ -8,8 +8,10 @@
  * Unknown slugs return a friendly payload, not a 404.
  */
 const express = require('express');
+const fs = require('fs');
+const path = require('path');
 const pool = require('../config/database');
-const {publicVenue, availableVenueSQL} = require('../services/venue-helpers');
+const {publicVenue, publicPhoto, availableVenueSQL} = require('../services/venue-helpers');
 const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discovery');
 const {isOpenAt} = require('../services/opening-hours');
 const {PUBLIC_EVENT} = require('../launch/events');
@@ -18,7 +20,59 @@ const N = require('../services/neighborhoods');
 
 const router = express.Router();
 const CACHE_MS = 5 * 60 * 1000;
+const CATEGORY_GROUPS = {restaurant: N.DINING, cafe: N.CAFES, bar: N.BARS, nightlife: N.NIGHTLIFE};
 let directoryCache = {at: 0, value: null};
+
+function asList(value) {
+  if (Array.isArray(value)) return value;
+  if (value && typeof value === 'object') return [];
+  if (typeof value !== 'string' || !value) return [];
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_) { return []; }
+}
+
+const VENUE_IMAGE = /^\/images\/venues\/[a-z0-9][a-z0-9._-]{8,180}\.(?:jpe?g|webp|png)$/i;
+function localVenuePhoto(url) {
+  if (typeof url !== 'string' || !VENUE_IMAGE.test(url) || /placeholder/i.test(url)) return null;
+  const root = path.resolve(__dirname, '../../web/frontend/images/venues');
+  const file = path.resolve(root, path.basename(url));
+  if (path.basename(url) !== url.slice('/images/venues/'.length)) return null;
+  try {
+    if (!file.startsWith(root + path.sep) || !fs.statSync(file).isFile()) return null;
+  } catch (_) { return null; }
+  return '/images/venues/' + path.basename(url);
+}
+function photoFrom(row) {
+  const source = {
+    ...row,
+    image_urls: asList(row.image_urls),
+    google_photo_names: asList(row.google_photo_names),
+    is_active: row.is_active !== false,
+  };
+  const photo = publicPhoto(source);
+  if (photo && photo.url) {
+    const credit = photo.licensed ? {
+      url: photo.url,
+      author: photo.licensed.author || null,
+      license: photo.licensed.license || null,
+      source: photo.licensed.source || null,
+    } : null;
+    return {url: photo.url, credit};
+  }
+  const local = localVenuePhoto(source.image_url) || localVenuePhoto(source.cover_image_url);
+  return local ? {url: local, credit: null} : null;
+}
+
+function topCategories(counts) {
+  return [
+    counts.restaurants ? {key: 'restaurant', label: 'Restaurants', count: counts.restaurants} : null,
+    counts.bars ? {key: 'bar', label: 'Bars', count: counts.bars} : null,
+    counts.cafes ? {key: 'cafe', label: 'Cafés', count: counts.cafes} : null,
+    counts.nightlife ? {key: 'nightlife', label: 'Nightlife', count: counts.nightlife} : null,
+  ].filter(Boolean);
+}
 
 function clearDirectoryCache() { directoryCache = {at: 0, value: null}; }
 
@@ -41,6 +95,18 @@ async function loadDirectory(db = pool) {
       v.price_level, v.updated_at, to_jsonb(v)->>'vibe' AS vibe, to_jsonb(v)->'vibe_tags' AS vibe_tags
     FROM venues v
     WHERE ${where} AND (v.neighborhood_slug IS NOT NULL OR btrim(COALESCE(v.neighborhood,'')) <> '')`);
+  const photos = await db.query(`SELECT v.id, v.slug, v.name, v.address, v.city, v.lat, v.lng, v.is_active,
+      v.neighborhood_slug, lower(btrim(COALESCE(v.neighborhood,''))) AS label,
+      (to_jsonb(v)->>'featured') IN ('true','t') AS featured,
+      to_jsonb(v)->>'image_url' AS image_url,
+      to_jsonb(v)->>'cover_image_url' AS cover_image_url,
+      to_jsonb(v)->>'venue_image' AS venue_image,
+      to_jsonb(v)->'image_urls' AS image_urls,
+      to_jsonb(v)->'google_photo_names' AS google_photo_names,
+      to_jsonb(v)->>'google_place_id' AS google_place_id,
+      to_jsonb(v)->>'photo_source' AS photo_source
+    FROM venues v
+    WHERE ${where} AND (v.neighborhood_slug IS NOT NULL OR btrim(COALESCE(v.neighborhood,'')) <> '')`);
   const now = new Date();
   const rows = venues.rows.map(row => ({
     ...row,
@@ -61,8 +127,36 @@ async function loadDirectory(db = pool) {
   } catch (err) {
     if (!err || (err.code !== '42P01' && err.code !== '42703')) throw err;
   }
-  directoryCache = {at: Date.now(), value: {rows, events, loaded_at: now.toISOString()}};
+  const photoIndex = indexPhotos(photos.rows);
+  directoryCache = {at: Date.now(), value: {rows, events, photoIndex, loaded_at: now.toISOString()}};
   return directoryCache.value;
+}
+
+function indexPhotos(photoRows) {
+  const prepared = N.list().map(area => ({
+    slug: area.slug,
+    slugs: new Set(N.groupSlugs(area)),
+    labels: N.legacyLabels(area),
+  }));
+  const buckets = new Map(prepared.map(area => [area.slug, []]));
+  const sorted = photoRows.slice().sort((a, b) =>
+    Number(b.featured === true) - Number(a.featured === true)
+    || String(a.name || '').localeCompare(String(b.name || ''))
+    || String(a.id || '').localeCompare(String(b.id || '')));
+  for (const row of sorted) {
+    const photo = photoFrom(row);
+    if (!photo) continue;
+    const slug = row.neighborhood_slug || null;
+    const label = String(row.label || '').trim().toLowerCase();
+    for (const area of prepared) {
+      const owned = slug ? area.slugs.has(slug) : Boolean(label) && label !== 'boston' && area.labels.has(label);
+      if (!owned) continue;
+      const list = buckets.get(area.slug);
+      if (list.length >= 3 || list.some(item => item.url === photo.url)) continue;
+      list.push(photo);
+    }
+  }
+  return buckets;
 }
 
 function countsFor(neighborhood, directory) {
@@ -99,7 +193,17 @@ function rowsFor(neighborhood, directory) {
 
 function summary(neighborhood, directory, {detail = false} = {}) {
   const counts = countsFor(neighborhood, directory);
-  const body = N.publicShape(neighborhood, {counts});
+  const photos = (directory.photoIndex && directory.photoIndex.get(neighborhood.slug)) || [];
+  const region = N.regionFor(neighborhood.slug);
+  const body = N.publicShape(neighborhood, {
+    counts,
+    region: region.id,
+    region_label: region.label,
+    hero_photo_url: photos[0] ? photos[0].url : null,
+    preview_photos: photos.map(photo => photo.url),
+    photo_credits: photos.map(photo => photo.credit).filter(Boolean),
+    top_categories: topCategories(counts),
+  });
   if (!detail) return body;
   const mine = rowsFor(neighborhood, directory);
   const cuisines = topValues(mine, 'cuisine', 3).slice(0, 8).map(([name, count]) => ({name, count}));
@@ -152,8 +256,18 @@ router.get('/', async (req, res, next) => {
   try {
     const directory = await loadDirectory();
     const neighborhoods = N.list().map(n => summary(n, directory));
+    const withVenues = neighborhoods.filter(n => n.counts && n.counts.venues > 0);
     res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=300');
-    res.json({neighborhoods, directory_loaded_at: directory.loaded_at});
+    res.json({
+      neighborhoods,
+      totals: {
+        neighborhoods: neighborhoods.length,
+        with_venues: withVenues.length,
+        venues: directory.rows.length,
+      },
+      regions: [{id: 'all', label: 'All'}, ...N.regions()],
+      directory_loaded_at: directory.loaded_at,
+    });
   } catch (err) { next(err); }
 });
 
@@ -194,7 +308,11 @@ router.get('/:slug/venues', async (req, res, next) => {
     const values = [];
     const bind = value => { values.push(value); return '$' + values.length; };
     const where = [availableVenueSQL('v'), visibleDiscoveryVenueSQL('v'), N.venuePredicateSQL('v', expanded, bind)];
-    if (req.query.type && req.query.type !== 'all') {
+    if (req.query.category && req.query.category !== 'all') {
+      const group = CATEGORY_GROUPS[String(req.query.category).toLowerCase()];
+      if (!group) return res.status(400).json({error: 'Invalid category'});
+      where.push(`lower(COALESCE(NULLIF(v.type,''), v.category, '')) = ANY(${bind([...group])}::text[])`);
+    } else if (req.query.type && req.query.type !== 'all') {
       const type = String(req.query.type).toLowerCase().slice(0, 40);
       if (!/^[a-z_ -]+$/.test(type)) return res.status(400).json({error: 'Invalid category'});
       where.push(`lower(COALESCE(NULLIF(v.type,''), v.category, '')) = ${bind(type)}`);
@@ -204,8 +322,9 @@ router.get('/:slug/venues', async (req, res, next) => {
     const limit = clamp(req.query.limit, 24, 100);
     const offset = Math.min(100000, Math.max(0, parseInt(req.query.offset, 10) || 0));
     const sort = String(req.query.sort || 'name');
-    if (!['name', 'featured', 'open', 'nearby'].includes(sort)) return res.status(400).json({error: 'Invalid sort'});
+    if (!['name', 'featured', 'open', 'nearby', 'photo'].includes(sort)) return res.status(400).json({error: 'Invalid sort'});
     let order = 'lower(v.name) ASC, v.id ASC';
+    if (sort === 'photo') order = '(v.has_real_photo IS NOT TRUE), lower(v.name) ASC, v.id ASC';
     if (sort === 'nearby') {
       const lat = Number(req.query.lat), lng = Number(req.query.lng);
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) return res.status(400).json({error: 'nearby sort needs lat and lng'});
@@ -216,13 +335,24 @@ router.get('/:slug/venues', async (req, res, next) => {
     const [counts, result] = await Promise.all([
       pool.query(`SELECT count(*)::int AS total FROM venues v WHERE ${where.join(' AND ')}`, countValues),
       pool.query(`SELECT v.id, v.slug, v.name, v.type, v.category, v.cuisine, v.neighborhood, v.neighborhood_slug, v.city, v.address,
-          v.lat, v.lng, v.price_level, v.price_label, v.has_real_photo, v.hours_json, v.hours_display, NULL::numeric AS rating
+          v.lat, v.lng, v.price_level, v.price_label, v.has_real_photo, v.is_active, v.hours_json, v.hours_display, NULL::numeric AS rating,
+          to_jsonb(v)->>'image_url' AS image_url,
+          to_jsonb(v)->>'cover_image_url' AS cover_image_url,
+          to_jsonb(v)->>'venue_image' AS venue_image,
+          to_jsonb(v)->'image_urls' AS image_urls,
+          to_jsonb(v)->'google_photo_names' AS google_photo_names,
+          to_jsonb(v)->>'google_place_id' AS google_place_id,
+          to_jsonb(v)->>'photo_source' AS photo_source
         FROM venues v WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ${bind(limit)} OFFSET ${bind(offset)}`, values),
     ]);
     const at = new Date();
     const venues = result.rows.map(row => {
+      const photo = photoFrom(row);
       const venue = publicVenue(row);
       venue.neighborhood_slug = row.neighborhood_slug || null;
+      venue.thumbnail_url = photo ? photo.url : null;
+      venue.photo_credit = photo && photo.credit ? photo.credit : null;
+      venue.has_real_photo = Boolean(photo);
       venue.open_now_status = isOpenAt(row.hours_json, row.hours_display, at) === true ? 'open' : (row.hours_json || row.hours_display ? 'closed' : 'unknown');
       venue.rating = null;
       delete venue.hours_json;
@@ -237,6 +367,7 @@ router.get('/:slug/venues', async (req, res, next) => {
       found: true, slug: neighborhood.slug, name: neighborhood.name, venues: ordered,
       total: counts.rows[0].total, limit, offset, has_more: offset + ordered.length < counts.rows[0].total,
       sort_applied: sort === 'featured' ? 'name' : sort,
+      category_applied: req.query.category && req.query.category !== 'all' ? String(req.query.category).toLowerCase() : null,
     });
   } catch (err) { next(err); }
 });
