@@ -109,6 +109,8 @@ function install({router,pool,auth,write}) {
     const me=req.user.id,b=req.body||{},vid=H.id(b.venue_id,'venue'),cid=H.newId(b.client_id),note=H.text(b.note,'note',500),aud=H.audience(b.audience,'private');
     const result=await H.transaction(pool,async db=>{
       const v=await db.query("SELECT id FROM venues WHERE id=$1 AND is_active IS TRUE AND COALESCE(business_status,'') NOT ILIKE 'CLOSED%' AND lower(COALESCE(business_status,'')) NOT IN ('temporarily_closed','permanently_closed')",[vid]);if(!v.rows.length)throw new H.HttpError(404,'Venue unavailable');
+      const ranked=await db.query('SELECT audience FROM venue_rankings WHERE user_id=$1 AND venue_id=$2',[me,vid]);
+      if(ranked.rows[0]&&ranked.rows[0].audience!==aud)throw new H.HttpError(409,'Log this visit with the same audience as your ranking for this place.','RANKING_AUDIENCE');
       const ins=await db.query('INSERT INTO checkins(id,user_id,venue_id,note,audience) VALUES($1,$2,$3,$4,$5) ON CONFLICT(id) DO NOTHING RETURNING id',[cid,me,vid,note||null,aud]);
       const r=await db.query('SELECT * FROM checkins WHERE id=$1',[cid]);const c=r.rows[0];if(!c||c.user_id!==me||c.venue_id!==vid||String(c.note||'')!==note||c.audience!==aud)throw new H.HttpError(409,'Conflicting check-in submission');return{checkin:c,replayed:!ins.rows.length};
     });res.status(result.replayed?200:201).json(result);
@@ -118,7 +120,7 @@ function install({router,pool,auth,write}) {
   // Counts use only visits members chose to share (friends/public) from active accounts;
   // private visits and seeded venue metrics (going_count) never contribute.
   router.get('/checkins/tonight-stats',H.wrap(async(req,res)=>{
-    const shared=`c.audience IN ('friends','public') AND EXISTS(SELECT 1 FROM users u WHERE u.id=c.user_id AND u.is_active IS TRUE AND COALESCE(u.is_suspended,false)=false)`;
+    const shared=`c.audience IN ('friends','public') AND EXISTS(SELECT 1 FROM users u WHERE u.id=c.user_id AND u.is_active IS TRUE AND COALESCE(u.is_suspended,false)=false AND NOT ${H.fixtureAccountSQL('u')})`;
     const r=await pool.query(`SELECT
       (SELECT count(DISTINCT c.user_id)::int FROM checkins c WHERE c.created_at>=NOW()-INTERVAL '4 hours' AND ${shared}) AS people_out,
       (SELECT count(*)::int FROM (SELECT c.venue_id FROM checkins c WHERE c.created_at>=NOW()-INTERVAL '3 hours' AND ${shared} GROUP BY c.venue_id HAVING count(*)>=5) t) AS trending,

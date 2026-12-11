@@ -643,10 +643,8 @@
         var path = location.pathname.toLowerCase();
         var isHome = path.indexOf('index') >= 0 || path === '/' || path.endsWith('/');
 
-        // On ALL pages (including home), inject save/share modals
-        document.body.insertAdjacentHTML('beforeend', buildSaveModal());
-        document.body.insertAdjacentHTML('beforeend', buildShareModal());
-        wireGlobalSaveButtons();
+        // Do not inject a save modal that reports success without saving, and do not
+        // paint the retired tonight strip (fabricated friends and crowd counts).
 
         // Do NOT inject tonight feed on homepage anymore
         if (isHome) return;
@@ -744,6 +742,8 @@
    ============================================================== */
 (function() {
     'use strict';
+    // Retired. Random energy, crowd and "line forming" labels were not real attendance.
+    return;
 
     var isNightlife = /nightlife/i.test(window.location.pathname);
     if (!isNightlife) return;

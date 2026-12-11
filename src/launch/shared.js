@@ -35,8 +35,14 @@ function https(value) {
   try { const u = new URL(value); if (u.protocol !== 'https:' || u.username || u.password || /[\s\\]/.test(value)) throw Error(); return u.href; }
   catch (_) { throw new HttpError(400, 'Invalid image URL'); }
 }
+// Demo, reviewer and seed accounts are never other people's real members.
+// The account can still see itself. Rows are left in place; they are not deleted.
+function fixtureAccountSQL(alias = 'u') {
+  return `(lower(COALESCE(${alias}.email, '')) IN ('demo@scenelink.app','reviewer@scenelink.app','reviewer-friend@scenelink.app') OR lower(COALESCE(${alias}.email, '')) LIKE 'seed_reviewer_%@scenelink.app')`;
+}
 function actorSQL(alias = 'u', viewer = '$1') {
   return `(${alias}.is_active IS TRUE AND COALESCE(${alias}.is_suspended, false) = false
+    AND (${alias}.id = ${viewer}::uuid OR NOT ${fixtureAccountSQL(alias)})
     AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE
       (b.blocker_id = ${viewer}::uuid AND b.blocked_id = ${alias}.id) OR
       (b.blocked_id = ${viewer}::uuid AND b.blocker_id = ${alias}.id)))`;
@@ -119,4 +125,4 @@ function wrap(fn) { return async (req,res,next) => {
 }; }
 function noStore(req,res,next) { res.setHeader('Cache-Control','private, no-store'); res.vary('Authorization'); next(); }
 function newId(value) { return value === undefined ? crypto.randomUUID() : id(value, 'client_id'); }
-module.exports = { UUID,HttpError,id,text,integer,audience,like,https,actorSQL,friendSQL,followSQL,profileSQL,audienceSQL,postSQL,cursor,encodeCursor,page,timeSQL,transaction,lockPair,relation,notify,wrap,noStore,newId };
+module.exports = { UUID,HttpError,id,text,integer,audience,like,https,fixtureAccountSQL,actorSQL,friendSQL,followSQL,profileSQL,audienceSQL,postSQL,cursor,encodeCursor,page,timeSQL,transaction,lockPair,relation,notify,wrap,noStore,newId };

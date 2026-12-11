@@ -164,9 +164,7 @@
         var bits = [];
         if (rating) bits.push('<span class="star">&#9733; ' + rating + (reviews ? ' (' + reviews + ')' : '') + '</span>');
         if (price) bits.push('<span>' + escapeHtml(price) + '</span>');
-        if (isNightlife && (v.going_count || v.people)) {
-            bits.push('<span class="people"><i class="fas fa-fire"></i> ' + (v.going_count || v.people) + '</span>');
-        }
+        // Venue.going_count and friends_going are legacy seeded columns, not live attendance.
         // Phase 6B: never show "Open now" / "Closed" status until hours_json is ingested system-wide.
         // if (open === true) bits.push('<span class="sl-mpp-open">Open now</span>');
         // else if (open === false) bits.push('<span class="sl-mpp-closed">Closed</span>');
