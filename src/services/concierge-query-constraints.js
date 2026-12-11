@@ -36,8 +36,12 @@ function exclusionSQL(filters, startIndex) {
     }
     const areas = filters.excludedNeighborhoods || [];
     if (areas.length) {
-        const param = bind(areas.map(v => v.toLowerCase()));
-        conditions.push(`(NULLIF(btrim(neighborhood),'') IS NOT NULL AND NOT (lower(neighborhood) = ANY(${param}::text[]) OR lower(COALESCE(city,'')) = ANY(${param}::text[])))`);
+        const expanded = require('./neighborhoods').expand(areas);
+        if (expanded.recognized) {
+            const slugs = bind(expanded.slugs);
+            const names = bind(expanded.names);
+            conditions.push(`((neighborhood_slug IS NOT NULL OR NULLIF(btrim(neighborhood),'') IS NOT NULL) AND NOT ((neighborhood_slug IS NOT NULL AND neighborhood_slug = ANY(${slugs}::text[])) OR lower(btrim(COALESCE(neighborhood,''))) IN (SELECT lower(item) FROM unnest(${names}::text[]) AS item)))`);
+        }
     }
     const typeExclusions = filters.excludedVenueTypes || [];
     if (typeExclusions.length) conditions.push("(NULLIF(btrim(type),'') IS NOT NULL OR NULLIF(btrim(category),'') IS NOT NULL)");

@@ -77,6 +77,14 @@ test('suggestion title and subtitle are separate block lines with a shrinking te
  }finally{h.w.close();}
 });
 
+test('neighborhood slugs link to a guide or the map and never render a blank Boston venue count',async()=>{
+ const h=await harness(async()=>reply({venues:[],users:[],categories:[],neighborhoods:[{slug:'back-bay',name:'Back Bay',venue_count:4,has_page:true},{slug:'allston',name:'Allston',venue_count:0},{name:'Legacy'}]}));
+ try{await h.search('bay');const links=[...h.w.document.querySelectorAll('a.slus-item')].filter(a=>a.getAttribute('href').includes('neighborhood')||a.getAttribute('href').startsWith('/neighborhoods/'));
+  assert.deepEqual(links.map(a=>a.getAttribute('href')),['/neighborhoods/back-bay','/map?neighborhood=allston','/explore.html?neighborhood=Legacy']);
+  assert.match(links[0].textContent,/4 venues/);assert.match(links[1].textContent,/0 venues/);assert.match(links[2].textContent,/Neighborhood/);
+  assert.equal(h.w.document.body.textContent.includes(' Boston venues'),false);
+ }finally{h.w.close();}
+});
 test('clear returns focus, cancels the prior request, and restores quick searches',async()=>{
  let signal;const h=await harness((url,options)=>{signal=options.signal;return new Promise(()=>{});});
  try{await h.search('dinner');const button=h.w.document.querySelector('.slus-clear');assert.equal(button.hidden,false);button.click();assert.equal(signal.aborted,true);assert.equal(h.input.value,'');assert.equal(h.w.document.activeElement,h.input);assert.equal(button.hidden,true);assert(h.w.document.querySelector('[data-slus-chip]'));}

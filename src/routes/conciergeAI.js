@@ -24,6 +24,7 @@ const { parseNeighborhoods } = require('../services/concierge-constraints');
 const { resolveConversation } = require('../services/concierge-conversation');
 const { modeFor, runTypedPlan } = require('../services/concierge-typed-plan');
 const { venueTypeSQL, exclusionSQL } = require('../services/concierge-query-constraints');
+const { expand, venuePredicateSQL } = require('../services/neighborhoods');
 const {publicVenue,availableVenueSQL} = require('../services/venue-helpers');
 const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discovery');
 const {reviewedPriceSQL} = require('../services/venue-facts');
@@ -172,10 +173,11 @@ async function fetchCandidateVenues(filters, limit = MAX_CANDIDATE_VENUES, reche
         where.push(`lower(name) = lower($${i++})`);
         params.push(filters.venueName);
     }
-    if (filters.neighborhoods && filters.neighborhoods.length) {
-        where.push(`(neighborhood = ANY($${i}::text[]) OR city = ANY($${i}::text[]))`);
-        params.push(filters.neighborhoods);
-        i++;
+    const areas = (filters.neighborhoods || []).filter(name => String(name).trim().toLowerCase() !== 'boston');
+    if (areas.length) {
+        const expanded = expand(areas);
+        if (!expanded.recognized) where.push('FALSE');
+        else where.push(venuePredicateSQL('', expanded, value => { params.push(value); return '$' + i++; }));
     }
     if (filters.priceMax) {
         const price = reviewedPriceSQL('venues');

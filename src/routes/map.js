@@ -16,6 +16,7 @@ const { openNowStatus, isOpenAt } = require('../services/opening-hours');
 const { PUBLIC_EVENT, EVENT_COLUMNS, publicEvent } = require('../launch/events');
 const { EVENT_TODAY_SQL } = require('../services/event-calendar');
 const { groupEventSlots } = require('../services/event-grouping');
+const { expand, venuePredicateSQL, bySlug } = require('../services/neighborhoods');
 
 const router = express.Router();
 
@@ -77,10 +78,17 @@ router.get('/points', optionalAuth, async (req, res) => {
     if (date && !validDate(date)) return res.status(400).json({ error: 'Invalid date' });
     const q = text(req.query.q, 80);
     const neighborhood = text(req.query.neighborhood, 80);
+    const expanded = neighborhood ? expand([neighborhood]) : null;
+    const resolved = expanded && expanded.recognized ? expanded.matches[0] : null;
     const openNow = req.query.open_now === '1' || req.query.open_now === 'true';
     const now = new Date();
 
-    const out = { venues: [], events: [], filters: { kinds: [...kinds], category: category || 'all', open_now: openNow, when: when || null, date: date || null, q: q || null, neighborhood: neighborhood || null, bbox: box || null } };
+    const out = { venues: [], events: [], filters: { kinds: [...kinds], category: category || 'all', open_now: openNow, when: when || null, date: date || null, q: q || null, neighborhood: resolved ? resolved.slug : (neighborhood || null), bbox: box || null } };
+    if (neighborhood) {
+      out.neighborhood_unrecognized = !expanded.recognized;
+      out.neighborhood_resolved = resolved ? { slug: resolved.slug, name: resolved.name, bbox: resolved.bbox, center: resolved.center } : null;
+      if (resolved) { out.center = resolved.center; out.neighborhood_bbox = resolved.bbox; }
+    }
 
     const totals = await pool.query(`SELECT
         (SELECT count(*)::int FROM venues v WHERE v.is_active = true AND ${visibleDiscoveryVenueSQL('v')}) AS venues_total,
@@ -100,13 +108,13 @@ router.get('/points', optionalAuth, async (req, res) => {
       const bind = v => { values.push(v); return '$' + values.length; };
       const where = ['v.is_active = true', visibleDiscoveryVenueSQL('v'), 'v.lat IS NOT NULL', 'v.lng IS NOT NULL'];
       if (category && category !== 'all') where.push(`lower(COALESCE(NULLIF(v.type,''), v.category, '')) = ANY(${bind(CATEGORY_TYPES[category])}::text[])`);
-      if (neighborhood) where.push(`lower(COALESCE(v.neighborhood,'')) = ${bind(neighborhood.toLowerCase())}`);
+      if (neighborhood) where.push(expanded.recognized ? venuePredicateSQL('v', expanded, bind) : 'FALSE');
       if (box) where.push(`v.lat BETWEEN ${bind(box[0])} AND ${bind(box[2])}`, `v.lng BETWEEN ${bind(box[1])} AND ${bind(box[3])}`);
       if (q) {
         const p = bind(like(q));
         where.push(`(lower(v.name) LIKE ${p} OR lower(COALESCE(v.cuisine,'')) LIKE ${p} OR lower(COALESCE(v.neighborhood,'')) LIKE ${p} OR lower(COALESCE(v.type,'')) LIKE ${p} OR lower(COALESCE(v.category,'')) LIKE ${p})`);
       }
-      const r = await pool.query(`SELECT v.id, v.slug, v.name, v.type, v.category, v.cuisine, v.neighborhood, v.lat, v.lng,
+      const r = await pool.query(`SELECT v.id, v.slug, v.name, v.type, v.category, v.cuisine, v.neighborhood, v.neighborhood_slug, v.lat, v.lng,
           v.hours_json, v.hours_display, v.image_url
         FROM venues v WHERE ${where.join(' AND ')} ORDER BY v.buzz_score DESC NULLS LAST, v.name LIMIT ${VENUE_POINT_LIMIT + 1}`, values);
       // 5-15k venues: the full city returns the top VENUE_POINT_LIMIT; viewport (bbox) queries
@@ -123,6 +131,7 @@ router.get('/points', optionalAuth, async (req, res) => {
         out.venues.push({
           kind: 'venue', id: row.id, slug: row.slug, name: row.name, type: row.type || row.category || null,
           category: categoryOf(row.type, row.category), cuisine: row.cuisine || null, neighborhood: row.neighborhood || null,
+          neighborhood_slug: row.neighborhood_slug || null,
           lat, lng, open_now_status: openNowStatus(row.hours_json, row.hours_display, now), thumbnail_url: photo || null,
           // Stored venues.rating is an unsourced import (random seed or an uncited
           // hand entry). Member rankings live in venue_rankings and are not this column.
@@ -142,7 +151,14 @@ router.get('/points', optionalAuth, async (req, res) => {
         const dow = `EXTRACT(ISODOW FROM ${EVENT_TODAY_SQL})::integer`;
         where.push(`e.date BETWEEN (${EVENT_TODAY_SQL} + GREATEST(5 - ${dow}, 0)) AND (${EVENT_TODAY_SQL} + (7 - ${dow}))`);
       }
-      if (neighborhood) where.push(`lower(COALESCE(CASE WHEN e.venue_id IS NOT NULL THEN v.neighborhood ELSE e.venue_neighborhood END,'')) = ${bind(neighborhood.toLowerCase())}`);
+      if (neighborhood) {
+        if (!expanded.recognized) where.push('FALSE');
+        else {
+          const slugs = bind(expanded.slugs);
+          const names = bind(expanded.names);
+          where.push(`(COALESCE(e.neighborhood_slug, v.neighborhood_slug) = ANY(${slugs}::text[]) OR (e.neighborhood_slug IS NULL AND v.neighborhood_slug IS NULL AND lower(btrim(COALESCE(CASE WHEN e.venue_id IS NOT NULL THEN v.neighborhood ELSE e.venue_neighborhood END,''))) = ANY(${names}::text[])))`);
+        }
+      }
       if (q) where.push(`lower(concat_ws(' ', e.title, e.category, CASE WHEN e.venue_id IS NOT NULL THEN v.name ELSE e.venue_name END)) LIKE ${bind(like(q))}`);
       const r = await pool.query(`SELECT ${EVENT_COLUMNS} FROM events e LEFT JOIN venues v ON v.id=e.venue_id
         WHERE ${where.join(' AND ')} ORDER BY e.date, e.start_time NULLS LAST, e.id LIMIT 3000`, values);
@@ -162,7 +178,14 @@ router.get('/points', optionalAuth, async (req, res) => {
         });
       }
     }
+    out.counts_by_category = { dining: 0, cafes: 0, bars: 0, nightlife: 0, other: 0, venues: out.venues.length, events: out.events.length };
+    for (const venue of out.venues) out.counts_by_category[venue.category] = (out.counts_by_category[venue.category] || 0) + 1;
+    out.directory_venue_count = out.venues.length;
     out.total = out.venues.length + out.events.length;
+    if (resolved) {
+      const record = bySlug(resolved.slug);
+      if (record) { out.center = record.center; out.neighborhood_bbox = record.bbox; }
+    }
     res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=60, stale-while-revalidate=60');
     res.json(out);
   } catch (err) {

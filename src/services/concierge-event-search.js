@@ -2,6 +2,7 @@
 
 const { PUBLIC_EVENT, EVENT_COLUMNS, publicEvent } = require('../launch/events');
 const { EVENT_TODAY_SQL } = require('./event-calendar');
+const { expand } = require('./neighborhoods');
 
 // Public conversation state stores only these small, declarative constraints.
 // Relative windows are resolved against the Boston calendar on every request.
@@ -107,18 +108,33 @@ async function queryConciergeEvents(pool, intent = {}, limit = 5, { today } = {}
   } else conditions.push(`e.date BETWEEN ${day} AND (${day} + 6)`);
 
   const neighborhood = "lower(btrim(CASE WHEN e.venue_id IS NOT NULL THEN v.neighborhood ELSE e.venue_neighborhood END))";
-  const city = "lower(btrim(CASE WHEN e.venue_id IS NOT NULL THEN v.city ELSE NULL END))";
+  const slug = "COALESCE(CASE WHEN e.venue_id IS NOT NULL THEN v.neighborhood_slug END, e.neighborhood_slug)";
   const venueName = "lower(btrim(CASE WHEN e.venue_id IS NOT NULL THEN v.name ELSE e.venue_name END))";
   if (areas.length) {
-    const parameter = bind(areas);
-    conditions.push(`(${neighborhood} = ANY(${parameter}::text[]) OR ${city} = ANY(${parameter}::text[]))`);
+    const expanded = expand(areas);
+    if (!expanded.recognized) {
+      const parameter = bind(areas);
+      conditions.push(`(FALSE AND ${neighborhood} = ANY(${parameter}::text[]))`);
+    } else {
+      const slugs = bind(expanded.slugs);
+      const names = bind(expanded.names);
+      conditions.push(`(${slug} = ANY(${slugs}::text[]) OR (${slug} IS NULL AND ${neighborhood} IN (SELECT lower(item) FROM unnest(${names}::text[]) AS item)))`);
+    }
   }
   if (excludedAreas.length) {
-    const parameter = bind(excludedAreas);
-    // An unlinked source has no city column. Do not assert a geographic exclusion
-    // when the canonical neighborhood/city pair is unavailable.
-    conditions.push(`(e.venue_id IS NOT NULL AND NULLIF(${neighborhood}, '') IS NOT NULL AND NULLIF(${city}, '') IS NOT NULL
-      AND NOT (${neighborhood} = ANY(${parameter}::text[]) OR ${city} = ANY(${parameter}::text[])))`);
+    const boston = excludedAreas.some(area => area === 'boston');
+    const expanded = expand(excludedAreas.filter(area => area !== 'boston'));
+    const parts = [];
+    if (expanded.recognized) {
+      parts.push(`(${slug} IS NOT NULL AND ${slug} = ANY(${bind(expanded.slugs)}::text[]))`);
+      parts.push(`${neighborhood} IN (SELECT lower(item) FROM unnest(${bind(expanded.names)}::text[]) AS item)`);
+    }
+    // "Boston" stays a city. It is not a neighborhood, and excluding it still drops linked venues in that city.
+    if (boston) parts.push(`lower(btrim(COALESCE(v.city,''))) = 'boston'`);
+    if (parts.length) {
+      conditions.push(`(e.venue_id IS NOT NULL AND (${slug} IS NOT NULL OR NULLIF(${neighborhood}, '') IS NOT NULL OR NULLIF(lower(btrim(COALESCE(v.city,''))), '') IS NOT NULL)
+        AND NOT (${parts.join(' OR ')}))`);
+    }
   }
   if (intent.venueName) conditions.push(`${venueName} = ${bind(intent.venueName.trim().toLowerCase())}`);
   if (excludedNames.length) conditions.push(`${venueName} <> ALL(${bind(excludedNames)}::text[])`);

@@ -40,6 +40,17 @@ test('real SQL normalizes cocktail-bar category and type aliases while preservin
   });
 });
 
+test('excluding a neighborhood keeps other areas when neighborhood_slug is still null',async()=>{
+  const db=await PGlite.create();
+  try{
+    await db.exec(`CREATE TABLE venues(name text PRIMARY KEY, neighborhood text, neighborhood_slug text, type text, category text, cuisine text)`);
+    await db.exec(`INSERT INTO venues VALUES ('Aster','Back Bay',NULL,'restaurant','restaurant','Italian'), ('Birch','Seaport',NULL,'restaurant','restaurant','Italian')`);
+    const clause=exclusionSQL({excludedNeighborhoods:['Back Bay']},1);
+    const {rows}=await db.query('SELECT name FROM venues WHERE type=$'+(clause.values.length+1)+' AND '+clause.conditions.join(' AND ')+' ORDER BY name',[...clause.values,'restaurant']);
+    assert.deepEqual(rows.map(row=>row.name),['Birch']);
+  }finally{await db.close();}
+});
+
 test('real SQL excludes unknown venue types without rejecting known non-bar categories',async()=>{
   await withCatalog(async db=>{
     const clause=exclusionSQL({excludedVenueTypes:['bar']},1);

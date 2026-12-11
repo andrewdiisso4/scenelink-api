@@ -1,0 +1,256 @@
+'use strict';
+/**
+ * GET /api/neighborhoods
+ * GET /api/neighborhoods/resolve?lat=&lng=  or  ?q=
+ * GET /api/neighborhoods/:slug
+ * GET /api/neighborhoods/:slug/venues
+ * Counts use the same neighborhood predicate as /api/venues and /api/map/points.
+ * Unknown slugs return a friendly payload, not a 404.
+ */
+const express = require('express');
+const pool = require('../config/database');
+const {publicVenue, availableVenueSQL} = require('../services/venue-helpers');
+const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discovery');
+const {isOpenAt} = require('../services/opening-hours');
+const {PUBLIC_EVENT} = require('../launch/events');
+const {EVENT_TODAY_SQL} = require('../services/event-calendar');
+const N = require('../services/neighborhoods');
+
+const router = express.Router();
+const CACHE_MS = 5 * 60 * 1000;
+let directoryCache = {at: 0, value: null};
+
+function clearDirectoryCache() { directoryCache = {at: 0, value: null}; }
+
+function clamp(value, fallback, max) {
+  const n = parseInt(value, 10);
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return Math.min(n, max);
+}
+
+function todayInBoston(now = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', {timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit'}).format(now);
+}
+
+async function loadDirectory(db = pool) {
+  if (directoryCache.value && Date.now() - directoryCache.at < CACHE_MS) return directoryCache.value;
+  const where = `${availableVenueSQL('v')} AND ${visibleDiscoveryVenueSQL('v')}`;
+  const venues = await db.query(`SELECT v.id, v.neighborhood_slug, lower(btrim(COALESCE(v.neighborhood,''))) AS label,
+      lower(COALESCE(NULLIF(v.type,''), v.category, '')) AS type,
+      v.has_real_photo, v.hours_json, v.hours_display, NULLIF(btrim(COALESCE(v.cuisine,'')),'') AS cuisine,
+      v.price_level, v.updated_at, to_jsonb(v)->>'vibe' AS vibe, to_jsonb(v)->'vibe_tags' AS vibe_tags
+    FROM venues v
+    WHERE ${where} AND (v.neighborhood_slug IS NOT NULL OR btrim(COALESCE(v.neighborhood,'')) <> '')`);
+  const now = new Date();
+  const rows = venues.rows.map(row => ({
+    ...row,
+    open_now: isOpenAt(row.hours_json, row.hours_display, now) === true,
+    has_real_photo: row.has_real_photo === true,
+  }));
+  let events = [];
+  try {
+    const result = await db.query(`SELECT COALESCE(e.neighborhood_slug, v.neighborhood_slug) AS neighborhood_slug,
+        lower(btrim(COALESCE(CASE WHEN e.venue_id IS NOT NULL THEN v.neighborhood ELSE e.venue_neighborhood END,''))) AS label,
+        to_char(e.date,'YYYY-MM-DD') AS date,
+        (e.date = ${EVENT_TODAY_SQL}) AS tonight,
+        e.id, e.title, e.category, e.start_time,
+        CASE WHEN e.venue_id IS NOT NULL THEN v.name ELSE e.venue_name END AS venue_name
+      FROM events e LEFT JOIN venues v ON v.id = e.venue_id
+      WHERE ${PUBLIC_EVENT()} AND e.date >= ${EVENT_TODAY_SQL}`);
+    events = result.rows.map(row => ({...row, tonight: row.tonight === true || row.tonight === 't'}));
+  } catch (err) {
+    if (!err || (err.code !== '42P01' && err.code !== '42703')) throw err;
+  }
+  directoryCache = {at: Date.now(), value: {rows, events, loaded_at: now.toISOString()}};
+  return directoryCache.value;
+}
+
+function countsFor(neighborhood, directory) {
+  return N.attachCounts(neighborhood, directory.rows, directory.events);
+}
+
+function topValues(rows, key, minimum) {
+  const counts = new Map();
+  for (const row of rows) {
+    const value = row[key];
+    if (!value) continue;
+    counts.set(value, (counts.get(value) || 0) + 1);
+  }
+  return [...counts.entries()].filter(([, n]) => n >= minimum).sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])));
+}
+
+function vibeList(row) {
+  const out = [];
+  if (row.vibe) out.push(String(row.vibe).trim());
+  const tags = row.vibe_tags;
+  if (Array.isArray(tags)) out.push(...tags.map(tag => String(tag || '').trim()).filter(Boolean));
+  return out;
+}
+
+function rowsFor(neighborhood, directory) {
+  const slugs = new Set(N.groupSlugs(neighborhood));
+  const labels = N.legacyLabels(neighborhood);
+  return directory.rows.filter(row => {
+    if (row.neighborhood_slug) return slugs.has(row.neighborhood_slug);
+    const label = String(row.label || '');
+    return label && label !== 'boston' && labels.has(label);
+  });
+}
+
+function summary(neighborhood, directory, {detail = false} = {}) {
+  const counts = countsFor(neighborhood, directory);
+  const body = N.publicShape(neighborhood, {counts});
+  if (!detail) return body;
+  const mine = rowsFor(neighborhood, directory);
+  const cuisines = topValues(mine, 'cuisine', 3).slice(0, 8).map(([name, count]) => ({name, count}));
+  const vibeCounts = new Map();
+  for (const row of mine) for (const vibe of vibeList(row)) {
+    const key = vibe.toLowerCase();
+    if (!key) continue;
+    vibeCounts.set(key, (vibeCounts.get(key) || 0) + 1);
+  }
+  const vibes = [...vibeCounts.entries()].filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name, count]) => ({name, count}));
+  const prices = [...new Set(mine.map(row => Number(row.price_level)).filter(n => Number.isInteger(n) && n >= 1 && n <= 4))].sort((a, b) => a - b);
+  const updated = mine.map(row => row.updated_at).filter(Boolean).sort().at(-1) || null;
+  const tonight = directory.events.filter(row => row.tonight && (
+    (row.neighborhood_slug && N.groupSlugs(neighborhood).includes(row.neighborhood_slug))
+    || (!row.neighborhood_slug && N.legacyLabels(neighborhood).has(String(row.label || '')))
+  )).slice(0, 6).map(row => ({
+    id: row.id, title: row.title, category: row.category || null, date: row.date,
+    start_time: row.start_time || null, venue_name: row.venue_name || null,
+  }));
+  const geometry = neighborhood.polygons.length === 1
+    ? {type: 'Polygon', coordinates: neighborhood.polygons[0]}
+    : {type: 'MultiPolygon', coordinates: neighborhood.polygons};
+  return {
+    ...body,
+    geojson: geometry,
+    top_cuisines: cuisines,
+    top_types: [
+      counts.restaurants ? {type: 'restaurant', count: counts.restaurants} : null,
+      counts.cafes ? {type: 'cafe', count: counts.cafes} : null,
+      counts.bars ? {type: 'bar', count: counts.bars} : null,
+      counts.nightlife ? {type: 'nightlife', count: counts.nightlife} : null,
+    ].filter(Boolean),
+    facets: {cuisines, vibes, price_levels: prices},
+    directory_updated_at: updated,
+    featured_events_tonight: tonight,
+    directory_loaded_at: directory.loaded_at,
+  };
+}
+
+function unknown(slug) {
+  return {
+    found: false,
+    slug: slug || null,
+    message: 'No SceneLink neighborhood matches that name.',
+    suggestions: N.list().filter(n => n.is_featured).slice(0, 12).map(n => N.publicShape(n)),
+  };
+}
+
+router.get('/', async (req, res, next) => {
+  try {
+    const directory = await loadDirectory();
+    const neighborhoods = N.list().map(n => summary(n, directory));
+    res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=300');
+    res.json({neighborhoods, directory_loaded_at: directory.loaded_at});
+  } catch (err) { next(err); }
+});
+
+router.get('/resolve', async (req, res, next) => {
+  try {
+    const lat = req.query.lat == null || req.query.lat === '' ? null : Number(req.query.lat);
+    const lng = req.query.lng == null || req.query.lng === '' ? null : Number(req.query.lng);
+    if ((req.query.lat != null && req.query.lat !== '') || (req.query.lng != null && req.query.lng !== '')) {
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+        return res.status(400).json({error: 'Invalid coordinates'});
+      }
+      const hit = N.assignNeighborhood(lat, lng);
+      return res.json({query: {lat, lng}, neighborhood: hit ? N.publicShape(N.bySlug(hit.slug)) : null});
+    }
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 80) : '';
+    if (!q) return res.json({query: '', matches: []});
+    if (q.toLowerCase() === 'boston') return res.json({query: q, matches: [], retired: 'Boston is a city, not a neighborhood.'});
+    const directory = await loadDirectory();
+    const expanded = N.expand([q]);
+    const list = expanded.recognized
+      ? expanded.matches.map(n => {
+        const counts = countsFor(n, directory);
+        return N.publicShape(n, {counts, venue_count: counts.venues});
+      })
+      : N.searchHits(q, directory.rows, 8).map(hit => {
+        const n = N.bySlug(hit.slug);
+        return N.publicShape(n, {counts: countsFor(n, directory), venue_count: hit.venue_count});
+      });
+    res.json({query: q, matches: list});
+  } catch (err) { next(err); }
+});
+
+router.get('/:slug/venues', async (req, res, next) => {
+  try {
+    const neighborhood = N.bySlug(String(req.query.slug || req.params.slug || '').toLowerCase());
+    if (!neighborhood) return res.json({...unknown(req.params.slug), venues: [], total: 0, limit: clamp(req.query.limit, 24, 100)});
+    const expanded = N.expand([neighborhood.slug]);
+    const values = [];
+    const bind = value => { values.push(value); return '$' + values.length; };
+    const where = [availableVenueSQL('v'), visibleDiscoveryVenueSQL('v'), N.venuePredicateSQL('v', expanded, bind)];
+    if (req.query.type && req.query.type !== 'all') {
+      const type = String(req.query.type).toLowerCase().slice(0, 40);
+      if (!/^[a-z_ -]+$/.test(type)) return res.status(400).json({error: 'Invalid category'});
+      where.push(`lower(COALESCE(NULLIF(v.type,''), v.category, '')) = ${bind(type)}`);
+    }
+    if (req.query.cuisine && req.query.cuisine !== 'all') where.push(`lower(COALESCE(v.cuisine,'')) = ${bind(String(req.query.cuisine).toLowerCase().slice(0, 80))}`);
+    if (req.query.has_photo === '1' || req.query.has_photo === 'true') where.push('v.has_real_photo IS TRUE');
+    const limit = clamp(req.query.limit, 24, 100);
+    const offset = Math.min(100000, Math.max(0, parseInt(req.query.offset, 10) || 0));
+    const sort = String(req.query.sort || 'name');
+    if (!['name', 'featured', 'open', 'nearby'].includes(sort)) return res.status(400).json({error: 'Invalid sort'});
+    let order = 'lower(v.name) ASC, v.id ASC';
+    if (sort === 'nearby') {
+      const lat = Number(req.query.lat), lng = Number(req.query.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return res.status(400).json({error: 'nearby sort needs lat and lng'});
+      const la = bind(lat), ln = bind(lng);
+      order = `(v.lat IS NULL), ((v.lat - ${la}) ^ 2 + (v.lng - ${ln}) ^ 2) ASC, lower(v.name) ASC, v.id ASC`;
+    }
+    const countValues = values.slice();
+    const [counts, result] = await Promise.all([
+      pool.query(`SELECT count(*)::int AS total FROM venues v WHERE ${where.join(' AND ')}`, countValues),
+      pool.query(`SELECT v.id, v.slug, v.name, v.type, v.category, v.cuisine, v.neighborhood, v.neighborhood_slug, v.city, v.address,
+          v.lat, v.lng, v.price_level, v.price_label, v.has_real_photo, v.hours_json, v.hours_display, NULL::numeric AS rating
+        FROM venues v WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ${bind(limit)} OFFSET ${bind(offset)}`, values),
+    ]);
+    const at = new Date();
+    const venues = result.rows.map(row => {
+      const venue = publicVenue(row);
+      venue.neighborhood_slug = row.neighborhood_slug || null;
+      venue.open_now_status = isOpenAt(row.hours_json, row.hours_display, at) === true ? 'open' : (row.hours_json || row.hours_display ? 'closed' : 'unknown');
+      venue.rating = null;
+      delete venue.hours_json;
+      delete venue.hours_display;
+      return venue;
+    });
+    const ordered = sort === 'open'
+      ? venues.slice().sort((a, b) => Number(b.open_now_status === 'open') - Number(a.open_now_status === 'open') || String(a.name).localeCompare(String(b.name)))
+      : venues;
+    res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=60');
+    res.json({
+      found: true, slug: neighborhood.slug, name: neighborhood.name, venues: ordered,
+      total: counts.rows[0].total, limit, offset, has_more: offset + ordered.length < counts.rows[0].total,
+      sort_applied: sort === 'featured' ? 'name' : sort,
+    });
+  } catch (err) { next(err); }
+});
+
+router.get('/:slug', async (req, res, next) => {
+  try {
+    const neighborhood = N.bySlug(String(req.params.slug || '').toLowerCase());
+    if (!neighborhood) return res.json(unknown(req.params.slug));
+    const directory = await loadDirectory();
+    res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=300');
+    res.json({found: true, ...summary(neighborhood, directory, {detail: true})});
+  } catch (err) { next(err); }
+});
+
+module.exports = router;
+module.exports.clearDirectoryCache = clearDirectoryCache;
+module.exports.loadDirectory = loadDirectory;
