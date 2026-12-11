@@ -61,3 +61,61 @@ for(const mode of ['login','signup'])test('published auth CSS hides retry, shows
   assert.equal(x.w.document.querySelectorAll('.sl-auth-overlay').length,1);assert.equal(x.calls.length,0);
  }finally{x.close();}
 });
+
+test('Google nonce mismatch explains the expired session and resets the button',async()=>{
+ const x=setup();
+ try{
+  x.w.SLAuthUI.open('login');await tick();
+  x.q('[data-google-host] button').click();
+  const bad='eyJhbGciOiJSUzI1NiJ9.'+Buffer.from(JSON.stringify({nonce:'expired-session'})).toString('base64url')+'.sig';
+  x.callbacks[0].callback({credential:bad});await tick();
+  assert.equal(x.calls.length,0);
+  assert.match(x.q('[data-sl-error]').textContent,/Sign-in session expired — please tap Continue with Google again/);
+  assert.equal(x.q('[data-sl-oauth-slot]').inert,false);
+  assert.equal(x.q('[data-form="login"] .sl-auth-submit').disabled,false);
+  assert.equal(x.q('[data-oauth-cancel]').hidden,true);
+ }finally{x.close();}
+});
+
+test('unverified signup stays open, asks for the inbox, and can resend',async()=>{
+ const x=setup();
+ const scheduled=[];
+ const native=x.w.setTimeout.bind(x.w);
+ x.w.setTimeout=(fn,ms)=>{if(ms===500||ms===400){scheduled.push(ms);return 1;}return native(fn,ms);};
+ const calls=[];
+ x.w.fetch=async url=>{calls.push(String(url));return {status:202};};
+ x.w.SLAuth.signup=()=>Promise.resolve({username:'new_person',display_name:'New Person',email_verified:false,verification_delivery:'sent'});
+ x.w.SLAuth.token=()=>'session-token';
+ try{
+  x.w.SLAuthUI.open('signup');await tick();
+  fillEmailForm(x,'signup').dispatchEvent(new x.w.Event('submit',{cancelable:true}));await tick();
+  assert.equal(scheduled.length,0);
+  assert.match(x.q('[data-sl-success]').textContent,/Check your inbox to confirm your email/);
+  assert.equal(x.q('.sl-auth-overlay').classList.contains('open'),true);
+  assert.equal(x.q('[data-resend-verification]').hidden,false);
+  x.q('[data-resend-verification]').click();await tick();
+  assert.equal(calls[0],'/api/auth/verification/request');
+  assert.match(x.q('[data-resend-status]').textContent,/Check your inbox to confirm your email/);
+ }finally{x.close();}
+});
+
+for(const [label,userAgent,visible] of [
+ ['Instagram iOS webview', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 1.0', true],
+ ['Gmail iOS webview', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148', true],
+ ['Android in-app webview', 'Mozilla/5.0 (Linux; Android 13; Pixel; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.0.0 Mobile Safari/537.36', true],
+ ['Safari', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1', false],
+]) test(label+' in-app sign-in prompt is '+(visible?'shown':'hidden'),async()=>{
+ const x=setup();
+ let copied='';
+ Object.defineProperty(x.w.navigator,'userAgent',{value:userAgent,configurable:true});
+ x.w.navigator.clipboard={writeText:async value=>{copied=value;}};
+ try{
+  x.w.SLAuthUI.open('login');await tick();
+  const banner=x.q('[data-inapp-banner]');
+  if(!visible){assert.equal(banner,null);return;}
+  assert.equal(banner.hidden,false);
+  assert.match(banner.textContent,/Using an in-app browser\? Open SceneLink in Safari for Google or Apple sign-in, or continue with email below/);
+  x.q('[data-copy-link]').click();await tick();
+  assert.equal(copied,'https://scenelink.app/');
+ }finally{x.close();}
+});

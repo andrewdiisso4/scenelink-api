@@ -29,6 +29,7 @@
 <link rel="stylesheet" href="/css/sl-phase8f-polish.css?v=connected-20261209-staging-combined-v1">
 <link rel="stylesheet" href="/css/sl-global-discovery.css?v=connected-20261209-staging-combined-v1">
 <link rel="stylesheet" href="/css/sl-neighborhood.css?v=connected-20261209-staging-combined-v1">
+<link rel="stylesheet" href="/css/sl-auth-ui.css?v=connected-20261209-staging-combined-v1">
 <link rel="stylesheet" href="/css/sl-footer.css?v=connected-20261209-staging-combined-v1">
 <link rel="stylesheet" href="/css/sl-design-system.css?v=connected-20261209-staging-combined-v1">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"CollectionPage","name":"Cambridge on SceneLink","url":"https://scenelink.app/neighborhoods/cambridge","description":"Squares, music, cocktails, and neighborhood gems."}</script>
@@ -52,7 +53,7 @@
       <button type="button" class="sl-phase8-linklike" data-sl-concierge="Plan my night in Boston"><i class="fas fa-magic" style="color:#D4AF37;margin-right:5px" aria-hidden="true"></i>Ask AI</button>
     </nav>
     <div class="sl-phase8-actions">
-      <button type="button" class="sl-phase8-btn dark sl-auth-trigger">Log in / Sign up</button>
+      <div class="sl-directory-auth"><a href="/login" data-sl-auth-action="login">Sign in</a><a href="/signup" data-sl-auth-action="signup">Join</a></div>
       <button type="button" class="sl-phase8-mobile-menu" data-phase8-menu aria-label="Open menu" aria-controls="phase8NavLinks" aria-expanded="false"><i class="fas fa-bars" aria-hidden="true"></i></button>
     </div>
   </div>
@@ -79,6 +80,10 @@
 <script src="/js/sl-universal-search.js?v=connected-20261209-staging-combined-v1" defer></script>
 <script src="/js/sl-phase8d-recovery.js?v=connected-20261209-staging-combined-v1" defer></script>
 <script src="/js/sl-global-discovery.js?v=connected-20261209-staging-combined-v1" defer></script>
+<script src="/js/config.js?v=connected-20261209-staging-combined-v1" defer></script>
+<script src="/js/sl-api.js?v=connected-20261209-staging-combined-v1" defer></script>
+<script src="/js/sl-auth-core.js?v=connected-20261209-staging-combined-v1" defer></script>
+<script src="/js/sl-auth-ui.js?v=connected-20261209-staging-combined-v1" defer></script>
 <script src="/js/sl-footer.js?v=connected-20261209-staging-combined-v1" defer></script>
 <script src="/js/sl-newsletter-form.js?v=connected-20261209-staging-combined-v1" defer></script>
 </body>

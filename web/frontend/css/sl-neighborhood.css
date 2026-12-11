@@ -384,3 +384,7 @@ body.sl-nb-page .sl-phase8-nav-inner {
 @media (prefers-reduced-motion: reduce) {
   .sl-nb-btn, .sl-nb-chip, .sl-nb-card, .sl-nb-venue { transition: none; }
 }
+
+body.sl-nb-page .sl-directory-auth{display:flex;gap:8px;align-items:center}
+body.sl-nb-page .sl-directory-auth a{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:6px 14px;border-radius:999px;border:1px solid rgba(212,175,55,.7);color:#f5f6f7;text-decoration:none;font-weight:700;background:transparent}
+body.sl-nb-page .sl-directory-auth a[data-sl-auth-action="signup"]{background:#D4AF37;color:#18150d}

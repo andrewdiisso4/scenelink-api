@@ -12,6 +12,17 @@
   force = true
   headers = {X-From = "Netlify"}
 
+# Deep links and emails open sign-in or sign-up instead of a 404
+[[redirects]]
+  from = "/login"
+  to = "/login.html"
+  status = 200
+
+[[redirects]]
+  from = "/signup"
+  to = "/signup.html"
+  status = 200
+
 [[headers]]
   for = "/api/*"
   [headers.values]
