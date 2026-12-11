@@ -82,13 +82,13 @@ test('neighborhood counts match across the directory, venue list, and map', asyn
     await db.exec(fs.readFileSync(path.join(__dirname, '../migrations/030_neighborhoods.sql'), 'utf8'));
     await N.seed(db);
     const hours = JSON.stringify({ periods: [0, 1, 2, 3, 4, 5, 6].map(day => ({ open: { day, hour: 0, minute: 0 }, close: { day, hour: 23, minute: 59 } })) });
-    await db.query(`INSERT INTO venues (id, slug, name, type, category, neighborhood, neighborhood_slug, city, lat, lng, is_active, has_real_photo, hours_json, rating)
+    await db.query(`INSERT INTO venues (id, slug, name, type, category, neighborhood, neighborhood_slug, city, lat, lng, is_active, has_real_photo, hours_json, rating, image_url)
       VALUES
-      ('11111111-1111-4111-8111-111111111111','harbor','Harbor Bar','bar','bar','Seaport','seaport','Boston',42.351,-71.045,true,true,$1::jsonb,4.9),
-      ('22222222-2222-4222-8222-222222222222','oyster','Oyster','restaurant','restaurant','Seaport','seaport','Boston',42.352,-71.044,true,false,null,4.2),
-      ('33333333-3333-4333-8333-333333333333','bay','Bay Cafe','cafe','cafe','Back Bay','back-bay','Boston',42.351,-71.081,true,false,null,null),
-      ('44444444-4444-4444-8444-444444444444','southie','Southie Text','restaurant','restaurant','South Boston',null,'Boston',42.337,-71.047,true,false,null,5),
-      ('55555555-5555-4555-8555-555555555555','generic','Generic Boston','restaurant','restaurant','Boston',null,'Boston',42.351,-71.046,true,false,null,3.3)`, [hours]);
+      ('11111111-1111-4111-8111-111111111111','harbor','Harbor Bar','bar','bar','Seaport','seaport','Boston',42.351,-71.045,true,true,$1::jsonb,4.9,'https://images.scenelink.app/fixtures/harbor.jpg'),
+      ('22222222-2222-4222-8222-222222222222','oyster','Oyster','restaurant','restaurant','Seaport','seaport','Boston',42.352,-71.044,true,true,null,4.2,'https://images.scenelink.app/fixtures/oyster.jpg'),
+      ('33333333-3333-4333-8333-333333333333','bay','Bay Cafe','cafe','cafe','Back Bay','back-bay','Boston',42.351,-71.081,true,false,null,null,null),
+      ('44444444-4444-4444-8444-444444444444','southie','Southie Text','restaurant','restaurant','South Boston',null,'Boston',42.337,-71.047,true,false,null,5,null),
+      ('55555555-5555-4555-8555-555555555555','generic','Generic Boston','restaurant','restaurant','Boston',null,'Boston',42.351,-71.046,true,false,null,3.3,null)`, [hours]);
     const dbPath = require.resolve('../src/config/database');
     const previous = require.cache[dbPath];
     const adapter = { query: (sql, params) => db.query(sql, params) };
@@ -113,8 +113,23 @@ test('neighborhood counts match across the directory, venue list, and map', asyn
       assert.equal(seaport.counts.venues, 2);
       assert.equal(seaport.counts.bars, 1);
       assert.equal(seaport.counts.restaurants, 1);
-      assert.equal(seaport.counts.with_photo, 1);
+      assert.equal(seaport.counts.with_photo, 2);
       assert.equal(seaport.counts.open_now, 1);
+      assert.equal(seaport.region, 'waterfront');
+      assert.equal(seaport.region_label, 'Waterfront & Harbor');
+      assert.deepEqual(seaport.preview_photos, ['https://images.scenelink.app/fixtures/harbor.jpg', 'https://images.scenelink.app/fixtures/oyster.jpg']);
+      assert.equal(seaport.hero_photo_url, seaport.preview_photos[0]);
+      assert.equal(backBay.hero_photo_url, null);
+      assert.deepEqual(backBay.preview_photos, []);
+      assert.deepEqual(seaport.top_categories.map(row => row.key), ['restaurant', 'bar']);
+      const somerville = list.body.neighborhoods.find(n => n.slug === 'somerville');
+      assert.equal(somerville.has_page, true);
+      assert.equal(somerville.url, '/neighborhoods/somerville');
+      assert.equal(somerville.region, 'cambridge-somerville');
+      assert.equal(list.body.totals.neighborhoods, list.body.neighborhoods.length);
+      assert.equal(list.body.totals.venues, 5);
+      assert.ok(list.body.totals.with_venues >= 3);
+      assert.equal(list.body.regions[0].id, 'all');
       assert.equal(backBay.counts.venues, 1);
       assert.equal(southBoston.counts.venues, 1);
       assert.equal(list.body.neighborhoods.some(n => n.slug === 'boston' || n.name === 'Boston'), false);
@@ -140,6 +155,12 @@ test('neighborhood counts match across the directory, venue list, and map', asyn
       assert.equal(resolved.body.neighborhood.slug, 'seaport');
       for (const body of [list.body, venues.body, mapPoints.body, unknown.body, resolved.body]) noRating(body);
       assert.equal(venues.body.venues.every(v => v.rating == null), true);
+      assert.equal(venues.body.venues.find(v => v.slug === 'harbor').thumbnail_url, 'https://images.scenelink.app/fixtures/harbor.jpg');
+      const barsOnly = await get('/api/neighborhoods/seaport/venues?category=bar');
+      const badCategory = await get('/api/neighborhoods/seaport/venues?category=not-a-group');
+      assert.equal(barsOnly.body.total, 1);
+      assert.equal(barsOnly.body.venues[0].slug, 'harbor');
+      assert.equal(badCategory.status, 400);
     } finally {
       await new Promise(resolve => server.close(resolve));
       if (previous) require.cache[dbPath] = previous; else delete require.cache[dbPath];

@@ -71,6 +71,7 @@
 /neighborhoods/fenway      /neighborhoods/fenway.html      200
 /neighborhoods/beacon-hill /neighborhoods/beacon-hill.html 200
 /neighborhoods/downtown    /neighborhoods/downtown.html    200
+/neighborhoods/*           /neighborhoods/_slug.html           200
 /venues/*           https://scenelink-api-prod.onrender.com/venues/:splat  200
 /sitemap-venues.xml https://scenelink-api-prod.onrender.com/sitemap-venues.xml  200
 
