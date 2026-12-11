@@ -2,6 +2,9 @@
 body.sl-venue-page{margin:0;background:#0b0d10;color:#f5f6f7;font:16px/1.55 Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 .sl-venue-page a{color:#e3bc54}
 .slv-header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:10px 16px;background:#0f1215;border-bottom:1px solid #262d34;position:sticky;top:0;z-index:1000}
+.slv-header .sl-directory-auth{display:flex;gap:8px;margin-left:auto}
+.slv-header .sl-directory-auth a{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:6px 14px;border-radius:999px;border:1px solid rgba(212,175,55,.7);color:#f5f6f7;text-decoration:none;font-weight:700}
+.slv-header .sl-directory-auth a[data-sl-auth-action="signup"]{background:#D4AF37;color:#111}
 .slv-brand{font-weight:800;font-size:18px;text-decoration:none;color:#f5f6f7!important}
 .slv-nav{display:flex;gap:6px;flex-wrap:wrap;color:#49535e}
 .slv-header .sl-universal-search{flex:1 1 260px;min-width:0}

@@ -34,7 +34,7 @@ GROUPS = [('Discover',DISCOVER),('Plan',PLAN),('Company',COMPANY),('Business',BU
 ALL_LINKS = [h for _,g in GROUPS for _,h in g]
 
 # Pages that carry the full footer, the compact footer, or none (app shells / email pages).
-COMPACT = {'reset-password.html','verify-email.html','business-reset-password.html','404.html'}
+COMPACT = {'reset-password.html','verify-email.html','business-reset-password.html','404.html','login.html','signup.html'}
 NONE = {'admin.html','map.html','messages.html','offline.html','newsletter-email.html'}
 # Editorial band (inline). These pages get the streamlined footer newsletter so the two don't compete.
 BAND = {'index.html','neighborhoods.html','events.html','tonight.html'}

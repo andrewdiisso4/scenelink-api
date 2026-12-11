@@ -22,8 +22,9 @@ const PORT = process.env.PORT || 3001;
 // wrap every downstream handler.
 sentry.attachRequestHandlers(app);
 
-// Trust Render / Cloudflare proxy headers so rate-limiting + logging see real client IPs.
-// Render terminates TLS and forwards via X-Forwarded-For.
+// Trust one proxy hop. Render terminates TLS and appends the connecting address
+// to X-Forwarded-For. When that hop is Netlify, auth limiters read the visitor
+// from X-Nf-Client-Connection-Ip instead of the shared edge address.
 app.set('trust proxy', 1);
 
 // ==================== MIDDLEWARE ====================

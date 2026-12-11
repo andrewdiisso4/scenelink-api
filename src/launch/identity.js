@@ -16,7 +16,7 @@ function deletionConfirmation(user,session,now=Math.floor(Date.now()/1000)){
     proof.provider===provider&&proof.subject_hash===providerSubjectHash(provider,user.oauth_id));
   return{method,provider,recent_sign_in_required:method==='recent_provider_sign_in'&&!recent,recent_sign_in_window_seconds:DELETION_SIGN_IN_SECONDS,can_delete:method==='password'||(method==='recent_provider_sign_in'&&recent)};
 }
-function install({router,pool,auth,write,authLimit,resetLimit,bcrypt,mailer,env=process.env,welcome=require('../services/welcome')}){
+function install({router,pool,auth,write,authLimit,resetLimit,bcrypt,mailer,env=process.env,welcome=require('../services/welcome'),verification=require('./verification')}){
   const secured=[auth.requireAuth,H.noStore];
   router.get('/auth/username-available',H.noStore,H.wrap(async(req,res)=>{const name=username(req.query.u||req.query.username);const r=await pool.query('SELECT id FROM users WHERE lower(username)=$1',[name]);res.json({available:!r.rows.length,valid:true,username:name});}));
   router.post('/auth/signup',H.noStore,authLimit,H.wrap(async(req,res)=>{
@@ -27,9 +27,18 @@ function install({router,pool,auth,write,authLimit,resetLimit,bcrypt,mailer,env=
       await welcome.enqueue(db,r.rows[0]);return r.rows[0];
     });
     const token=auth.generateToken(user);delete user.auth_version;
-    // Queued with account creation; SMTP delivery cannot fail or delay signup.
+    // Welcome stays queued. The confirmation email is attempted now and cannot fail signup.
     welcome.kick();
-    res.status(201).json({user,token,verification_required:!user.email_verified,verification_delivery:mailer?.isReady()?'not_requested':'unavailable'});
+    let verification_delivery='unavailable';
+    if(mailer?.isReady()){
+      try{
+        const sent=await verification.deliverVerification({pool,mailer,env,userId:user.id});
+        verification_delivery=sent?.sent?'sent':'not_needed';
+      }catch(err){
+        verification_delivery=err&&err.code==='VERIFICATION_RATE_LIMITED'?'rate_limited':'failed';
+      }
+    }
+    res.status(201).json({user,token,verification_required:!user.email_verified,verification_delivery});
   }));
   router.post('/auth/login',H.noStore,authLimit,H.wrap(async(req,res)=>{
     const em=email(req.body?.email),pw=req.body?.password;

@@ -33,6 +33,19 @@ test('careers and press are gone with redirects, and neighborhood routes exist',
     assert.match(page, /property="og:url"/);
     assert.match(page, /application\/ld\+json/);
     assert.match(page, /sl-neighborhood\.js/);
+    assert.match(page, /data-sl-auth-action="login">Sign in</);
+    assert.match(page, /data-sl-auth-action="signup">Join</);
+    assert.match(page, /js\/sl-auth-ui\.js/);
+    assert.match(page, /css\/sl-auth-ui\.css/);
+  }
+  assert.match(read('neighborhoods.html'), /data-sl-auth-action="login">Sign in</);
+  assert.match(read('_redirects'), /^\/login\s+\/login\.html\s+200/m);
+  assert.match(read('_redirects'), /^\/signup\s+\/signup\.html\s+200/m);
+  for (const page of ['login.html', 'signup.html']) {
+    const html = read(page);
+    assert.match(html, /js\/sl-auth-ui\.js/);
+    assert.match(html, /js\/sl-auth-entry\.js/);
+    assert.match(html, new RegExp('data-sl-auth-open="' + (page === 'login.html' ? 'login' : 'signup') + '"'));
   }
   assert.match(read('index.html'), /href='\/neighborhoods\/back-bay'/);
 });
