@@ -24,7 +24,9 @@ router.get('/', optionalAuth, async (req, res) => {
        LIMIT $1`,
       [limit]
     );
-    res.json({ activities: result.rows, total: result.rows.length, source: 'real-users-only' });
+    // venue_rating is a copy of the unsourced venues.rating column. A member's own
+    // activity rating, when present, stays on `rating`.
+    res.json({ activities: result.rows.map(row => ({...row, venue_rating: null})), total: result.rows.length, source: 'real-users-only' });
   } catch (err) {
     console.error('Activity feed error:', err);
     res.status(500).json({ error: 'Internal server error' });

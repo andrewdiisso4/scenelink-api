@@ -6,6 +6,7 @@
 const express = require('express');
 const pool = require('../config/database');
 const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discovery');
+const {publicVenue} = require('../services/venue-helpers');
 const { optionalAuth } = require('../middleware/auth');
 
 const router = express.Router();
@@ -26,11 +27,11 @@ function cache(res, seconds = 20) {
 
 const CARD_COLUMNS = `
   v.id, v.slug, v.name, v.type, v.category, v.cuisine, v.neighborhood,
-  v.price_level, v.price_label, v.rating, v.review_count, v.buzz_score,
+  v.price_level, v.price_label, v.rating, v.review_count, v.buzz_score, v.has_real_photo,
   CASE
     WHEN v.google_photo_names IS NOT NULL AND jsonb_array_length(v.google_photo_names) > 0
       THEN '/api/photo?name=' || (v.google_photo_names->>0) || '&w=480'
-    WHEN to_jsonb(v)->>'photo_source' = 'google_live' AND v.google_place_id ~ '^[A-Za-z0-9_-]{10,300}$' THEN '/api/photo?name=places/' || v.google_place_id || '/photos/latest&w=480'
+    WHEN to_jsonb(v)->>'photo_source' = 'google_live' AND v.google_place_id ~ '^[A-Za-z0-9_-]{10,255}$' THEN '/api/photo?name=places/' || v.google_place_id || '/photos/latest&w=480'
     WHEN v.image_url IS NOT NULL AND v.image_url NOT LIKE '%unsplash.com%' AND v.image_url NOT LIKE '%pexels.com%'
       THEN v.image_url
     ELSE NULL
@@ -72,7 +73,7 @@ router.get('/universal', optionalAuth, async (req, res) => {
       cache(res, 60);
       return res.json({
         query: q,
-        venues: venues.rows,
+        venues: venues.rows.map(publicVenue),
         people: [],
         neighborhoods: neighborhoods.rows,
         categories: categories.rows,
@@ -164,7 +165,7 @@ router.get('/universal', optionalAuth, async (req, res) => {
     cache(res, 20);
     res.json({
       query: q,
-      venues: venues.rows,
+      venues: venues.rows.map(publicVenue),
       people: people.rows,
       neighborhoods: neighborhoods.rows,
       categories: categories.rows,

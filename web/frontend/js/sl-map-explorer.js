@@ -151,7 +151,7 @@
     }
     return '<article class="slm-card">' + (mapImg(p.thumbnail_url) ? '<img src="' + esc(mapImg(p.thumbnail_url)) + '" alt="" loading="lazy" onerror="this.remove()">' : '') +
       '<p class="slm-kicker">' + esc(CAT_LABEL[p.category] || 'Venue') + ' · ' + esc(openLabel(p.open_now_status)) + '</p>' +
-      '<h3><a href="' + esc(p.url) + '">' + esc(p.name) + '</a></h3><p class="slm-meta">' + (p.rating ? '<b class="slm-rate">★ ' + p.rating.toFixed(1) + '</b> · ' : '') + esc([p.cuisine, p.neighborhood].filter(Boolean).join(' · ') || 'Boston') + '</p>' +
+      '<h3><a href="' + esc(p.url) + '">' + esc(p.name) + '</a></h3><p class="slm-meta">' + esc([p.cuisine, p.neighborhood].filter(Boolean).join(' · ') || 'Boston') + '</p>' +
       '<p class="slm-actions"><a href="' + esc(p.url) + '">Venue page</a><button type="button" data-sl-concierge="' + esc('What pairs well with ' + p.name + ' nearby?') + '">Ask Concierge</button></p></article>';
   }
   function cluster() {

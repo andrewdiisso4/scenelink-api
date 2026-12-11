@@ -23,7 +23,7 @@ test('Back and Forward reopen canonical details and malformed external hashes do
  }finally{d.window.close();}
 });
 for(const scenario of ['error-event','already-failed','healthy'])test('canonical venue hero handles '+scenario+' without an image retry loop',async t=>{
- const photo='/api/photo?name=places/fictional-test-only-photo/media',placeholder='/assets/img/placeholder-venue.svg';
+ const photo='/api/photo?name=places/fictional-test-only/photos/media',placeholder='/assets/img/placeholder-venue.svg';
  const d=dom(async url=>reply(url.includes('/reviews')?{reviews:[]}:{...fixture('photo-fixture'),thumbnail_url:photo})),w=d.window;
  t.after(()=>w.close());
  const proto=w.HTMLImageElement.prototype,src=Object.getOwnPropertyDescriptor(proto,'src');let assignments=0;

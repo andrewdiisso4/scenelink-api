@@ -166,6 +166,16 @@
       else if(!img.hidden) { img.hidden=true; img.style.display='none'; const label=document.createElement('span');label.textContent='Venue photo unavailable';figure.appendChild(label); }
     }, true);
   }
+  // Keep in step with displayableImageUrl in src/services/venue-helpers.js.
+  function displayableThumb(url) {
+    if (typeof url !== 'string' || !url || /placeholder-|unsplash\.com|pexels\.com/i.test(url)) return false;
+    if (url.indexOf('/api/photo?') !== -1) {
+      const match = /[?&]name=([^&]*)/.exec(url);
+      const name = match ? decodeURIComponent(match[1]) : '';
+      return /^places\/[A-Za-z0-9_-]+\/photos\/[A-Za-z0-9_-]+$/.test(name) || /^places\/[A-Za-z0-9_-]{10,255}\/photos\/latest$/.test(name);
+    }
+    return true;
+  }
   function normalize(v) {
     if (!v || typeof v !== 'object' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,179}$/.test(String(v.id||'')) || typeof v.name !== 'string' || !v.name) throw error('Incomplete venue record', 502);
     const out = Object.assign({}, v);
@@ -185,6 +195,13 @@
     if (/unsplash\.com|pexels\.com/i.test(out.thumbnail_url)) out.thumbnail_url = '/assets/img/placeholder-venue.svg';
     out.image_url=out.cover_image_url=out.thumbnail_url;
     out.image_urls=out.thumbnail_url.includes('placeholder-')?[]:[out.thumbnail_url];
+    const licensed = licensedPhoto(out);
+    const displayable = displayableThumb(out.thumbnail_url);
+    if (!displayable && !licensed) {
+      out.thumbnail_url = out.image_url = out.cover_image_url = '/assets/img/placeholder-venue.svg';
+      out.image_urls = [];
+    }
+    out.has_real_photo = displayable || Boolean(licensed);
     out.badges=[];
     out.tags = (Array.isArray(v.tags) ? v.tags : []).filter(t => typeof t === 'string' && !/trending|popular|top.?rated|top pick|featured|spotlight|hot tonight/i.test(t));
     return out;

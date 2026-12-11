@@ -5,7 +5,7 @@
 // Nothing here writes. Saving to a list or starting a plan happens only after
 // the user clicks a confirm button in the client, through the normal APIs.
 
-const { publicVenue, availableVenueSQL } = require('./venue-helpers');
+const { publicVenue, availableVenueSQL, venueHasDisplayablePhoto } = require('./venue-helpers');
 const { visibleDiscoveryVenueSQL } = require('./venue-duplicate-discovery');
 const { reviewedPriceSQL } = require('./venue-facts');
 const { venueTypeSQL } = require('./concierge-query-constraints');
@@ -92,6 +92,7 @@ function venueCard(row, { now = new Date(), origin = null } = {}) {
         hours_display: v.hours_display || null,
         open_status: listedOpen === true ? 'open' : listedOpen === false ? 'closed' : 'unknown',
         image_url: photoOf(v),
+        has_real_photo: venueHasDisplayablePhoto(v),
         image_urls: Array.isArray(v.image_urls) ? v.image_urls.slice(0, 6) : [],
         short_desc: clip(v.short_desc || '', 180) || null,
         vibe: clip(v.vibe || '', 120) || null,
@@ -123,7 +124,7 @@ function venueFacts(c) {
         id: c.id, name: c.name, neighborhood: c.neighborhood, cuisine: c.cuisine, category: c.category || c.type,
         price: c.price_label, hours: c.hours_display, open_status_listed_hours: c.open_status,
         distance_mi: c.distance_mi, community_score: c.community, tags: c.tags, vibe: c.vibe, description: c.short_desc,
-        has_photo: Boolean(c.image_url), booking_provider: c.booking && c.booking.url ? c.booking.provider : null
+        has_photo: c.has_real_photo === true, booking_provider: c.booking && c.booking.url ? c.booking.provider : null
     };
 }
 
