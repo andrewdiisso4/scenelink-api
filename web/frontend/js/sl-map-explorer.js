@@ -54,7 +54,7 @@
     focus: /^(venue|event):[A-Za-z0-9-]{1,200}$/.test(params.get('focus') || '') ? params.get('focus') : ''
   };
   var picks = (params.get('picks') || '').split(',').filter(function (k) { return /^(venue|event):[A-Za-z0-9-]{1,80}$/.test(k); }).slice(0, 12);
-  var nearMe = false, programmatic = false, points = [], byKey = {}, highlighted = {}, map = null, L = null, layer = null, boundaryLayer = null, moved = false, generation = 0, lastData = null;
+  var nearMe = false, programmatic = false, points = [], byKey = {}, highlighted = {}, map = null, L = null, layer = null, boundaryLayer = null, moved = false, pendingMove = false, generation = 0, lastData = null;
   var neighborhoods = [], geoCache = {}, hoverKey = '', openedFocus = '', frameGen = 0, viewGen = 0, viewTimer = null, moveTimer = null, lastResolveKey = '';
   var searchMove = (function () { try { return !!(window.matchMedia && window.matchMedia('(min-width: 761px)').matches); } catch (e) { return false; } })();
   var els = {
@@ -216,6 +216,11 @@
       if (d.venues_truncated && els.coverage) els.coverage.textContent += ' Showing the top ' + (d.venues || []).length + ' venues for this view; zoom in and choose “Search this area” to see every place there.';
       renderControls();
       draw();
+      if (pendingMove && points.length && !searchMove) {
+        pendingMove = false;
+        moved = true;
+        if (els.area) els.area.hidden = false;
+      }
       if (state.focus) maybeOpenFocus(true);
       else if (!state.neighborhood && !state.bbox && map && points.length && moved === false) fitAll();
       if (picks.length) { var p0 = picks; picks = []; setTimeout(function () { try { window.dispatchEvent(new CustomEvent('sl-concierge-results', { detail: { venues: p0.filter(function (k) { return k.indexOf('venue:') === 0; }).map(function (k) { return { id: k.slice(6) }; }), events: p0.filter(function (k) { return k.indexOf('event:') === 0; }).map(function (k) { return { id: k.slice(6) }; }) } })); } catch (_) {} }, 0); }
@@ -590,7 +595,15 @@
         draw();
         var prog = programmatic || map.__slmcProgrammatic;
         programmatic = false;
-        if (!prog && points.length) { moved = true; if (els.area) els.area.hidden = !!searchMove; }
+        if (!prog) {
+          // A pan can finish before the first points response. Remember it so
+          // "Search this area" still appears once those places arrive.
+          if (points.length) {
+            moved = true;
+            pendingMove = false;
+            if (els.area) els.area.hidden = !!searchMove;
+          } else pendingMove = true;
+        }
         if (!prog && searchMove) scheduleMoveSearch();
         scheduleViewing();
       });

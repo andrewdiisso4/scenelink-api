@@ -170,8 +170,8 @@ async function exercise(page, viewport) {
   if (await page.locator('#slmPreview').evaluate(el => !el.hidden)) await page.locator('#slmPreviewClose').click();
   const seen = resolveCalls.length;
   const canvas = await page.locator('#slmCanvas').boundingBox();
-  const startX = canvas.x + 28;
-  const startY = canvas.y + Math.max(80, canvas.height - 70);
+  const startX = canvas.x + canvas.width / 2;
+  const startY = canvas.y + canvas.height / 2;
   await page.mouse.move(startX, startY);
   await page.mouse.down();
   await page.mouse.move(startX + 140, startY - 50, {steps: 8});
