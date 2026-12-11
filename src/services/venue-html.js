@@ -1,5 +1,6 @@
 'use strict';
 
+const {publicPhoto} = require('./venue-helpers');
 const ORIGIN = 'https://scenelink.app';
 // Frontend asset revision; web/frontend-tools/finalize.py keeps it in sync with the Netlify build.
 const ASSET_TAG = 'connected-20261209-staging-combined-v1';
@@ -61,8 +62,13 @@ function renderVenuePage(venue) {
   if (hoursEvidence && venue.hours_display) schema.openingHours = venue.hours_display;
   if (priceEvidence && price) schema.priceRange = price;
   if (website) schema.sameAs = website;
-  const image = typeof venue.thumbnail_url === 'string' && (venue.thumbnail_url.startsWith('https://') || venue.thumbnail_url.startsWith('/api/photo?')) ? venue.thumbnail_url : '';
+  const photo = publicPhoto(venue);
+  const image = photo.url && (photo.url.startsWith('https://') || photo.url.startsWith('/api/photo?') || (photo.licensed && photo.url.startsWith('/images/venues/'))) ? photo.url : '';
   const imageUrl = image.startsWith('/') ? ORIGIN + image : image;
+  const alt = photo.licensed ? `${venue.name} exterior, photographed ${photo.licensed.date}` : venue.name;
+  const credit = photo.licensed && image
+    ? `<p class="sl-photo-credit">Photo: <a href="${esc(photo.licensed.source)}" rel="noopener noreferrer">${esc(photo.licensed.title)} by ${esc(photo.licensed.author)}</a> · <a href="${esc(photo.licensed.licenseUrl)}" rel="noopener noreferrer">${esc(photo.licensed.license)}</a>. Photographed ${esc(photo.licensed.date)}. ${esc(photo.licensed.changes)}</p>`
+    : '';
   if (imageUrl) schema.image = imageUrl;
   const lat = Number(venue.lat), lng = Number(venue.lng);
   const located = venue.lat != null && venue.lng != null && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
@@ -97,7 +103,7 @@ ${imageUrl ? `<meta property="og:image" content="${esc(imageUrl)}">` : ''}
 <p>Boston venue directory</p>
 <h1>${esc(venue.name)}</h1>
 <p>${esc([venue.type, venue.cuisine, where].filter(Boolean).join(' · ') || 'Boston')}</p>
-${imageUrl ? `<img src="${esc(imageUrl)}" alt="${esc(venue.name)}">` : '<p>No verified photo is stored for this venue.</p>'}
+${imageUrl ? `<img src="${esc(imageUrl)}" alt="${esc(alt)}">${credit}` : '<p>No verified photo is stored for this venue.</p>'}
 <table>
 <thead><tr><th scope="col">Field</th><th scope="col">Stored value</th><th scope="col">Status</th></tr></thead>
 <tbody>

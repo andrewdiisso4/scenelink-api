@@ -187,7 +187,9 @@
   function mapImage(url) { return url && !GOOGLE_IMG.test(String(url)) ? url : ''; }
   function previewCard(o) {
     o = Object.assign({}, o, { image: mapImage(o.image) });
-    var stars = o.rating ? '<span class="slmc-rate" aria-label="Rated ' + esc(Number(o.rating).toFixed(1)) + ' out of 5">\u2605 ' + esc(Number(o.rating).toFixed(1)) + '</span>' : '';
+    // Stored venue ratings have no source. Only a SceneLink member ranking is shown.
+    var member = o.rating_source === 'member_rankings' ? Number(o.rating) : NaN;
+    var stars = Number.isFinite(member) && member > 0 && member <= 10 ? '<span class="slmc-rate" aria-label="Rated ' + esc(member.toFixed(1)) + ' out of 10 by SceneLink members">\u2605 ' + esc(member.toFixed(1)) + '</span>' : '';
     return '<article class="slmc-card">' + (o.image ? '<img src="' + esc(o.image) + '" alt="" loading="lazy" onerror="this.remove()">' : '') +
       '<div class="slmc-card-body">' + (o.kicker ? '<p class="slmc-kicker">' + esc(o.kicker) + '</p>' : '') +
       '<h3>' + esc(o.name) + '</h3><p class="slmc-meta">' + [stars, esc(o.meta || '')].filter(Boolean).join(' <span aria-hidden="true">\u00b7</span> ') + '</p>' +

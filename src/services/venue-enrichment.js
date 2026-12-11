@@ -31,10 +31,7 @@ function hasPrice(venue) {
 }
 
 function hasPhoto(venue) {
-  if (venue?.has_real_photo === true) return true;
-  if (Array.isArray(venue?.google_photo_names) && venue.google_photo_names.length) return true;
-  const url = venue?.image_url || venue?.cover_image_url;
-  return typeof url === 'string' && /^https:\/\//.test(url) && !/unsplash\.com|pexels\.com|placeholder-/i.test(url);
+  return require('./venue-helpers').venueHasDisplayablePhoto(venue);
 }
 
 function hasReservation(venue) {

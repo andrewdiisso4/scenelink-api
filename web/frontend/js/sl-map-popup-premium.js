@@ -156,8 +156,9 @@
     function buildMetaHTML(v, opts) {
         opts = opts || {};
         var isNightlife = !!opts.nightlife;
-        var rating = v.rating ? parseFloat(v.rating).toFixed(1) : null;
-        var reviews = v.review_count || 0;
+        var memberRank = v.rating_source === 'member_rankings' && Number(v.rating) > 0 && Number(v.rating) <= 10;
+        var rating = memberRank ? parseFloat(v.rating).toFixed(1) : null;
+        var reviews = memberRank ? (v.review_count || 0) : 0;
         var price = v.price_label || (v.price_level ? '$'.repeat(v.price_level) : null);
         var open = isOpenNow(v.hours);
         var bits = [];

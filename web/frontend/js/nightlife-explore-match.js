@@ -441,7 +441,7 @@ function renderList(){
             '<div class="sl-list-card-body">'+
                 '<div class="sl-list-card-top">'+
                     '<div class="sl-list-card-name">'+(v.slug ? '<a href="/venues/'+encodeURIComponent(v.slug)+'">'+slEsc(v.name)+'</a>' : slEsc(v.name))+'</div>'+
-                    '<div class="sl-list-card-rating"><i class="fas fa-star"></i> '+v.rating+'</div>'+
+                    (v.rating == null ? '' : '<div class="sl-list-card-rating"><i class="fas fa-star"></i> '+v.rating+'</div>')+
                 '</div>'+
                 '<div class="sl-list-card-detail">'+slEsc(v.type)+' · '+slEsc(v.price)+' · '+slEsc(v.hours)+'</div>'+
                 '<div class="sl-list-card-tags">'+tagsHtml+'</div>'+
