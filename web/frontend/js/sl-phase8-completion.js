@@ -99,32 +99,6 @@
     var status = form.querySelector('[data-sl-form-status]') || form.parentElement && form.parentElement.querySelector('[data-sl-form-status]');
     if (status) { status.textContent = msg || ''; status.style.color = ok ? '#9be7b0' : '#ffb4a9'; }
   }
-  function wireNewsletter(){
-    $all('form[data-sl-newsletter="1"], form[data-sl-newsletter]').forEach(function(form){
-      if (form.__slPhase8Newsletter) return; form.__slPhase8Newsletter = true;
-      var pending = false;
-      form.addEventListener('submit', async function(e){
-        e.preventDefault();
-        if (pending) return;
-        var input = form.querySelector('input[type="email"], input[name="email"]');
-        if (!input || !form.reportValidity()) return;
-        var email = input.value.trim();
-        var btn = form.querySelector('button[type="submit"], button:not([type])');
-        var old = btn && btn.innerHTML;
-        pending = true;
-        form.setAttribute('aria-busy', 'true');
-        setStatus(form, 'Joining the list…', true);
-        try {
-          if (btn) { btn.disabled = true; btn.textContent = 'Joining…'; }
-          var result = await api('/newsletter/subscribe', { method:'POST', body:{ email: email, company_website: (form.elements && form.elements.company_website ? form.elements.company_website.value : ''), source: form.getAttribute('data-sl-newsletter-source') || form.getAttribute('data-source') || document.body.getAttribute('data-page') || location.pathname } });
-          if (!result || result.ok !== true) throw new Error('Your subscription was not confirmed. Please try again.');
-          setStatus(form, result.message || 'If confirmation is needed, check your inbox for a link to join.', true);
-          if (input.value.trim() === email) input.value = '';
-        } catch (err) { setStatus(form, err.message || 'We could not confirm your subscription. Your email is still here so you can try again.', false); }
-        finally { pending = false; form.removeAttribute('aria-busy'); if (btn) { btn.disabled = false; btn.innerHTML = old || 'Join the list'; } }
-      });
-    });
-  }
   function wireContact(){
     $all('form[data-sl-contact]').forEach(function(form){
       if (form.__slPhase8Contact) return; form.__slPhase8Contact = true;
@@ -232,6 +206,6 @@
     });
     $all('#slRightPanelCount').forEach(function(el){ if (/loading/i.test(el.textContent || '')) el.textContent = 'Finding venues'; });
   }
-  function boot(){ hydrateHomeVenues(); wireSearch(); wireNewsletter(); wireContact(); wireBusinessInterest(); wireSaveButtons(); wireMobileNav(); patchInitialPanels(); }
+  function boot(){ hydrateHomeVenues(); wireSearch(); wireContact(); wireBusinessInterest(); wireSaveButtons(); wireMobileNav(); patchInitialPanels(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();

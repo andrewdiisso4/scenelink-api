@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""Single source of truth for the SceneLink footer. Renders the footer into every public page.
-Run via finalize.py (idempotent). Only links to pages that exist; social links are the three
+"""Single source of truth for the SceneLink footer and newsletter module.
+
+Renders the footer into every public page and places the inline newsletter
+(band or compact) on the pages that should carry one. Run via finalize.py
+(idempotent). Only links to pages that exist; social links are the three
 accounts Andrew confirmed on Dec 9, 2026 (Instagram, Facebook, YouTube; no X)."""
 from pathlib import Path
-import re
+import json, re
 
 YEAR = '2026'
+SOURCES = {'footer', 'home-band', 'neighborhood', 'venue', 'events', 'tonight', 'explore-list', 'map'}
 SOCIAL = {
  "Instagram": {
   "href": "https://www.instagram.com/scenelink.app/",
@@ -32,12 +36,24 @@ ALL_LINKS = [h for _,g in GROUPS for _,h in g]
 # Pages that carry the full footer, the compact footer, or none (app shells / email pages).
 COMPACT = {'reset-password.html','verify-email.html','business-reset-password.html','404.html'}
 NONE = {'admin.html','map.html','messages.html','offline.html','newsletter-email.html'}
+# Editorial band (inline). These pages get the streamlined footer newsletter so the two don't compete.
+BAND = {'index.html','neighborhoods.html','events.html','tonight.html'}
+COMPACT_INLINE = {'explore.html':'explore-list','nightlife.html':'explore-list'}
+NEIGHBORHOODS = {
+ 'back-bay.html':'Back Bay','beacon-hill.html':'Beacon Hill','cambridge.html':'Cambridge',
+ 'downtown.html':'Downtown','fenway.html':'Fenway','north-end.html':'North End',
+ 'seaport.html':'Seaport','south-end.html':'South End',
+}
+ARROW = '<svg class="sl-newsletter-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M6 18 18 6M6 6h12v12"/></svg>'
+
+def esc(value):
+    return (str(value).replace('&','&amp;').replace('<','&lt;').replace('>','&gt;').replace('"','&quot;'))
 
 def links(items):
     return ''.join('<li><a href="%s">%s</a></li>' % (h,t) for t,h in items)
 
 def column(title,items):
-    return ('<details class="slf-col" open><summary><h3>%s</h3><span class="slf-chev" aria-hidden="true"></span></summary>'
+    return ('<details class="slf-col" open><summary tabindex="-1"><h3>%s</h3><span class="slf-chev" aria-hidden="true"></span></summary>'
             '<ul>%s</ul></details>') % (title,links(items))
 
 def social():
@@ -55,25 +71,66 @@ def bottom(compact):
             '<p class="slf-city">%s<span>Boston, MA</span></p>'
             '<nav class="slf-legal" aria-label="Legal">%s</nav></div></div>') % (YEAR,PIN,legal)
 
-def full():
-    return ('<footer class="sl-footer" data-sl-footer="full" aria-label="SceneLink footer"><div class="slf-wrap">'
-      '<section class="slf-join" aria-labelledby="footerNewsletterTitle"><div class="slf-join-copy">'
-      '<h2 id="footerNewsletterTitle">Get the SceneLink newsletter.</h2>'
-      '<p>Boston venue picks, hidden gems and SceneLink updates. Confirm by email to join.</p></div>'
-      '<form data-sl-newsletter="1" data-sl-newsletter-source="footer" class="sl-newsletter-form slf-form" novalidate>'
-      '<label for="slNewsletterEmail1" class="sl-newsletter-label">Email address</label>'
-      '<div class="sl-newsletter-fields"><input id="slNewsletterEmail1" type="email" name="email" placeholder="you@example.com" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" maxlength="254" required aria-describedby="slNewsletterEmail1Hint slNewsletterEmail1Status">'
-      '<button type="submit">Join the list <svg class="sl-newsletter-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M6 18 18 6M6 6h12v12"/></svg></button></div>'
+def newsletter_block(variant, context=None):
+    """Shared dark-and-gold newsletter module.
+
+    variant: 'band' (editorial inline), 'compact' (list / venue), or 'footer'.
+    context: source, id, headline, support, density ('regular' or 'slim' for the footer).
+    """
+    ctx = dict(context or {})
+    density = ctx.get('density') or 'regular'
+    source = ctx.get('source') or ('footer' if variant == 'footer' else 'home-band')
+    if source not in SOURCES: source = 'footer'
+    uid = re.sub(r'[^A-Za-z0-9_-]', '', ctx.get('id') or ('sln' + variant.title()))
+    headline = ctx.get('headline') or ('Boston picks in your inbox.' if density == 'slim' else 'Boston picks, hidden gems & what\u2019s on.')
+    support = ctx.get('support')
+    if support is None:
+        support = '' if density == 'slim' else 'Neighborhood favorites and what\u2019s worth going out for.'
+    classes = 'sln sln--' + variant + (' sln--slim' if variant == 'footer' and density == 'slim' else '')
+    placement = (' data-sl-newsletter-placement="%s"' % variant) if variant in ('band', 'compact') else ''
+    email_id, hint_id, status_id, title_id = uid+'Email', uid+'Hint', uid+'Status', uid+'Title'
+    copy = '<div class="sln-copy">'
+    if density != 'slim':
+        copy += '<p class="sln-eyebrow">SCENELINK NEWSLETTER</p>'
+    copy += '<h2 id="%s">%s</h2>' % (title_id, esc(headline))
+    if support:
+        copy += '<p class="sln-support">%s</p>' % esc(support)
+    copy += '</div>'
+    form = (
+      '<form data-sl-newsletter="1" data-sl-newsletter-source="%s" class="sl-newsletter-form sln-form" novalidate>'
+      '<div class="sln-fields" data-sl-newsletter-fields>'
+      '<div class="sl-newsletter-fields">'
+      '<label for="%s" class="sl-newsletter-label">Email address</label>'
+      '<input id="%s" type="email" name="email" placeholder="you@example.com" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" maxlength="254" required aria-describedby="%s %s">'
+      '<button type="submit">Join the list %s</button></div>'
       '<div class="slf-hp" aria-hidden="true"><label>Leave this field empty<input type="text" name="company_website" tabindex="-1" autocomplete="off"></label></div>'
-      '<p class="sl-newsletter-hint" id="slNewsletterEmail1Hint">Venue picks and SceneLink updates. <a href="/privacy">Privacy policy</a></p>'
-      '<p id="slNewsletterEmail1Status" class="sl-newsletter-status" data-sl-form-status role="status" aria-live="polite" aria-atomic="true"></p>'
-      '</form></section>'
-      '<div class="slf-main"><div class="slf-brand">'
-      '<a class="slf-logo" href="/" aria-label="SceneLink home"><img loading="lazy" src="/images/brand/scenelink-full.png" alt="SceneLink" class="footer-logo-img sl-brand-fullmark"></a>'
-      '<p class="slf-tagline">Boston, planned for tonight.</p>'
-      '<p class="slf-desc">Discover restaurants, bars, nightlife and events in Boston, save lists and plan the night with friends.</p>'
+      '<p class="sl-newsletter-hint" id="%s">We\u2019ll email a confirmation link. Unsubscribe anytime. <a href="/privacy">Privacy</a>.</p>'
+      '<p id="%s" class="sl-newsletter-status" data-sl-form-status role="status" aria-live="polite" aria-atomic="true"></p>'
+      '</div>'
+      '<div class="sln-success" data-sl-newsletter-success hidden tabindex="-1">'
+      '<p class="sln-success-title">Check your inbox to confirm</p>'
+      '<p class="sln-success-copy">Confirmation link sent to <strong data-sl-newsletter-success-email></strong>.</p>'
+      '</div></form>'
+    ) % (source, email_id, email_id, hint_id, status_id, ARROW, hint_id, status_id)
+    return '<section class="%s"%s aria-labelledby="%s">%s%s</section>' % (classes, placement, title_id, copy, form)
+
+def full(slim=False):
+    block = newsletter_block('footer', {
+        'source': 'footer',
+        'id': 'slnFooter',
+        'density': 'slim' if slim else 'regular',
+        'headline': 'Boston picks in your inbox.' if slim else 'Boston picks, hidden gems & what\u2019s on.',
+        'support': '' if slim else 'Neighborhood favorites and what\u2019s worth going out for.',
+    })
+    kind = 'slim' if slim else 'baseline'
+    return ('<footer class="sl-footer" data-sl-footer="full" data-sl-footer-newsletter="%s" aria-label="SceneLink footer"><div class="slf-wrap">' % kind
+      + block
+      + '<div class="slf-main"><div class="slf-brand">'
+      + '<a class="slf-logo" href="/" aria-label="SceneLink home"><img loading="lazy" src="/images/brand/scenelink-full.png" alt="SceneLink" class="footer-logo-img sl-brand-fullmark"></a>'
+      + '<p class="slf-tagline">Boston, planned for tonight.</p>'
+      + '<p class="slf-desc">Discover restaurants, bars, nightlife and events in Boston, save lists and plan the night with friends.</p>'
       + social() + '</div>'
-      '<nav class="slf-cols" aria-label="Footer">' + ''.join(column(t,i) for t,i in GROUPS) + '</nav></div></div>'
+      + '<nav class="slf-cols" aria-label="Footer">' + ''.join(column(t,i) for t,i in GROUPS) + '</nav></div></div>'
       + bottom(False) + '</footer>')
 
 def compact():
@@ -81,20 +138,104 @@ def compact():
             '<div class="slf-wrap"><nav class="slf-compact-links" aria-label="Footer"><a href="/">Home</a><a href="/about">About</a><a href="/contact">Contact</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav></div>'
             + bottom(True) + '</footer>')
 
-def render(variant): return full() if variant=='full' else compact()
+def render(variant, slim=False):
+    return full(slim) if variant == 'full' else compact()
+
+def band_block(name):
+    if name == 'index.html':
+        return newsletter_block('band', {
+            'source': 'home-band', 'id': 'slnBand', 'headline': 'Boston picks, hidden gems & what\u2019s on.',
+            'support': 'A short note when a place or a night is worth going out for.',
+        })
+    if name == 'neighborhoods.html':
+        return newsletter_block('band', {
+            'source': 'neighborhood', 'id': 'slnBand', 'headline': 'Get neighborhood picks',
+            'support': 'Back Bay through Downtown, from the SceneLink directory.',
+        })
+    if name == 'events.html':
+        return newsletter_block('band', {
+            'source': 'events', 'id': 'slnBand', 'headline': 'Boston picks, hidden gems & what\u2019s on.',
+            'support': 'Shows, games, and nights worth leaving the house for.',
+        })
+    if name == 'tonight.html':
+        return newsletter_block('band', {
+            'source': 'tonight', 'id': 'slnBand', 'headline': 'Boston picks, hidden gems & what\u2019s on.',
+            'support': 'What looks good tonight, from the SceneLink directory.',
+        })
+    if name.startswith('neighborhoods/'):
+        hood = NEIGHBORHOODS.get(name.split('/')[-1])
+        if not hood: return None
+        return newsletter_block('band', {
+            'source': 'neighborhood', 'id': 'slnBand', 'headline': 'Get %s picks' % hood,
+            'support': 'Places and nights in %s, from the SceneLink directory.' % hood,
+        })
+    return None
+
+def compact_block(name):
+    source = COMPACT_INLINE.get(name)
+    if not source: return None
+    return newsletter_block('compact', {
+        'source': source, 'id': 'slnCompact', 'headline': 'Boston picks, hidden gems & what\u2019s on.',
+        'support': 'A short note when someplace on this list is worth going out for.',
+    })
+
+def is_band_page(name):
+    return name in BAND or (name.startswith('neighborhoods/') and name.split('/')[-1] in NEIGHBORHOODS)
 
 FOOT = re.compile(r'<footer\b[^>]*>.*?</footer>', re.S)
+PLACEMENT = re.compile(r'\s*<section\b[^>]*\bdata-sl-newsletter-placement="(?:band|compact)"[^>]*>.*?</section>', re.S)
+
+def insert_after(s, needle, block):
+    i = s.find(needle)
+    if i < 0: raise SystemExit('newsletter anchor missing: ' + needle[:80])
+    i += len(needle)
+    # Home: the neighborhood heading lives inside a section. Close that section first.
+    if needle.startswith('Browse'):
+        end = s.find('</section>', i)
+        if end < 0: raise SystemExit('neighborhood section not closed')
+        i = end + len('</section>')
+    return s[:i] + '\n' + block + '\n' + s[i:]
+
+def place_inline(s, name, block):
+    if not block: return s
+    if name == 'index.html':
+        return insert_after(s, 'Browse by neighborhood.', block)
+    if name in COMPACT_INLINE:
+        return insert_after(s, '<div id="slListCards"></div>', block)
+    if name == 'neighborhoods.html' or name.startswith('neighborhoods/'):
+        i = s.rindex('</main>')
+        return s[:i] + block + '\n' + s[i:]
+    m = re.search(r'<footer\b', s)
+    if not m: raise SystemExit('footer anchor missing on ' + name)
+    return s[:m.start()] + block + '\n' + s[m.start():]
+
+def export_server_chrome():
+    payload = {
+        'footer': full(False),
+        'footerSlim': full(True),
+        'venueCompact': newsletter_block('compact', {
+            'source': 'venue', 'id': 'slnVenue', 'headline': 'Get picks for nights like this.',
+            'support': 'Nearby places and what\u2019s on, from the SceneLink directory.',
+        }),
+    }
+    path = Path(__file__).resolve().parents[2] / 'src' / 'services' / 'site-chrome.json'
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n')
+    return path
 
 def apply(root, tag):
+    export_server_chrome()
     changed=[]
     for p in sorted(list(root.glob('*.html'))+list(root.glob('neighborhoods/*.html'))):
         name = p.name if p.parent==root else 'neighborhoods/'+p.name
         if name in NONE: continue
         variant = 'compact' if name in COMPACT else 'full'
+        slim = variant == 'full' and is_band_page(name)
         s = p.read_text(); orig = s
-        # remove any previous footer comments + footer, css, js
         s = re.sub(r'\s*<!-- ?(?:=+ ?UNIFIED FOOTER ?=+|Footer) ?-->', '', s)
-        html = render(variant)
+        s = PLACEMENT.sub('', s)
+        inline = band_block(name) or compact_block(name)
+        if inline: s = place_inline(s, name, inline)
+        html = render(variant, slim)
         if FOOT.search(s):
             s = FOOT.sub(lambda m: html, s, count=1)
         elif '</main>' in s:
@@ -103,12 +244,16 @@ def apply(root, tag):
             i = s.rindex('</body>'); s = s[:i] + html + '\n' + s[i:]
         s = re.sub(r'\s*<link rel="stylesheet" href="/css/sl-footer\.css[^"]*">', '', s)
         s = re.sub(r'\s*<script src="/js/sl-footer\.js[^"]*" defer></script>', '', s)
+        s = re.sub(r'\s*<script src="/js/sl-newsletter-form\.js[^"]*" defer></script>', '', s)
         link = '<link rel="stylesheet" href="/css/sl-footer.css?v=%s">\n' % tag
         # sl-design-system.css must stay the last stylesheet (enforced by design-system.test.cjs).
         m = re.search(r'[ \t]*<link rel="stylesheet" href="/css/sl-design-system\.css[^"]*">', s)
         if m: s = s[:m.start()] + link + s[m.start():]
         else: s = s.replace('</head>', link + '</head>', 1)
-        s = s.replace('</body>', '<script src="/js/sl-footer.js?v=%s" defer></script>\n</body>' % tag, 1)
+        scripts = '<script src="/js/sl-footer.js?v=%s" defer></script>\n' % tag
+        if 'data-sl-newsletter' in s:
+            scripts += '<script src="/js/sl-newsletter-form.js?v=%s" defer></script>\n' % tag
+        s = s.replace('</body>', scripts + '</body>', 1)
         if s != orig: p.write_text(s); changed.append(name)
     return changed
 

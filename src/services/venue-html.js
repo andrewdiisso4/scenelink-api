@@ -1,6 +1,7 @@
 'use strict';
 
 const {publicPhoto} = require('./venue-helpers');
+const siteChrome = require('./site-chrome.json');
 const ORIGIN = 'https://scenelink.app';
 // Frontend asset revision; web/frontend-tools/finalize.py keeps it in sync with the Netlify build.
 const ASSET_TAG = 'connected-20261209-staging-combined-v1';
@@ -98,7 +99,7 @@ ${imageUrl ? `<meta property="og:image" content="${esc(imageUrl)}">` : ''}
 <script src="/env.js"></script>
 </head>
 <body class="sl-venue-page">
-<header class="slv-header" data-sl-universal-search-host><a id="slvBackMap" class="slv-back" href="${ORIGIN}/map" hidden>← Back to map</a><a class="slv-brand" href="${ORIGIN}/">SceneLink</a><nav class="slv-nav" aria-label="Primary"><a href="${ORIGIN}/explore">Explore</a> · <a href="${ORIGIN}/map">Map</a> · <a href="${ORIGIN}/events">Events</a> · <a href="${ORIGIN}/neighborhoods">Neighborhoods</a></nav></header>
+<header class="slv-header" data-sl-universal-search-host><a id="slvBackMap" class="slv-back" href="/map" hidden>← Back to map</a><a class="slv-brand" href="/">SceneLink</a><nav class="slv-nav" aria-label="Primary"><a href="/explore">Explore</a> · <a href="/map">Map</a> · <a href="/events">Events</a> · <a href="/neighborhoods">Neighborhoods</a></nav></header>
 <main>
 <p>Boston venue directory</p>
 <h1>${esc(venue.name)}</h1>
@@ -120,8 +121,12 @@ ${located ? `<section class="slv-map" aria-labelledby="slvMapTitle"><h2 id="slvM
 <p>Verified means a reviewed source still matches the stored value. Unverified values are not confirmed. Open-now status is ${esc(venue.open_now_status || 'unknown')} from listed hours only.</p>
 <p><a href="${esc(ORIGIN + '/explore?venue=' + encodeURIComponent(venue.id || venue.slug))}">Open the interactive listing</a></p>
 ${website ? `<p><a href="${esc(website)}">Venue website</a></p>` : ''}
+${siteChrome.venueCompact}
 </main>
+${siteChrome.footerSlim}
 <script src="/js/sl-global-discovery.js?v=${ASSET_TAG}" defer></script>
+<script src="/js/sl-newsletter-form.js?v=${ASSET_TAG}" defer></script>
+<script src="/js/sl-footer.js?v=${ASSET_TAG}" defer></script>
 </body>
 </html>
 `;
