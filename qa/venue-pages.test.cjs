@@ -24,6 +24,9 @@ test('a venue page is crawlable and does not mark unverified facts as schema fac
   assert.match(html, /<link rel="canonical" href="https:\/\/scenelink\.app\/venues\/harbor-room">/);
   assert.match(html, /Verified 2026-12-01/);
   assert.match(html, /Unverified/);
+  assert.match(html, /id="slvBackMap"/);
+  assert.match(html, /← Back to map/);
+  assert.match(html, /id="slvBackMap"[^>]*hidden/);
   // Facts are server-rendered; the executable scripts are the public env.js config and the deferred, same-origin
   // sitewide discovery layer (search, Concierge, mini map) as progressive enhancement.
   const scripts = html.match(/<script(?! type="application\/ld\+json")[^>]*>/g) || [];
