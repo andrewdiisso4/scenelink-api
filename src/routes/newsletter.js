@@ -7,6 +7,10 @@ const { newsletterLimiter, writeLimiter } = require('../middleware/rateLimits');
 const tokenHash = (token) => createHash('sha256').update(token).digest('hex');
 const emailPattern = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}$/;
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
+// Closed set of placement ids. Anything else is stored as footer so the column
+// cannot be used to smuggle free text, and the public response stays neutral.
+const NEWSLETTER_SOURCES = new Set(['footer', 'home-band', 'neighborhood', 'venue', 'events', 'tonight', 'explore-list', 'map']);
+const newsletterSource = (value) => (typeof value === 'string' && NEWSLETTER_SOURCES.has(value) ? value : 'footer');
 const generic = { ok: true, message: 'If confirmation is needed, check your inbox for a link to join.' };
 const unavailable = { error: 'Email signup is temporarily unavailable. Please try again later.' };
 
@@ -32,7 +36,7 @@ function createRouter({ pool, mailer, logger = console, sendTimeoutMs = 12000, l
             } catch (_) { return res.status(503).json(unavailable); }
         }
         if (!(mailer.isReadyFor ? mailer.isReadyFor('newsletter-confirm') : mailer.isReady())) return res.status(503).json(unavailable);
-        const source = 'footer';
+        const source = newsletterSource(requestedSource);
         const token = randomBytes(32).toString('base64url');
         let timeout;
         try {

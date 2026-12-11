@@ -50,90 +50,6 @@
     pointer-events: none;
 }
 
-/* ---- Newsletter Section ---- */
-.footer-newsletter-bar {
-    background: linear-gradient(135deg, rgba(212, 175, 55, 0.08) 0%, rgba(212, 175, 55, 0.03) 100%);
-    border-bottom: 1px solid rgba(212, 175, 55, 0.1);
-    padding: 32px 0;
-}
-
-.footer-newsletter-inner {
-    max-width: 1200px;
-    margin: 0 auto;
-    padding: 0 24px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 24px;
-    flex-wrap: wrap;
-}
-
-.footer-newsletter-text {
-    flex: 1;
-    min-width: 240px;
-}
-
-.footer-newsletter-text h4 {
-    color: #D4AF37;
-    font-size: 18px;
-    font-weight: 600;
-    margin: 0 0 4px 0;
-    letter-spacing: 0.3px;
-}
-
-.footer-newsletter-text p {
-    color: #999;
-    font-size: 14px;
-    margin: 0;
-}
-
-.footer-newsletter-form {
-    display: flex;
-    gap: 10px;
-    flex: 1;
-    max-width: 440px;
-}
-
-.footer-newsletter-form input {
-    flex: 1;
-    padding: 12px 16px;
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(212, 175, 55, 0.2);
-    border-radius: 10px;
-    color: #fff;
-    font-size: 14px;
-    outline: none;
-    transition: all 0.3s ease;
-}
-
-.footer-newsletter-form input::placeholder {
-    color: #777;
-}
-
-.footer-newsletter-form input:focus {
-    border-color: #D4AF37;
-    background: rgba(255, 255, 255, 0.09);
-    box-shadow: 0 0 20px rgba(212, 175, 55, 0.1);
-}
-
-.footer-newsletter-form button {
-    padding: 12px 24px;
-    background: linear-gradient(135deg, #D4AF37, #b8941f);
-    border: none;
-    border-radius: 10px;
-    color: #111;
-    font-weight: 600;
-    font-size: 14px;
-    cursor: pointer;
-    transition: all 0.3s ease;
-    white-space: nowrap;
-}
-
-.footer-newsletter-form button:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 6px 20px rgba(212, 175, 55, 0.35);
-}
-
 /* ---- Main Footer Content ---- */
 .footer-main-content {
     max-width: 1200px;
@@ -424,14 +340,6 @@
 }
 
 @media (max-width: 768px) {
-    .footer-newsletter-inner {
-        flex-direction: column;
-        text-align: center;
-    }
-    .footer-newsletter-form {
-        max-width: 100%;
-        width: 100%;
-    }
     .footer-main-content {
         grid-template-columns: 1fr 1fr;
         gap: 28px;
@@ -475,9 +383,6 @@
     }
     .footer-link-col ul li a {
         justify-content: center;
-    }
-    .footer-newsletter-form {
-        flex-direction: column;
     }
     .footer-bottom-links {
         flex-wrap: wrap;

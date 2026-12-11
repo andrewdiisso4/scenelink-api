@@ -106,6 +106,26 @@ test('an already confirmed address gets the same neutral answer and no second em
  assert.equal(s,202);assert.equal(b.ok,true);assert.equal(sends.length,n);
  const [s2,b2]=await req('subscribe',{email:'not-an-email'});assert.equal(s2,400);assert.match(b2.error,/valid email/i);
 });
+test('subscribe persists an allowlisted source and stores footer for anything else',async()=>{
+ const neutral = 'If confirmation is needed, check your inbox for a link to join.';
+ for (const source of ['footer','home-band','neighborhood','venue','events','tonight','explore-list','map']) {
+  const email = source.replace(/-/g,'')+'@example.invalid';
+  const [status, body] = await req('subscribe', {email, source, company_website:''});
+  assert.equal(status, 202);
+  assert.equal(body.message, neutral);
+  assert.equal((await row(email)).source, source);
+ }
+ const unknown = 'unknown-source@example.invalid';
+ const [status, body] = await req('subscribe', {email: unknown, source: '<script>alert(1)</script>'});
+ assert.equal(status, 202);
+ assert.equal(body.message, neutral);
+ assert.equal(body.ok, true);
+ assert.equal((await row(unknown)).source, 'footer');
+ assert.doesNotMatch(JSON.stringify(body), /script|alert/i);
+ const omitted = 'omitted-source@example.invalid';
+ assert.equal((await req('subscribe', {email: omitted}))[0], 202);
+ assert.equal((await row(omitted)).source, 'footer');
+});
 test('signup is rate limited per IP with a readable message (production limiter, 6 per 10 minutes)',async()=>{
  const limited=express();limited.use(express.json());
  limited.use('/api/newsletter',createRouter({pool,mailer:{isReadyFor:()=>true,newsletterConfirmEmail:templates.newsletterConfirmEmail,sendMail:async()=>({ok:true})},logger:{warn(){}}}));

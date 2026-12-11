@@ -441,16 +441,6 @@ window.closeWeatherModal = function() {
     document.getElementById('weatherModal').classList.remove('active');
 };
 
-window.subscribeNewsletter = function() {
-    const email = document.querySelector('.newsletter-form input').value;
-    if (email && email.includes('@')) {
-        showToast('Subscribed to nightly recommendations!');
-        document.querySelector('.newsletter-form input').value = '';
-    } else {
-        showToast('Please enter a valid email address');
-    }
-};
-
 // Weather data loading
 function loadWeatherData() {
     // Get user's location and load weather data
