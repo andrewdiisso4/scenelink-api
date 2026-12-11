@@ -126,7 +126,7 @@ async function queryConciergeEvents(pool, intent = {}, limit = 5, { today } = {}
     const expanded = expand(excludedAreas.filter(area => area !== 'boston'));
     const parts = [];
     if (expanded.recognized) {
-      parts.push(`${slug} = ANY(${bind(expanded.slugs)}::text[])`);
+      parts.push(`(${slug} IS NOT NULL AND ${slug} = ANY(${bind(expanded.slugs)}::text[]))`);
       parts.push(`${neighborhood} IN (SELECT lower(item) FROM unnest(${bind(expanded.names)}::text[]) AS item)`);
     }
     // "Boston" stays a city. It is not a neighborhood, and excluding it still drops linked venues in that city.
