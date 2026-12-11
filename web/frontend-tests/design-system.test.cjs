@@ -63,7 +63,7 @@ async function harness(fetch) {
   const html = read('index.html').match(/<form[^>]*data-sl-newsletter="1"[\s\S]*?<\/form>/)[0];
   const dom = new JSDOM(html, {url:'https://scenelink.test/',runScripts:'outside-only'});
   dom.window.fetch = fetch;
-  dom.window.eval(read('js/sl-phase8-completion.js')); await tick();
+  dom.window.eval(read('js/sl-newsletter-form.js')); await tick();
   const form = dom.window.document.querySelector('form'), input=form.querySelector('input'), button=form.querySelector('button');
   return {dom,form,input,button,submit(){form.dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));}};
 }
@@ -97,7 +97,7 @@ test('newsletter rejects invalid input and a malformed success payload never rep
     assert.equal(calls,1);assert.match(h.form.textContent,/not confirmed/);assert.equal(h.input.value,'fixture@example.invalid');
   } finally {h.dom.window.close();}
 });
-for (const order of [['sl-newsletter','sl-phase8-completion'],['sl-phase8-completion','sl-newsletter']]) {
+for (const order of [['sl-newsletter-form','sl-phase8-completion'],['sl-phase8-completion','sl-newsletter-form']]) {
   test('footer newsletter has one first-party request owner: '+order.join(' then '), async () => {
     const html = read('events.html').match(/<form[^>]*data-sl-newsletter="1"[\s\S]*?<\/form>/)[0];
     const dom = new JSDOM(html,{url:'https://scenelink.test/events',runScripts:'outside-only'}), calls=[];
