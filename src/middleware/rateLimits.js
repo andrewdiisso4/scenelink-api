@@ -3,6 +3,7 @@
 // ============================================================================
 // Required dependency: never silently disable abuse controls.
 const rateLimit = require('express-rate-limit');
+const {clientIp, peerIp, edgeLimit} = require('./clientIp');
 
 // Standard-headers enabled so browsers + reverse proxies can read limits.
 const common = {
@@ -14,21 +15,53 @@ const common = {
     skip: (req) => req.method === 'OPTIONS', // never rate-limit CORS preflight
 };
 
-// ── Login / Signup / Business-claim: 10 per 15 min per IP ────────────────────
-exports.authLimiter = rateLimit({
-    ...common,
+// Auth limits key on the visitor behind Netlify, and also cap the shared edge
+// so one proxy address cannot absorb unlimited attempts.
+function withClientIpLimit(options) {
+    const message = options.message;
+    const client = rateLimit({
+        ...common,
+        ...options,
+        keyGenerator: req => clientIp(req),
+    });
+    const edge = rateLimit({
+        ...common,
+        windowMs: options.windowMs,
+        max: options.edgeMax || edgeLimit(),
+        message,
+        keyGenerator: req => 'edge:' + peerIp(req),
+        skip: req => req.method === 'OPTIONS' || clientIp(req) === peerIp(req),
+    });
+    function wrapped(req, res, next) {
+        edge(req, res, err => {
+            if (err) return next(err);
+            if (res.headersSent) return;
+            return client(req, res, next);
+        });
+    }
+    wrapped.resetKey = key => {
+        client.resetKey(key);
+        edge.resetKey('edge:' + key);
+    };
+    return wrapped;
+}
+
+// ── Login / Signup / Business-claim: 10 per 15 min per visitor ───────────────
+exports.authLimiter = withClientIpLimit({
     windowMs: 15 * 60 * 1000,
     max: 10,
     message: { error: 'Too many auth attempts. Please wait a few minutes and try again.' },
 });
 
-// ── Password reset (forgot): 5 per hour per IP ───────────────────────────────
-exports.passwordResetLimiter = rateLimit({
-    ...common,
+// ── Password reset (forgot): 5 per hour per visitor ──────────────────────────
+exports.passwordResetLimiter = withClientIpLimit({
     windowMs: 60 * 60 * 1000,
     max: 5,
     message: { error: 'Too many password reset requests. Please wait an hour.' },
 });
+
+exports.withClientIpLimit = withClientIpLimit;
+exports.clientIp = clientIp;
 
 // ── AI/Concierge: 20 per 10 min per IP ───────────────────────────────────────
 exports.aiLimiter = rateLimit({

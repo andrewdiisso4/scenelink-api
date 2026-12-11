@@ -209,7 +209,11 @@
       method: 'POST',
       body: payload
     }).then(function(d){
-      return completeSignIn(request, d, 'Signup failed', options);
+      var user = completeSignIn(request, d, 'Signup failed', options);
+      if (user && d && typeof d.verification_delivery === 'string') {
+        return Object.assign({}, user, {verification_delivery: d.verification_delivery});
+      }
+      return user;
     });
   }
 

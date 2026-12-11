@@ -3,10 +3,11 @@ const express=require('express');
 const rateLimit=require('express-rate-limit');
 const pool=require('../config/database');
 const auth=require('../middleware/auth');
+const {withClientIpLimit}=require('../middleware/rateLimits');
 const H=require('./shared');
 const router=express.Router();
-const authLimit=rateLimit({windowMs:900000,max:30,standardHeaders:true,legacyHeaders:false,message:{error:'Too many sign-in attempts. Try again later.'}});
-const resetLimit=rateLimit({windowMs:900000,max:5,standardHeaders:true,legacyHeaders:false,message:{error:'Too many recovery requests. Try again later.'}});
+const authLimit=withClientIpLimit({windowMs:900000,max:30,message:{error:'Too many sign-in attempts. Try again later.'}});
+const resetLimit=withClientIpLimit({windowMs:900000,max:5,message:{error:'Too many recovery requests. Try again later.'}});
 const CONTRACT='social-search-2026-09-09';
 // User identity is authenticated before write limiting; no raw forwarded headers.
 const write=rateLimit({windowMs:60000,max:90,standardHeaders:true,legacyHeaders:false,keyGenerator:req=>req.user.id,message:{error:'Too many actions. Wait a minute and try again.'}});

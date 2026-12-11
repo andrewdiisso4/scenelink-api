@@ -48,6 +48,8 @@ router.post('/google', async (req, res) => {
             avatar_url: picture || null,
             oauth_provider: 'google',
             oauth_id: googleId,
+            // Google already asserted email_verified === true on this ID token.
+            linkUnverified: true,
         });
 
         const slToken = generateToken(user, { provider: 'google', subject: googleId });
@@ -142,10 +144,23 @@ function sendOAuthError(res, provider, err) {
 }
 
 // ── Shared upsert helper ──────────────────────────────────────────────────────
-async function upsertOAuthUser({ email, display_name, avatar_url, oauth_provider, oauth_id }) {
+const ACCOUNT_COLUMNS = 'id, email, display_name, username, avatar_url, bio, neighborhood, city, role, created_at, auth_version, is_active, is_suspended, email_verified_at, verified_email';
+
+async function linkVerifiedAccount(user, oauth_provider, oauth_id) {
+    user.email_verified = true;
+    await pool.query(
+        'UPDATE users SET oauth_provider = $1, oauth_id = $2, updated_at = NOW() WHERE id = $3',
+        [oauth_provider, oauth_id, user.id]
+    );
+    user.oauth_provider = oauth_provider;
+    user._is_new = false;
+    return user;
+}
+
+async function upsertOAuthUser({ email, display_name, avatar_url, oauth_provider, oauth_id, linkUnverified = false }) {
     // 1. Try find by oauth_provider + oauth_id
     let result = await pool.query(
-        'SELECT id, email, display_name, username, avatar_url, bio, neighborhood, city, role, created_at, auth_version, is_active, is_suspended, email_verified_at, verified_email FROM users WHERE oauth_provider = $1 AND oauth_id = $2',
+        `SELECT ${ACCOUNT_COLUMNS} FROM users WHERE oauth_provider = $1 AND oauth_id = $2`,
         [oauth_provider, oauth_id]
     );
 
@@ -163,24 +178,40 @@ async function upsertOAuthUser({ email, display_name, avatar_url, oauth_provider
 
     // 2. Try find by email (link existing account)
     result = await pool.query(
-        'SELECT id, email, display_name, username, avatar_url, bio, neighborhood, city, role, created_at, auth_version, is_active, is_suspended, email_verified_at, verified_email FROM users WHERE lower(email) = lower($1)',
+        `SELECT ${ACCOUNT_COLUMNS} FROM users WHERE lower(email) = lower($1)`,
         [email]
     );
 
     if (result.rows.length > 0) {
         const user = result.rows[0];
         if (!user.is_active || user.is_suspended) throw oauthError(403, 'OAUTH_ACCOUNT_UNAVAILABLE');
-        // Never promote a pre-created unverified password account by email match.
-        if (!verified(user)) { const e=new Error('Verify your existing account email before linking this sign-in provider.');e.status=409;throw e; }
-        user.email_verified=true;
-        // Link OAuth to existing account
-        await pool.query(
-            'UPDATE users SET oauth_provider = $1, oauth_id = $2, updated_at = NOW() WHERE id = $3',
-            [oauth_provider, oauth_id, user.id]
-        );
-        user.oauth_provider = oauth_provider;
-        user._is_new = false;
-        return user;
+        // A verified password account keeps its password and session version.
+        // An unverified one may be adopted only when the provider just proved
+        // the address (Google). The pre-set password and old sessions are cleared.
+        if (!verified(user)) {
+            if (!linkUnverified) { const e=new Error('Verify your existing account email before linking this sign-in provider.');e.status=409;throw e; }
+            const linked = await pool.query(
+                `UPDATE users SET oauth_provider=$1, oauth_id=$2, password_hash=NULL,
+                    email_verified_at=NOW(), verified_email=lower(email),
+                    auth_version=auth_version+1, updated_at=NOW()
+                 WHERE id=$3 AND is_active IS TRUE AND COALESCE(is_suspended,false)=false
+                   AND NOT (email_verified_at IS NOT NULL AND lower(verified_email)=lower(email))
+                 RETURNING ${ACCOUNT_COLUMNS}`,
+                [oauth_provider, oauth_id, user.id]
+            );
+            if (linked.rows.length) {
+                const adopted = linked.rows[0];
+                adopted.email_verified = true;
+                adopted.oauth_provider = oauth_provider;
+                adopted._is_new = false;
+                return adopted;
+            }
+            const current = (await pool.query(`SELECT ${ACCOUNT_COLUMNS} FROM users WHERE id=$1`, [user.id])).rows[0];
+            if (!current || !current.is_active || current.is_suspended) throw oauthError(403, 'OAUTH_ACCOUNT_UNAVAILABLE');
+            if (!verified(current)) { const e=new Error('Verify your existing account email before linking this sign-in provider.');e.status=409;throw e; }
+            return linkVerifiedAccount(current, oauth_provider, oauth_id);
+        }
+        return linkVerifiedAccount(user, oauth_provider, oauth_id);
     }
 
     // 3. Create new user

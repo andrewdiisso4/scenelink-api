@@ -32,10 +32,16 @@ test('a venue page is crawlable and does not mark unverified facts as schema fac
   const scripts = html.match(/<script(?! type="application\/ld\+json")[^>]*>/g) || [];
   assert.deepEqual(scripts.map(tag => tag.replace(/\?v=[^"]+/, '')), [
     '<script src="/env.js">',
+    '<script src="/js/config.js" defer>',
+    '<script src="/js/sl-api.js" defer>',
+    '<script src="/js/sl-auth-core.js" defer>',
+    '<script src="/js/sl-auth-ui.js" defer>',
     '<script src="/js/sl-global-discovery.js" defer>',
     '<script src="/js/sl-newsletter-form.js" defer>',
     '<script src="/js/sl-footer.js" defer>',
   ]);
+  assert.match(html, /data-sl-auth-action="login">Sign in</);
+  assert.match(html, /data-sl-auth-action="signup">Join</);
   const nav = html.match(/<nav class="slv-nav"[^>]*>[\s\S]*?<\/nav>/)[0];
   assert.equal((nav.match(/<a href="\/map">Map<\/a>/g) || []).length, 1);
   assert.doesNotMatch(nav, /Explore Map/);

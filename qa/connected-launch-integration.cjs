@@ -42,7 +42,7 @@ async function main(){
  await check('default startup applies private-list migration016 without opt-in',async()=>{assert.equal(process.env.RUN_ALL_SQL_MIGRATIONS,undefined);assert.equal((await pool.query("SELECT count(*)::int n FROM launch_schema_versions WHERE version='private-list-invitations-2026-11-09'")).rows[0].n,1);});
  await check('real schema and route contract',async()=>assert.equal((await api('GET','/launch/capabilities')).contract,'social-search-2026-09-09'));
  await check('signup and independent real JWT sessions',async()=>{
-  a=await api('POST','/auth/signup',{email:'alex@example.invalid',username:'alex_test',display_name:'Alex Test',password},null,201);
+  a=await api('POST','/auth/signup',{email:'alex@example.invalid',username:'alex_test',display_name:'Alex Test',password},null,201);assert.equal(a.verification_delivery,'unavailable');
   b=await api('POST','/auth/signup',{email:'maya@example.invalid',username:'maya_test',display_name:'Maya Test',password},null,201);
   c=await api('POST','/auth/signup',{email:'jordan@example.invalid',username:'jordan_test',display_name:'Jordan Test',password},null,201);
   secondA=await api('POST','/auth/login',{email:'alex@example.invalid',password});assert.notEqual(secondA.token,a.token);
@@ -115,7 +115,7 @@ async function main(){
   // Remaining social scenarios use explicitly marked isolated fixtures, never production backfill.
   await pool.query('UPDATE users SET email_verified_at=NOW(),verified_email=lower(email) WHERE id=ANY($1::uuid[])',[[b.user.id,c.user.id]]);
  });
- await check('verified OAuth adapter claims persist ownership without unsafe unverified-email linking',async()=>{
+ await check('verified OAuth adapter claims persist ownership and Google adopts an unverified password account',async()=>{
   const {OAuth2Client}=req('google-auth-library'),oldVerify=OAuth2Client.prototype.verifyIdToken,oldClient=process.env.GOOGLE_CLIENT_ID;
   let payload={sub:'isolated-google-fixture',email:'oauth-verified@example.invalid',email_verified:false,name:'Local OAuth Fixture'};
   try {
@@ -126,10 +126,17 @@ async function main(){
    assert.equal((await pool.query('SELECT status FROM signup_welcome_emails WHERE user_id=$1',[oauth.user.id])).rows[0].status,'pending');
    const again=await api('POST','/auth/google',{id_token:'isolated-provider-adapter-fixture'});assert.equal(again.is_new,false);
    assert.equal((await pool.query('SELECT count(*)::int n FROM signup_welcome_emails WHERE user_id=$1',[oauth.user.id])).rows[0].n,1);
-   await api('POST','/auth/signup',{email:'oauth-link-unverified@example.invalid',username:'oauth_link_pending',password},null,201);
+   const pending=await api('POST','/auth/signup',{email:'oauth-link-unverified@example.invalid',username:'oauth_link_pending',password},null,201);
+   const before=(await pool.query("SELECT auth_version,password_hash FROM users WHERE email='oauth-link-unverified@example.invalid'")).rows[0];
    payload={...payload,sub:'different-isolated-provider',email:'oauth-link-unverified@example.invalid'};
-   await api('POST','/auth/google',{id_token:'isolated-provider-adapter-fixture'},null,409);
-   assert.equal((await pool.query("SELECT email_verified_at FROM users WHERE email='oauth-link-unverified@example.invalid'")).rows[0].email_verified_at,null);
+   const linked=await api('POST','/auth/google',{id_token:'isolated-provider-adapter-fixture'});
+   assert.equal(linked.user.id,pending.user.id);assert.equal(linked.user.email_verified,true);assert.equal(linked.is_new,false);
+   const row=(await pool.query("SELECT email_verified_at,verified_email,password_hash,auth_version,oauth_provider,oauth_id FROM users WHERE email='oauth-link-unverified@example.invalid'")).rows[0];
+   assert.ok(row.email_verified_at);assert.equal(row.verified_email,'oauth-link-unverified@example.invalid');assert.equal(row.password_hash,null);
+   assert.equal(Number(row.auth_version),Number(before.auth_version)+1);assert.equal(row.oauth_provider,'google');assert.equal(row.oauth_id,'different-isolated-provider');
+   await api('POST','/auth/login',{email:'oauth-link-unverified@example.invalid',password},null,401);
+   await api('GET','/auth/me',undefined,pending.token,401);
+   assert.equal((await api('GET','/auth/me',undefined,linked.token)).user.email_verified,true);
   } finally {OAuth2Client.prototype.verifyIdToken=oldVerify;if(oldClient===undefined)delete process.env.GOOGLE_CLIENT_ID;else process.env.GOOGLE_CLIENT_ID=oldClient;}
  });
  await check('new Apple signup queues one welcome and repeat sign-in does not queue extras',async()=>{
@@ -144,6 +151,11 @@ async function main(){
    const second=await api('POST','/auth/apple',{id_token});assert.equal(second.is_new,false);assert.equal(second.user.id,first.user.id);
    assert.equal((await pool.query('SELECT count(*)::int n FROM signup_welcome_emails WHERE user_id=$1',[first.user.id])).rows[0].n,1);
    assert.equal((await pool.query('SELECT status FROM signup_welcome_emails WHERE user_id=$1',[first.user.id])).rows[0].status,'pending');
+   await api('POST','/auth/signup',{email:'apple-link-unverified@example.invalid',username:'apple_link_pending',password},null,201);
+   const unverifiedApple=jwt.sign({sub:'other-apple-subject',email:'apple-link-unverified@example.invalid',email_verified:true},privateKey,{algorithm:'RS256',keyid:'local-key',issuer:'https://appleid.apple.com',audience:process.env.APPLE_CLIENT_ID,expiresIn:'5m'});
+   await api('POST','/auth/apple',{id_token:unverifiedApple},null,409);
+   assert.equal((await pool.query("SELECT email_verified_at,password_hash IS NOT NULL AS has_password FROM users WHERE email='apple-link-unverified@example.invalid'")).rows[0].email_verified_at,null);
+   assert.equal((await pool.query("SELECT password_hash IS NOT NULL AS has_password FROM users WHERE email='apple-link-unverified@example.invalid'")).rows[0].has_password,true);
   } finally {limiter.resetKey('127.0.0.1');require.cache[jwksPath].exports=savedJwks;if(oldClient===undefined)delete process.env.APPLE_CLIENT_ID;else process.env.APPLE_CLIENT_ID=oldClient;}
  });
  await check('OAuth rejects malformed credentials and reports outages without logging provider data',async()=>{

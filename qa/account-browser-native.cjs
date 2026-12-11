@@ -182,6 +182,9 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     assert.equal(await page.locator('#slSignupForm [name=display_name]').inputValue(),'Morgan · QA signup','Signup focus preserves the display name');
     assert.equal(await page.locator('#slSignupForm [name=username]').inputValue(),'qa_new_member','Signup focus preserves the username');
     await page.locator('#slSignupForm .sl-auth-submit').click();await page.waitForFunction(()=>window.SLAuth?.isAuthed()===true);
+    await page.waitForFunction(()=>document.querySelector('[data-sl-success]')?.textContent.includes('Check your inbox to confirm your email'));
+    await page.locator('[data-resend-verification]').waitFor();
+    await page.locator('.sl-auth-close').click();
     await page.locator('.sl-auth-overlay.open').waitFor({state:'hidden'});await page.locator('#slSocialProfile .slsp-hero h1').waitFor();
     await verifyBannerClearance(page);await shot(page,'new-account-desktop');await page.setViewportSize({width:390,height:844});await verifyBannerClearance(page);await shot(page,'new-account-mobile');
     await page.locator('#slspTabSettings').click();await page.locator('#slAcctDeleteBtn').waitFor();

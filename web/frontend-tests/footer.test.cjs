@@ -8,7 +8,7 @@ const root = path.resolve(__dirname, '../frontend');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const pages = [...fs.readdirSync(root).filter(n => n.endsWith('.html')), ...fs.readdirSync(path.join(root, 'neighborhoods')).map(n => 'neighborhoods/' + n)];
 const NONE = new Set(['admin.html', 'map.html', 'messages.html', 'offline.html', 'newsletter-email.html']);
-const COMPACT = new Set(['reset-password.html', 'verify-email.html', 'business-reset-password.html', '404.html']);
+const COMPACT = new Set(['reset-password.html', 'verify-email.html', 'business-reset-password.html', '404.html', 'login.html', 'signup.html']);
 const footerOf = name => new JSDOM(read(name)).window.document.querySelectorAll('footer.sl-footer');
 
 test('every public page carries exactly one shared footer; app shells carry none', () => {

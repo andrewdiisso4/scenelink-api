@@ -632,7 +632,11 @@ if (typeof module !== 'undefined' && module.exports) {
       method: 'POST',
       body: payload
     }).then(function(d){
-      return completeSignIn(request, d, 'Signup failed', options);
+      var user = completeSignIn(request, d, 'Signup failed', options);
+      if (user && d && typeof d.verification_delivery === 'string') {
+        return Object.assign({}, user, {verification_delivery: d.verification_delivery});
+      }
+      return user;
     });
   }
 
@@ -802,6 +806,29 @@ if (typeof module !== 'undefined' && module.exports) {
     return n;
   }
 
+  function inAppBrowser(){
+    var ua = navigator.userAgent || '';
+    if (/Instagram|FBAN|FBAV|FB_IAB|FBIOS|Messenger|Line\/|TikTok|musical_ly|Bytedance|LinkedInApp|Twitter|Snapchat|Pinterest|MicroMessenger|WhatsApp|GSA\/|Slack|Reddit|KAKAOTALK|Discord|Telegram|Gmail/i.test(ua)) return true;
+    if (/Android/i.test(ua) && /;\s*wv\)/i.test(ua)) return true;
+    var ios = /iPhone|iPad|iPod/i.test(ua);
+    if (!ios) return false;
+    if (/CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua)) return false;
+    if (/Safari\//i.test(ua) && /Version\//i.test(ua)) return false;
+    return /AppleWebKit/i.test(ua);
+  }
+  function inAppBannerHTML(){
+    if (!inAppBrowser()) return '';
+    return [
+      '<div class="sl-inapp-banner" data-inapp-banner>',
+      '  <p>Using an in-app browser? Open SceneLink in Safari for Google or Apple sign-in, or continue with email below.</p>',
+      '  <div class="sl-inapp-actions">',
+      '    <button type="button" data-copy-link>Copy link</button>',
+      '    <span data-copy-status role="status" aria-live="polite"></span>',
+      '  </div>',
+      '  <input class="sl-auth-input" data-copy-fallback readonly hidden aria-label="Page link to open in Safari">',
+      '</div>'
+    ].join('');
+  }
   function oauthButtonsHTML(){
     var appleEnabled = !!(window.SL_CONFIG && window.SL_CONFIG.APPLE_ENABLED);
     var googleEnabled = !!(window.SL_CONFIG && window.SL_CONFIG.GOOGLE_CLIENT_ID);
@@ -851,7 +878,7 @@ if (typeof module !== 'undefined' && module.exports) {
       '  <div class="sl-auth-error" id="slAuthError" data-sl-error role="alert" aria-atomic="true"></div>',
       '  <div class="sl-auth-success" data-sl-success role="status" aria-live="polite"></div>',
 
-      '  <div data-sl-oauth-slot>' + oauthButtonsHTML() + '</div>',
+      '  <div data-sl-oauth-slot>' + inAppBannerHTML() + oauthButtonsHTML() + '</div>',
       '  <button type="button" class="sl-auth-link" data-oauth-cancel hidden>Cancel sign-in and retry</button>',
 
       '  <form class="sl-auth-form active" data-form="login" id="slLoginForm" aria-labelledby="slAuthLoginTab" autocomplete="on" novalidate>',
@@ -897,6 +924,8 @@ if (typeof module !== 'undefined' && module.exports) {
       '      <div class="sl-auth-hint" id="slSignupPasswordHint">Use at least 8 characters. A longer, unique password is best.</div>',
       '    </div>',
       '    <button type="submit" class="sl-auth-submit">Create account</button>',
+      '    <button type="button" class="sl-auth-link" data-resend-verification hidden>Resend verification email</button>',
+      '    <p class="sl-auth-hint" data-resend-status role="status" aria-live="polite"></p>',
       '    <p class="sl-auth-terms">',
       '      By creating an account, you agree to our ',
       '      <a href="/terms.html" target="_blank" rel="noopener noreferrer">Terms</a> and ',
@@ -941,6 +970,9 @@ if (typeof module !== 'undefined' && module.exports) {
     overlay.querySelector('[data-form="forgot"]').addEventListener('submit', onForgot);
 
     overlay.querySelector('[data-oauth-cancel]').addEventListener('click', function(){ failOAuth(oauthEpoch, ''); });
+    var copy = overlay.querySelector('[data-copy-link]');
+    if (copy) copy.addEventListener('click', copyPageLink);
+    overlay.querySelector('[data-resend-verification]').addEventListener('click', resendVerification);
 
     // OAuth buttons (delegated so re-renders still work)
     overlay.addEventListener('click', function(e){
@@ -1053,6 +1085,7 @@ if (typeof module !== 'undefined' && module.exports) {
     var previousEmail = previous && previous.value;
     resetRecovery();
     resetOAuth();
+    hideVerificationResend();
     setMessage();
     overlay.querySelectorAll('[aria-invalid]').forEach(function(input){ input.removeAttribute('aria-invalid'); });
     var titles = {
@@ -1155,7 +1188,7 @@ if (typeof module !== 'undefined' && module.exports) {
           if (!response || !response.credential) { failOAuth(epoch, 'Google did not return a credential. Please retry.'); return; }
           try {
             var payload = JSON.parse(atob(response.credential.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
-            if (payload.nonce !== nonce) return;
+            if (payload.nonce !== nonce) { failOAuth(epoch, 'Sign-in session expired — please tap Continue with Google again'); return; }
           } catch (error) { failOAuth(epoch, 'Google returned an invalid credential. Please retry.'); return; }
           var attempt = oauthAttempt || beginOAuth('google', epoch);
           if (!attempt) return;
@@ -1238,6 +1271,61 @@ if (typeof module !== 'undefined' && module.exports) {
     });
   }
 
+  function hideVerificationResend(){
+    if (!overlay) return;
+    var button = overlay.querySelector('[data-resend-verification]');
+    var note = overlay.querySelector('[data-resend-status]');
+    if (button) { button.hidden = true; button.disabled = false; }
+    if (note) note.textContent = '';
+  }
+  function showVerificationResend(user){
+    var button = overlay.querySelector('[data-resend-verification]');
+    var note = overlay.querySelector('[data-resend-status]');
+    if (!button) return;
+    button.hidden = false;
+    button.disabled = false;
+    if (note) note.textContent = user && (user.verification_delivery === 'failed' || user.verification_delivery === 'unavailable')
+      ? 'The confirmation email could not be sent yet. Resend it when you are ready.'
+      : 'Open the message from SceneLink and confirm your email. You can resend it if it does not arrive.';
+  }
+  function resendVerification(){
+    var button = overlay.querySelector('[data-resend-verification]');
+    var note = overlay.querySelector('[data-resend-status]');
+    if (!button || button.disabled) return;
+    var token = window.SLAuth && window.SLAuth.token ? window.SLAuth.token() : '';
+    if (!token) { if (note) note.textContent = 'Sign in again to resend the confirmation email.'; return; }
+    button.disabled = true;
+    if (note) note.textContent = 'Requesting a verification email…';
+    var base = (window.SL_CONFIG && window.SL_CONFIG.API_BASE_URL) || '/api';
+    fetch(base + '/auth/verification/request', {
+      method: 'POST', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+      headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + token},
+      body: '{}'
+    }).then(function(response){
+      if (!note) return;
+      if (response.status === 202) note.textContent = 'Check your inbox to confirm your email. If it is not there, look in spam.';
+      else if (response.status === 429) note.textContent = 'Please wait before requesting another verification email.';
+      else if (response.status === 503) note.textContent = 'Verification email is temporarily unavailable. Please try again later.';
+      else note.textContent = 'The verification email could not be requested. Please try again later.';
+    }).catch(function(){
+      if (note) note.textContent = 'Unable to reach SceneLink. Your request was not confirmed. Please try again.';
+    }).finally(function(){ button.disabled = false; });
+  }
+  function copyPageLink(){
+    var url = location.origin + location.pathname + location.search;
+    var status = overlay.querySelector('[data-copy-status]');
+    var fallback = overlay.querySelector('[data-copy-fallback]');
+    function showFallback(){
+      if (fallback) { fallback.hidden = false; fallback.value = url; fallback.focus(); fallback.select(); }
+      if (status) status.textContent = 'Select the link and paste it into Safari.';
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(function(){
+        if (status) status.textContent = 'Link copied. Paste it into Safari.';
+      }).catch(showFallback);
+    } else showFallback();
+  }
+
   function onLogin(e){
     e.preventDefault();
     var f = e.currentTarget;
@@ -1312,6 +1400,11 @@ if (typeof module !== 'undefined' && module.exports) {
     catch (error) { request = Promise.reject(error); }
     Promise.resolve(request).then(function(user){
       if (!emailCurrent()) return;
+      if (user && user.email_verified === false) {
+        setMessage('success', 'Check your inbox to confirm your email.');
+        showVerificationResend(user);
+        return;
+      }
       setMessage('success', 'Welcome to SceneLink, ' + (user.display_name || user.username) + '!');
       setTimeout(function(){ if (emailCurrent()) close(); }, 500);
     }).catch(function(err){
@@ -1377,6 +1470,7 @@ if (typeof module !== 'undefined' && module.exports) {
     if (!overlay || !overlay.classList.contains('open')) return;
     resetRecovery();
     resetOAuth();
+    hideVerificationResend();
     overlay.classList.remove('open');
     restoreBackground();
     overlay.querySelectorAll('[name="password"]').forEach(function(input){ input.value = ''; input.type = 'password'; });

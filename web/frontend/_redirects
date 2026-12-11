@@ -57,6 +57,10 @@
 /reset-password /reset-password.html 200
 /verify-email /verify-email.html 200
 
+# Deep links and emails open sign-in or sign-up instead of a 404
+/login             /login.html            200
+/signup            /signup.html           200
+
 # Retired marketing page and crawlable directory routes
 /careers            /about.html            301
 /careers.html       /about.html            301

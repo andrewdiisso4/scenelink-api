@@ -94,12 +94,13 @@ ${imageUrl ? `<meta property="og:image" content="${esc(imageUrl)}">` : ''}
 <script type="application/ld+json">${jsonLd(schema)}</script>
 <meta name="sl-page-context" content="${esc(context)}">
 <link rel="stylesheet" href="/css/sl-venue-page.css?v=${ASSET_TAG}">
+<link rel="stylesheet" href="/css/sl-auth-ui.css?v=${ASSET_TAG}">
 <link rel="stylesheet" href="/css/sl-global-discovery.css?v=${ASSET_TAG}">
 <link rel="stylesheet" href="/css/sl-footer.css?v=${ASSET_TAG}">
 <script src="/env.js"></script>
 </head>
 <body class="sl-venue-page">
-<header class="slv-header" data-sl-universal-search-host><a id="slvBackMap" class="slv-back" href="/map" hidden>← Back to map</a><a class="slv-brand" href="/">SceneLink</a><nav class="slv-nav" aria-label="Primary"><a href="/explore">Explore</a> · <a href="/map">Map</a> · <a href="/events">Events</a> · <a href="/neighborhoods">Neighborhoods</a></nav></header>
+<header class="slv-header" data-sl-universal-search-host><a id="slvBackMap" class="slv-back" href="/map" hidden>← Back to map</a><a class="slv-brand" href="/">SceneLink</a><nav class="slv-nav" aria-label="Primary"><a href="/explore">Explore</a> · <a href="/map">Map</a> · <a href="/events">Events</a> · <a href="/neighborhoods">Neighborhoods</a></nav><div class="sl-directory-auth"><a href="/login" data-sl-auth-action="login">Sign in</a><a href="/signup" data-sl-auth-action="signup">Join</a></div></header>
 <main>
 <p>Boston venue directory</p>
 <h1>${esc(venue.name)}</h1>
@@ -124,6 +125,10 @@ ${website ? `<p><a href="${esc(website)}">Venue website</a></p>` : ''}
 ${siteChrome.venueCompact}
 </main>
 ${siteChrome.footerSlim}
+<script src="/js/config.js?v=${ASSET_TAG}" defer></script>
+<script src="/js/sl-api.js?v=${ASSET_TAG}" defer></script>
+<script src="/js/sl-auth-core.js?v=${ASSET_TAG}" defer></script>
+<script src="/js/sl-auth-ui.js?v=${ASSET_TAG}" defer></script>
 <script src="/js/sl-global-discovery.js?v=${ASSET_TAG}" defer></script>
 <script src="/js/sl-newsletter-form.js?v=${ASSET_TAG}" defer></script>
 <script src="/js/sl-footer.js?v=${ASSET_TAG}" defer></script>

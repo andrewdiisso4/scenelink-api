@@ -301,6 +301,31 @@
 }
 .sl-auth-success.show{ display: block; }
 
+.sl-inapp-banner{
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  border-radius: 12px;
+  background: rgba(212, 175, 55, 0.08);
+  color: #f5f2e8;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.sl-inapp-banner p{ margin: 0 0 8px; }
+.sl-inapp-actions{ display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sl-inapp-banner button{
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #D4AF37;
+  background: #D4AF37;
+  color: #111;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.sl-inapp-banner [data-copy-fallback]{ margin-top: 8px; }
+
 .sl-auth-foot{
   text-align: center;
   margin-top: 14px;
