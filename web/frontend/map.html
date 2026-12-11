@@ -33,7 +33,8 @@
 <a class="slm-skip" href="#slmList">Skip to the place list</a>
 <header class="slm-header" data-sl-universal-search-host>
   <a class="slm-brand" href="/"><img src="/images/brand/scenelink-wordmark.png" alt="SceneLink" class="sl-brand-wordmark"></a>
-  <nav class="slm-nav" aria-label="Primary">
+  <button type="button" id="slmNavToggle" class="slm-nav-toggle" aria-expanded="false" aria-controls="slmNav">Menu</button>
+  <nav class="slm-nav" id="slmNav" aria-label="Primary">
     <a href="/explore">Explore</a>
     <a href="/tonight">Tonight</a>
     <a href="/events">Events</a>
@@ -49,6 +50,14 @@
       <label class="slm-sr" for="slmQ">Filter places on the map</label>
       <input id="slmQ" type="search" maxlength="80" placeholder="Filter: name, cuisine, event…" autocomplete="off" enterkeyhint="search">
     </form>
+    <div class="slm-hood" id="slmHood">
+      <div class="slm-hood-pick">
+        <label class="slm-sr" for="slmHoodQ">Search neighborhoods</label>
+        <input id="slmHoodQ" type="search" maxlength="80" placeholder="Search neighborhoods" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="slmHoodMenu" aria-autocomplete="list">
+        <ul id="slmHoodMenu" class="slm-hood-menu" role="listbox" hidden></ul>
+      </div>
+      <div id="slmHoodChips" class="slm-hood-chips" role="list" aria-label="Neighborhoods"></div>
+    </div>
     <div class="slm-row" role="group" aria-label="Show">
       <button type="button" class="slm-chip" data-slm-kind="all">All</button>
       <button type="button" class="slm-chip" data-slm-kind="venue">Venues</button>
@@ -72,15 +81,22 @@
     <button type="button" id="slmRetry" class="slm-chip" hidden>Retry</button>
     <ul id="slmList" class="slm-list" aria-label="Places in view"></ul>
     <p id="slmCoverage" class="slm-coverage"></p>
+    <p class="slm-credit">Neighborhood boundaries use official Boston, Cambridge, and town open data.</p>
   </section>
   <section class="slm-mapwrap" aria-label="Interactive map">
     <div id="slmCanvas" class="slm-canvas" data-needs-leaflet></div>
     <p id="slmMapNote" class="slm-mapnote" role="status" hidden></p>
+    <p id="slmViewing" class="slm-viewing" hidden>Viewing: <strong id="slmViewingName"></strong> <a id="slmViewingGuide" hidden>Open guide</a></p>
     <div class="slm-mapbar">
+      <label class="slm-move" for="slmSearchMove"><input id="slmSearchMove" type="checkbox"> Search as I move the map</label>
       <button type="button" id="slmArea" class="slm-pill" hidden>Search this area</button>
       <button type="button" id="slmFit" class="slm-pill slm-pill--ghost" aria-label="Show all places">Show all</button>
       <button type="button" id="slmAskArea" class="slm-pill slm-pill--ghost">Ask Concierge</button>
     </div>
+    <aside id="slmPreview" class="slm-preview" hidden aria-labelledby="slmPreviewTitle">
+      <button type="button" id="slmPreviewClose" class="slm-preview-close">← Close</button>
+      <div id="slmPreviewBody"></div>
+    </aside>
     <button type="button" id="slmSheetToggle" class="slm-sheet-toggle" aria-controls="slmPanel" aria-expanded="false">Show list</button>
   </section>
 </main>

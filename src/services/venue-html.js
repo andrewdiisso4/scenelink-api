@@ -98,7 +98,7 @@ ${imageUrl ? `<meta property="og:image" content="${esc(imageUrl)}">` : ''}
 <script src="/env.js"></script>
 </head>
 <body class="sl-venue-page">
-<header class="slv-header" data-sl-universal-search-host><a class="slv-brand" href="${ORIGIN}/">SceneLink</a><nav class="slv-nav" aria-label="Primary"><a href="${ORIGIN}/explore">Explore</a> · <a href="${ORIGIN}/map">Map</a> · <a href="${ORIGIN}/events">Events</a> · <a href="${ORIGIN}/neighborhoods">Neighborhoods</a></nav></header>
+<header class="slv-header" data-sl-universal-search-host><a id="slvBackMap" class="slv-back" href="${ORIGIN}/map" hidden>← Back to map</a><a class="slv-brand" href="${ORIGIN}/">SceneLink</a><nav class="slv-nav" aria-label="Primary"><a href="${ORIGIN}/explore">Explore</a> · <a href="${ORIGIN}/map">Map</a> · <a href="${ORIGIN}/events">Events</a> · <a href="${ORIGIN}/neighborhoods">Neighborhoods</a></nav></header>
 <main>
 <p>Boston venue directory</p>
 <h1>${esc(venue.name)}</h1>
