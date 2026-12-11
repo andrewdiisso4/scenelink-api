@@ -415,7 +415,7 @@
   "js/sl-sync.js": "7e116f4929f2792c8173ca20b3e77ce6bbcf668905f651758095d25bfac31f37",
   "js/sl-universal-actions.js": "b3cfab31f545ca3e7e7eec44f31254132f88f2e2921d7a58b37a8f78762af54d",
   "js/sl-universal-guards.js": "ad432a3b08fd86c8becb0b475581249a0ba2d639a3be14aeb57e4ec7f8a9135e",
-  "js/sl-universal-search.js": "17f18ad7aceaed2ceca4e798f08523cf6af5ec2c23e0e3ed99fd0cf96369109c",
+  "js/sl-universal-search.js": "e499d8359304a2a22afa6bd87f4691532dcdbcb860949c8448a4d0c7f1d501bb",
   "js/sl-unread-poller.js": "371058b60b2c50d6485641288257bcf3be73025088311a63864b9f7abc2042b0",
   "js/sl-user-search.js": "63d9b0f1b21f0f2842982c2aa2d64ae77e73ef7f52f833d55c4b306b2119b211",
   "js/sl-user-state.js": "0b94a9163c36cc7c2ea1ecc43cd00ccb512da66c372c2a1d01a09392caf4b94c",

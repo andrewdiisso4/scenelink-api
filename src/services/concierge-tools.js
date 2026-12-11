@@ -12,6 +12,7 @@ const { venueTypeSQL } = require('./concierge-query-constraints');
 const { isOpenAt, bostonWallTime } = require('./opening-hours');
 const { parseNeighborhoods } = require('./concierge-constraints');
 const { queryConciergeEvents, EVENT_KINDS } = require('./concierge-event-search');
+const { expand, venuePredicateSQL } = require('./neighborhoods');
 const { groupEventSlots } = require('./event-grouping');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -224,7 +225,7 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
             const values = [];
             const bind = v => { values.push(v); return '$' + values.length; };
             const where = [availableVenueSQL('v'), visibleDiscoveryVenueSQL('v')];
-            if (areas.length) { const a = bind(areas.map(like)); where.push(`(v.neighborhood ILIKE ANY(${a}) OR v.city ILIKE ANY(${a}))`); }
+            if (areas.length) where.push(venuePredicateSQL('v', expand(areas), bind));
             if (cuisines.length) { const c = bind(cuisines.map(like)); where.push(`(lower(COALESCE(v.cuisine,'')) ILIKE ANY(${c}) OR lower(COALESCE(v.type,'')) ILIKE ANY(${c}) OR lower(COALESCE(v.category,'')) ILIKE ANY(${c}) OR lower(COALESCE((to_jsonb(v)->'tags')::text,'')) ILIKE ANY(${c}))`); }
             if (soft && vibes.length) where.push(`${hay} ILIKE ANY(${bind(vibes.map(like))})`);
             if (soft && text) where.push(`${hay} ILIKE ${bind(like(text))}`);

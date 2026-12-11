@@ -7,6 +7,7 @@ const express = require('express');
 const pool = require('../config/database');
 const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discovery');
 const {publicVenue} = require('../services/venue-helpers');
+const {suggest} = require('../services/neighborhoods');
 const { optionalAuth } = require('../middleware/auth');
 
 const router = express.Router();
@@ -53,14 +54,7 @@ router.get('/universal', optionalAuth, async (req, res) => {
             LIMIT $1`,
           [limit]
         ),
-        pool.query(
-          `SELECT neighborhood, COUNT(*)::int AS count
-             FROM venues
-            WHERE is_active = true AND ${visibleDiscoveryVenueSQL('venues')} AND neighborhood IS NOT NULL AND neighborhood <> ''
-            GROUP BY neighborhood
-            ORDER BY count DESC, neighborhood ASC
-            LIMIT 8`
-        ),
+        suggest(pool, '', 8).catch(err => { console.error('[search] neighborhoods', err.message); return []; }),
         pool.query(
           `SELECT COALESCE(NULLIF(category,''), NULLIF(type,''), 'Venue') AS label, COUNT(*)::int AS count
              FROM venues
@@ -75,7 +69,7 @@ router.get('/universal', optionalAuth, async (req, res) => {
         query: q,
         venues: venues.rows.map(publicVenue),
         people: [],
-        neighborhoods: neighborhoods.rows,
+        neighborhoods: Array.isArray(neighborhoods) ? neighborhoods : [],
         categories: categories.rows,
         suggestions: ['Date night', 'Rooftop bars', 'North End Italian', 'Live music', 'Cocktails'],
       });
@@ -138,15 +132,7 @@ router.get('/universal', optionalAuth, async (req, res) => {
         [like, prefix, limit]
       ),
       pool.query(peopleSql, me ? [like, prefix, me] : [like, prefix]),
-      pool.query(
-        `SELECT neighborhood, COUNT(*)::int AS count
-           FROM venues
-          WHERE is_active = true AND ${visibleDiscoveryVenueSQL('venues')} AND neighborhood IS NOT NULL AND neighborhood <> '' AND LOWER(neighborhood) LIKE $1
-          GROUP BY neighborhood
-          ORDER BY CASE WHEN LOWER(neighborhood) LIKE $2 THEN 0 ELSE 1 END, count DESC, neighborhood ASC
-          LIMIT 6`,
-        [like, prefix]
-      ),
+      suggest(pool, q, 6).catch(err => { console.error('[search] neighborhoods', err.message); return []; }),
       pool.query(
         `SELECT label, COUNT(*)::int AS count
            FROM (
@@ -167,7 +153,7 @@ router.get('/universal', optionalAuth, async (req, res) => {
       query: q,
       venues: venues.rows.map(publicVenue),
       people: people.rows,
-      neighborhoods: neighborhoods.rows,
+      neighborhoods: Array.isArray(neighborhoods) ? neighborhoods : [],
       categories: categories.rows,
       suggestions: [q, `${q} tonight`, `${q} near me`, `${q} Boston`].slice(0, 4),
     });

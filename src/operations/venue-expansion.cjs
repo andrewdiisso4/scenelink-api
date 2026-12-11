@@ -162,7 +162,7 @@ function buildPlan(raw, existingVenues, opts = {}) {
     const lat = Number(e.lat), lng = Number(e.lng);
     if (Number.isFinite(lat) && Number.isFinite(lng)) existingIndex.add({...e, lat, lng, links: new Set(e.links || [])});
   }
-  const items = [], newByType = {}, newByCity = {}, newByNeighborhood = {}, reviewByType = {}, existingClosedSignals = [];
+  const items = [], newByType = {}, newByCity = {}, newByNeighborhood = {}, newBySlug = {}, reviewByType = {}, existingClosedSignals = [];
   const matchedExisting = new Set();
   for (const v of merged) {
     v.area = X.assignArea(v.lat, v.lng);
@@ -176,12 +176,12 @@ function buildPlan(raw, existingVenues, opts = {}) {
       continue;
     }
     tally(counters.decisions, decision);
-    if (decision === 'publish') { items.push({v, decision}); tally(newByType, v.type); tally(newByCity, v.area.city); if (v.area.city === 'Boston') tally(newByNeighborhood, v.area.neighborhood || '(unassigned)'); }
+    if (decision === 'publish') { items.push({v, decision}); tally(newByType, v.type); tally(newByCity, v.area.city); tally(newBySlug, v.area.neighborhood_slug || '(unassigned)'); if (v.area.city === 'Boston') tally(newByNeighborhood, v.area.neighborhood || '(unassigned)'); }
     else if (decision === 'review') { tally(reviewByType, v.type); if (opts.includeReview) items.push({v, decision}); }
   }
   items.sort((a, b) => a.v.key.localeCompare(b.v.key));
   const unconfirmedExisting = existingVenues.filter(e => !matchedExisting.has(e.id)).length;
-  return {items, counters, newByType, newByCity, newByNeighborhood, reviewByType, existingClosedSignals, matchedExisting: matchedExisting.size, unconfirmedExisting};
+  return {items, counters, newByType, newByCity, newByNeighborhood, newBySlug, reviewByType, existingClosedSignals, matchedExisting: matchedExisting.size, unconfirmedExisting};
 }
 
 // ------------------------------------------------------------- execution
@@ -201,7 +201,10 @@ async function run(args, env = process.env, log = (...m) => console.error('[venu
   if (writes) { const {Pool} = require('pg'); db = new Pool({connectionString: env.DATABASE_URL, max: 2}); }
   try {
     let existing = [];
-    if (db) existing = await existingFromDb(db);
+    if (db) {
+      await require('../services/neighborhoods').seed(db);
+      existing = await existingFromDb(db);
+    }
     else if (args['existing-file']) existing = JSON.parse(fs.readFileSync(args['existing-file'], 'utf8'));
     const plan = buildPlan(raw, existing, opts);
     const newCount = plan.items.filter(i => i.decision === 'publish').length;
@@ -291,7 +294,7 @@ async function run(args, env = process.env, log = (...m) => console.error('[venu
       monthlyPhotoViews: Number(args['photo-views'] || 0), monthlyNewVenues: Number(args['monthly-new'] || 150), qps: Number(args.qps || 5)});
     const report = {
       mode: args['dry-run'] ? 'dry_run' : mode, status, run_id: runRow && runRow.id, input_sha256: sha256, options: opts,
-      counters: plan.counters, new_venues: newCount, new_by_type: plan.newByType, new_by_city: plan.newByCity, new_by_boston_neighborhood: plan.newByNeighborhood,
+      counters: plan.counters, new_venues: newCount, new_by_type: plan.newByType, new_by_city: plan.newByCity, new_by_boston_neighborhood: plan.newByNeighborhood, new_by_neighborhood_slug: plan.newBySlug,
       review_queue_by_type: plan.reviewByType, existing_matched_to_open_data: plan.matchedExisting, existing_unconfirmed_by_open_data: plan.unconfirmedExisting,
       existing_closed_signals: plan.existingClosedSignals.length, existing_closed_examples: plan.existingClosedSignals.slice(0, 25),
       db_outcomes: outcomes, google: {live: google.live, stubbed_calls: google.stubbed, stats: google_stats, budget: budget.toJSON(), discovery},

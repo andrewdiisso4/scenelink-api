@@ -126,14 +126,19 @@ Runtime: ≈ 47 min at 5 QPS for matching + verification, plus ~3 min for Overpa
 Prerequisites: this branch is merged into the release and deployed (migration 029 runs on boot), and a current
 Render Postgres backup/export exists. Then run a Render one-off job on `scenelink-api-prod`:
 
+Public Overpass is not reachable from Render. The reviewed snapshots are already in the repo, so the job does not download them:
+
 ```
 VENUE_EXPANSION_APPROVED=yes node src/operations/venue-expansion.cjs apply \
   --confirm-production venue-expansion-029 \
-  --fetch-osm --fetch-boston \
+  --osm-file data/venue-expansion/osm-2026-12-09-greater-boston.json \
+  --boston-file data/venue-expansion/boston-food-2026-12-09.csv \
   --overture-file data/venue-expansion/overture-2026-11-18.0-greater-boston.ndjson \
   --google-match --google-verify \
   --max-new 5600 --max-requests 14100 --max-usd 120 --qps 5
 ```
+
+Migration 030 and server boot seed the curated neighborhood layer first. The apply path upserts that layer again before inserting venues, and each new venue gets `neighborhood_slug` from the point-in-polygon assignment. This command does not relabel existing venues. Review `node src/operations/neighborhoods-build.cjs backfill --dry-run` before any backfill.
 
 The job prints the report JSON (counts per type/city, outcomes, Google calls and spend). If it stops at a cap it rolls
 back the open batch and prints the run id; re-run with `--resume <run-id>` after approval. To publish without Google

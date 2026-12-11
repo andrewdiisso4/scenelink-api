@@ -119,6 +119,7 @@ app.use('/api/newsletter', require('./routes/newsletter')); // Newsletter subscr
 app.use('/api/support', require('./routes/support')); // Dedicated contact support AI (separate from /api/concierge)
 app.use('/api/photo', require('./routes/photo_proxy')); // Google Places photo proxy (keeps API key server-side)
 app.use('/api/map', require('./routes/map')); // Interactive map: all plottable venues + grouped upcoming events
+app.use('/api/neighborhoods', require('./routes/neighborhoods'));
 app.use('/api/search', require('./routes/search')); // Universal header search across venues, neighborhoods, users
 
 // Phase 3: Social + messaging (route files present but previously not mounted).
@@ -207,7 +208,7 @@ async function applySqlMigrations() {
   }
   files.sort((a, b) => path.basename(a).localeCompare(path.basename(b)) || a.localeCompare(b));
   const runAll = process.env.RUN_ALL_SQL_MIGRATIONS === 'true';
-  const selected = runAll ? files : files.filter((file) => /^(002_|003_|004_|005_|006_|007_|008_|009_|010_|011_|012_|013_|014_|016_|018_|019_|020_|021_|025_|026_|027_|029_).*\.sql$/i.test(path.basename(file)));
+  const selected = runAll ? files : files.filter((file) => /^(002_|003_|004_|005_|006_|007_|008_|009_|010_|011_|012_|013_|014_|016_|018_|019_|020_|021_|025_|026_|027_|029_|030_).*\.sql$/i.test(path.basename(file)));
   for (const file of selected) {
     try {
       const sql = fs.readFileSync(file, 'utf8');
@@ -229,6 +230,8 @@ async function initDatabase() {
     await pool.query(schema);
     console.log('✅ Database schema initialized');
     await applySqlMigrations();
+    const seeded = await require('./services/neighborhoods').seed(pool);
+    console.log(`✅ Neighborhoods seeded: ${seeded.upserted}`);
     await require('./routes/business').initialize();
 
     // Check if we need to seed. Re-seed if the DB was seeded with the old small dataset

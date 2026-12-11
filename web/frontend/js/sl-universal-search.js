@@ -40,8 +40,14 @@
         '<span class="slus-thumb" aria-hidden="true">★</span><span class="slus-copy"><span class="slus-name">'+esc(obj.title||'Event')+'</span> <span class="slus-meta">'+esc(when||'Upcoming event')+'</span></span><span class="slus-kind">Event</span></a>';
     }
     if(kind==='neighborhood'){
-      return '<a class="slus-item" data-slus-item href="/explore.html?neighborhood='+encodeURIComponent(obj.name||obj.neighborhood||obj.label||'')+'" data-slus-label="'+esc(obj.name||obj.neighborhood||obj.label)+'">'+
-        '<span class="slus-thumb"><i class="fas fa-map"></i></span><span class="slus-copy"><span class="slus-name">'+esc(obj.name||obj.neighborhood||obj.label)+'</span> <span class="slus-meta">'+esc(obj.count||'')+' Boston venues</span></span><span class="slus-kind">Area</span></a>';
+      var slug=/^[a-z0-9-]{1,80}$/.test(obj.slug||'')?obj.slug:'';
+      var pages={'back-bay':1,'north-end':1,'seaport':1,'south-end':1,'cambridge':1,'fenway':1,'beacon-hill':1,'downtown':1};
+      var href=slug?(obj.has_page||pages[slug]?'/neighborhoods/'+slug:'/map?neighborhood='+encodeURIComponent(slug)):'/explore.html?neighborhood='+encodeURIComponent(obj.name||obj.neighborhood||obj.label||'');
+      var raw=obj.venue_count!=null?obj.venue_count:obj.count;
+      var count=raw===0||raw?Number(raw):NaN;
+      var meta=Number.isFinite(count)?count+(count===1?' venue':' venues'):'Neighborhood';
+      return '<a class="slus-item" data-slus-item href="'+href+'" data-slus-label="'+esc(obj.name||obj.neighborhood||obj.label)+'">'+
+        '<span class="slus-thumb"><i class="fas fa-map"></i></span><span class="slus-copy"><span class="slus-name">'+esc(obj.name||obj.neighborhood||obj.label)+'</span> <span class="slus-meta">'+esc(meta)+'</span></span><span class="slus-kind">Area</span></a>';
     }
     return '<a class="slus-item" data-slus-item href="/explore.html?q='+encodeURIComponent(obj.name||obj.label||'')+'" data-slus-label="'+esc(obj.name||obj.label)+'"><span class="slus-thumb"><i class="fas fa-tags"></i></span><span class="slus-copy"><span class="slus-name">'+esc(obj.name||obj.label||'Category')+'</span> <span class="slus-meta">'+esc(obj.count||'')+' matches</span></span><span class="slus-kind">Type</span></a>';
   }

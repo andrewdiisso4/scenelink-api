@@ -32,7 +32,8 @@ function fixture(env, status = 200, { withdrawn = false, plan = false } = {}) {
         },
         '../services/venue-helpers': { publicVenue: row => row, availableVenueSQL: () => 'true' },
         '../services/venue-duplicate-discovery': { visibleDiscoveryVenueSQL: () => 'true' },
-        '../services/venue-facts': {}
+        '../services/venue-facts': {},
+        '../services/neighborhoods': require('../src/services/neighborhoods')
     };
     const module = { exports: {} };
     vm.runInNewContext(source, {
@@ -112,9 +113,16 @@ test('ranked output uses fresh exact candidates and no model-written claims', as
     const subject = fixture(enabled, 200, { plan: true });
     const result = await call(subject, opts, { neighborhoods: ['Fenway'], isPlan: true });
     assert.equal(subject.seen.queries, 2);
-    assert.match(subject.seen.sql[1].sql, /neighborhood = ANY/);
+    assert.match(subject.seen.sql[1].sql, /neighborhood_slug = ANY/);
     assert.match(subject.seen.sql[1].sql, /id = ANY/);
-    assert.equal(JSON.stringify(subject.seen.sql[1].params), JSON.stringify([['Fenway'], [id]]));
+    assert.equal(subject.seen.sql[1].sql.includes('Fenway'), false);
+    const params = subject.seen.sql[1].params;
+    assert.ok(params.some(value => Array.isArray(value) && value.includes('fenway')));
+    assert.ok(params.some(value => Array.isArray(value) && value.includes('Fenway')));
+    const ids = params.at(-1);
+    assert.equal(Array.isArray(ids), true);
+    assert.equal(ids.length, 1);
+    assert.equal(ids[0], id);
     assert.equal(result.candidates[0].name, 'Canonical venue');
     assert.equal(result.recommendedPlan.stops.length, 1);
     assert.equal(result.recommendedPlan.stops[0].venueId, id);

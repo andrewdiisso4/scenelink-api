@@ -107,7 +107,10 @@ test('import writes provider coordinates on insert and update', async () => {
   const update = sql.find(q => q.text.startsWith('UPDATE events SET title'));
   const insert = sql.find(q => q.text.startsWith('INSERT INTO events'));
   assert.match(update.text, /lat=\$11,lng=\$12,attraction_key=\$13,event_class=\$14/);
-  assert.deepEqual(insert.params.slice(10), [42.3522, -71.1186, 'A1', null]);
+  assert.deepEqual(insert.params.slice(10, 14), [42.3522, -71.1186, 'A1', null]);
+  assert.equal(insert.params[14], 'allston');
+  assert.match(update.text, /neighborhood_slug=\$15/);
+  assert.match(insert.text, /neighborhood_slug\) VALUES\(/);
 });
 
 // The route modules load launch/session.js, which refuses to start without a real-looking JWT secret.

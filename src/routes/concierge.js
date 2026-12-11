@@ -28,6 +28,7 @@ const { publicLlmEnabled, runToolConcierge } = require('../services/concierge-ll
 const { groupEventSlots } = require('../services/event-grouping');
 const { PUBLIC_EVENT, EVENT_COLUMNS, publicEvent } = require('../launch/events');
 const { parseNeighborhoods } = require('../services/concierge-constraints');
+const { expand, venuePredicateSQL } = require('../services/neighborhoods');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,200}$/;
@@ -118,12 +119,13 @@ async function queryVenues(intent, limit) {
         i++;
     }
 
-    // Neighborhood filter
-    if (intent.neighborhoods.length) {
-        const nbs = intent.neighborhoods.map(function(n){ return '%' + n + '%'; });
-        conditions.push(`(neighborhood ILIKE ANY($${i}) OR city ILIKE ANY($${i}))`);
-        values.push(nbs);
-        i++;
+    // Neighborhood filter: slug, exact name, or alias. Not a fuzzy city match.
+    // "Boston" alone is the city, not a neighborhood, so it does not constrain the catalog.
+    const areas = intent.neighborhoods.filter(name => String(name).trim().toLowerCase() !== 'boston');
+    if (areas.length) {
+        const expanded = expand(areas);
+        if (!expanded.recognized) conditions.push('FALSE');
+        else conditions.push(venuePredicateSQL('', expanded, value => { values.push(value); return '$' + i++; }));
     }
 
     // Budget filter

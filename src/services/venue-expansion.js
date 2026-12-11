@@ -17,6 +17,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const {assignNeighborhood} = require('./neighborhoods');
 
 // ---------------------------------------------------------------- pricing
 // Google Maps Platform list prices, USD per 1,000 billable events, first paid tier,
@@ -144,10 +145,12 @@ function inPolygons(lng, lat, polygons) {
 function assignArea(lat, lng, areas = loadAreas()) {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
   const town = areas.towns.find(t => inPolygons(lng, lat, t.polygons));
+  const curated = assignNeighborhood(lat, lng);
+  if (curated) return {city: town ? town.name : curated.city, neighborhood: curated.name, neighborhood_slug: curated.slug};
   if (!town) return null;
-  if (town.name !== 'Boston') return {city: town.name, neighborhood: town.name};
+  if (town.name !== 'Boston') return {city: town.name, neighborhood: town.name, neighborhood_slug: null};
   const n = areas.boston_neighborhoods.find(b => inPolygons(lng, lat, b.polygons));
-  return {city: 'Boston', neighborhood: n ? n.name : null};
+  return {city: 'Boston', neighborhood: n ? n.name : null, neighborhood_slug: null};
 }
 function areaBounds(areas = loadAreas()) {
   let s = 90, w = 180, n = -90, e = -180;
@@ -391,7 +394,7 @@ function venueRow(v) {
   const srcs = [...new Set(v.sources.map(s => s.source))];
   return {
     slug: slugFor(v), name: v.name, type: v.type, category: v.type, cuisine: v.cuisine, address: v.address,
-    neighborhood: v.area.neighborhood, city: v.area.city, state: 'MA', zip_code: v.zip, lat: +v.lat.toFixed(6), lng: +v.lng.toFixed(6),
+    neighborhood: v.area.neighborhood, neighborhood_slug: v.area.neighborhood_slug || null, city: v.area.city, state: 'MA', zip_code: v.zip, lat: +v.lat.toFixed(6), lng: +v.lng.toFixed(6),
     phone: v.phone, website: v.website, hours_display: v.hours_display, tags: v.tags, source: v.source, source_id: v.source_id,
     data_attribution: srcs.map(s => ATTRIBUTION[s]).filter(Boolean),
   };

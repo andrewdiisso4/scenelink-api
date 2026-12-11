@@ -11,10 +11,10 @@ async function fixture(t) {
   const db = new PGlite();
   t.after(() => db.close());
   await db.exec(`
-    CREATE TABLE venues (id uuid PRIMARY KEY, name text, slug text, neighborhood text, city text,
+    CREATE TABLE venues (id uuid PRIMARY KEY, name text, slug text, neighborhood text, neighborhood_slug text, city text,
       lat numeric, lng numeric, is_active boolean, business_status text);
     CREATE TABLE events (id uuid PRIMARY KEY, title text, description text, category text,
-      venue_id uuid, venue_name text, venue_slug text, venue_neighborhood text, image_url text,
+      venue_id uuid, venue_name text, venue_slug text, venue_neighborhood text, neighborhood_slug text, image_url text,
       date date, start_time text, end_time text, price text, is_featured boolean DEFAULT false,
       is_active boolean DEFAULT true, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(),
       event_url text, source text, external_id text, source_url text, source_review_status text, source_reviewed_at timestamptz,

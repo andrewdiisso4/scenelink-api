@@ -52,9 +52,14 @@ test('dedupe: same venue across OSM + Overture merges; nearby different venues a
 });
 
 test('areas + quality gate: coverage towns, Boston neighborhoods, closed/chain/single-source rules', () => {
-  assert.deepEqual(X.assignArea(42.3736, -71.1190), {city: 'Cambridge', neighborhood: 'Cambridge'});
+  const cambridge = X.assignArea(42.3736, -71.1190);
+  assert.equal(cambridge.city, 'Cambridge');
+  assert.equal(cambridge.neighborhood, 'Harvard Square');
+  assert.equal(cambridge.neighborhood_slug, 'harvard-square');
   assert.equal(X.assignArea(42.3647, -71.0542).city, 'Boston');
   assert.equal(X.assignArea(42.3647, -71.0542).neighborhood, 'North End');
+  assert.equal(X.assignArea(42.3647, -71.0542).neighborhood_slug, 'north-end');
+  assert.equal(X.assignArea(42.351, -71.045).neighborhood_slug, 'seaport');
   assert.equal(X.assignArea(41.0, -70.0), null);
   const base = {type: 'restaurant', tags: [], area: {city: 'Boston', neighborhood: 'North End'}, sources: [{source: 'openstreetmap'}], source: 'openstreetmap', name: 'X', address: '1 Main St', website: 'https://x.example'};
   assert.equal(X.qualityDecision(base), 'publish');
@@ -113,7 +118,7 @@ test('idempotent upserts: rerun inserts nothing, existing venues only get NULL f
   const {PGlite} = require('@electric-sql/pglite'); const db = await PGlite.create();
   try {
     await db.exec(`CREATE TABLE venues (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), slug varchar(255) UNIQUE NOT NULL, name varchar(255) NOT NULL, type varchar(50), category varchar(50), cuisine varchar(100),
-      address varchar(500), neighborhood varchar(100), city varchar(100), state varchar(10), zip_code varchar(20), lat numeric(10,6), lng numeric(10,6), phone varchar(30), website varchar(500),
+      address varchar(500), neighborhood varchar(100), neighborhood_slug text, city varchar(100), state varchar(10), zip_code varchar(20), lat numeric(10,6), lng numeric(10,6), phone varchar(30), website varchar(500),
       hours_display varchar(255), tags jsonb DEFAULT '[]', source varchar(50) DEFAULT 'curated', is_active boolean DEFAULT true, needs_manual_review boolean DEFAULT false, price_level integer DEFAULT 2,
       rating numeric(3,2) DEFAULT 0, review_count integer DEFAULT 0, google_place_id varchar(255), created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());`);
     const sql = fs.readFileSync(path.join(__dirname, '../migrations/029_venue_expansion.sql'), 'utf8');
@@ -155,4 +160,20 @@ test('photo attribution route validates the place id and never works without the
     assert.equal(await get('/api/photo/attribution?place=ChIJ_valid_place_id'), 503);
     assert.equal(await get('/api/photo?name=places/ChIJ_valid_place_id/photos/latest'), 503);
   } finally { server.close(); if (saved !== undefined) process.env.GOOGLE_PLACES_API_KEY = saved; }
+});
+
+test('bundled OSM and Boston licence files match the offline --osm-file and --boston-file parsers', () => {
+  const osm = JSON.parse(fs.readFileSync(path.join(__dirname, '../data/venue-expansion/osm-2026-12-09-greater-boston.json'), 'utf8'));
+  assert.equal(Array.isArray(osm.elements) && osm.elements.length, 8217);
+  const uk = osm.elements.find(el => Number(el.lat) > 51);
+  const ukNorm = X.normalizeOsm(uk);
+  assert.ok(ukNorm);
+  assert.equal(X.assignArea(ukNorm.lat, ukNorm.lng), null);
+  const boston = osm.elements.find(el => Number(el.lat) > 42.3 && Number(el.lat) < 42.4 && Number(el.lon) < -71 && el.tags && el.tags.amenity === 'restaurant' && el.tags.name);
+  const bostonNorm = X.normalizeOsm(boston);
+  assert.ok(bostonNorm);
+  assert.ok(X.assignArea(bostonNorm.lat, bostonNorm.lng).neighborhood_slug);
+  const rows = CLI.parseCsv(fs.readFileSync(path.join(__dirname, '../data/venue-expansion/boston-food-2026-12-09.csv'), 'utf8'));
+  assert.equal(rows[0].businessname.includes('100 Federal'), true);
+  assert.equal(rows.filter(row => { const n = X.normalizeBostonLicense(row); return n && n.active; }).length, 3157);
 });
