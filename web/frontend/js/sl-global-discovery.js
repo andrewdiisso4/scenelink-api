@@ -196,7 +196,34 @@
   }
   window.SLMiniMap = { mount: mountMiniMaps };
 
+  // Only a same-origin /map URL may come back from a venue page. Anything else stays hidden.
+  function safeMapReturn(raw) {
+    if (typeof raw !== 'string') return '';
+    var value = raw.trim();
+    if (!value || value.length > 2000 || /[\u0000-\u001f\\]/.test(value)) return '';
+    if (value.indexOf('//') === 0 || value.charAt(0) !== '/') return '';
+    try {
+      var u = new URL(value, location.origin);
+      if (u.origin !== location.origin) return '';
+      if (u.pathname !== '/map' && u.pathname !== '/map.html') return '';
+      return u.pathname + u.search + u.hash;
+    } catch (e) { return ''; }
+  }
+  function ensureMapReturn() {
+    var bar = document.getElementById('slvBackMap');
+    if (!bar) return;
+    var params = new URLSearchParams(location.search);
+    var dest = safeMapReturn(params.get('return') || '');
+    if (!dest) { try { dest = safeMapReturn(sessionStorage.getItem('sl-map-return') || ''); } catch (e) { dest = ''; } }
+    if (!dest) return;
+    bar.setAttribute('href', dest);
+    bar.hidden = false;
+    try { sessionStorage.setItem('sl-map-return', dest); } catch (e) {}
+  }
+  window.SLMapReturn = { safe: safeMapReturn };
+
   function boot() {
+    ensureMapReturn();
     ensureSearchAndConcierge();
     ensureMapLink();
     ensureFullMapLink();
