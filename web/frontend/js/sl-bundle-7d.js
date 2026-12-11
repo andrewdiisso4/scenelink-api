@@ -5242,7 +5242,27 @@ if (typeof module !== 'undefined' && module.exports) {
   }
   function bindVisit(v, content) {
     const button = content.querySelector('[data-mark-been]'), pane = content.querySelector('[data-visit-pane]'), seq = generation;
-    let paneRevision = 0, historyState = 'idle', readId = 0;
+    let paneRevision = 0, historyState = 'idle', readId = 0, rankingAudience = null, rankingSerial = 0;
+    const audienceLabel = value => value === 'public' ? 'everyone' : value === 'friends' ? 'accepted friends' : 'only you';
+    function loadRanking() {
+      const mine = ++rankingSerial;
+      return C().request('/rankings/venue/' + encodeURIComponent(v.id) + '/mine').then(data => {
+        if (seq !== generation || mine !== rankingSerial) return;
+        const audience = data && data.ranking && data.ranking.audience;
+        if (!['private','friends','public'].includes(audience)) return;
+        rankingAudience = audience;
+        const entry = visits.get(v.id);
+        if (entry && !entry.saved && !entry.payload) {
+          entry.audience = audience;
+          entry.locked = true;
+          if (visitView && visitView.seq === generation && visitView.id === v.id && !pane.hidden) {
+            pane.replaceChildren();
+            draw(entry, false);
+          }
+        }
+      }).catch(() => {});
+    }
+    loadRanking();
     function reset() { paneRevision++; pane.hidden = true; pane.replaceChildren(); button.textContent = 'Mark Been'; button.setAttribute('aria-expanded','false'); }
     function draw(entry, focus = false) {
       button.textContent = entry.saved ? 'Been' : 'Mark Been';
@@ -5256,25 +5276,29 @@ if (typeof module !== 'undefined' && module.exports) {
       }
       if (pane.hidden) return;
       if (entry.saved) {
-        pane.innerHTML = '<p role="status">' + (entry.historical ? 'Visit found in your recent SceneLink history.' : entry.audience === 'friends' ? 'Visit saved and shared with accepted friends.' : 'Visit saved privately. Not shared to the friend feed.') + '</p><a href="/my-lists#been">View Been</a>';
+        pane.innerHTML = '<p role="status">' + (entry.historical ? 'Visit found in your recent SceneLink history.' : entry.audience === 'public' ? 'Visit saved and shared with everyone, matching your ranking.' : entry.audience === 'friends' ? 'Visit saved and shared with accepted friends.' : 'Visit saved privately. Not shared to the friend feed.') + '</p><a href="/my-lists#been">View Been</a>';
         if (focus) pane.querySelector('a').focus();
         return;
       }
       if (!pane.querySelector('[data-visit-confirm]')) {
+        const locked = entry.locked && ['private','friends','public'].includes(entry.audience);
         pane.innerHTML = '<h2>Log a visit</h2><p class="sl-muted">Self-reported visit, not a live check-in. No device location is used.</p>' +
-          '<label for="sl-vd-visit-audience">Who can see it?</label><select id="sl-vd-visit-audience"><option value="private" selected>Only me</option><option value="friends">Accepted friends</option></select>' +
+          (locked
+            ? '<p data-visit-locked>Who can see it: ' + E(audienceLabel(entry.audience)) + '. This matches your ranking for this place.</p>'
+            : '<label for="sl-vd-visit-audience">Who can see it?</label><select id="sl-vd-visit-audience"><option value="private" selected>Only me</option><option value="friends">Accepted friends</option></select>') +
           '<div class="sl-row"><button type="button" data-visit-confirm></button><button type="button" class="sl-secondary" data-visit-cancel>Close</button></div><p role="status" data-visit-status></p>';
-        pane.querySelector('[data-visit-cancel]').onclick = () => { if (!entry.payload) entry.audience = 'private'; reset(); button.focus(); };
-        pane.querySelector('select').onchange = function () { if (!entry.payload) entry.audience = this.value === 'friends' ? 'friends' : 'private'; draw(entry); };
+        pane.querySelector('[data-visit-cancel]').onclick = () => { if (!entry.payload) entry.audience = entry.locked ? entry.audience : 'private'; reset(); button.focus(); };
+        const select = pane.querySelector('select');
+        if (select) select.onchange = function () { if (!entry.payload) entry.audience = this.value === 'friends' ? 'friends' : 'private'; draw(entry); };
         pane.querySelector('[data-visit-confirm]').onclick = () => save(entry);
       }
       const select = pane.querySelector('select'), confirm = pane.querySelector('[data-visit-confirm]');
-      select.value = entry.audience;
-      select.disabled = Boolean(entry.payload) || entry.busy;
+      if (select) select.value = entry.audience === 'public' ? 'private' : entry.audience;
+      if (select) select.disabled = Boolean(entry.payload) || entry.busy;
       confirm.disabled = entry.busy;
-      confirm.textContent = entry.busy ? 'Saving…' : entry.error && entry.payload ? 'Retry same visit' : entry.audience === 'friends' ? 'Share visit with friends' : 'Save private visit';
+      confirm.textContent = entry.busy ? 'Saving…' : entry.error && entry.payload ? 'Retry same visit' : entry.audience === 'public' ? 'Share visit with everyone' : entry.audience === 'friends' ? 'Share visit with friends' : 'Save private visit';
       pane.querySelector('[data-visit-status]').textContent = entry.error || (historyState === 'unknown' ? 'Could not verify recent visits. Check Been before logging a repeat.' : 'This check covers your most recent visits only.');
-      if (focus) (select.disabled ? confirm : select).focus();
+      if (focus) ((select && !select.disabled) ? select : confirm).focus();
     }
     function refresh(entry, focus = false) { if (visitView && visitView.seq === generation && visitView.id === v.id) visitView.draw(entry, focus && visitView.seq === seq); }
     async function loadHistory(session) {
@@ -5333,7 +5357,7 @@ if (typeof module !== 'undefined' && module.exports) {
         window.dispatchEvent(new CustomEvent('sl-checkins-changed'));
       } catch (e) {
         if (session !== syncVisitSession() || visits.get(v.id) !== entry) return;
-        entry.error = e.code === 'EMAIL_VERIFICATION_REQUIRED' ? 'Verify your email in your account before saving a visit, then retry.' : entry.payload ? 'Could not confirm that this visit was saved. Retry sends the same visit, not another one.' : e.status === 401 ? 'Please sign in again to log this visit.' : 'Could not start saving this visit. Please retry in a secure, signed-in browser.';
+        entry.error = e.code === 'EMAIL_VERIFICATION_REQUIRED' ? 'Verify your email in your account before saving a visit, then retry.' : e.code === 'RANKING_AUDIENCE' ? 'This visit has to use the same audience as your ranking. Reload the place and try again.' : entry.payload ? 'Could not confirm that this visit was saved. Retry sends the same visit, not another one.' : e.status === 401 ? 'Please sign in again to log this visit.' : 'Could not start saving this visit. Please retry in a secure, signed-in browser.';
       } finally {
         if (session === syncVisitSession() && visits.get(v.id) === entry) { entry.busy = false; refresh(entry); }
       }
@@ -5349,7 +5373,8 @@ if (typeof module !== 'undefined' && module.exports) {
         else content.querySelector('[data-venue-status]').textContent = 'Sign in to log a visit.';
         return;
       }
-      if (!visits.has(v.id)) visits.set(v.id,{session,audience:'private',busy:false,saved:false});
+      if (!visits.has(v.id)) visits.set(v.id,{session,audience:rankingAudience || 'private',locked:Boolean(rankingAudience),busy:false,saved:false});
+      if (!rankingAudience) loadRanking();
       pane.hidden = false;
       button.setAttribute('aria-expanded','true');
       draw(visits.get(v.id),true);

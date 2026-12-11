@@ -165,6 +165,8 @@ function install({router,pool,auth,write}){
       await db.query('UPDATE venue_rankings SET position=position+1 WHERE user_id=$1 AND tier=$2 AND position>=$3',[me,t,pos]);
       await db.query(`INSERT INTO venue_rankings(user_id,venue_id,tier,position,score,note,audience,created_at,updated_at) VALUES($1,$2,$3,$4,0,$5,$6,COALESCE($7::timestamptz,NOW()),NOW())`,[me,vid,t,pos,note,aud,old?.created_at||null]);
       await renormalize(db,me,t);
+      // A logged visit for this place uses the ranking audience, including visits logged earlier.
+      await db.query('UPDATE checkins SET audience=$3 WHERE user_id=$1 AND venue_id=$2 AND audience IS DISTINCT FROM $3',[me,vid,aud]);
       const row=(await db.query(`WITH o AS (SELECT r.venue_id,row_number() OVER (ORDER BY ${TIER_ORDER},r.position) AS overall FROM venue_rankings r WHERE r.user_id=$1)
         SELECT r.tier,r.position,r.score,r.note,r.audience,r.updated_at,o.overall::int AS overall_rank,(SELECT count(*)::int FROM venue_rankings WHERE user_id=$1) AS total,${VENUE}
         FROM venue_rankings r JOIN o ON o.venue_id=r.venue_id JOIN venues v ON v.id=r.venue_id WHERE r.user_id=$1 AND r.venue_id=$2`,[me,vid])).rows[0];

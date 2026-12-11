@@ -168,6 +168,8 @@
   var feed={statusTimer:null,observer:null};
   function renderStatuses(){
     var host=$('sfStories');if(!host||!token())return;
+    host.hidden=false;host.classList.add('sg-stories');
+    host.innerHTML='<p class="sg-muted sg-small" role="status">Loading tonight…</p>';
     api('/statuses').then(function(d){
       var me=state.me||{},mine=d.mine,others=d.statuses.filter(function(x){return !x.is_mine;});
       host.hidden=false;host.classList.add('sg-stories');
@@ -176,7 +178,11 @@
         others.map(function(x){return '<button type="button" class="sg-story has-status" role="listitem" data-story="'+E(x.id)+'"><span class="sg-ring">'+avatar(x,58)+'</span><span class="sg-story-name">'+E((x.display_name||x.username||'').split(' ')[0])+'</span>'+(x.venue_name?'<span class="sg-story-venue">'+E(x.venue_name)+'</span>':'')+'</button>';}).join('')+
         (others.length?'':'<p class="sg-stories-hint">When friends share where they are headed tonight, it shows up here for 24 hours.</p>')+'</div>';
       host.onclick=function(e){var b=e.target.closest('[data-story]');if(!b)return;if(b.dataset.story==='add')openStatusComposer();else{var x=d.statuses.find(function(s){return s.id===b.dataset.story;});if(x)openStatusViewer(x);}};
-    }).catch(function(){host.hidden=true;});
+    }).catch(function(e){
+      host.hidden=false;host.classList.add('sg-stories');
+      host.innerHTML='<p class="sg-error sg-small" role="status">'+E(errText(e))+'</p><button type="button" class="sg-btn sg-sm" data-retry-stories>Retry</button>';
+      host.querySelector('[data-retry-stories]').onclick=function(){renderStatuses();};
+    });
   }
   function openStatusComposer(){
     var st={venue:null};

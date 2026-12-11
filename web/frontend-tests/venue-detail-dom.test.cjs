@@ -149,6 +149,7 @@ function visitHarness(t, options={}) {
      return options.write ? options.write(row,writes.length) : reply({checkin:row});
    }
    if (url==='/api/checkins') return options.history ? options.history(opts.headers.Authorization) : reply({checkins:[]});
+   if (String(url).includes('/rankings/venue/') && String(url).endsWith('/mine')) return reply(options.ranking || {ranking:null});
    return reply(url.includes('/reviews')?{reviews:[]}:fixture(url.split('/').pop()));
  });
  const w=d.window;
@@ -260,4 +261,15 @@ test('malformed history does not claim no prior visit; a recent match with bogus
  one.click('[data-mark-been]');assert.match(one.$('[data-visit-status]').textContent,/Could not verify recent visits/);assert.equal(one.writes.length,0);
  const two=visitHarness(t,{history:()=>reply({checkins:[recentRow('safe','everywhere')]})});
  await two.w.SLVenueDetail.open('safe');await tick();assert.equal(two.$('[data-mark-been]').textContent,'Mark Been');
+});
+test('a logged visit uses the ranking audience and does not offer a conflicting choice',async t=>{
+ const h=visitHarness(t,{ranking:{ranking:{audience:'public',tier:'loved',score:10}}});
+ await h.w.SLVenueDetail.open('ranked');await tick();
+ h.click('[data-mark-been]');
+ assert.equal(h.$('[data-visit-pane] select'),null);
+ assert.match(h.$('[data-visit-locked]').textContent,/everyone/);
+ assert.match(h.$('[data-visit-confirm]').textContent,/Share visit with everyone/);
+ h.click('[data-visit-confirm]');await tick();
+ assert.equal(h.writes.length,1);assert.equal(h.writes[0].audience,'public');
+ assert.match(h.$('[data-visit-pane]').textContent,/shared with everyone, matching your ranking/);
 });

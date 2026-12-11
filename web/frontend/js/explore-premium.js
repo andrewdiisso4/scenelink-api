@@ -256,14 +256,9 @@ function selectVenue(id){
 
     var peopleEl = document.getElementById('slCardPeople');
     if(peopleEl) {
-      // Phase 6A: only show real going_count. No buzz_score derived fakery.
-      if (typeof v.going_count === 'number' && v.going_count > 0) {
-        peopleEl.textContent = v.going_count + ' going';
-        peopleEl.style.display = '';
-      } else {
-        peopleEl.textContent = '';
-        peopleEl.style.display = 'none';
-      }
+      // going_count on the venue row is a legacy seeded metric, not people here now.
+      peopleEl.textContent = '';
+      peopleEl.style.display = 'none';
     }
 
     var distEl = document.getElementById('slCardDist');
@@ -481,7 +476,6 @@ function renderList(){
         var badgeText = isTrending ? '🔥 Trending' : (isFeatured ? '⭐ Featured' : '');
         var badgeCls  = isTrending ? 'hot' : 'featured';
         // Phase 6A: only use real going_count when present and > 0. No buzz_score derivation.
-        var goingCount = (typeof v.going_count === 'number' && v.going_count > 0) ? v.going_count : null;
         // Phase 6B: never derive "Open status" without real hours_json. Show hours_display only when present.
         var hoursText = v.hours_display || '';
         var openLabel = v.open_now_status === 'open' ? 'Open now' : v.open_now_status === 'closed' ? 'Closed' : '';
@@ -564,7 +558,6 @@ function openPlanNight(v){ window.location.href='/plan-with-friends?venue_id='+e
 
 // ═══════════════ CROWD INDEX ═══════════════
 function updateCrowdIndex(){
-    var total = filtered.reduce(function(s,v){ return s+(v.going_count||0); },0);
     var el = document.getElementById('slCrowdCount');
     if(el) el.textContent = filtered.length+' of '+venueLoadState.total+' venues · '+filtered.filter(function(v){return v.lat != null && v.lng != null;}).length+' mapped';
 }

@@ -454,7 +454,9 @@
     var like=article.querySelector('.sf-like');
     if(like) like.addEventListener('click', function(){
       if(!STATE.me) return showLanding();
+      if(like.disabled) return;
       var icon=like.querySelector('i'); var cnt=like.querySelector('.sf-like-count');
+      like.disabled=true;
       social().likePost(x.id).then(forSession(function(r){
         if(r.ok && r.data){
           var liked = r.data.liked!=null?r.data.liked:!x.liked_by_me;
@@ -463,7 +465,8 @@
           like.style.color=liked?'#D4AF37':'rgba(255,255,255,.6)';
           if(cnt) cnt.textContent=x.like_count;
         } else if(r.loggedOut){ showLanding(); }
-      }));
+        else toast(r.error||'Could not update this like. Please retry.');
+      })).catch(forSession(function(){toast('Could not update this like. Please retry.');})).finally(forSession(function(){if(like.isConnected)like.disabled=false;}));
     });
 
     var ct=article.querySelector('.sf-comment-toggle');
@@ -583,10 +586,10 @@
       reqCard.querySelectorAll('.sf-req').forEach(function(row){
         var fid=row.getAttribute('data-fid');
         row.querySelector('.sf-accept').addEventListener('click', function(){
-          social().acceptFriendRequest(fid).then(forSession(function(rr){ if(rr.ok){ row.remove(); loadStats(); loadSuggestions(); refreshBadges(); if(!reqCard.querySelectorAll('.sf-req').length) reqCard.remove(); } }));
+          social().acceptFriendRequest(fid).then(forSession(function(rr){ if(rr.ok){ row.remove(); loadStats(); loadSuggestions(); refreshBadges(); if(!reqCard.querySelectorAll('.sf-req').length) reqCard.remove(); } else if(rr.loggedOut){showLanding();} else toast(rr.error||'Could not accept that request.'); }));
         });
         row.querySelector('.sf-decline').addEventListener('click', function(){
-          social().declineFriendRequest(fid).then(forSession(function(rr){ if(rr.ok){ row.remove(); if(!reqCard.querySelectorAll('.sf-req').length) reqCard.remove(); } }));
+          social().declineFriendRequest(fid).then(forSession(function(rr){ if(rr.ok){ row.remove(); if(!reqCard.querySelectorAll('.sf-req').length) reqCard.remove(); } else if(rr.loggedOut){showLanding();} else toast(rr.error||'Could not decline that request.'); }));
         });
       });
     }));
@@ -617,7 +620,7 @@
           social().sendFriendRequest(id).then(forSession(function(rr){
             if(rr.ok){ btn.textContent='Requested'; btn.style.opacity='0.6'; }
             else if(rr.loggedOut){ showLanding(); }
-            else { btn.disabled=false; btn.textContent='Add'; }
+            else { btn.disabled=false; btn.textContent='Add'; toast(rr.error||'Could not send that request.'); }
           }));
         });
       });

@@ -14,7 +14,9 @@ async function summary(pool,me){
     (SELECT count(*)::int FROM posts WHERE user_id=$1) AS posts,
     (SELECT count(*)::int FROM lists WHERE user_id=$1) AS lists,
     (SELECT count(*)::int FROM favorites WHERE user_id=$1) AS saved_venues,
-    (SELECT count(*)::int FROM plans WHERE user_id=$1) AS plans`,[me]);return r.rows[0];
+    (SELECT count(*)::int FROM plans WHERE user_id=$1) AS plans,
+    (SELECT count(*)::int FROM checkins WHERE user_id=$1) AS checkins,
+    (SELECT count(*)::int FROM reviews WHERE user_id=$1 AND COALESCE(to_jsonb(reviews)->>'is_hidden','false') <> 'true') AS reviews`,[me]);return r.rows[0];
 }
 function install({router,pool,auth,write}) {
   const secured=[auth.requireAuth,H.noStore];

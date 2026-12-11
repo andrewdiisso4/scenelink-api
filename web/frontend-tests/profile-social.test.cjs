@@ -20,6 +20,7 @@ test('own profile shows only persisted earned state, no invented points, safe ex
  assert.equal(m.w.document.querySelectorAll('.slsp-badge[data-earned=true]').length,1);assert.equal(m.w.document.querySelectorAll('.slsp-badge[data-earned=false]').length,1);
  assert.match(m.$('slspAchievements').textContent,/0.*Accepted friends/s);assert.match(m.$('slSocialProfile').textContent,/Not connected accounts or verified ownership/);assert(!m.w.document.querySelector('a[href^="javascript:"]'));
  assert(!/Level 1|VIP|followers|points/.test(m.$('slSocialProfile').textContent));
+ assert.match(m.$('slSocialProfile').textContent,/people whose follow request you approved/);
  m.click('[data-action=edit]');await tick();assert.match(m.$('slspAvatarCapability').textContent,/Photo uploads are not connected/);assert(!m.w.document.querySelector('[name=avatar_url]'));
 });
 test('profile saves changed values, removes links and avatar, suppresses repeated submit and confirms server readback',async t=>{
