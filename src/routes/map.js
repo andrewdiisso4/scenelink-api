@@ -107,7 +107,7 @@ router.get('/points', optionalAuth, async (req, res) => {
         where.push(`(lower(v.name) LIKE ${p} OR lower(COALESCE(v.cuisine,'')) LIKE ${p} OR lower(COALESCE(v.neighborhood,'')) LIKE ${p} OR lower(COALESCE(v.type,'')) LIKE ${p} OR lower(COALESCE(v.category,'')) LIKE ${p})`);
       }
       const r = await pool.query(`SELECT v.id, v.slug, v.name, v.type, v.category, v.cuisine, v.neighborhood, v.lat, v.lng,
-          v.hours_json, v.hours_display, v.image_url, v.rating
+          v.hours_json, v.hours_display, v.image_url
         FROM venues v WHERE ${where.join(' AND ')} ORDER BY v.buzz_score DESC NULLS LAST, v.name LIMIT ${VENUE_POINT_LIMIT + 1}`, values);
       // 5-15k venues: the full city returns the top VENUE_POINT_LIMIT; viewport (bbox) queries
       // are filtered in SQL so zoomed-in views stay complete. Clients cluster pins.
@@ -124,7 +124,9 @@ router.get('/points', optionalAuth, async (req, res) => {
           kind: 'venue', id: row.id, slug: row.slug, name: row.name, type: row.type || row.category || null,
           category: categoryOf(row.type, row.category), cuisine: row.cuisine || null, neighborhood: row.neighborhood || null,
           lat, lng, open_now_status: openNowStatus(row.hours_json, row.hours_display, now), thumbnail_url: photo || null,
-          rating: Number(row.rating) > 0 && Number(row.rating) <= 5 ? Number(row.rating) : null,
+          // Stored venues.rating is an unsourced import (random seed or an uncited
+          // hand entry). Member rankings live in venue_rankings and are not this column.
+          rating: null,
           url: row.slug ? '/venues/' + encodeURIComponent(row.slug) : '/explore?venue=' + encodeURIComponent(row.id),
         });
       }

@@ -62,7 +62,7 @@ test('branded pins: category colors, numbered stops, escaped content', () => {
   assert.match(html, />3</); assert.match(html, /slmc-pin/);
   assert.match(core.pinHtml({ category: 'dining', badge: '<b>x' }), /&lt;b&gt;x/);
   const card = core.previewCard({ name: '<img src=x>', meta: 'Back Bay', href: '/venues/a', rating: 4.5 });
-  assert(!card.includes('<img src=x>')); assert.match(card, /4\.5/); assert.match(card, /View details/);
+  assert(!card.includes('<img src=x>')); assert.doesNotMatch(card, /4\.5/); assert.match(card, /View details/);
 });
 
 test('locate success: pulsing dot + accuracy circle, recenter, located event, status text', async () => {

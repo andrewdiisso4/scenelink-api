@@ -2,7 +2,15 @@
  * Venue import/enrichment helpers.
  * Pure functions where possible; DB-touching functions take a pool client.
  */
+const fs = require('fs');
+const path = require('path');
 const {fieldEvidence, generatedDescription} = require('./venue-facts');
+// Postgres rejects a regex repetition above 255, and the photo proxy only serves
+// a Places resource name or the live "latest" lookup for a place id of that length.
+const PHOTO_RESOURCE = /^places\/[A-Za-z0-9_-]+\/photos\/[A-Za-z0-9_-]+$/;
+const LATEST_PHOTO = /^places\/[A-Za-z0-9_-]{10,255}\/photos\/latest$/;
+const PLACE_ID = /^[A-Za-z0-9_-]{10,255}$/;
+let licensedCache;
 
 /** A stored URL is a navigation link, never evidence of inventory or a booking.
  * These helpers do not fetch URLs or claim that a provider currently accepts bookings.
@@ -29,6 +37,74 @@ function publicVenueImage(value) {
   const host = new URL(safe).hostname.toLowerCase().replace(/\.$/, '');
   if (['unsplash.com','pexels.com'].some(domain => host === domain || host.endsWith('.' + domain))) return null;
   return safe;
+}
+function photoProxyName(url) {
+  try {
+    const parsed = new URL(url, 'https://scenelink.local');
+    if (parsed.pathname !== '/api/photo') return '';
+    return parsed.searchParams.get('name') || '';
+  } catch (_) { return ''; }
+}
+/** A URL the public catalog will actually hand to an <img>, using the same
+ *  acceptance rules as the photo proxy and the list/detail thumbnail SQL. */
+function displayableImageUrl(value) {
+  const safe = publicVenueImage(value);
+  if (!safe || /placeholder-/i.test(safe)) return null;
+  if (safe.startsWith('/api/photo?') || safe.includes('/api/photo?')) {
+    const name = photoProxyName(safe);
+    if (!PHOTO_RESOURCE.test(name) && !LATEST_PHOTO.test(name)) return null;
+  }
+  return safe;
+}
+function googlePhotoUrl(row) {
+  if (Array.isArray(row.google_photo_names)) {
+    const name = row.google_photo_names.find(item => typeof item === 'string' && PHOTO_RESOURCE.test(item));
+    if (name) return '/api/photo?name=' + name + '&w=600';
+  }
+  if (row && row.photo_source === 'google_live' && PLACE_ID.test(String(row.google_place_id || ''))) {
+    return '/api/photo?name=places/' + row.google_place_id + '/photos/latest&w=600';
+  }
+  return null;
+}
+function identityText(value) {
+  return typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').toLowerCase() : '';
+}
+function coordinate(value, limit) {
+  if (typeof value === 'string') {
+    value = value.trim();
+    if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value)) return null;
+    value = Number(value);
+  }
+  return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= limit ? value : null;
+}
+function licensedRegistry() {
+  if (licensedCache) return licensedCache;
+  try {
+    licensedCache = JSON.parse(fs.readFileSync(path.join(__dirname, '../../web/frontend/images/venues/licensed-photos.json'), 'utf8'));
+  } catch (_) { licensedCache = {}; }
+  return licensedCache;
+}
+/** Same identity check the browser uses before it will show a licensed photo. */
+function licensedPhotoFor(row) {
+  if (!row || row.is_active === false || !Object.hasOwn(licensedRegistry(), row.id)) return null;
+  const photo = licensedRegistry()[row.id];
+  if (!photo || ['name','address','city'].some(key => identityText(row[key]) !== identityText(photo[key]))) return null;
+  const lat = coordinate(row.lat, 90), lng = coordinate(row.lng, 180);
+  if (lat === null || lng === null || Math.abs(lat - photo.lat) > 0.000001 || Math.abs(lng - photo.lng) > 0.000001) return null;
+  return photo;
+}
+function publicPhoto(row) {
+  const source = row || {};
+  const thumb = displayableImageUrl(source.thumbnail_url);
+  const google = googlePhotoUrl(source);
+  const stored = ['image_url','cover_image_url','venue_image'].map(key => displayableImageUrl(source[key])).find(Boolean) || null;
+  const extra = Array.isArray(source.image_urls) ? source.image_urls.map(displayableImageUrl).find(Boolean) : null;
+  const licensed = licensedPhotoFor(source);
+  const url = thumb || google || stored || extra || (licensed ? licensed.url : null);
+  return {url: url || null, has_real_photo: Boolean(url), licensed: licensed && url === licensed.url ? licensed : null};
+}
+function venueHasDisplayablePhoto(row) {
+  return publicPhoto(row).has_real_photo;
 }
 function bookingLink(row = {}) {
   const url = ['reservation_url','opentable_url','resy_url'].map(key => safePublicHttps(row[key])).find(Boolean) || null;
@@ -69,10 +145,16 @@ function publicVenue(row) {
     if (Object.hasOwn(venue,key)) venue[key] = safePublicHttps(venue[key]);
   }
   for (const key of ['image_url','cover_image_url','venue_image','thumbnail_url']) {
-    if (Object.hasOwn(venue,key)) venue[key] = publicVenueImage(venue[key]);
+    if (Object.hasOwn(venue,key)) venue[key] = displayableImageUrl(venue[key]);
   }
-  if (Object.hasOwn(venue,'image_urls')) venue.image_urls = Array.isArray(venue.image_urls) ? venue.image_urls.map(publicVenueImage).filter(Boolean) : [];
-  if (Object.hasOwn(venue,'has_real_photo') && ![venue.image_url,venue.cover_image_url,venue.thumbnail_url,venue.venue_image].some(Boolean)) venue.has_real_photo = false;
+  if (Object.hasOwn(venue,'image_urls')) venue.image_urls = Array.isArray(venue.image_urls) ? venue.image_urls.map(displayableImageUrl).filter(Boolean) : [];
+  // A licensed photo is rendered with its own credit. Do not copy that URL
+  // into an image field that cards show without attribution.
+  if (Object.hasOwn(venue,'thumbnail_url') && !venue.thumbnail_url) {
+    const derived = publicPhoto(venue);
+    if (derived.url && !derived.licensed) venue.thumbnail_url = derived.url;
+  }
+  if (Object.hasOwn(venue,'has_real_photo')) venue.has_real_photo = venueHasDisplayablePhoto(venue);
   const booking = bookingLink(venue);
   // Legacy imports manufactured these values. Until a separately reviewed factual
   // aggregate exists, neither consumers nor recommendation models receive them.
@@ -341,7 +423,7 @@ async function upsertVenue(pool, v, opts = {}) {
 }
 
 module.exports = {
-  safePublicHttps, publicVenueImage, bookingLink, publicFieldEvidence, publicVenue, savedVenue, availableVenueSQL,
+  safePublicHttps, publicVenueImage, displayableImageUrl, publicPhoto, venueHasDisplayablePhoto, bookingLink, publicFieldEvidence, publicVenue, savedVenue, availableVenueSQL,
   slugify, uniqueSlug, toBool, toNum, parseVibeTags,
   normalizeCsvRow, validateVenue, computeQuality, upsertVenue, inferType
 };

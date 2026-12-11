@@ -11,7 +11,7 @@ const CARD = `v.id,v.slug,v.name,v.type,v.category,v.cuisine,v.neighborhood,v.ci
   v.trending,v.featured,v.spotlight,NULL::boolean AS is_open_now,
   CASE WHEN CASE WHEN jsonb_typeof(v.google_photo_names)='array' THEN jsonb_array_length(v.google_photo_names)>0 ELSE false END
     THEN '/api/photo?name=' || (v.google_photo_names->>0) || '&w=600'
-    WHEN to_jsonb(v)->>'photo_source' = 'google_live' AND v.google_place_id ~ '^[A-Za-z0-9_-]{10,300}$' THEN '/api/photo?name=places/' || v.google_place_id || '/photos/latest&w=600'
+    WHEN to_jsonb(v)->>'photo_source' = 'google_live' AND v.google_place_id ~ '^[A-Za-z0-9_-]{10,255}$' THEN '/api/photo?name=places/' || v.google_place_id || '/photos/latest&w=600'
     WHEN v.image_url IS NOT NULL AND v.image_url NOT ILIKE '%unsplash.com%' AND v.image_url NOT ILIKE '%pexels.com%' THEN v.image_url
     ELSE NULL END AS thumbnail_url`;
 const DETAIL = CARD + `,v.zip_code,v.phone,v.description,v.short_desc,v.hours_json,v.hours_display,

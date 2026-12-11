@@ -108,7 +108,7 @@
     ]
    },
    "hours_display": "Daily 5 PM\u201311 PM",
-   "image_url": "/api/photo?qa=0",
+   "image_url": "/api/photo?name=places/qa-fixture/photos/0",
    "address": "100 QA Street, Boston, MA",
    "field_provenance": {
     "price_level": {
@@ -226,7 +226,7 @@
     ]
    },
    "hours_display": "Daily 11 AM\u201310 PM",
-   "image_url": "/api/photo?qa=1",
+   "image_url": "/api/photo?name=places/qa-fixture/photos/1",
    "address": "101 QA Street, Boston, MA",
    "field_provenance": {
     "price_level": {
@@ -344,7 +344,7 @@
     ]
    },
    "hours_display": "Daily 7 AM\u20139 PM",
-   "image_url": "/api/photo?qa=2",
+   "image_url": "/api/photo?name=places/qa-fixture/photos/2",
    "address": "102 QA Street, Boston, MA",
    "field_provenance": {
     "price_level": {
@@ -462,7 +462,7 @@
     ]
    },
    "hours_display": "Daily 11 AM\u201311 PM",
-   "image_url": "/api/photo?qa=3",
+   "image_url": "/api/photo?name=places/qa-fixture/photos/3",
    "address": "103 QA Street, Boston, MA",
    "field_provenance": {
     "price_level": {
@@ -581,7 +581,7 @@
     ]
    },
    "hours_display": "Daily 4 PM\u20132 AM",
-   "image_url": "/api/photo?qa=4",
+   "image_url": "/api/photo?name=places/qa-fixture/photos/4",
    "address": "104 QA Street, Boston, MA",
    "field_provenance": {
     "price_level": {
@@ -699,7 +699,7 @@
     ]
    },
    "hours_display": "Daily 12 PM\u201312 AM",
-   "image_url": "/api/photo?qa=5",
+   "image_url": "/api/photo?name=places/qa-fixture/photos/5",
    "address": "105 QA Street, Boston, MA",
    "field_provenance": {
     "price_level": {
@@ -817,7 +817,7 @@
     ]
    },
    "hours_display": "Daily 10 AM\u201310 PM",
-   "image_url": "/api/photo?qa=6",
+   "image_url": "/api/photo?name=places/qa-fixture/photos/6",
    "address": "106 QA Street, Boston, MA",
    "field_provenance": {
     "price_level": {
@@ -935,7 +935,7 @@
     ]
    },
    "hours_display": "Daily 5 PM\u201310 PM",
-   "image_url": "/api/photo?qa=7",
+   "image_url": "/api/photo?name=places/qa-fixture/photos/7",
    "address": "107 QA Street, Boston, MA",
    "field_provenance": {
     "price_level": {
@@ -1053,7 +1053,7 @@
     ]
    },
    "hours_display": "Daily 5 PM\u20132 AM",
-   "image_url": "/api/photo?qa=0",
+   "image_url": "/api/photo?name=places/qa-fixture/photos/0",
    "address": "108 QA Street, Boston, MA",
    "field_provenance": {
     "price_level": {
@@ -1172,7 +1172,7 @@
     ]
    },
    "hours_display": "Daily 11 AM\u201311 PM",
-   "image_url": "/api/photo?qa=1",
+   "image_url": "/api/photo?name=places/qa-fixture/photos/1",
    "address": "109 QA Street, Boston, MA",
    "field_provenance": {
     "price_level": {
@@ -1289,7 +1289,7 @@
     ]
    },
    "hours_display": "Daily 8 AM\u20133 PM",
-   "image_url": "/api/photo?qa=2",
+   "image_url": "/api/photo?name=places/qa-fixture/photos/2",
    "address": "110 QA Street, Boston, MA",
    "field_provenance": {
     "price_level": {
@@ -1407,7 +1407,7 @@
     ]
    },
    "hours_display": "Daily 4 PM\u201312 AM",
-   "image_url": "/api/photo?qa=3",
+   "image_url": "/api/photo?name=places/qa-fixture/photos/3",
    "address": "111 QA Street, Boston, MA",
    "field_provenance": {
     "price_level": {
@@ -1525,7 +1525,7 @@
     ]
    },
    "hours_display": "Daily 11 AM\u20131 AM",
-   "image_url": "/api/photo?qa=4",
+   "image_url": "/api/photo?name=places/qa-fixture/photos/4",
    "address": "112 QA Street, Boston, MA",
    "field_provenance": {
     "price_level": {
@@ -1643,7 +1643,7 @@
     ]
    },
    "hours_display": "Daily 7 AM\u20134 PM",
-   "image_url": "/api/photo?qa=5",
+   "image_url": "/api/photo?name=places/qa-fixture/photos/5",
    "address": "113 QA Street, Boston, MA",
    "field_provenance": {
     "price_level": {
@@ -1761,7 +1761,7 @@
     ]
    },
    "hours_display": "Daily 12 PM\u20132 AM",
-   "image_url": "/api/photo?qa=6",
+   "image_url": "/api/photo?name=places/qa-fixture/photos/6",
    "address": "114 QA Street, Boston, MA",
    "field_provenance": {
     "price_level": {
@@ -1879,7 +1879,7 @@
     ]
    },
    "hours_display": "Daily 11 AM\u201310 PM",
-   "image_url": "/api/photo?qa=7",
+   "image_url": "/api/photo?name=places/qa-fixture/photos/7",
    "address": "115 QA Street, Boston, MA",
    "field_provenance": {
     "price_level": {
@@ -1997,7 +1997,7 @@
     ]
    },
    "hours_display": "Daily 7 PM\u20132 AM",
-   "image_url": "/api/photo?qa=0",
+   "image_url": "/api/photo?name=places/qa-fixture/photos/0",
    "address": "116 QA Street, Boston, MA",
    "field_provenance": {
     "price_level": {
@@ -2115,7 +2115,7 @@
     ]
    },
    "hours_display": "Daily 11 AM\u20132 AM",
-   "image_url": "/api/photo?qa=1",
+   "image_url": "/api/photo?name=places/qa-fixture/photos/1",
    "address": "117 QA Street, Boston, MA",
    "field_provenance": {
     "price_level": {
@@ -2234,7 +2234,7 @@
     ]
    },
    "hours_display": "Daily 9 PM\u20132 AM",
-   "image_url": "/api/photo?qa=2",
+   "image_url": "/api/photo?name=places/qa-fixture/photos/2",
    "address": "118 QA Street, Boston, MA",
    "field_provenance": {
     "price_level": {
@@ -2352,7 +2352,7 @@
     ]
    },
    "hours_display": "Daily 5 PM\u201311 PM",
-   "image_url": "/api/photo?qa=3",
+   "image_url": "/api/photo?name=places/qa-fixture/photos/3",
    "address": "119 QA Street, Boston, MA",
    "field_provenance": {
     "price_level": {
@@ -2470,7 +2470,7 @@
     ]
    },
    "hours_display": "Daily 5 PM\u201311 PM",
-   "image_url": "/api/photo?qa=4",
+   "image_url": "/api/photo?name=places/qa-fixture/photos/4",
    "address": "120 QA Street, Boston, MA",
    "field_provenance": {
     "price_level": {
@@ -2588,7 +2588,7 @@
     ]
    },
    "hours_display": "Daily 11 AM\u20132 AM",
-   "image_url": "/api/photo?qa=5",
+   "image_url": "/api/photo?name=places/qa-fixture/photos/5",
    "address": "121 QA Street, Boston, MA",
    "field_provenance": {
     "price_level": {
@@ -2705,7 +2705,7 @@
     ]
    },
    "hours_display": "Daily 4 PM\u20131 AM",
-   "image_url": "/api/photo?qa=6",
+   "image_url": "/api/photo?name=places/qa-fixture/photos/6",
    "address": "122 QA Street, Boston, MA",
    "field_provenance": {
     "price_level": {
@@ -2824,7 +2824,7 @@
     ]
    },
    "hours_display": "Daily 11 AM\u20139 PM",
-   "image_url": "/api/photo?qa=7",
+   "image_url": "/api/photo?name=places/qa-fixture/photos/7",
    "address": "123 QA Street, Boston, MA",
    "field_provenance": {
     "price_level": {
@@ -2853,7 +2853,7 @@
    "lng": -71.048,
    "hours_json": null,
    "hours_display": null,
-   "image_url": "/api/photo?qa=0",
+   "image_url": "/api/photo?name=places/qa-fixture/photos/0",
    "address": "124 QA Street, Boston, MA"
   }
  ],
@@ -2903,6 +2903,14 @@
    "venue": "QA Fort Point Brewhouse",
    "day_offset": 4,
    "start_time": "21:00:00"
+  },
+  {
+   "id": "c3a1e6b4-7d20-4f8a-9c11-2b6e5a0d4f77",
+   "title": "QA Friday Ensemble",
+   "category": "concert",
+   "venue": "QA Central Jazz Club",
+   "day_offset": 1,
+   "start_time": "19:00:00"
   }
  ]
 }

@@ -1,7 +1,7 @@
 const express = require('express');
 const pool = require('../config/database');
 const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discovery');
-const {publicFieldEvidence} = require('../services/venue-helpers');
+const {publicVenue} = require('../services/venue-helpers');
 const {isOpenAt, openNowStatus} = require('../services/opening-hours');
 const { optionalAuth } = require('../middleware/auth');
 
@@ -30,7 +30,7 @@ const THUMB_EXPR = `
       THEN '/api/photo?name=' ||
            (v.google_photo_names->>0)
            || '&w=600'
-    WHEN to_jsonb(v)->>'photo_source' = 'google_live' AND v.google_place_id ~ '^[A-Za-z0-9_-]{10,300}$' THEN '/api/photo?name=places/' || v.google_place_id || '/photos/latest&w=600'
+    WHEN to_jsonb(v)->>'photo_source' = 'google_live' AND v.google_place_id ~ '^[A-Za-z0-9_-]{10,255}$' THEN '/api/photo?name=places/' || v.google_place_id || '/photos/latest&w=600'
     WHEN v.image_url IS NOT NULL
          AND v.image_url NOT LIKE '%unsplash.com%'
          AND v.image_url NOT LIKE '%pexels.com%'
@@ -175,11 +175,11 @@ async function prepareFilters(query) {
 
 function presentVenue(row, detail) {
   if (!row || typeof row !== 'object') return row;
-  row.open_now_status = openNowStatus(row.hours_json, row.hours_display, new Date());
-  row.is_open_now = null;
-  if (Object.hasOwn(row, 'field_provenance')) row.field_provenance = publicFieldEvidence(row);
-  if (!detail) delete row.hours_json;
-  return row;
+  const venue = publicVenue(row);
+  venue.open_now_status = openNowStatus(row.hours_json, row.hours_display, new Date());
+  venue.is_open_now = null;
+  if (!detail) delete venue.hours_json;
+  return venue;
 }
 
 function sendCached(res, seconds = 60) {
