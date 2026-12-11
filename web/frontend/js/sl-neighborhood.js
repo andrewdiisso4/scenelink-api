@@ -80,6 +80,21 @@
     });
   }
 
+  document.addEventListener('click', function (event) {
+    var links = document.getElementById('phase8NavLinks');
+    if (!links || !links.classList.contains('open')) return;
+    if (event.target.closest && (event.target.closest('#phase8NavLinks a, #phase8NavLinks button') || event.target.closest('[data-phase8-menu]'))) {
+      if (event.target.closest('#phase8NavLinks a, #phase8NavLinks button')) links.classList.remove('open');
+      return;
+    }
+    links.classList.remove('open');
+  });
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape') return;
+    var links = document.getElementById('phase8NavLinks');
+    if (links) links.classList.remove('open');
+  });
+
   if (hub) bootHub();
   if (page) bootPage();
 

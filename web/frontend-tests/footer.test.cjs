@@ -23,10 +23,17 @@ test('every public page carries exactly one shared footer; app shells carry none
   }
 });
 
-test('all full footers are byte-identical, so the footer is consistent everywhere', () => {
-  const html = pages.filter(n => !NONE.has(n) && !COMPACT.has(n)).map(n => footerOf(n)[0].outerHTML);
-  assert(html.length >= 20);
-  assert.equal(new Set(html).size, 1);
+test('full footers match within each newsletter density, so a page does not invent its own footer', () => {
+  const groups = new Map();
+  for (const name of pages.filter(n => !NONE.has(n) && !COMPACT.has(n))) {
+    const footer = footerOf(name)[0];
+    const key = footer.dataset.slFooterNewsletter || 'baseline';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(footer.outerHTML);
+  }
+  assert(groups.get('baseline').length >= 10);
+  assert(groups.get('slim').length >= 8);
+  for (const [key, html] of groups) assert.equal(new Set(html).size, 1, key);
 });
 
 test('footer content: no Beta, no Press & Media, no Ask AI Concierge; Boston label and copyright present', () => {
@@ -91,7 +98,7 @@ function newsletter(responder) {
   const dom = new JSDOM(read('index.html'), {url: 'https://scenelink.test/', runScripts: 'outside-only', pretendToBeVisual: true});
   const calls = [];
   dom.window.fetch = async (url, options) => { calls.push({url, body: JSON.parse(options.body)}); return responder(calls.length); };
-  dom.window.eval(read('js/sl-phase8-completion.js'));
+  dom.window.eval(read('js/sl-newsletter-form.js'));
   return {dom, calls, form: dom.window.document.querySelector('footer form[data-sl-newsletter]'), ready: tick()};
 }
 const reply = (status, body) => ({ok: status < 400, status, json: async () => body, headers: {get: () => 'application/json'}, text: async () => JSON.stringify(body)});
@@ -127,7 +134,7 @@ test('newsletter: honeypot is hidden from people and sent to the API; success, d
   try { assert.match(await submit(down, 'fixture@example.invalid'), /could not|try again|not confirmed|offline/i); } finally { down.dom.window.close(); }
 });
 
-test('mobile accordion: columns collapse on small screens and stay open on desktop', async () => {
+test('footer link columns stay open on phones and desktops so the mobile layout is a link grid', async () => {
   for (const small of [true, false]) {
     const dom = new JSDOM(read('index.html'), {url: 'https://scenelink.test/', runScripts: 'outside-only'});
     dom.window.matchMedia = q => ({matches: /max-width/.test(q) ? small : false, addEventListener() {}, addListener() {}});
@@ -135,9 +142,11 @@ test('mobile accordion: columns collapse on small screens and stay open on deskt
     await tick();
     const cols = [...dom.window.document.querySelectorAll('.slf-col')];
     assert.equal(cols.length, 5);
-    assert(cols.every(c => c.open === !small), 'small=' + small);
+    assert(cols.every(c => c.open), 'small=' + small);
     const summary = cols[0].querySelector('summary');
     assert.equal(summary.querySelector('h3').textContent, 'Discover');
+    summary.dispatchEvent(new dom.window.MouseEvent('click', {bubbles: true, cancelable: true}));
+    assert.equal(cols[0].open, true);
     dom.window.close();
   }
 });

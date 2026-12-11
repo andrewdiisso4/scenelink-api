@@ -640,3 +640,52 @@ html[data-sl-design] body #slConciergePanel[hidden] { display: none !important; 
 /* Result links and their metadata should never inherit a browser's low-contrast blue. */
 html[data-sl-design] body .sl-search-ready .slus-item .slus-name { color: var(--sl-ui-text); }
 html[data-sl-design] body .sl-search-ready .slus-item :is(.slus-meta, .slus-kind) { color: var(--sl-ui-muted); }
+
+/* Footer wordmark stays a small lockup. The 160px fullmark rule is for other placements. */
+html[data-sl-design] body .sl-footer a.slf-logo img.sl-brand-fullmark,
+html[data-sl-design] body .sl-footer img.footer-logo-img.sl-brand-fullmark {
+  width: 38px !important;
+  height: 38px !important;
+  max-width: 38px !important;
+  max-height: 38px !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  border-radius: 8px !important;
+}
+html[data-sl-design] body .sln .sl-newsletter-label {
+  position: absolute !important;
+  left: 14px !important;
+  top: 0 !important;
+  transform: translateY(-50%) !important;
+  display: block !important;
+  width: auto !important;
+  height: auto !important;
+  margin: 0 !important;
+  padding: 0 6px !important;
+  overflow: visible !important;
+  clip: auto !important;
+  background: #16140f !important;
+  color: #e2c56a !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  z-index: 1;
+}
+html[data-sl-design] body .sln .sl-newsletter-fields {
+  display: flex !important;
+  gap: 0 !important;
+  position: relative;
+  min-height: 48px;
+  border: 1px solid rgba(212,175,55,.55);
+  border-radius: 14px;
+  background: rgba(0,0,0,.42);
+}
+html[data-sl-design] body .sln .sl-newsletter-fields input { min-height: 48px !important; font-size: 16px !important; }
+html[data-sl-design] body .sln .sl-newsletter-fields button {
+  min-height: 48px !important;
+  color: #17130a !important;
+  background: linear-gradient(180deg,#f0d37a,#d4af37) !important;
+}
+@media (max-width: 719px) {
+  html[data-sl-design] body .sln .sl-newsletter-fields { flex-direction: column !important; }
+  html[data-sl-design] body .sln .sl-newsletter-fields button { width: 100% !important; }
+}

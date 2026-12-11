@@ -2,6 +2,8 @@
 body.sl-venue-page{margin:0;background:#0b0d10;color:#f5f6f7;font:16px/1.55 Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 .sl-venue-page a{color:#e3bc54}
 .slv-header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:10px 16px;background:#0f1215;border-bottom:1px solid #262d34;position:sticky;top:0;z-index:1000}
+.slv-back{flex:1 0 100%;display:flex;align-items:center;min-height:44px;margin:-10px -16px 4px;padding:10px 16px;background:#e3bc54;color:#18150d!important;font-weight:800;text-decoration:none;position:sticky;top:0;z-index:2}
+.slv-back[hidden]{display:none!important}
 .slv-brand{font-weight:800;font-size:18px;text-decoration:none;color:#f5f6f7!important}
 .slv-nav{display:flex;gap:6px;flex-wrap:wrap;color:#49535e}
 .slv-header .sl-universal-search{flex:1 1 260px;min-width:0}
@@ -12,8 +14,8 @@ body.sl-venue-page{margin:0;background:#0b0d10;color:#f5f6f7;font:16px/1.55 Inte
 .sl-venue-page th,.sl-venue-page td{border-bottom:1px solid #262d34;padding:8px 6px;text-align:left;vertical-align:top}
 .slv-map h2{font-size:18px;margin:18px 0 4px}
 .slv-ask{min-height:44px;padding:8px 16px;border-radius:999px;border:1px solid #e3bc54;background:transparent;color:#e3bc54;font:inherit;font-weight:600;cursor:pointer}
-/* Room under the last content so the floating Concierge launcher (fixed bottom-right) never covers it. */
-.sl-venue-page main{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+/* The shared footer clears the floating Concierge launcher. Keep a short gap above it. */
+.sl-venue-page main{padding-bottom:28px}
 /* Match the floating Concierge pill on design-system pages: same type and padding. */
 html body.sl-venue-page button.sl-concierge-launcher{font:750 13px/1.35 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 @media (min-width:861px){html body.sl-venue-page button.sl-concierge-launcher{padding:0 12px}}

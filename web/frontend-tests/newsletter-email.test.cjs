@@ -12,7 +12,9 @@ test('homepage newsletter is part of the footer, labelled and separate from acco
  assert(form);
  assert.equal(form.querySelector('label').htmlFor,form.querySelector('input[type=email]').id);
  assert.equal(form.querySelector('[role=status]').getAttribute('aria-live'),'polite');
- assert.equal(dom.window.document.querySelectorAll('form[data-sl-newsletter]').length,1);
+ const forms = [...dom.window.document.querySelectorAll('form[data-sl-newsletter]')];
+ assert.equal(forms.length, 2);
+ assert.deepEqual(forms.map(f => f.getAttribute('data-sl-newsletter-source')), ['home-band', 'footer']);
  dom.window.close();
 });
 for (const mode of ['confirm','unsubscribe']) test(mode+' removes token from address bar, waits for an explicit click, then posts once',async()=>{

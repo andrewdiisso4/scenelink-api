@@ -82,9 +82,17 @@
   // ---------- nav ----------
   function ensureMapLink() {
     if (/^\/map(\.html)?$/.test(location.pathname)) return;
+    function isMapHref(href) {
+      if (!href) return false;
+      if (href === '/map' || href === '/map.html' || href === 'map.html') return true;
+      try {
+        var path = new URL(href, location.origin).pathname;
+        return path === '/map' || path === '/map.html';
+      } catch (_) { return false; }
+    }
     var navs = $$('.sl-header-nav, #phase8NavLinks, .sl-phase8-links, .slv-nav, .nav-links, .nav-menu, header nav');
     navs.forEach(function (nav) {
-      if (nav.__slMapLink || $('a[href="/map"],a[href="/map.html"],a[href="map.html"]', nav)) return;
+      if (nav.__slMapLink || $$('a', nav).some(function (a) { return isMapHref(a.getAttribute('href')); })) return;
       var anchors = $$('a', nav);
       if (!anchors.length) return;
       nav.__slMapLink = true;
@@ -188,7 +196,34 @@
   }
   window.SLMiniMap = { mount: mountMiniMaps };
 
+  // Only a same-origin /map URL may come back from a venue page. Anything else stays hidden.
+  function safeMapReturn(raw) {
+    if (typeof raw !== 'string') return '';
+    var value = raw.trim();
+    if (!value || value.length > 2000 || /[\u0000-\u001f\\]/.test(value)) return '';
+    if (value.indexOf('//') === 0 || value.charAt(0) !== '/') return '';
+    try {
+      var u = new URL(value, location.origin);
+      if (u.origin !== location.origin) return '';
+      if (u.pathname !== '/map' && u.pathname !== '/map.html') return '';
+      return u.pathname + u.search + u.hash;
+    } catch (e) { return ''; }
+  }
+  function ensureMapReturn() {
+    var bar = document.getElementById('slvBackMap');
+    if (!bar) return;
+    var params = new URLSearchParams(location.search);
+    var dest = safeMapReturn(params.get('return') || '');
+    if (!dest) { try { dest = safeMapReturn(sessionStorage.getItem('sl-map-return') || ''); } catch (e) { dest = ''; } }
+    if (!dest) return;
+    bar.setAttribute('href', dest);
+    bar.hidden = false;
+    try { sessionStorage.setItem('sl-map-return', dest); } catch (e) {}
+  }
+  window.SLMapReturn = { safe: safeMapReturn };
+
   function boot() {
+    ensureMapReturn();
     ensureSearchAndConcierge();
     ensureMapLink();
     ensureFullMapLink();
