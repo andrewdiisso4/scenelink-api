@@ -1,5 +1,6 @@
 const express = require('express');
 const pool = require('../config/database');
+const { fts } = require('../services/venue-search-sql');
 const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discovery');
 const {publicVenue} = require('../services/venue-helpers');
 const {isOpenAt, openNowStatus} = require('../services/opening-hours');
@@ -30,7 +31,7 @@ const THUMB_EXPR = `
       THEN '/api/photo?name=' ||
            (v.google_photo_names->>0)
            || '&w=600'
-    WHEN to_jsonb(v)->>'photo_source' = 'google_live' AND v.google_place_id ~ '^[A-Za-z0-9_-]{10,255}$' THEN '/api/photo?name=places/' || v.google_place_id || '/photos/latest&w=600'
+    WHEN v.photo_source = 'google_live' AND v.google_place_id ~ '^[A-Za-z0-9_-]{10,255}$' THEN '/api/photo?name=places/' || v.google_place_id || '/photos/latest&w=600'
     WHEN v.image_url IS NOT NULL
          AND v.image_url NOT LIKE '%unsplash.com%'
          AND v.image_url NOT LIKE '%pexels.com%'
@@ -90,7 +91,7 @@ const DETAIL_COLUMNS = `
   v.is_active, v.is_claimed,
   v.reservation_url, v.opentable_url, v.resy_url, v.yelp_url,
   v.google_maps_url, v.place_id, v.source,
-  to_jsonb(v)->'field_provenance' AS field_provenance,
+  v.field_provenance AS field_provenance,
   v.google_place_id, v.google_photo_names, v.has_real_photo,
   v.website_live, v.reservation_live, v.reservation_provider,
   v.business_status, v.needs_manual_review, v.review_reasons, v.data_quality_score,
@@ -118,30 +119,31 @@ function buildVenueFilters(query) {
     values.push(query.type);
   }
   if (query.cuisine && query.cuisine !== 'all') {
-    conditions.push(`v.cuisine ILIKE $${idx++}`);
-    values.push(`%${query.cuisine}%`);
+    conditions.push(`lower(COALESCE(v.cuisine,'')) ILIKE $${idx++}`);
+    values.push(`%${String(query.cuisine).toLowerCase()}%`);
   }
   if (query.neighborhood && query.neighborhood !== 'all') {
-    conditions.push(`v.neighborhood ILIKE $${idx++}`);
-    values.push(`%${query.neighborhood}%`);
+    conditions.push(`lower(COALESCE(v.neighborhood,'')) ILIKE $${idx++}`);
+    values.push(`%${String(query.neighborhood).toLowerCase()}%`);
   }
   if (query.price_level) {
     conditions.push(`v.price_level = $${idx++}`);
     values.push(parseInt(query.price_level));
   }
   if (query.vibe) {
-    conditions.push(`v.vibe ILIKE $${idx++}`);
-    values.push(`%${query.vibe}%`);
+    conditions.push(`lower(COALESCE(v.vibe,'')) ILIKE $${idx++}`);
+    values.push(`%${String(query.vibe).toLowerCase()}%`);
   }
   if (query.time_slot && query.time_slot !== 'all') {
     conditions.push(`v.time_slot = $${idx++}`);
     values.push(query.time_slot);
   }
   if (query.q || query.search) {
-    const term = query.q || query.search;
-    conditions.push(`(v.name ILIKE $${idx} OR v.cuisine ILIKE $${idx} OR v.neighborhood ILIKE $${idx} OR v.description ILIKE $${idx})`);
-    values.push(`%${term}%`);
-    idx++;
+    const term = String(query.q || query.search);
+    const like = `%${term.toLowerCase()}%`;
+    conditions.push(`(${fts('v')} @@ plainto_tsquery('simple', $${idx}) OR lower(v.name) ILIKE $${idx + 1} OR lower(COALESCE(v.cuisine,'')) ILIKE $${idx + 1} OR lower(COALESCE(v.neighborhood,'')) ILIKE $${idx + 1} OR lower(COALESCE(v.category,'')) ILIKE $${idx + 1} OR lower(COALESCE(v.description,'')) ILIKE $${idx + 1})`);
+    values.push(term, like);
+    idx += 2;
   }
 
   // Geospatial bounding box for map views: "sw_lat,sw_lng,ne_lat,ne_lng"

@@ -5,20 +5,36 @@ const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discover
 const {reviewedPriceSQL} = require('../services/venue-facts');
 const {isOpenAt, openNowStatus} = require('../services/opening-hours');
 const {expand, venuePredicateSQL, suggest} = require('../services/neighborhoods');
+const {fts, DISCOVERY_HAY} = require('../services/venue-search-sql');
 const NIGHTLIFE = ['bar','nightclub','lounge','cocktail_bar','brewery','beer_hall','dive_bar','rooftop_bar','pub','wine_bar','club','music'];
 const ALIASES = {southie:'south boston',rooftops:'rooftop',cocktails:'cocktail',restaurants:'restaurant',bars:'bar'};
-const CARD = `v.id,v.slug,v.name,v.type,v.category,v.cuisine,v.neighborhood,v.neighborhood_slug,v.city,v.state,v.address,v.price_level,v.price_label,to_jsonb(v)->'field_provenance' AS field_provenance,
+const CARD = `v.id,v.slug,v.name,v.type,v.category,v.cuisine,v.neighborhood,v.neighborhood_slug,v.city,v.state,v.address,v.price_level,v.price_label,v.field_provenance AS field_provenance,
   NULL::numeric AS rating,NULL::integer AS review_count,'unverified'::text AS metrics_status,v.source,v.enriched_at,v.last_enriched_at,v.needs_manual_review,v.lat,v.lng,v.website,v.has_real_photo,v.reservation_url,v.opentable_url,v.resy_url,v.reservation_live,v.reservation_provider,
   v.trending,v.featured,v.spotlight,NULL::boolean AS is_open_now,
   CASE WHEN CASE WHEN jsonb_typeof(v.google_photo_names)='array' THEN jsonb_array_length(v.google_photo_names)>0 ELSE false END
     THEN '/api/photo?name=' || (v.google_photo_names->>0) || '&w=600'
-    WHEN to_jsonb(v)->>'photo_source' = 'google_live' AND v.google_place_id ~ '^[A-Za-z0-9_-]{10,255}$' THEN '/api/photo?name=places/' || v.google_place_id || '/photos/latest&w=600'
+    WHEN v.photo_source = 'google_live' AND v.google_place_id ~ '^[A-Za-z0-9_-]{10,255}$' THEN '/api/photo?name=places/' || v.google_place_id || '/photos/latest&w=600'
     WHEN v.image_url IS NOT NULL AND v.image_url NOT ILIKE '%unsplash.com%' AND v.image_url NOT ILIKE '%pexels.com%' THEN v.image_url
     ELSE NULL END AS thumbnail_url`;
 const DETAIL = CARD + `,v.zip_code,v.phone,v.description,v.short_desc,v.hours_json,v.hours_display,
   v.image_url,v.image_urls,v.cover_image_url,v.tags,v.features,v.vibe,v.vibe_tags,v.cover_charge,v.dress_code,
-  v.google_maps_url,v.updated_at,v.is_claimed,to_jsonb(v)->'data_attribution' AS data_attribution`;
-const HAYSTACK = `concat_ws(' ',v.name,v.type,v.category,v.cuisine,v.neighborhood,v.city,v.state,v.address,v.description,v.vibe,v.vibe_tags::text,v.tags::text)`;
+  v.google_maps_url,v.updated_at,v.is_claimed,v.data_attribution AS data_attribution`;
+const HAYSTACK = DISCOVERY_HAY;
+let skipProvenance = false;
+function venueSQL(text) {
+  return skipProvenance ? text.replaceAll('v.field_provenance', 'NULL::jsonb') : text;
+}
+async function queryVenues(pool, text, params) {
+  const sql = venueSQL(text);
+  try { return await pool.query(sql, params); }
+  catch (err) {
+    if (!skipProvenance && err && err.code === '42703' && /field_provenance/.test(err.message || '')) {
+      skipProvenance = true;
+      return pool.query(text.replaceAll('v.field_provenance', 'NULL::jsonb'), params);
+    }
+    throw err;
+  }
+}
 const LIST = `${CARD}, v.hours_json, v.hours_display`;
 function present(row, detail, at) {
   const venue = publicVenue(row);
@@ -42,10 +58,16 @@ function build(query = {}, mode = 'all') {
   const q = H.text(query.q ?? query.search, 'search', 160).toLowerCase();
   const rawTokens = q.split(/\s+/).filter(t => t && !['in','near','the','and','a','an','of'].includes(t));
   if (rawTokens.length > 12) throw new H.HttpError(400, 'Use at most 12 search words');
-  for (const term of rawTokens) conditions.push(`${HAYSTACK} ILIKE ${add('%'+H.like(ALIASES[term] || term)+'%')}`);
-  for (const [key,column] of [['city','v.city'],['cuisine','v.cuisine'],['vibe',"concat_ws(' ',v.vibe,v.vibe_tags::text,v.tags::text)"]]) {
-    if (query[key] && query[key] !== 'all') conditions.push(`${column} ILIKE ${add('%'+H.like(H.text(query[key],key,80))+'%')}`);
+  for (const term of rawTokens) {
+    const word = ALIASES[term] || term;
+    conditions.push(`(${fts('v')} @@ plainto_tsquery('simple', ${add(word)}) OR ${HAYSTACK} ILIKE ${add('%'+H.like(word)+'%')})`);
   }
+  if (query.city && query.city !== 'all') conditions.push(`v.city ILIKE ${add('%'+H.like(H.text(query.city,'city',80))+'%')}`);
+  if (query.cuisine && query.cuisine !== 'all') {
+    const cuisine = H.text(query.cuisine,'cuisine',80).toLowerCase();
+    conditions.push(`lower(COALESCE(v.cuisine,'')) ILIKE ${add('%'+H.like(cuisine)+'%')}`);
+  }
+  if (query.vibe && query.vibe !== 'all') conditions.push(`concat_ws(' ',v.vibe,v.vibe_tags::text,v.tags::text) ILIKE ${add('%'+H.like(H.text(query.vibe,'vibe',80))+'%')}`);
   let neighborhoodResolved = null, neighborhoodUnrecognized = false;
   if (query.neighborhood && query.neighborhood !== 'all') {
     const n = H.text(query.neighborhood,'neighborhood',80);
@@ -104,7 +126,7 @@ function install({router,pool,auth}) {
     const detail = req.query.view === 'detail';
     const [counts,rows]=await Promise.all([
       pool.query(`SELECT COUNT(*)::int AS total FROM venues v WHERE ${countWhere}`, countValues),
-      pool.query(`SELECT ${detail ? DETAIL : LIST} FROM venues v WHERE ${where} ORDER BY ${f.order} LIMIT $${values.length+1} OFFSET $${values.length+2}`,[...values,limit,offset])
+      queryVenues(pool, `SELECT ${detail ? DETAIL : LIST} FROM venues v WHERE ${where} ORDER BY ${f.order} LIMIT $${values.length+1} OFFSET $${values.length+2}`,[...values,limit,offset])
     ]);
     cached(res); const total=counts.rows[0].total;
     const body={venues:rows.rows.map(row => present(row, detail, at)),total,limit,offset,has_more:offset+rows.rows.length<total,query:f.q,sort_applied:f.sortApplied,selection_basis:'catalog_not_live_availability',view:detail?'detail':'card'};
@@ -124,7 +146,7 @@ function install({router,pool,auth}) {
   async function detail(req,res) {
     const value=H.text(req.params.slug || req.params.identifier,'venue',180,{required:true});
     const where=H.UUID.test(value)?'v.id=$1':'v.slug=$1';
-    const r=await pool.query(`SELECT ${DETAIL} FROM venues v WHERE ${where} AND ${availableVenueSQL('v')} LIMIT 1`,[value]);
+    const r=await queryVenues(pool, `SELECT ${DETAIL} FROM venues v WHERE ${where} AND ${availableVenueSQL('v')} LIMIT 1`,[value]);
     if(!r.rows.length) throw new H.HttpError(404,'Venue not found'); cached(res);res.json(present(r.rows[0], true, openInstant(req.query)));
   }
   router.get('/venues/slug/:slug',H.wrap(detail));
@@ -134,7 +156,7 @@ function install({router,pool,auth}) {
     if(q.length<2) return res.json({venues:[],users:[],neighborhoods:[],categories:[],events:[]});
     const f=build({q}), pattern='%'+H.like(q)+'%';
     const [v,u,n,c,e]=await Promise.all([
-      pool.query(`SELECT ${LIST} FROM venues v WHERE ${f.where} ORDER BY ${f.order} LIMIT $${f.values.length+1}`,[...f.values,limit]),
+      queryVenues(pool, `SELECT ${LIST} FROM venues v WHERE ${f.where} ORDER BY ${f.order} LIMIT $${f.values.length+1}`,[...f.values,limit]),
       require('./people').searchPeople(pool,me,q,limit).then(rows=>({rows})),
       suggest(pool, q, limit).catch(err => { console.error('[search] neighborhoods', err.message); return []; }),
       pool.query(`SELECT DISTINCT type AS name FROM venues WHERE ${availableVenueSQL('')} AND ${visibleDiscoveryVenueSQL('venues')} AND type ILIKE $1 ORDER BY type LIMIT $2`,[pattern,limit]),

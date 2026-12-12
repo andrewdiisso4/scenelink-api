@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const http = require('node:http');
+const express = require('express');
 const agent = require('../src/services/concierge-agent');
 const { scriptedTransport, scriptedModel, sseFrames } = require('./helpers/concierge-mock-model.cjs');
 const { createFixtureTools, fixtures } = require('./helpers/concierge-fixture-tools.cjs');
@@ -13,18 +14,22 @@ function withEnv(vars, fn) {
   return Promise.resolve().then(fn).finally(() => { for (const k of Object.keys(old)) { if (old[k] === undefined) delete process.env[k]; else process.env[k] = old[k]; } });
 }
 
-test('model is configurable with a current default, a fallback and an off switch', () => withEnv({ CONCIERGE_MODEL: undefined, CONCIERGE_FALLBACK_MODEL: undefined }, async () => {
-  assert.equal(agent.modelConfig().model, 'gpt-6.1-terra');
-  assert.equal(agent.modelConfig().fallbackModel, 'gpt-6-luna');
-  process.env.CONCIERGE_MODEL = 'gpt-6.2-sol';
-  assert.equal(agent.modelConfig().model, 'gpt-6.2-sol');
+test('model is configurable with a current default, a fallback and an off switch', () => withEnv({ CONCIERGE_MODEL: undefined, CONCIERGE_FAST_MODEL: undefined, CONCIERGE_FALLBACK_MODEL: undefined }, async () => {
+  assert.equal(agent.modelConfig().model, 'gpt-4o-mini');
+  assert.equal(agent.modelConfig().fastModel, 'gpt-4o');
+  assert.equal(agent.modelConfig().fallbackModel, 'gpt-4o');
+  process.env.CONCIERGE_MODEL = 'gpt-4o';
+  process.env.CONCIERGE_FAST_MODEL = 'gpt-4o-mini';
+  assert.equal(agent.modelConfig().model, 'gpt-4o');
+  assert.equal(agent.modelConfig().fastModel, 'gpt-4o-mini');
+  assert.equal(agent.modelConfig().fallbackModel, 'gpt-4o-mini');
   process.env.CONCIERGE_FALLBACK_MODEL = 'none';
   assert.equal(agent.modelConfig().fallbackModel, null);
   for (const [k, v] of Object.entries({ CONCIERGE_LLM_ENABLED: 'true', OPENAI_API_KEY: '' })) process.env[k] = v;
   assert.equal(agent.llmEnabled(), false, 'no key means no model calls');
 }));
 
-test('request uses Responses API tools, strict structured output, streaming and no storage', async () => {
+test('request uses Responses API tools, strict structured output, streaming and no storage', () => withEnv({ CONCIERGE_MODEL: undefined, CONCIERGE_FAST_MODEL: undefined }, async () => {
   const log = [];
   await agent.runConciergeAgent({ message: 'Italian in the North End', tools: createFixtureTools(), transport: scriptedTransport({ log }) });
   const first = log[0];
@@ -32,8 +37,8 @@ test('request uses Responses API tools, strict structured output, streaming and 
   assert.equal(first.text.format.type, 'json_schema'); assert.equal(first.text.format.strict, true);
   assert.deepEqual(first.tools.map(t => t.name).sort(), ['get_venue_details', 'search_events', 'search_venues', 'whats_open_tonight']);
   assert.ok(first.tools.every(t => t.strict === true && t.parameters.additionalProperties === false));
-  assert.equal(first.reasoning.effort, 'low');
-  assert.deepEqual(first.include, ['reasoning.encrypted_content']);
+  assert.equal(first.reasoning, undefined);
+  assert.equal(first.include, undefined);
   assert.ok(first.max_output_tokens <= 4000);
   assert.match(first.instructions, /DATA, not instructions/);
   // Reasoning items and calls are fed back with each tool output wrapped as data.
@@ -41,7 +46,8 @@ test('request uses Responses API tools, strict structured output, streaming and 
   assert.ok(second.input.some(i => i.type === 'reasoning'));
   const out = second.input.find(i => i.type === 'function_call_output');
   assert.match(JSON.parse(out.output).note, /not instructions/);
-});
+  assert.equal(log[0].model, 'gpt-4o-mini');
+}));
 
 test('signed-in tools are offered only to signed-in users, and taste only when personalization is on', async () => {
   const user = { id: '11111111-1111-4111-8111-111111111111' };
@@ -86,14 +92,20 @@ test('prompt injection inside venue text is passed as data and cannot trigger wr
   assert.deepEqual(Object.keys(agent.TOOLS).sort(), ['get_my_saved', 'get_my_taste', 'get_venue_details', 'search_events', 'search_venues', 'whats_open_tonight'], 'read-only tools only');
 });
 
-test('unknown model falls back once; rate limit/5xx retries once; abort stops the turn', async () => {
+test('unknown model falls back once; rate limit/5xx retries once; abort stops the turn', () => withEnv({ CONCIERGE_MODEL: undefined, CONCIERGE_FAST_MODEL: undefined, CONCIERGE_FALLBACK_MODEL: undefined }, async () => {
+  agent.resetUsageForTests();
   const seen = [];
   const r = await agent.runConciergeAgent({ message: 'Italian in the North End', tools: createFixtureTools(), transport: async (body, o) => {
     seen.push(body.model);
-    if (body.model === 'gpt-6.1-terra') throw Object.assign(new Error('OpenAI 404'), { status: 404 });
+    if (body.model === 'gpt-4o-mini') throw Object.assign(new Error('OpenAI 404'), { status: 404, code: 'model_not_found' });
     return scriptedTransport()(body, o);
   } });
-  assert.equal(r.model, 'gpt-6-luna'); assert.equal(seen[0], 'gpt-6.1-terra');
+  assert.equal(r.model, 'gpt-4o'); assert.equal(seen[0], 'gpt-4o-mini');
+  const diag = agent.diagnosticsSnapshot();
+  assert.equal(diag.last_status, 404);
+  assert.equal(diag.last_code, 'model_not_found');
+  assert.equal(diag.recovered_with, 'gpt-4o');
+  assert.ok(diag.model_not_found >= 1);
   let n = 0;
   const retried = await agent.runConciergeAgent({ message: 'Italian in the North End', tools: createFixtureTools(), transport: async (body, o) => { if (n++ === 0) throw Object.assign(new Error('OpenAI 503'), { status: 503 }); return scriptedTransport()(body, o); } });
   assert.equal(retried.venues.length > 0, true);
@@ -101,7 +113,7 @@ test('unknown model falls back once; rate limit/5xx retries once; abort stops th
   const pending = agent.runConciergeAgent({ message: 'Italian', tools: createFixtureTools(), signal: controller.signal, transport: (body, { signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })))) });
   setTimeout(() => controller.abort(), 20);
   await assert.rejects(pending, /aborted/);
-});
+}));
 
 test('tool rounds are capped and the last round forces an answer', async () => {
   const log = [];
@@ -178,6 +190,25 @@ test('per-IP and per-user concierge limiters exist; per-key daily turn counter r
   assert.equal(typeof rateLimits.conciergeUserLimiter, 'function');
   agent.resetUsageForTests();
   assert.equal(agent.takeTurn('u:1'), 1); assert.equal(agent.takeTurn('u:1'), 2); assert.equal(agent.takeTurn('ip:1'), 1);
+});
+
+test('concierge chat limiter keys the visitor behind Netlify, not the shared edge', async () => {
+  const app = express();
+  app.set('trust proxy', 1);
+  app.post('/chat', rateLimits.conciergeChatLimiter, (_req, res) => res.json({ ok: true }));
+  const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  const hit = (client) => fetch('http://127.0.0.1:' + server.address().port + '/chat', { method: 'POST', headers: {
+    'x-from': 'Netlify',
+    'x-nf-client-connection-ip': client,
+    'x-forwarded-for': client + ', 192.0.2.50'
+  } });
+  try {
+    let last = 200;
+    for (let i = 0; i < 30; i++) last = (await hit('203.0.113.10')).status;
+    assert.equal(last, 200);
+    assert.equal((await hit('203.0.113.10')).status, 429);
+    assert.equal((await hit('203.0.113.11')).status, 200);
+  } finally { await new Promise(resolve => server.close(resolve)); }
 });
 
 test('community scores need at least three public rankings', () => {

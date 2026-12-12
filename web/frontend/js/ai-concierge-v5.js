@@ -110,11 +110,11 @@
     /* ═══════════════════════════════════════════════════════
        QUERY CLASSIFIER
        ═══════════════════════════════════════════════════════ */
+    // Last-resort client parser. The API lexicon (neighborhoods table, 52 areas
+    // plus aliases) is authoritative; this list only runs if that request fails.
+    // Longest phrase first so "south boston waterfront" wins over "south boston".
     var NEIGHBORHOODS = [
-        'north end','south end','back bay','seaport','cambridge','fort point','somerville',
-        'downtown','beacon hill','allston','fenway','jamaica plain','chinatown','charlestown',
-        'brookline','dorchester','east boston','west end','leather district','theater district',
-        'financial district','brighton','roxbury','davis square','kendall square','harvard square'
+        'south boston waterfront','wellington-harrington','cambridge highlands','financial district','downtown crossing','neighborhood nine','washington square','leather district','seaport district','theater district','theatre district','coolidge corner','north cambridge','strawberry hill','central square','east cambridge','fenway kenmore','fenway/kenmore','harvard square','kendall square','west cambridge','cambridgeport','huron village','jamaica plain','mid cambridge','mid-cambridge','nubian square','porter square','davis square','inman square','mission hill','south boston','union square','west roxbury','bay village','beacon hill','charlestown','east boston','central sq','dorchester','fort point','harvard sq','kendall sq','roslindale','somerville','arlington','braintree','brookline','cambridge','chinatown','hyde park','lexington','north end','porter sq','riverside','south end','watertown','back bay','brighton','downtown','inman sq','longwood','mattapan','northend','west end','winthrop','allston','backbay','baldwin','belmont','chelsea','everett','kenmore','medford','melrose','needham','roxbury','seaport','southie','waltham','dedham','eastie','fenway','malden','milton','newton','quincy','revere'
     ];
 
     var CUISINE_MAP = {

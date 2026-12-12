@@ -2,7 +2,7 @@
 // LOCAL ONLY live eval: runs the offline eval set against the real OpenAI Responses API
 // using the in-memory QA fixture tools (no database, no production). Never run in CI.
 // Requires OPENAI_API_KEY in the environment; the key is never printed.
-// Run: OPENAI_API_KEY=... [CONCIERGE_MODEL=gpt-6.1-terra] node qa/tools/concierge-live-eval.cjs [--limit 10]
+// Run: OPENAI_API_KEY=... [CONCIERGE_MODEL=gpt-4o-mini] node qa/tools/concierge-live-eval.cjs [--limit 10]
 if (!process.env.OPENAI_API_KEY) { console.log('OPENAI_API_KEY is not set; skipping the live eval (this script is local only).'); process.exit(0); }
 if (process.env.CI) { console.log('CI detected; the live eval never runs in CI.'); process.exit(0); }
 const { runConciergeAgent, usageSnapshot, modelConfig } = require('../../src/services/concierge-agent');

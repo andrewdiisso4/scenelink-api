@@ -9,7 +9,8 @@ const express = require('express');
 const pool = require('../config/database');
 const analyticsWrites = require('../services/analytics-writes');
 const { optionalAuth, requireAdmin } = require('../middleware/auth');
-const { conciergeChatLimiter, conciergeUserLimiter } = require('../middleware/rateLimits');
+const { conciergeChatLimiter, conciergeUserLimiter, clientIp } = require('../middleware/rateLimits');
+const areas = require('../services/concierge-areas');
 const { classifyIntent } = require('../services/concierge-intent');
 const { resolveConversation, searchContextFor } = require('../services/concierge-conversation');
 const { createConciergeTools, cleanLocation } = require('../services/concierge-tools');
@@ -107,6 +108,7 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
         };
         agent.usage.requests++;
         try {
+            await areas.refresh(pool);
             const userTurns = history.filter(t => t && t.role === 'user').length;
             if (userTurns >= agent.MAX_SESSION_TURNS) {
                 return finish({ ok: true, source: 'limit', reply: 'This chat is getting long. Start a new chat and I’ll pick up fresh.', venues: [], events: [], suggestions: ['New chat'], needs_location: false, show_on_map: false, action: null, notes: [], state: null, session_id: sessionId });
@@ -117,7 +119,7 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
             const personalize = body.personalize !== false;
             const tools = createConciergeTools({ pool, user, location, page, personalize });
             const cfg = agent.modelConfig();
-            const key = user ? 'u:' + user.id : 'ip:' + req.ip;
+            const key = user ? 'u:' + user.id : 'ip:' + clientIp(req);
             const turns = agent.takeTurn(key);
             const overBudget = cfg.dailyTokenBudget > 0 && agent.usageSnapshot().today_tokens >= cfg.dailyTokenBudget;
             let result = null, fallbackReason = null;
@@ -138,9 +140,11 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
                     agent.usage.llm_turns++; agent.usage.rounds += result.rounds; agent.usage.tool_calls += result.tools_used.length;
                 } catch (err) {
                     if (closed) { clearInterval(heartbeat); return; }
-                    fallbackReason = err && err.name === 'AbortError' ? 'timeout' : err && err.status ? 'provider_' + err.status : 'model_error';
+                    const status = Number.isInteger(err && err.status) ? err.status : null;
+                    const code = err && typeof err.code === 'string' && /^[A-Za-z0-9._:-]{1,64}$/.test(err.code) ? err.code : null;
+                    fallbackReason = err && err.name === 'AbortError' ? 'timeout' : (status === 404 || code === 'model_not_found') ? 'model_not_found' : status ? 'provider_' + status : (code || 'model_error');
                     agent.usage.errors++;
-                    console.warn('[concierge-v2] model unavailable reason=%s', fallbackReason);
+                    console.warn('[concierge-v2] model unavailable reason=%s status=%s code=%s', fallbackReason, status == null ? '-' : String(status), code || '-');
                     send('reset', {});
                     result = null;
                 }
@@ -183,11 +187,40 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
         }
     });
 
+    // Non-secret readiness. Model names, booleans and counts only — never the API key or message text.
+    router.get('/health', (req, res) => {
+        res.setHeader('Cache-Control', 'private, no-store');
+        const cfg = agent.modelConfig();
+        const snap = agent.usageSnapshot();
+        const provider = agent.diagnosticsSnapshot();
+        res.json({
+            ok: true,
+            llm_enabled: agent.llmEnabled(),
+            key_configured: Boolean(process.env.OPENAI_API_KEY && String(process.env.OPENAI_API_KEY).trim()),
+            model: cfg.model,
+            fast_model: cfg.fastModel,
+            fallback_model: cfg.fallbackModel,
+            neighborhoods: areas.status(),
+            provider: {
+                at: provider.at,
+                last_status: provider.last_status,
+                last_code: provider.last_code,
+                last_model: provider.last_model,
+                recovered_with: provider.recovered_with,
+                model_not_found: provider.model_not_found
+            },
+            requests: snap.requests,
+            llm_turns: snap.llm_turns,
+            fallback_turns: snap.fallback_turns,
+            errors: snap.errors
+        });
+    });
+
     // Aggregate counters only (no message content). Admin session required.
     router.get('/usage', requireAdmin, (req, res) => {
         res.setHeader('Cache-Control', 'private, no-store');
         const cfg = agent.modelConfig();
-        res.json({ model: cfg.model, fallback_model: cfg.fallbackModel, llm_enabled: agent.llmEnabled(), usage: agent.usageSnapshot() });
+        res.json({ model: cfg.model, fast_model: cfg.fastModel, fallback_model: cfg.fallbackModel, llm_enabled: agent.llmEnabled(), usage: agent.usageSnapshot(), provider: agent.diagnosticsSnapshot() });
     });
 
     return router;

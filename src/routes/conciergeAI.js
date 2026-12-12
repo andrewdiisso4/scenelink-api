@@ -156,7 +156,7 @@ function parseFilters(message = '', context = {}) {
 const VENUE_SELECT = `
     id, slug, name, type, category, cuisine, neighborhood, address, city,
     lat::text AS lat, lng::text AS lng,
-    source, price_level, price_label, to_jsonb(venues)->'field_provenance' AS field_provenance, NULL::numeric AS rating,
+    source, price_level, price_label, field_provenance, NULL::numeric AS rating,
     NULL::numeric AS buzz_score, NULL::integer AS going_count,
     cover_image_url, image_url,
     vibe, highlight, NULL::text AS why_hot, pair_with, short_desc, description,
@@ -218,10 +218,19 @@ async function fetchCandidateVenues(filters, limit = MAX_CANDIDATE_VENUES, reche
         ORDER BY lower(name), id
         LIMIT ${Math.max(1, Math.min(Number.isSafeInteger(limit) ? limit : 20, 30))}
     `;
-    const r = await pool.query(sql, params);
+    let r;
+    try { r = await pool.query(sql, params); }
+    catch (err) {
+        if (!(err && err.code === '42703' && /field_provenance/.test(err.message || ''))) throw err;
+        r = await pool.query(sql.replace(/\bfield_provenance\b/, 'NULL::jsonb AS field_provenance'), params);
+    }
 
     // Never silently drop cuisine, neighborhood or price constraints.
-    return r.rows.slice(0, limit).map(publicVenue);
+    return r.rows.slice(0, limit).map(row => {
+        const venue = publicVenue(row);
+        if (venue && venue.slug) venue.url = '/venues/' + encodeURIComponent(venue.slug);
+        return venue;
+    });
 }
 
 async function fetchVenuesByIds(ids) {
@@ -230,11 +239,24 @@ async function fetchVenuesByIds(ids) {
     const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     const clean = ids.filter(x => typeof x === 'string' && uuidRegex.test(x));
     if (!clean.length) return [];
-    const r = await pool.query(
-        `SELECT ${VENUE_SELECT} FROM venues WHERE id = ANY($1::uuid[]) AND ${availableVenueSQL('')}`,
-        [clean]
-    );
-    const byId = new Map(r.rows.map(row => [String(row.id), publicVenue(row)]));
+    let r;
+    try {
+        r = await pool.query(
+            `SELECT ${VENUE_SELECT} FROM venues WHERE id = ANY($1::uuid[]) AND ${availableVenueSQL('')}`,
+            [clean]
+        );
+    } catch (err) {
+        if (!(err && err.code === '42703' && /field_provenance/.test(err.message || ''))) throw err;
+        r = await pool.query(
+            `SELECT ${VENUE_SELECT.replace(/\bfield_provenance\b/, 'NULL::jsonb AS field_provenance')} FROM venues WHERE id = ANY($1::uuid[]) AND ${availableVenueSQL('')}`,
+            [clean]
+        );
+    }
+    const byId = new Map(r.rows.map(row => {
+        const venue = publicVenue(row);
+        if (venue && venue.slug) venue.url = '/venues/' + encodeURIComponent(venue.slug);
+        return [String(row.id), venue];
+    }));
     return clean.map(id => byId.get(String(id))).filter(Boolean);
 }
 
