@@ -168,6 +168,15 @@ test('loyalty ledger, caps, achievements, and profile snapshot', async t => {
   await assert.rejects(db.query('UPDATE loyalty_point_ledger SET balance_delta = 0 WHERE id = $1', [entryId]), err => /append-only/.test(err.message));
   await assert.rejects(db.query('DELETE FROM loyalty_point_ledger WHERE id = $1', [entryId]), err => /append-only/.test(err.message));
   assert.equal((await db.query('SELECT balance_delta FROM loyalty_point_ledger WHERE id=$1', [entryId])).rows[0].balance_delta, 40);
+  const doomed = await member('doomed_member');
+  await post(doomed, 'doomed-1', 15, 15);
+  await post(doomed, 'doomed-2', 5, 5);
+  await assert.rejects(db.query('DELETE FROM loyalty_point_ledger WHERE user_id = $1', [doomed]), err => /append-only/.test(err.message));
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM loyalty_point_ledger WHERE user_id=$1', [doomed])).rows[0].n, 2);
+  await db.query('DELETE FROM users WHERE id = $1', [doomed]);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM users WHERE id=$1', [doomed])).rows[0].n, 0);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM loyalty_point_ledger WHERE user_id=$1', [doomed])).rows[0].n, 0);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM loyalty_accounts WHERE user_id=$1', [doomed])).rows[0].n, 0);
 
   const tierUser = await member('tier_member');
   await post(tierUser, 'to-regular', 250, 250);

@@ -83,6 +83,11 @@ END $$;
 CREATE OR REPLACE FUNCTION loyalty_ledger_immutable() RETURNS trigger
 LANGUAGE plpgsql AS $loyalty$
 BEGIN
+  -- Account deletion cascades through user_id. By the time that child delete
+  -- runs, the users row is already gone. Every other update or delete stays blocked.
+  IF TG_OP = 'DELETE' AND NOT EXISTS (SELECT 1 FROM users WHERE id = OLD.user_id) THEN
+    RETURN OLD;
+  END IF;
   RAISE EXCEPTION 'loyalty_point_ledger is append-only' USING ERRCODE = '55000';
 END;
 $loyalty$;
