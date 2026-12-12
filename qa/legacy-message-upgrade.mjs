@@ -84,6 +84,15 @@ try{
  await pool.query(welcome014);await pool.query(welcome014);
  assert.deepEqual((await pool.query('SELECT id,email,email_verified_at,verified_email,auth_version FROM users ORDER BY id')).rows,beforeWelcome);
  assert.equal((await pool.query('SELECT count(*)::int n FROM signup_welcome_emails')).rows[0].n,0);pass('welcome014 repeats on populated legacy schema without ownership changes or welcome backfill');
+ const beforePrivacy=(await pool.query('SELECT id,email,display_name,profile_revision,auth_version FROM users ORDER BY id')).rows;
+ const privacy033=await fs.readFile(path.join(backend,'migrations/033_social_privacy_mute.sql'),'utf8');
+ await pool.query(privacy033);await pool.query(privacy033);
+ assert.deepEqual((await pool.query('SELECT id,email,display_name,profile_revision,auth_version FROM users ORDER BY id')).rows,beforePrivacy);
+ const visibility=(await pool.query('SELECT saved_visibility,visits_visibility FROM users WHERE id=$1',[a])).rows[0];
+ assert.equal(visibility.saved_visibility,'private');assert.equal(visibility.visits_visibility,'public');
+ assert.equal((await pool.query('SELECT count(*)::int n FROM user_mutes')).rows[0].n,0);
+ assert.equal((await pool.query("SELECT count(*)::int n FROM launch_schema_versions WHERE version='social-privacy-mute-2026-12-12'")).rows[0].n,1);
+ pass('privacy033 repeats on a populated legacy schema and does not rewrite existing accounts');
  // Exercise actual new HTTP handlers against upgraded old-main database.
  process.env.DATABASE_URL=url;process.env.NODE_ENV='test';process.env.JWT_SECRET=crypto.randomBytes(48).toString('hex');process.env.EMAIL_PROVIDER='disabled';
  for(const n of ['SMTP_HOST','SMTP_USER','SMTP_PASS','CLOUDINARY_URL','CLOUDINARY_UPLOAD_PRESET','SENTRY_DSN','OPENAI_API_KEY','ADMIN_SECRET'])delete process.env[n];
