@@ -93,8 +93,8 @@
             <a class='sl-phase8-btn ghost' href='/my-lists'><i class="fas fa-bookmark"></i> Save Your Spots</a>
           </div>
           <div class="sl-phase8-proof" aria-label="SceneLink at a glance">
-            <div class="sl-phase8-proof-item"><span class="sl-phase8-proof-num">Explore</span><span class="sl-phase8-proof-label">Boston venues</span></div>
-            <div class="sl-phase8-proof-item"><span class="sl-phase8-proof-num">Boston</span><span class="sl-phase8-proof-label">Neighborhoods</span></div>
+            <div class="sl-phase8-proof-item"><span class="sl-phase8-proof-num" data-sl-proof="venues">Directory</span><span class="sl-phase8-proof-label">Boston venues</span></div>
+            <div class="sl-phase8-proof-item"><span class="sl-phase8-proof-num" data-sl-proof="neighborhoods">Guides</span><span class="sl-phase8-proof-label">Neighborhoods</span></div>
             <div class="sl-phase8-proof-item"><span class="sl-phase8-proof-num">AI</span><span class="sl-phase8-proof-label">Concierge picks</span></div>
           </div>
         </div>
@@ -114,7 +114,10 @@
     <section class="sl-phase8-container">
       <div class="sl-phase8-search-card">
         <form id="phase8SearchForm" class="sl-phase8-search-row" role="search">
-          <input id="phase8SearchInput" type="search" placeholder="Search restaurants, bars, neighborhoods, or vibes" autocomplete="off" aria-label="Search SceneLink">
+          <div class="sl-phase8-search-field">
+            <input id="phase8SearchInput" type="search" placeholder="Search restaurants, bars, neighborhoods, or vibes" autocomplete="off" aria-label="Search SceneLink" enterkeyhint="search">
+            <button type="button" class="sl-phase8-search-clear" hidden aria-label="Clear search"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
+          </div>
           <button class="sl-phase8-btn gold" type="submit"><i class="fas fa-search"></i> Search</button>
         </form>
         <div class="sl-phase8-chip-row" aria-label="Popular searches">
@@ -164,6 +167,7 @@
       </div>
     </section>
 <section class="sln sln--band" data-sl-newsletter-placement="band" aria-labelledby="slnBandTitle"><div class="sln-copy"><p class="sln-eyebrow">SCENELINK NEWSLETTER</p><h2 id="slnBandTitle">Boston picks, hidden gems &amp; what’s on.</h2><p class="sln-support">A short note when a place or a night is worth going out for.</p></div><form data-sl-newsletter="1" data-sl-newsletter-source="home-band" class="sl-newsletter-form sln-form" novalidate><div class="sln-fields" data-sl-newsletter-fields><div class="sl-newsletter-fields"><label for="slnBandEmail" class="sl-newsletter-label">Email address</label><input id="slnBandEmail" type="email" name="email" placeholder="you@example.com" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" maxlength="254" required aria-describedby="slnBandHint slnBandStatus"><button type="submit">Join the list <svg class="sl-newsletter-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M6 18 18 6M6 6h12v12"/></svg></button></div><div class="slf-hp" aria-hidden="true"><label>Leave this field empty<input type="text" name="company_website" tabindex="-1" autocomplete="off"></label></div><p class="sl-newsletter-hint" id="slnBandHint">We’ll email a confirmation link. Unsubscribe anytime. <a href="/privacy">Privacy</a>.</p><p id="slnBandStatus" class="sl-newsletter-status" data-sl-form-status role="status" aria-live="polite" aria-atomic="true"></p></div><div class="sln-success" data-sl-newsletter-success hidden tabindex="-1"><p class="sln-success-title">Check your inbox to confirm</p><p class="sln-success-copy">Confirmation link sent to <strong data-sl-newsletter-success-email></strong>.</p></div></form></section>
+
 
 
 

@@ -71,6 +71,9 @@
 
     function injectAIChip(inputEl) {
         if (!inputEl || inputEl._slAIChip) return;
+        // Header search and the home hero already have one Concierge action.
+        // A second sparkle here is the duplicate "Ask AI" beside "Ask Concierge".
+        if (inputEl.closest && inputEl.closest('.sl-universal-search, .sl-phase8-search-row, .sl-phase8-search-field')) return;
         inputEl._slAIChip = true;
 
         // Wrap input in a relative container if not already

@@ -69,17 +69,63 @@
     wrap.className='sl-universal-search';
     wrap.setAttribute('role','search');
     wrap.setAttribute('aria-label','Sitewide search');
+    var shortcutUa = ((window.navigator && window.navigator.userAgent) || '') + ' ' + ((window.navigator && window.navigator.platform) || '');
     wrap.innerHTML='<div class="slus-box"><span class="slus-icon">'+SEARCH_ICON+'</span>'+
-      '<input class="slus-input" type="search" maxlength="120" enterkeyhint="search" placeholder="Venues, events, areas, people…" aria-label="Search SceneLink" role="combobox" aria-autocomplete="list" aria-controls="slusSuggestions" aria-expanded="false" autocomplete="off">'+
+      '<input class="slus-input" type="search" maxlength="120" enterkeyhint="search" placeholder="Search venues, neighborhoods…" aria-label="Search SceneLink" role="combobox" aria-autocomplete="list" aria-controls="slusSuggestions" aria-expanded="false" autocomplete="off">'+
       '<button class="slus-clear" type="button" aria-label="Clear search" hidden><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m7 7 10 10M17 7 7 17"/></svg></button>'+
-      '<kbd class="slus-shortcut" aria-hidden="true">'+(/Mac|iPad|iPhone/.test((window.navigator && window.navigator.platform || ''))?'⌘ K':'Ctrl K')+'</kbd></div>'+
+      '<kbd class="slus-shortcut" aria-hidden="true">'+( /Mac|iPhone|iPad|iPod/.test(shortcutUa) ? '⌘K' : 'Ctrl K')+'</kbd></div>'+
       '<button class="slus-ai" type="button" aria-label="Ask Concierge" aria-haspopup="dialog" title="Open Concierge. Your search stays a draft until you send it.">'+ASK_ICON+'<span>Ask Concierge</span></button>'+
       '<output class="slus-announcer" role="status" aria-live="polite"></output>'+
       '<div class="slus-panel" id="slusSuggestions" role="listbox" aria-label="SceneLink search suggestions"><div class="slus-scroll"></div></div>';
     var right = qs('.sl-phase8-actions',host) || qs('.nav-right',host) || qs('.header-actions',host);
     if (right && right.parentNode===host) host.insertBefore(wrap,right); else host.appendChild(wrap);
     host.classList.add('sl-search-ready');
+    // One header Concierge action. Nav "Ask AI" stays in the DOM for the existing
+    // activation path, but it must not sit beside the header button.
+    qsa('[data-ai-concierge-nav], .sl-phase8-linklike[data-sl-concierge]', host).forEach(function(el){
+      el.classList.add('sl-nav-ai-retired');
+      var item = el.closest && el.closest('li');
+      if (item) item.classList.add('sl-nav-ai-retired');
+    });
     return wrap;
+  }
+  var CLEAR_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m7 7 10 10M17 7 7 17"/></svg>';
+  function attachClear(input){
+    if (!input || input.closest('.sl-universal-search, .sl-phase8-search-field')) return;
+    var parent = input.parentElement;
+    var owner = input.closest('form, .sl-map-searchbar, .tv2-search-wrap, .sl-nb-search, .slm-search') || parent;
+    if (!parent || !owner || owner.querySelector('.sl-field-clear, .sl-phase8-search-clear')) return;
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sl-field-clear';
+    btn.setAttribute('aria-label', 'Clear search');
+    btn.hidden = !input.value;
+    btn.innerHTML = CLEAR_ICON;
+    var inline = parent.classList.contains('sl-map-searchbar');
+    if (!inline) {
+      try { if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative'; } catch (_) {}
+    }
+    function sync(){
+      var on = !!String(input.value || '');
+      btn.hidden = !on;
+      parent.classList.toggle('sl-has-clear', on);
+    }
+    btn.addEventListener('click', function(){
+      input.value = '';
+      sync();
+      input.focus();
+      input.dispatchEvent(new Event('input', {bubbles:true}));
+    });
+    input.addEventListener('input', sync);
+    if (inline) parent.insertBefore(btn, input.nextSibling);
+    else parent.appendChild(btn);
+    sync();
+  }
+  function decoratePageSearches(){
+    ['#phase8SearchInput','#slSearchInput','#tv2-search','#slNbQuery','#slmQ','#slmHoodQ'].forEach(function(sel){
+      var el = qs(sel);
+      if (el) attachClear(el);
+    });
   }
   var debounceTimer=null, activeIndex=-1, lastQuery='', searchGeneration=0, inFlight=null;
   function cancelRequest(){ if(inFlight) inFlight.abort(); inFlight=null; }
@@ -198,6 +244,7 @@
   }
   function boot(){
     var root=ensureHeaderSearch();
+    decoratePageSearches();
     if(!root) return;
     bind(root); hotkeys();
     if(window.__SL_PHASE8D_RECOVERY__) mountConciergeLauncher();
