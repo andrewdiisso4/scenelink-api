@@ -80,6 +80,18 @@
   }
 
   // ---------- nav ----------
+  // List markup keeps one link per <li>. Inserting beside the <a> stacks
+  // "Explore" above "Map" inside a single shrinking item.
+  function insertNavItem(model, link) {
+    var li = model.parentElement && model.parentElement.tagName === 'LI' ? model.parentElement : null;
+    if (li) {
+      var item = document.createElement('li');
+      item.appendChild(link);
+      li.insertAdjacentElement('afterend', item);
+      return;
+    }
+    model.insertAdjacentElement('afterend', link);
+  }
   function ensureMapLink() {
     if (/^\/map(\.html)?$/.test(location.pathname)) return;
     function isMapHref(href) {
@@ -103,7 +115,7 @@
       a.className = (model.className || '').replace(/\bactive\b/g, '').trim() + ' sl-map-nav-link';
       a.setAttribute('data-page', 'map');
       a.textContent = 'Map';
-      if (model.nextSibling) model.parentNode.insertBefore(a, model.nextSibling); else model.parentNode.appendChild(a);
+      insertNavItem(model, a);
     });
   }
 
@@ -241,7 +253,7 @@
       link.className = (model.className || '').replace(/\bactive\b/g, '').trim();
       link.setAttribute('data-page', 'discover');
       link.textContent = 'Discover';
-      model.insertAdjacentElement('afterend', link);
+      insertNavItem(model, link);
     });
   }
   function ensureDiscoverRail() {

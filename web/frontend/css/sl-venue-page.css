@@ -8,12 +8,20 @@ body.sl-venue-page{margin:0;background:#0b0d10;color:#f5f6f7;font:16px/1.55 Inte
 .slv-back{flex:1 0 100%;display:flex;align-items:center;min-height:44px;margin:-10px -16px 4px;padding:10px 16px;background:#e3bc54;color:#18150d!important;font-weight:800;text-decoration:none;position:sticky;top:0;z-index:2}
 .slv-back[hidden]{display:none!important}
 .slv-brand{font-weight:800;font-size:18px;text-decoration:none;color:#f5f6f7!important}
-.slv-nav{display:flex;gap:6px;flex-wrap:wrap;color:#49535e}
-.slv-header .sl-universal-search{flex:1 1 320px;min-width:220px;max-width:640px}
-@media (min-width:1100px){
-  .slv-header{flex-wrap:nowrap}
-  .slv-nav{flex-wrap:nowrap}
-  .slv-header .sl-universal-search{min-width:280px}
+.slv-nav{display:flex;gap:6px;flex-wrap:nowrap;align-items:center;color:#49535e}
+.slv-nav a{white-space:nowrap;flex-shrink:0}
+.slv-header .sl-universal-search{display:flex;align-items:center;flex:0 1 240px;min-width:0;max-width:480px}
+.slv-header .sl-universal-search .slus-box{flex:1 1 auto;min-width:0}
+@media (min-width:1024px){
+  .slv-header{flex-wrap:nowrap;align-items:center}
+  .slv-nav{flex:0 0 auto}
+  .slv-header .sl-universal-search{flex:0 1 220px;min-width:120px}
+}
+@media (max-width:1023px){
+  .slv-header{flex-wrap:wrap;align-items:center}
+  .slv-header .sl-universal-search{flex:1 0 100%;min-width:0;max-width:none;order:5}
+  .slv-nav{flex:1 0 100%;flex-direction:column;align-items:flex-start;order:6;font-size:0;gap:0}
+  .slv-nav a{font-size:15px;min-height:44px;display:flex;align-items:center}
 }
 .sl-venue-page main{max-width:860px;margin:0 auto;padding:16px}
 .sl-venue-page h1{font-size:clamp(26px,5vw,38px);margin:4px 0}

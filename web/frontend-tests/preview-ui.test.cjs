@@ -29,14 +29,17 @@ test('profile edit interaction suppresses automatic welcome without changing onb
  const d=new JSDOM('<html><head></head><body><button id="edit">Edit profile</button><input id="bio"></body></html>',{url:'https://scenelink.test/profile',runScripts:'outside-only'}),w=d.window;
  try{w.eval(source('sl-onboarding'));w.document.getElementById('edit').onclick=()=>w.document.getElementById('bio').focus();w.document.getElementById('edit').click();w.SLOnboarding.start();assert.equal(w.document.getElementById('sl-ob-overlay'),null);assert.equal(w.document.activeElement.id,'bio');assert.equal(w.localStorage.getItem('sl_onboarded'),null);}finally{w.close();}
 });
-test('shared desktop header separates links from search/account and preserves narrow-screen drawer',()=>{
+test('shared desktop header keeps one non-wrapping row and preserves the narrow-screen drawer',()=>{
  const css=fs.readFileSync(path.join(root,'css/sl-phase8f-polish.css'),'utf8');
- const block=css.slice(css.indexOf('/* Keep authenticated controls reachable'));
+ const block=css.slice(css.indexOf('/* One header row from laptop width up'));
  assert(block.includes('@media (min-width: 901px)'));
- assert(block.includes('grid-template-areas: "brand search account" "links links links"'));
- assert(block.includes('grid-template-columns: auto minmax(0, 1fr) auto'));
- assert(block.includes('height: auto !important'));
- assert(block.includes('flex-wrap: wrap !important'));
+ assert(block.includes('display: flex !important'));
+ assert(block.includes('flex-wrap: nowrap !important'));
+ assert(block.includes('height: 72px !important'));
+ assert(block.includes('flex: 0 1 240px !important'));
+ assert(block.includes('white-space: nowrap !important'));
+ assert(block.includes('flex-shrink: 0 !important'));
+ assert(!block.slice(0, block.indexOf('@media (max-width: 900px)')).includes('flex-wrap: wrap !important'));
  for(const file of ['profile.html','messages.html','social-feed.html','my-lists.html'])assert(fs.readFileSync(path.join(root,file),'utf8').includes('css/sl-phase8f-polish.css'));
 });
 test('UI hotfix uses a new asset/cache version and its build helper cannot restore the stale version',()=>{

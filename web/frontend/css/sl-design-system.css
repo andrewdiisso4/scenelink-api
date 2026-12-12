@@ -582,16 +582,16 @@ html[data-sl-design] body.sl-has-concierge-launcher .sl-concierge-fab-v5 { displ
 }
 @media (min-width: 861px) and (max-width: 1640px) {
   html[data-sl-design] body .sl-phase8-nav-inner.sl-search-ready {
-    display: grid;
-    grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
-    grid-template-areas: "brand links actions" "search search search";
-    padding-block: 8px; height: auto; gap: 8px 14px;
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    height: 72px;
+    padding-block: 0;
+    gap: 8px;
   }
-  html[data-sl-design] body .sl-phase8-nav:has(.sl-search-ready) { height: auto; }
-  .sl-phase8-nav-inner.sl-search-ready .sl-phase8-logo { grid-area: brand; }
-  .sl-phase8-nav-inner.sl-search-ready .sl-phase8-links { grid-area: links; justify-content: center; }
-  .sl-phase8-nav-inner.sl-search-ready .sl-phase8-actions { grid-area: actions; }
-  html[data-sl-design] body .sl-phase8-nav-inner.sl-search-ready .sl-universal-search { grid-area: search; max-width: 720px; width: 100%; justify-self: start; margin: 0; }
+  html[data-sl-design] body .sl-phase8-nav:has(.sl-search-ready) { height: 72px; }
+  html[data-sl-design] body .sl-phase8-nav-inner.sl-search-ready .sl-phase8-links { flex: 0 0 auto; flex-wrap: nowrap; justify-content: flex-start; }
+  html[data-sl-design] body .sl-phase8-nav-inner.sl-search-ready .sl-universal-search { flex: 0 1 240px; min-width: 112px; max-width: 420px; width: auto; margin: 0; }
 }
 
 @media (max-width: 640px) {
@@ -622,15 +622,17 @@ html[data-sl-design] body.sl-has-concierge-launcher .sl-concierge-fab-v5 { displ
 }
 @media (min-width: 901px) and (max-width: 1640px) {
   html[data-sl-design] body .sl-explore-header.sl-unified-nav.sl-search-ready {
-    flex-wrap: wrap !important;
-    height: auto !important; max-height: none !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    height: 72px !important;
+    max-height: 72px !important;
   }
-  html[data-sl-design] body .sl-explore-header.sl-search-ready .sl-header-nav { gap: 4px; }
-  html[data-sl-design] body .sl-explore-header.sl-search-ready .sl-header-nav-link { padding-inline: 6px !important; }
+  html[data-sl-design] body .sl-explore-header.sl-search-ready .sl-header-nav { gap: 2px; flex-wrap: nowrap !important; }
+  html[data-sl-design] body .sl-explore-header.sl-search-ready .sl-header-nav-link { padding-inline: 6px !important; white-space: nowrap !important; flex-shrink: 0; }
   html[data-sl-design] body .sl-explore-header.sl-search-ready .sl-universal-search {
-    flex: 1 0 100%; order: 11; min-width: 100%; margin: 0;
+    flex: 0 1 220px; order: 0; min-width: 112px; max-width: 420px; width: auto; margin: 0;
   }
-  html[data-sl-design] body .sl-explore-header.sl-search-ready .slus-box { flex: 0 1 min(520px, 75%); }
+  html[data-sl-design] body .sl-explore-header.sl-search-ready .slus-box { flex: 1 1 auto; min-width: 0; }
 }
 
 /* An invisible dialog must not intercept taps or remain in the tab order. */
@@ -869,9 +871,9 @@ html[data-sl-design] body .sl-phase8-chip-row {
   html[data-sl-design] body .sl-phase8-nav-inner.sl-search-ready .sl-universal-search,
   html[data-sl-design] body .header-enhanced .nav-enhanced > .sl-universal-search {
     display: flex !important;
-    flex: 1 1 420px !important;
-    min-width: 360px !important;
-    max-width: 560px !important;
+    flex: 0 1 360px !important;
+    min-width: 160px !important;
+    max-width: 480px !important;
     width: auto !important;
     margin: 0 !important;
     order: 0 !important;
@@ -889,10 +891,11 @@ html[data-sl-design] body .sl-phase8-chip-row {
   }
   html[data-sl-design] body .header-enhanced .nav-center {
     display: flex !important;
+    flex: 0 0 auto !important;
     flex-wrap: nowrap !important;
     position: static !important;
     width: auto !important;
-    min-width: 0;
+    min-width: max-content;
     margin: 0 !important;
     padding: 0 !important;
     justify-content: flex-start !important;
@@ -906,7 +909,7 @@ html[data-sl-design] body .sl-phase8-chip-row {
     height: 72px !important;
     max-height: 72px !important;
   }
-  html[data-sl-design] body .sl-explore-header.sl-search-ready .sl-header-nav { flex-wrap: nowrap !important; min-width: 0; gap: 0; }
+  html[data-sl-design] body .sl-explore-header.sl-search-ready .sl-header-nav { flex-wrap: nowrap !important; flex: 0 0 auto; min-width: max-content; gap: 0; }
   html[data-sl-design] body .sl-explore-header.sl-search-ready .sl-explore-header-spacer {
     display: none !important;
     flex: 0 0 0 !important;
@@ -915,19 +918,19 @@ html[data-sl-design] body .sl-phase8-chip-row {
   }
   html[data-sl-design] body .sl-explore-header.sl-search-ready .sl-universal-search {
     display: flex !important;
-    flex: 1 1 420px !important;
+    flex: 0 1 320px !important;
     order: 0 !important;
-    min-width: 340px !important;
-    max-width: 560px !important;
+    min-width: 140px !important;
+    max-width: 480px !important;
     width: auto !important;
     margin: 0 4px !important;
   }
   html[data-sl-design] body .sl-explore-header.sl-search-ready .slus-box { flex: 1 1 auto !important; min-width: 0 !important; }
   html[data-sl-design] body .slm-header { flex-wrap: nowrap !important; }
   html[data-sl-design] body .slm-header .sl-universal-search {
-    flex: 1 1 280px !important;
-    min-width: 240px !important;
-    max-width: 520px !important;
+    flex: 0 1 280px !important;
+    min-width: 140px !important;
+    max-width: 480px !important;
     order: 2;
   }
 }
@@ -974,5 +977,293 @@ html[data-sl-design] body .sl-phase8-chip-row {
     width: 36px;
     margin-right: 2px;
     z-index: 2;
+  }
+}
+
+/* Header row contract: one line of tabs, a search slot that yields space,
+   and an underline that stays inside its own link. Loaded last in this file
+   so it wins over the earlier single-row experiments. */
+html[data-sl-design] body :is(.nav-center > li, .sl-header-nav, .sl-phase8-links, .slm-nav) > a,
+html[data-sl-design] body .nav-center .nav-link,
+html[data-sl-design] body .sl-header-nav-link {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+html[data-sl-design] body :is(.nav-link, .sl-header-nav-link, .sl-phase8-links > a).active::after {
+  left: 15% !important;
+  right: 15% !important;
+  width: auto !important;
+  bottom: 1px !important;
+  transform: none !important;
+  max-width: 70% !important;
+}
+html[data-sl-design] body .sl-universal-search {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  z-index: 4;
+}
+html[data-sl-design] body .sl-universal-search .slus-box {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+html[data-sl-design] body .sl-universal-search .slus-input {
+  text-overflow: ellipsis;
+}
+
+@media (min-width: 861px) {
+  html[data-sl-design] body .sl-phase8-nav,
+  html[data-sl-design] body .sl-phase8-nav:has(.sl-search-ready) {
+    height: 72px !important;
+  }
+  html[data-sl-design] body .sl-phase8-nav-inner,
+  html[data-sl-design] body .sl-phase8-nav-inner.sl-search-ready {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    height: 72px !important;
+    gap: 6px !important;
+    grid-template-areas: none !important;
+    grid-template-columns: none !important;
+  }
+  html[data-sl-design] body .sl-phase8-links {
+    display: flex !important;
+    flex: 0 0 auto !important;
+    flex-wrap: nowrap !important;
+    min-width: max-content !important;
+    width: auto !important;
+    position: static !important;
+  }
+  html[data-sl-design] body .sl-phase8-links > a,
+  html[data-sl-design] body .sl-phase8-linklike {
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+    padding: 8px 4px !important;
+    font-size: 12px !important;
+  }
+  html[data-sl-design] body .sl-phase8-actions .sl-phase8-btn {
+    padding: 8px 10px !important;
+    font-size: 12px !important;
+    letter-spacing: 0 !important;
+    min-height: 40px !important;
+  }
+  html[data-sl-design] body .sl-phase8-nav .sl-universal-search {
+    flex: 0 1 220px !important;
+    min-width: 112px !important;
+    max-width: 420px !important;
+    width: auto !important;
+    margin: 0 !important;
+  }
+  html[data-sl-design] body .sl-phase8-actions { flex: 0 0 auto !important; margin-left: auto !important; }
+  html[data-sl-design] body :is(.header-enhanced, .sl-phase8-nav, .sl-explore-header, .slm-header) a:has(> .sl-brand-wordmark) {
+    flex: 0 0 112px !important;
+    flex-basis: 112px !important;
+    width: 112px !important;
+    min-width: 112px !important;
+    height: 40px !important;
+  }
+}
+
+@media (min-width: 901px) {
+  html[data-sl-design] body .header-enhanced .nav-enhanced {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    height: 72px !important;
+    min-height: 72px !important;
+    max-height: 72px !important;
+    gap: 6px !important;
+    padding: 0 10px !important;
+    grid-template-areas: none !important;
+    grid-template-columns: none !important;
+  }
+  html[data-sl-design] body .header-enhanced .nav-left,
+  html[data-sl-design] body .header-enhanced .nav-right,
+  html[data-sl-design] body .sl-explore-header .sl-view-toggle,
+  html[data-sl-design] body .sl-header-auth-btn { flex: 0 0 auto !important; }
+  html[data-sl-design] body .header-enhanced .nav-center,
+  html[data-sl-design] body .sl-explore-header .sl-header-nav {
+    display: flex !important;
+    flex: 0 0 auto !important;
+    flex-wrap: nowrap !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    position: static !important;
+    width: auto !important;
+    min-width: max-content !important;
+    height: auto !important;
+    transform: none !important;
+    visibility: visible !important;
+    background: transparent !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    gap: 0 !important;
+  }
+  html[data-sl-design] body .header-enhanced .nav-center > li {
+    display: flex !important;
+    flex: 0 0 auto !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    width: auto !important;
+  }
+  html[data-sl-design] body .header-enhanced .nav-center > li > .nav-link {
+    display: inline-flex !important;
+    align-items: center !important;
+    line-height: 1.2 !important;
+  }
+  html[data-sl-design] body :is(.nav-center .nav-link, .sl-header-nav-link, .sl-phase8-links > a) {
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+    padding: 8px 4px !important;
+    font-size: 12px !important;
+  }
+  html[data-sl-design] body :is(.header-enhanced .nav-enhanced > .sl-universal-search, .sl-explore-header .sl-universal-search, .sl-phase8-nav .sl-universal-search, .slm-header .sl-universal-search) {
+    display: flex !important;
+    flex: 0 1 200px !important;
+    min-width: 112px !important;
+    max-width: 420px !important;
+    width: auto !important;
+    margin: 0 !important;
+    order: 0 !important;
+  }
+  html[data-sl-design] body .header-enhanced .nav-right { margin-left: auto !important; }
+  html[data-sl-design] body .sl-explore-header.sl-unified-nav,
+  html[data-sl-design] body .sl-explore-header.sl-unified-nav.sl-search-ready {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    height: 72px !important;
+    max-height: 72px !important;
+    gap: 6px !important;
+  }
+  html[data-sl-design] body .sl-explore-header .sl-explore-header-spacer {
+    display: none !important;
+    flex: 0 0 0 !important;
+    width: 0 !important;
+    min-width: 0 !important;
+  }
+  html[data-sl-design] body .slm-header {
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+  }
+  html[data-sl-design] body .slm-nav {
+    display: flex !important;
+    flex: 0 0 auto !important;
+    flex-wrap: nowrap !important;
+    width: auto !important;
+    min-width: max-content !important;
+    order: 1 !important;
+    overflow: visible !important;
+    position: static !important;
+  }
+  html[data-sl-design] body .slm-nav a {
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+  }
+  html[data-sl-design] body :is(.header-enhanced, .sl-phase8-nav, .sl-explore-header, .slm-header) a:has(> .sl-brand-wordmark) {
+    flex: 0 0 112px !important;
+    flex-basis: 112px !important;
+    width: 112px !important;
+    min-width: 112px !important;
+    height: 40px !important;
+  }
+  html[data-sl-design] body .header-enhanced .btn-header-primary,
+  html[data-sl-design] body .sl-header-auth-btn,
+  html[data-sl-design] body .sl-phase8-actions .sl-phase8-btn {
+    padding: 8px 10px !important;
+    font-size: 12px !important;
+    letter-spacing: 0 !important;
+    min-height: 40px !important;
+  }
+  html[data-sl-design] body .sl-search-ready .slus-shortcut { display: none !important; }
+  html[data-sl-design] body .sl-search-ready .slus-ai span { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  html[data-sl-design] body .sl-search-ready .slus-ai { padding: 0 8px !important; flex: 0 0 auto; }
+}
+
+@media (min-width: 861px) and (max-width: 1023px) {
+  html[data-sl-design] body .sl-phase8-links > a,
+  html[data-sl-design] body .sl-phase8-linklike {
+    padding: 8px 3px !important;
+    font-size: 11.5px !important;
+  }
+  html[data-sl-design] body .sl-phase8-nav .sl-universal-search {
+    flex: 0 1 120px !important;
+    min-width: 72px !important;
+    max-width: 160px !important;
+  }
+  html[data-sl-design] body .sl-phase8-nav a:has(> .sl-brand-wordmark) {
+    flex-basis: 96px !important;
+    width: 96px !important;
+    min-width: 96px !important;
+  }
+  html[data-sl-design] body .sl-phase8-actions .sl-phase8-btn {
+    padding: 6px 8px !important;
+    font-size: 11px !important;
+  }
+}
+
+@media (min-width: 901px) and (max-width: 1360px) {
+  html[data-sl-design] body .sl-explore-header .sl-view-btn {
+    width: 40px !important;
+    min-width: 40px !important;
+    padding: 0 !important;
+    font-size: 0 !important;
+    overflow: hidden !important;
+  }
+}
+
+@media (min-width: 1280px) {
+  html[data-sl-design] body :is(.nav-center .nav-link, .sl-header-nav-link, .sl-phase8-links > a, .slm-nav a) {
+    padding: 8px 8px !important;
+    font-size: 13px !important;
+  }
+  html[data-sl-design] body :is(.header-enhanced .nav-enhanced > .sl-universal-search, .sl-explore-header .sl-universal-search, .sl-phase8-nav .sl-universal-search, .slm-header .sl-universal-search) {
+    flex: 0 1 320px !important;
+    min-width: 180px !important;
+    max-width: 480px !important;
+  }
+  html[data-sl-design] body :is(.header-enhanced, .sl-phase8-nav, .sl-explore-header, .slm-header) a:has(> .sl-brand-wordmark) {
+    flex-basis: 140px !important;
+    width: 140px !important;
+    min-width: 140px !important;
+  }
+  html[data-sl-design] body .sl-search-ready .slus-ai span {
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    clip: auto !important;
+  }
+}
+
+@media (max-width: 900px) {
+  html[data-sl-design] body .slm-header { flex-wrap: wrap !important; align-items: center !important; }
+  html[data-sl-design] body .slm-nav-toggle { display: inline-flex !important; align-items: center; min-height: 44px; }
+  html[data-sl-design] body .slm-nav {
+    display: none !important;
+    position: absolute !important;
+    top: 100%;
+    left: 0;
+    right: 0;
+    flex-direction: column !important;
+    width: auto !important;
+    min-width: 0 !important;
+    padding: 8px;
+    background: #0f1215;
+    z-index: 40;
+  }
+  html[data-sl-design] body.slm-nav-open .slm-nav { display: flex !important; }
+  html[data-sl-design] body .slm-header .sl-universal-search,
+  html[data-sl-design] body .header-enhanced .nav-enhanced > .sl-universal-search,
+  html[data-sl-design] body .sl-explore-header .sl-universal-search {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+  html[data-sl-design] body .header-enhanced .nav-center > li > .nav-link,
+  html[data-sl-design] body .sl-explore-header .sl-header-nav-link,
+  html[data-sl-design] body .slm-nav a {
+    white-space: nowrap !important;
   }
 }
