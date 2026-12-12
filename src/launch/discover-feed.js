@@ -119,6 +119,7 @@ function install({ router, pool, auth, write }) {
         AND lower(COALESCE(v.business_status,'')) NOT IN ('temporarily_closed','permanently_closed')
       WHERE COALESCE((to_jsonb(r)->>'discover_opt_in')::boolean, false) IS TRUE
         AND ${H.reviewAudienceSQL()}
+        AND ${H.notMutedSQL()}
         AND COALESCE(u.is_private, false) = false
         AND ${H.reviewModerationSQL('r')}
         AND ${H.reviewReportSQL('r')}

@@ -128,7 +128,9 @@ test('signup sends one Office 365 welcome and still succeeds when SMTP fails', a
     is_private boolean NOT NULL DEFAULT false, allow_messages text NOT NULL DEFAULT 'everyone',
     profile_revision integer NOT NULL DEFAULT 1, social_links jsonb NOT NULL DEFAULT '[]'::jsonb,
     discoverable boolean NOT NULL DEFAULT true, show_achievements boolean NOT NULL DEFAULT false,
-    share_read_receipts boolean NOT NULL DEFAULT false, auth_version integer NOT NULL DEFAULT 0,
+    share_read_receipts boolean NOT NULL DEFAULT false,
+    saved_visibility text NOT NULL DEFAULT 'private', visits_visibility text NOT NULL DEFAULT 'public',
+    auth_version integer NOT NULL DEFAULT 0,
     is_active boolean DEFAULT true, is_suspended boolean DEFAULT false,
     email_verified_at timestamptz, verified_email text);
     CREATE TABLE launch_schema_versions(version text PRIMARY KEY);`);

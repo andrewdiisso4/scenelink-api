@@ -191,13 +191,13 @@
     const box=$('[data-thread]');if(!box)return;
     const c=t.conversation||conversations.get(t.id)||{},people=(t.participants||c.participants||[]).filter(p=>p.id!==me.id),title=c.title||people.map(name).join(', ')||'Conversation';
     const peer=people.length===1?people[0]:null;
-    box.innerHTML='<div class="slm-thread-head"><div><h2>'+E(title)+'</h2><p class="slm-muted">'+(c.is_group?'Existing group conversation':'Direct conversation')+'</p></div><div class="slm-row">'+(peer?'<a class="slm-text-button" href="/profile?u='+enc(peer.id)+'">View profile</a><button type="button" class="slm-text-button" data-block-person="'+E(peer.id)+'">Block</button>':'')+'<button type="button" class="slm-text-button" data-close-thread>‹ Inbox</button></div></div>'+
+    box.innerHTML='<div class="slm-thread-head"><div><h2>'+E(title)+'</h2><p class="slm-muted">'+(c.is_group?'Existing group conversation':'Direct conversation')+'</p></div><div class="slm-row">'+(peer?'<a class="slm-text-button" href="/profile?u='+enc(peer.id)+'">View profile</a><button type="button" class="slm-text-button" data-mute-person="'+E(peer.id)+'">Mute</button><button type="button" class="slm-text-button" data-block-person="'+E(peer.id)+'">Block</button>':'')+'<button type="button" class="slm-text-button" data-close-thread>‹ Inbox</button></div></div>'+
       '<div data-thread-status class="slm-status '+(t.error?'slm-error':'')+'" role="status" aria-live="polite">'+E(t.error)+'</div><div data-thread-tools></div>'+
       '<div class="slm-history" data-history tabindex="0" aria-label="Messages"><button type="button" class="slm-text-button slm-wide" data-older '+(!t.more?'hidden':'')+' '+(t.olderBusy?'disabled':'')+'>Load older messages</button><div data-message-list></div></div>'+
       '<div data-outbox></div><div data-message-editor></div><form data-compose-form class="slm-composer"><label for="slMessageCompose">Message</label><textarea id="slMessageCompose" data-compose rows="2" maxlength="5000" placeholder="Write a message…" '+(!t.loaded||!t.allowed?'disabled':'')+'>'+E(t.draft)+'</textarea><div class="slm-row slm-compose-bottom"><span class="slm-muted">Enter for a new line · Ctrl/⌘ + Enter to send</span><button type="submit" class="slm-button" data-send '+(!t.loaded||!t.allowed?'disabled':'')+'>Send</button></div><p class="slm-muted slm-draft-note">Unsent text stays in this tab only. Closing or signing out clears it.</p></form>';
     $('[data-close-thread]').onclick=()=>closeThread(false,true);
     $('[data-older]').onclick=()=>loadThread(t,true);
-    if(peer)$('[data-block-person]').onclick=()=>blockPrompt(t,peer);
+    if(peer){$('[data-block-person]').onclick=()=>blockPrompt(t,peer);$('[data-mute-person]').onclick=()=>mutePrompt(t,peer);}
     $('[data-compose-form]').onsubmit=e=>{e.preventDefault();send(t);};
     $('[data-compose]').oninput=e=>{t.draft=e.target.value;};
     $('[data-compose]').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.isComposing){e.preventDefault();send(t);}};
@@ -307,6 +307,11 @@
     try{const data=await api('/conversations/'+enc(t.id)+'/messages/'+enc(edit.id),{method:edit.kind==='delete'?'DELETE':'PATCH',body:payload});if(!currentThread(t,gen,version))return;if(!data.message||data.message.id!==edit.id)throw new Error('This change was not confirmed.');merge(t,[data.message]);t.edit=null;renderMessages(t);renderEditor(t);loadConversations(false,true);}
     catch(e){if(currentThread(t,gen,version)){edit.error=errorText(e);if(e.status===404&&e.code==='CONVERSATION_UNAVAILABLE'){t.error=errorText(e);unavailable(t);}else if(e.status===409){await sync(t);const fresh=t.messages.get(edit.id);if(fresh){edit.revision=fresh.revision;edit.error+=' Current server message: '+(fresh.deleted_at?'Deleted':fresh.body||'');}}}}
     finally{if(currentThread(t,gen,version)&&t.edit===edit){edit.busy=false;renderEditor(t);}}
+  }
+  function mutePrompt(t,peer) {
+    const tools=$('[data-thread-tools]');tools.innerHTML='<div class="slm-editor"><h3>Mute '+E(name(peer))+'?</h3><p>Their posts and notifications are hidden from you. This conversation stays available, and they are not told.</p><div class="slm-row"><button type="button" data-confirm-mute class="slm-button">Mute</button><button type="button" data-cancel-mute class="slm-button slm-secondary">Cancel</button></div><p role="status"></p></div>';
+    $('[data-cancel-mute]').onclick=()=>{tools.innerHTML='';};
+    $('[data-confirm-mute]').onclick=async function(){this.disabled=true;const gen=epoch;try{const result=await api('/users/'+enc(peer.id)+'/mute',{method:'POST'});if(!current(gen))return;if(result.success!==true||result.muted_id!==peer.id)throw new Error('Mute was not confirmed.');tools.innerHTML='';status('Muted. Their posts are hidden from your feed.');}catch(e){if(current(gen)){tools.querySelector('[role=status]').textContent=errorText(e);this.disabled=false;}}};
   }
   function blockPrompt(t,peer) {
     const tools=$('[data-thread-tools]');tools.innerHTML='<div class="slm-editor"><h3>Block '+E(name(peer))+'?</h3><p>This removes your friendship and prevents messages and profile access between you. You can manage blocked accounts in your profile.</p><div class="slm-row"><button type="button" data-confirm-block class="slm-button">Block account</button><button type="button" data-cancel-block class="slm-button slm-secondary">Cancel</button></div><p role="status"></p></div>';

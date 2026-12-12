@@ -18,7 +18,7 @@ router.get('/', optionalAuth, async (req, res) => {
     const result = await pool.query(
       `SELECT r.id, r.rating, r.content, r.created_at, u.display_name, u.avatar_url
        FROM reviews r JOIN users u ON r.user_id = u.id
-       WHERE r.venue_id = $2 AND ${H.reviewAudienceSQL()} AND ${H.reviewModerationSQL('r')} AND ${H.reviewReportSQL('r')}
+       WHERE r.venue_id = $2 AND ${H.reviewAudienceSQL()} AND ${H.notMutedSQL()} AND ${H.reviewModerationSQL('r')} AND ${H.reviewReportSQL('r')}
        ORDER BY r.created_at DESC LIMIT 20`,
       [req.user?.id || null, vid]
     );

@@ -4,7 +4,7 @@ const H=require('./shared'),M=require('./messages'),P=require('./posts');
 const ROOM_NOTICE=`(n.ref_type IS DISTINCT FROM 'room' OR EXISTS(SELECT 1 FROM launch_rooms rr WHERE rr.id=n.ref_id
   AND (rr.owner_id=$1 OR EXISTS(SELECT 1 FROM launch_room_members rm WHERE rm.room_id=rr.id AND rm.user_id=$1 AND (rm.status='accepted' OR rm.status='pending' AND rm.created_at>NOW()-INTERVAL '7 days')))
   AND EXISTS(SELECT 1 FROM users owner WHERE owner.id=rr.owner_id AND ${H.actorSQL('owner')})))`;
-const VISIBLE=`(n.actor_id IS NULL OR EXISTS(SELECT 1 FROM users u WHERE u.id=n.actor_id AND ${H.actorSQL()})) AND ${ROOM_NOTICE} AND ${Lists.NOTICE}`;
+const VISIBLE=`(n.actor_id IS NULL OR EXISTS(SELECT 1 FROM users u WHERE u.id=n.actor_id AND ${H.actorSQL()} AND ${H.notMutedSQL()})) AND ${ROOM_NOTICE} AND ${Lists.NOTICE}`;
 async function summary(pool,me){
   const r=await pool.query(`SELECT
     (SELECT count(*)::int FROM friendships f JOIN users u ON u.id=CASE WHEN f.user_a_id=$1 THEN f.user_b_id ELSE f.user_a_id END WHERE (f.user_a_id=$1 OR f.user_b_id=$1) AND f.status='accepted' AND ${H.actorSQL()}) AS friends,
@@ -54,7 +54,7 @@ function install({router,pool,auth,write}) {
   }));
   router.get('/reviews',auth.optionalAuth,H.noStore,H.wrap(async(req,res)=>{
     const vid=H.id(req.query.venue_id,'venue'),r=await pool.query(`SELECT r.id,r.user_id,r.rating,r.content,r.created_at,u.username,u.display_name,u.avatar_url
-      FROM reviews r JOIN users u ON u.id=r.user_id WHERE r.venue_id=$2 AND ${H.reviewAudienceSQL()} AND ${H.reviewModerationSQL('r')} AND ${H.reviewReportSQL('r')}
+      FROM reviews r JOIN users u ON u.id=r.user_id WHERE r.venue_id=$2 AND ${H.reviewAudienceSQL()} AND ${H.notMutedSQL()} AND ${H.reviewModerationSQL('r')} AND ${H.reviewReportSQL('r')}
       ORDER BY r.created_at DESC,r.id DESC LIMIT 50`,[req.user?.id||null,vid]);res.json({reviews:r.rows});
   }));
 }

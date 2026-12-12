@@ -19,14 +19,16 @@ test('photo posts and avatars work end to end once Cloudinary env vars are set',
   await db.exec(`
     CREATE TABLE users (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), email text, username text UNIQUE, display_name text, avatar_url text,
       is_private boolean NOT NULL DEFAULT false, allow_messages text DEFAULT 'friends', is_active boolean DEFAULT true, is_suspended boolean DEFAULT false, role text DEFAULT 'user',
-      auth_version int DEFAULT 0, email_verified_at timestamptz DEFAULT NOW(), verified_email text, profile_revision integer NOT NULL DEFAULT 1, updated_at timestamptz DEFAULT NOW());
+      auth_version int DEFAULT 0, email_verified_at timestamptz DEFAULT NOW(), verified_email text, profile_revision integer NOT NULL DEFAULT 1, updated_at timestamptz DEFAULT NOW(),
+      saved_visibility text NOT NULL DEFAULT 'private', visits_visibility text NOT NULL DEFAULT 'public');
     CREATE TABLE auth_revocations(token_hash text PRIMARY KEY, expires_at timestamptz);
     CREATE TABLE user_blocks (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), blocker_id uuid, blocked_id uuid);
+    CREATE TABLE user_mutes (muter_id uuid, muted_id uuid, created_at timestamptz DEFAULT NOW(), PRIMARY KEY (muter_id, muted_id));
     CREATE TABLE friendships (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_a_id uuid, user_b_id uuid, status text);
     CREATE TABLE venues (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text, slug text, neighborhood text, is_active boolean DEFAULT true, business_status text);
     CREATE TABLE posts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, body text, venue_id uuid, image_url text, thumb_url text, audience text, is_public boolean,
       ref_type text, ref_id uuid, like_count int DEFAULT 0, comment_count int DEFAULT 0, created_at timestamptz DEFAULT NOW());
-    CREATE TABLE post_likes (post_id uuid, user_id uuid); CREATE TABLE post_comments (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), post_id uuid);
+    CREATE TABLE post_likes (post_id uuid, user_id uuid); CREATE TABLE post_comments (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), post_id uuid, user_id uuid, body text, created_at timestamptz DEFAULT NOW());
     CREATE TABLE checkins (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, venue_id uuid, note text, audience text, created_at timestamptz DEFAULT NOW());
     CREATE TABLE reviews (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, venue_id uuid, content text, rating numeric, created_at timestamptz DEFAULT NOW());
     CREATE TABLE lists(id uuid PRIMARY KEY, user_id uuid, is_public boolean DEFAULT false); CREATE TABLE list_members(list_id uuid, user_id uuid, status text);

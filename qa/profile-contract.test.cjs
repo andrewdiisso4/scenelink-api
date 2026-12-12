@@ -17,6 +17,13 @@ test('social link collection rejects duplicates, unsupported providers and false
  for(const value of [null,{},'text',[link,link],Array(8).fill(link),[{provider:'website',url:'https://example.com'}],[{...link,verified:true}],[{...link,kind:'verified_account'}],[null]])assert.throws(()=>P.socialLinks(value),{status:400});
  assert.deepEqual(P.socialLinks([{...link,verified:false,kind:'external_profile'}]),P.socialLinks([link]));
 });
+test('favorite neighborhood accepts catalog names, keeps an unchanged legacy value, and rejects unknowns',()=>{
+ assert.equal(P.favoriteNeighborhood('back bay',''),'Back Bay');
+ assert.equal(P.favoriteNeighborhood('southie',''),'South Boston');
+ assert.equal(P.favoriteNeighborhood('', 'Back Bay'),'');
+ assert.equal(P.favoriteNeighborhood('Legacy Custom','Legacy Custom'),'Legacy Custom');
+ assert.throws(()=>P.favoriteNeighborhood('Not A Real Place',''),{status:400});
+});
 test('profile revision accepts only positive safe JSON integers',()=>{
  assert.equal(P.expectedRevision(undefined),null);assert.equal(P.expectedRevision(1),1);
  for(const v of [null,'1',0,-1,1.5,true,{},NaN,Infinity,2147483647])assert.throws(()=>P.expectedRevision(v),{status:400});

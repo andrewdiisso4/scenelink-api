@@ -78,13 +78,26 @@ function followSQL(owner, viewer = '$1') {
 function profileSQL(alias = 'u', viewer = '$1') {
   return `(${actorSQL(alias, viewer)} AND (${alias}.id = ${viewer}::uuid OR COALESCE(${alias}.is_private, false) = false OR ${friendSQL(alias + '.id', viewer)} OR ${followSQL(alias + '.id', viewer)}))`;
 }
+// One-way mute: the muter stops seeing that member's activity. It is not a block.
+function notMutedSQL(alias = 'u', viewer = '$1') {
+  return `NOT EXISTS (SELECT 1 FROM user_mutes um WHERE um.muter_id = ${viewer}::uuid AND um.muted_id = ${alias}.id)`;
+}
+// Account ceiling on top of each item's own audience. Missing column values stay public
+// so older rows keep their previous visibility until a member chooses otherwise.
+function audienceCeilingSQL(alias, column, viewer = '$1', fallback = 'public') {
+  const value = `COALESCE(${alias}.${column}, '${fallback}')`;
+  return `(${alias}.id IS NOT DISTINCT FROM ${viewer}::uuid OR ${value} = 'public' OR (${value} = 'friends' AND ${friendSQL(alias + '.id', viewer)}))`;
+}
+function engagementVisibleSQL(userIdExpr, viewer = '$1') {
+  return `EXISTS (SELECT 1 FROM users eng WHERE eng.id = ${userIdExpr} AND ${actorSQL('eng', viewer)} AND ${notMutedSQL('eng', viewer)})`;
+}
 function audienceSQL(owner, expression, viewer = '$1') {
   return `(${owner} = ${viewer}::uuid OR ${expression} = 'public' OR (${expression} = 'friends' AND ${friendSQL(owner, viewer)}))`;
 }
 function postSQL(p = 'p', u = 'u', viewer = '$1') {
   // Old is_public=false posts remain private. Never reinterpret them as friends-visible.
   const visibility = `COALESCE(${p}.audience, CASE WHEN ${p}.is_public THEN 'public' ELSE 'private' END)`;
-  return `(${profileSQL(u, viewer)} AND ${audienceSQL(p + '.user_id', visibility, viewer)}
+  return `(${profileSQL(u, viewer)} AND ${notMutedSQL(u, viewer)} AND ${audienceSQL(p + '.user_id', visibility, viewer)}
     AND (${p}.ref_type IS DISTINCT FROM 'list_share' OR EXISTS (SELECT 1 FROM lists l WHERE l.id = ${p}.ref_id AND (l.user_id = ${viewer}::uuid OR l.is_public IS TRUE)))
     AND (${p}.ref_type IS DISTINCT FROM 'plan_share' OR EXISTS (SELECT 1 FROM plans pl WHERE pl.id = ${p}.ref_id AND (pl.user_id = ${viewer}::uuid OR EXISTS (SELECT 1 FROM plan_invites pi WHERE pi.plan_id=pl.id AND pi.invitee_id=${viewer}::uuid AND pi.status='accepted')))))`;
 }
@@ -144,4 +157,4 @@ function wrap(fn) { return async (req,res,next) => {
 }; }
 function noStore(req,res,next) { res.setHeader('Cache-Control','private, no-store'); res.vary('Authorization'); next(); }
 function newId(value) { return value === undefined ? crypto.randomUUID() : id(value, 'client_id'); }
-module.exports = { UUID,HttpError,id,text,integer,audience,like,https,fixtureAccountSQL,reviewAudienceSQL,reviewModerationSQL,reviewReportSQL,actorSQL,friendSQL,followSQL,profileSQL,audienceSQL,postSQL,cursor,encodeCursor,page,timeSQL,transaction,lockPair,relation,notify,wrap,noStore,newId };
+module.exports = { UUID,HttpError,id,text,integer,audience,like,https,fixtureAccountSQL,reviewAudienceSQL,reviewModerationSQL,reviewReportSQL,actorSQL,friendSQL,followSQL,profileSQL,notMutedSQL,audienceCeilingSQL,engagementVisibleSQL,audienceSQL,postSQL,cursor,encodeCursor,page,timeSQL,transaction,lockPair,relation,notify,wrap,noStore,newId };

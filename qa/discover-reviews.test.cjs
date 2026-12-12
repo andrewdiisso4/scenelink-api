@@ -47,6 +47,9 @@ test('review privacy, venue rating integrity, and Discover use real rows only', 
     CREATE TABLE user_blocks (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(), blocker_id uuid, blocked_id uuid, created_at timestamptz DEFAULT now()
     );
+    CREATE TABLE user_mutes (
+      muter_id uuid, muted_id uuid, created_at timestamptz DEFAULT now(), PRIMARY KEY (muter_id, muted_id)
+    );
     CREATE TABLE content_reports (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(), reporter_id uuid, target_type text, target_id uuid,
       reason text, status text DEFAULT 'open'

@@ -5,22 +5,22 @@ function feedSQL() {
   return `WITH activity AS (
     SELECT p.id,p.user_id,p.body,p.venue_id,p.image_url,p.thumb_url,p.created_at,'post'::text AS kind,p.ref_type,p.ref_id,
       COALESCE(p.audience,CASE WHEN p.is_public THEN 'public' ELSE 'private' END) AS audience,
-      (SELECT count(*)::int FROM post_likes pl WHERE pl.post_id=p.id) AS like_count,
-      (SELECT count(*)::int FROM post_comments pc WHERE pc.post_id=p.id) AS comment_count,
+      (SELECT count(*)::int FROM post_likes pl WHERE pl.post_id=p.id AND ${H.engagementVisibleSQL('pl.user_id')}) AS like_count,
+      (SELECT count(*)::int FROM post_comments pc WHERE pc.post_id=p.id AND ${H.engagementVisibleSQL('pc.user_id')}) AS comment_count,
       EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id=p.id AND pl.user_id=$1) AS liked_by_me,NULL::numeric AS rating
       FROM posts p JOIN users u ON u.id=p.user_id WHERE ${H.postSQL()} AND ${ownerFilter('p')}
     UNION ALL
     SELECT c.id,c.user_id,c.note,c.venue_id,NULL::text,NULL::text,c.created_at,'checkin',NULL::text,NULL::uuid,c.audience,0,0,false,NULL::numeric
       FROM checkins c JOIN users u ON u.id=c.user_id JOIN venues v ON v.id=c.venue_id AND v.is_active
-      WHERE NOT $4::boolean AND ${H.profileSQL()} AND ${H.audienceSQL('c.user_id','c.audience')} AND ${ownerFilter('c')}
+      WHERE NOT $4::boolean AND ${H.profileSQL()} AND ${H.notMutedSQL()} AND ${H.audienceSQL('c.user_id','c.audience')} AND ${H.audienceCeilingSQL('u','visits_visibility')} AND ${ownerFilter('c')}
     UNION ALL
     SELECT r.id,r.user_id,r.content,r.venue_id,NULL::text,NULL::text,r.created_at,'review',NULL::text,NULL::uuid,'public',0,0,false,r.rating::numeric
       FROM reviews r JOIN users u ON u.id=r.user_id JOIN venues v ON v.id=r.venue_id AND v.is_active
-      WHERE NOT $4::boolean AND ${H.profileSQL()} AND ${ownerFilter('r')} AND ${H.reviewModerationSQL('r')} AND NOT ${H.fixtureAccountSQL('u')}
+      WHERE NOT $4::boolean AND ${H.profileSQL()} AND ${H.notMutedSQL()} AND ${ownerFilter('r')} AND ${H.reviewModerationSQL('r')} AND NOT ${H.fixtureAccountSQL('u')}
     UNION ALL
     SELECT md5(vr.user_id::text||':'||vr.venue_id::text)::uuid,vr.user_id,vr.note,vr.venue_id,NULL::text,NULL::text,vr.updated_at,'ranking',vr.tier::text,NULL::uuid,vr.audience,0,0,false,vr.score::numeric
       FROM venue_rankings vr JOIN users u ON u.id=vr.user_id JOIN venues v ON v.id=vr.venue_id AND v.is_active
-      WHERE NOT $4::boolean AND ${H.profileSQL()} AND ${H.audienceSQL('vr.user_id','vr.audience')} AND ${ownerFilter('vr')}
+      WHERE NOT $4::boolean AND ${H.profileSQL()} AND ${H.notMutedSQL()} AND ${H.audienceSQL('vr.user_id','vr.audience')} AND ${ownerFilter('vr')}
   ) SELECT a.*,${H.timeSQL('a')},u.username,u.display_name,u.avatar_url,
     v.name AS venue_name,v.slug AS venue_slug,v.neighborhood AS venue_neighborhood
     FROM activity a JOIN users u ON u.id=a.user_id LEFT JOIN venues v ON v.id=a.venue_id
@@ -33,7 +33,11 @@ async function visiblePost(db,me,pid,lock=false) {
     EXISTS(SELECT 1 FROM post_likes l WHERE l.post_id=p.id AND l.user_id=$1) AS liked_by_me
     FROM posts p JOIN users u ON u.id=p.user_id LEFT JOIN venues v ON v.id=p.venue_id
     WHERE p.id=$2 AND ${H.postSQL()} ${lock?'FOR UPDATE OF p':''}`,[me,pid]);
-  if(!r.rows.length)throw new H.HttpError(404,'Post unavailable');return{...r.rows[0],kind:'post'};
+  if(!r.rows.length)throw new H.HttpError(404,'Post unavailable');
+  const counts=await db.query(`SELECT
+    (SELECT count(*)::int FROM post_likes pl WHERE pl.post_id=$2 AND ${H.engagementVisibleSQL('pl.user_id')}) AS like_count,
+    (SELECT count(*)::int FROM post_comments pc WHERE pc.post_id=$2 AND ${H.engagementVisibleSQL('pc.user_id')}) AS comment_count`,[me,pid]);
+  return{...r.rows[0],...counts.rows[0],kind:'post'};
 }
 async function imageFor(db,me,url) {
   url=H.https(url);if(!url)return{url:null,thumb:null};
@@ -76,7 +80,9 @@ function install({router,pool,auth,write}) {
       const liked=toggle?!check.rows.length:req.body.liked;
       if(liked){const r=await db.query('INSERT INTO post_likes(post_id,user_id) VALUES($1,$2) ON CONFLICT(post_id,user_id) DO NOTHING RETURNING id',[pid,me]);if(r.rows.length)await H.notify(db,post.user_id,me,'post_like','post',pid);}
       else await db.query('DELETE FROM post_likes WHERE post_id=$1 AND user_id=$2',[pid,me]);
-      const count=await db.query('UPDATE posts SET like_count=(SELECT count(*) FROM post_likes WHERE post_id=$1) WHERE id=$1 RETURNING like_count',[pid]);return{liked,like_count:count.rows[0].like_count};
+      await db.query('UPDATE posts SET like_count=(SELECT count(*) FROM post_likes WHERE post_id=$1) WHERE id=$1',[pid]);
+      const count=await db.query(`SELECT count(*)::int AS like_count FROM post_likes pl WHERE pl.post_id=$2 AND ${H.engagementVisibleSQL('pl.user_id')}`,[me,pid]);
+      return{liked,like_count:count.rows[0].like_count};
     });res.json(outcome);
   }
   router.put('/posts/:postId/like',...secured,write,H.wrap((q,s)=>likePost(q,s,false)));
@@ -85,7 +91,7 @@ function install({router,pool,auth,write}) {
     const me=req.user?.id||null,pid=H.id(req.params.postId,'post'),limit=H.integer(req.query.limit,20,1,100),scope='comments:'+pid,c=H.cursor(req.query.cursor,scope);
     await visiblePost(pool,me,pid);
     const r=await pool.query(`SELECT c.id,c.post_id,c.user_id,c.body,c.created_at,${H.timeSQL('c')},'comment' AS kind,u.username,u.display_name,u.avatar_url
-      FROM post_comments c JOIN users u ON u.id=c.user_id WHERE c.post_id=$2 AND ${H.actorSQL()}
+      FROM post_comments c JOIN users u ON u.id=c.user_id WHERE c.post_id=$2 AND ${H.actorSQL()} AND ${H.notMutedSQL()}
       AND ($3::timestamptz IS NULL OR (c.created_at,c.id)<($3::timestamptz,$4::uuid)) ORDER BY c.created_at DESC,c.id DESC LIMIT $5`,[me,pid,c?.t||null,c?.i||null,limit+1]);
     const result=H.page(r.rows,limit,scope);res.json({comments:result.items,has_more:result.has_more,next_cursor:result.next_cursor});
   }));
@@ -95,7 +101,8 @@ function install({router,pool,auth,write}) {
       const p=await visiblePost(db,me,pid,true);const ins=await db.query('INSERT INTO post_comments(id,post_id,user_id,body) VALUES($1,$2,$3,$4) ON CONFLICT(id) DO NOTHING RETURNING id',[cid,pid,me,body]);
       const row=await db.query('SELECT c.*,u.username,u.display_name,u.avatar_url FROM post_comments c JOIN users u ON u.id=c.user_id WHERE c.id=$1',[cid]);const c=row.rows[0];
       if(!c||c.user_id!==me||c.post_id!==pid||c.body!==body)throw new H.HttpError(409,'Conflicting comment submission');
-      const counts=await db.query('UPDATE posts SET comment_count=(SELECT count(*) FROM post_comments WHERE post_id=$1) WHERE id=$1 RETURNING comment_count',[pid]);
+      await db.query('UPDATE posts SET comment_count=(SELECT count(*) FROM post_comments WHERE post_id=$1) WHERE id=$1',[pid]);
+      const counts=await db.query(`SELECT count(*)::int AS comment_count FROM post_comments pc WHERE pc.post_id=$2 AND ${H.engagementVisibleSQL('pc.user_id')}`,[me,pid]);
       if(ins.rows.length)await H.notify(db,p.user_id,me,'post_comment','post',pid,{comment_id:cid});return{comment:c,comment_count:counts.rows[0].comment_count,replayed:!ins.rows.length};
     });res.status(result.replayed?200:201).json(result);
   }));
@@ -103,7 +110,9 @@ function install({router,pool,auth,write}) {
     const me=req.user.id,pid=H.id(req.params.postId,'post'),cid=H.id(req.params.commentId,'comment');
     const result=await H.transaction(pool,async db=>{const p=await visiblePost(db,me,pid,true);
       const del=await db.query('DELETE FROM post_comments WHERE id=$1 AND post_id=$2 AND (user_id=$3 OR $4::boolean) RETURNING id',[cid,pid,me,p.user_id===me]);if(!del.rows.length)throw new H.HttpError(404,'Comment unavailable');
-      const count=await db.query('UPDATE posts SET comment_count=(SELECT count(*) FROM post_comments WHERE post_id=$1) WHERE id=$1 RETURNING comment_count',[pid]);return{removed:true,id:cid,comment_count:count.rows[0].comment_count};});res.json(result);
+      await db.query('UPDATE posts SET comment_count=(SELECT count(*) FROM post_comments WHERE post_id=$1) WHERE id=$1',[pid]);
+      const count=await db.query(`SELECT count(*)::int AS comment_count FROM post_comments pc WHERE pc.post_id=$2 AND ${H.engagementVisibleSQL('pc.user_id')}`,[me,pid]);
+      return{removed:true,id:cid,comment_count:count.rows[0].comment_count};});res.json(result);
   }));
   router.post('/checkins',...secured,write,H.wrap(async(req,res)=>{
     const me=req.user.id,b=req.body||{},vid=H.id(b.venue_id,'venue'),cid=H.newId(b.client_id),note=H.text(b.note,'note',500),aud=H.audience(b.audience,'private');
@@ -139,7 +148,7 @@ function install({router,pool,auth,write}) {
     const me=req.user?.id||null,value=H.text(req.params.identifier,'venue',180,{required:true});
     const v=await pool.query(`SELECT id FROM venues WHERE ${H.UUID.test(value)?'id':'slug'}=$1 AND is_active AND COALESCE(business_status,'') NOT ILIKE 'CLOSED%' AND lower(COALESCE(business_status,'')) NOT IN ('temporarily_closed','permanently_closed')`,[value]);if(!v.rows.length)throw new H.HttpError(404,'Venue unavailable');
     const r=await pool.query(`SELECT c.id,c.user_id,c.venue_id,c.note,c.created_at,u.username,u.display_name,u.avatar_url,${H.friendSQL('u.id')} AS is_friend
-      FROM checkins c JOIN users u ON u.id=c.user_id WHERE c.venue_id=$2 AND ${H.profileSQL()} AND ${H.audienceSQL('c.user_id','c.audience')}
+      FROM checkins c JOIN users u ON u.id=c.user_id WHERE c.venue_id=$2 AND ${H.profileSQL()} AND ${H.notMutedSQL()} AND ${H.audienceSQL('c.user_id','c.audience')} AND ${H.audienceCeilingSQL('u','visits_visibility')}
       ORDER BY c.created_at DESC,c.id DESC LIMIT 20`,[me,v.rows[0].id]);res.json({checkins:r.rows,activity:r.rows.map(c=>({...c,kind:'checkin'})),friends:r.rows.filter(c=>c.is_friend),venue_id:v.rows[0].id});
   }));
 }
