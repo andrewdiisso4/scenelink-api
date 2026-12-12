@@ -100,6 +100,12 @@
     if (c) state.user = c;
     return state.user;
   }
+  function noteProfile(user){
+    if (!isAuthed() || !user || typeof user.id !== 'string' || !state.user || state.user.id !== user.id) return;
+    state.user = Object.assign({}, state.user, user);
+    writeCache(state.user);
+    emit();
+  }
   function emit(){
     try {
       window.dispatchEvent(new CustomEvent('sl-auth-changed', {
@@ -327,6 +333,7 @@
     getToken: readToken,
     openModal: openLogin,
     refresh: refresh,
+    noteProfile: noteProfile,
     login: login,
     signup: signup,
     loginWithGoogle: loginWithGoogle,

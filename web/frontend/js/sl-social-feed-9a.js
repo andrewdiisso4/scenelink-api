@@ -121,11 +121,32 @@
     }
   }
 
+  function askSignIn(){
+    if(window.SLAuth && typeof window.SLAuth.openLogin==='function') window.SLAuth.openLogin('login');
+    else { var trigger=document.querySelector('.sl-auth-trigger'); if(trigger) trigger.click(); }
+  }
   function showLanding(){
     STATE.epoch++;clearPrivateState();
     var landing=$('socialLanding'), feed=$('socialFeed');
     if(landing){ landing.classList.remove('hidden'); landing.style.display=''; }
     if(feed){ feed.classList.remove('active'); feed.style.display='none'; }
+    loadPublicPreview();
+  }
+  function loadPublicPreview(){
+    var host=$('slHeroActivityFeed'), s=social();
+    if(!host || !s || sessionToken()) return;
+    var epoch=STATE.epoch, original=host.innerHTML;
+    s.getFeed(null,5,'all').then(function(r){
+      if(epoch!==STATE.epoch || sessionToken() || !host.isConnected) return;
+      var items=r.ok && r.data && r.data.items;
+      if(!Array.isArray(items) || !items.length){ host.innerHTML=original; return; }
+      host.innerHTML=items.map(function(x){
+        var who=esc(x.display_name||x.username||'SceneLink member');
+        var line=esc(String(x.body||x.venue_name||'Shared a public update').slice(0,160));
+        return '<article class="sl-preview-item"><strong>'+who+'</strong><p>'+line+'</p><button type="button" class="sl-auth-trigger" data-guest-action="like">Sign in to like</button> <button type="button" class="sl-auth-trigger" data-guest-action="comment">Sign in to comment</button></article>';
+      }).join('')+'<p>Public posts only. Sign in to like, comment, or see friends.</p>';
+      host.querySelectorAll('[data-guest-action]').forEach(function(button){ button.addEventListener('click', function(event){ event.preventDefault(); askSignIn(); }); });
+    }).catch(function(){ if(epoch===STATE.epoch && host.isConnected && !sessionToken()) host.innerHTML=original; });
   }
   function showFeed(){
     var landing=$('socialLanding'), feed=$('socialFeed');
@@ -419,6 +440,7 @@
     var visitAudience = (x.kind==='checkin'||x.kind==='ranking') && STATE.me && STATE.me.id===x.user_id ?
       ({private:' · Only you',friends:' · Shared with accepted friends',public:' · Public'})[x.audience] || '' : '';
 
+    var moderate = canModerate ? '<div class="sf-moderate" style="display:flex;gap:12px;margin-top:8px;"><button type="button" class="sf-block" data-user="'+esc(x.user_id)+'" style="background:none;border:none;color:rgba(255,255,255,.45);cursor:pointer;font-size:12px;padding:0;">Block</button><button type="button" class="sf-mute" data-user="'+esc(x.user_id)+'" style="background:none;border:none;color:rgba(255,255,255,.45);cursor:pointer;font-size:12px;padding:0;">Mute</button></div>' : '';
     var actions = isPost ? (
       '<div class="sf-card-actions" style="display:flex;gap:18px;margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,.05);font-size:13px;">'+
         '<button class="sf-like" data-id="'+esc(x.id)+'" style="background:none;border:none;color:'+(x.liked_by_me?'#D4AF37':'rgba(255,255,255,.6)')+';cursor:pointer;font-size:13px;display:flex;align-items:center;gap:5px;">'+
@@ -442,7 +464,7 @@
           '</div>'+
           body+img+rating+
           '<div style="color:rgba(255,255,255,.55);font-size:12px;margin-top:8px;">'+timeAgo(x.created_at)+visitAudience+'</div>'+
-          actions+
+          actions+moderate+
         '</div>'+
       '</div>'+
     '</article>';
@@ -453,7 +475,7 @@
     if(!article) return;
     var like=article.querySelector('.sf-like');
     if(like) like.addEventListener('click', function(){
-      if(!STATE.me) return showLanding();
+      if(!STATE.me) return askSignIn();
       if(like.disabled) return;
       var icon=like.querySelector('i'); var cnt=like.querySelector('.sf-like-count');
       like.disabled=true;
@@ -464,9 +486,27 @@
           if(icon) icon.className=(liked?'fas':'far')+' fa-heart';
           like.style.color=liked?'#D4AF37':'rgba(255,255,255,.6)';
           if(cnt) cnt.textContent=x.like_count;
-        } else if(r.loggedOut){ showLanding(); }
+        } else if(r.loggedOut){ askSignIn(); }
         else toast(r.error||'Could not update this like. Please retry.');
       })).catch(forSession(function(){toast('Could not update this like. Please retry.');})).finally(forSession(function(){if(like.isConnected)like.disabled=false;}));
+    });
+    article.querySelectorAll('.sf-block,.sf-mute').forEach(function(button){
+      button.addEventListener('click', function(){
+        if(!STATE.me) return askSignIn();
+        var userId=button.getAttribute('data-user'); if(!userId) return;
+        var mute=button.classList.contains('sf-mute');
+        if(!window.confirm(mute?'Mute this member? Their posts and notifications are hidden from you. They are not told.':'Block this member? This ends any friendship and prevents contact.')) return;
+        button.disabled=true;
+        var call=mute?social().muteUser(userId):social().blockUser(userId);
+        call.then(forSession(function(r){
+          if(r.ok && r.data && r.data.success===true){
+            STATE.feed=STATE.feed.filter(function(item){return item.user_id!==userId;});
+            renderFeed();
+            toast(mute?'Muted. Their posts are hidden from your feed.':'Blocked. They can no longer contact you.');
+          } else if(r.loggedOut) askSignIn();
+          else { toast(r.error||'Could not update this person. Please retry.'); if(button.isConnected) button.disabled=false; }
+        })).catch(forSession(function(){ toast('Could not update this person. Please retry.'); if(button.isConnected) button.disabled=false; }));
+      });
     });
 
     var ct=article.querySelector('.sf-comment-toggle');

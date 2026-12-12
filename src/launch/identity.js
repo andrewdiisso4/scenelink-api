@@ -2,7 +2,7 @@
 const crypto=require('node:crypto');
 const H=require('./shared');
 const {providerSubjectHash}=require('./session');
-const SELF='id,email,username,display_name,avatar_url,bio,neighborhood,city,role,created_at,is_private,allow_messages,profile_revision,social_links,discoverable,show_achievements,share_read_receipts,(email_verified_at IS NOT NULL AND verified_email=lower(email)) AS email_verified';
+const SELF='id,email,username,display_name,avatar_url,bio,neighborhood,city,role,created_at,is_private,allow_messages,profile_revision,social_links,discoverable,show_achievements,share_read_receipts,saved_visibility,visits_visibility,(email_verified_at IS NOT NULL AND verified_email=lower(email)) AS email_verified';
 function password(value){if(typeof value!=='string'||value.length<8||Buffer.byteLength(value,'utf8')>72||value.includes('\u0000'))throw new H.HttpError(400,'Use a password of at least 8 characters and at most 72 UTF-8 bytes');return value;}
 function email(value){const s=H.text(value,'email',254,{required:true}).toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s))throw new H.HttpError(400,'Enter a valid email');return s;}
 function username(value){const s=H.text(value,'username',24,{required:true}).toLowerCase();if(!/^[a-z0-9_]{3,24}$/.test(s))throw new H.HttpError(400,'Username must be 3–24 letters, numbers or underscores');return s;}

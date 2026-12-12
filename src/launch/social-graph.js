@@ -231,17 +231,25 @@ function install({router,pool,auth,write}){
     if(t.can_view){
       const counts=(await pool.query(`SELECT
         (SELECT count(*)::int FROM venue_rankings r JOIN venues v ON v.id=r.venue_id AND ${VENUE_OK} WHERE r.user_id=$2 AND ${visibleRanking('r')}) AS ranking_count,
-        (SELECT count(*)::int FROM checkins c JOIN venues v ON v.id=c.venue_id AND ${VENUE_OK} WHERE c.user_id=$2 AND ${H.audienceSQL('c.user_id','c.audience')}) AS visit_count,
-        (SELECT count(DISTINCT c.venue_id)::int FROM checkins c JOIN venues v ON v.id=c.venue_id AND ${VENUE_OK} WHERE c.user_id=$2 AND ${H.audienceSQL('c.user_id','c.audience')}) AS place_count,
+        (SELECT count(*)::int FROM checkins c JOIN venues v ON v.id=c.venue_id AND ${VENUE_OK} JOIN users owner ON owner.id=c.user_id WHERE c.user_id=$2 AND ${H.audienceSQL('c.user_id','c.audience')} AND ${H.audienceCeilingSQL('owner','visits_visibility')} AND ${H.notMutedSQL('owner')}) AS visit_count,
+        (SELECT count(DISTINCT c.venue_id)::int FROM checkins c JOIN venues v ON v.id=c.venue_id AND ${VENUE_OK} JOIN users owner ON owner.id=c.user_id WHERE c.user_id=$2 AND ${H.audienceSQL('c.user_id','c.audience')} AND ${H.audienceCeilingSQL('owner','visits_visibility')} AND ${H.notMutedSQL('owner')}) AS place_count,
         (SELECT count(*)::int FROM posts p JOIN users u ON u.id=p.user_id WHERE p.user_id=$2 AND ${H.postSQL('p','u','$1')}) AS post_count`,[me,t.id])).rows[0];
       const top=await pool.query(`SELECT r.tier,r.score,r.note,${VENUE} FROM venue_rankings r JOIN venues v ON v.id=r.venue_id AND ${VENUE_OK}
         WHERE r.user_id=$2 AND ${visibleRanking('r')} ORDER BY ${TIER_ORDER},r.position LIMIT 5`,[me,t.id]);
-      const visits=await pool.query(`SELECT c.id,c.note,c.audience,c.created_at,${VENUE} FROM checkins c JOIN venues v ON v.id=c.venue_id AND ${VENUE_OK}
-        WHERE c.user_id=$2 AND ${H.audienceSQL('c.user_id','c.audience')} ORDER BY c.created_at DESC,c.id DESC LIMIT 8`,[me,t.id]);
+      const visits=await pool.query(`SELECT c.id,c.note,c.audience,c.created_at,${VENUE} FROM checkins c JOIN venues v ON v.id=c.venue_id AND ${VENUE_OK} JOIN users owner ON owner.id=c.user_id
+        WHERE c.user_id=$2 AND ${H.audienceSQL('c.user_id','c.audience')} AND ${H.audienceCeilingSQL('owner','visits_visibility')} AND ${H.notMutedSQL('owner')} ORDER BY c.created_at DESC,c.id DESC LIMIT 8`,[me,t.id]);
       const grid=await pool.query(`SELECT p.id,p.body,p.image_url,p.thumb_url,p.created_at,p.like_count,p.comment_count,v.name AS venue_name,v.slug AS venue_slug
         FROM posts p JOIN users u ON u.id=p.user_id LEFT JOIN venues v ON v.id=p.venue_id WHERE p.user_id=$2 AND ${H.postSQL('p','u','$1')}
         ORDER BY p.created_at DESC,p.id DESC LIMIT 12`,[me,t.id]);
-      Object.assign(out,counts,{top_rankings:top.rows,recent_visits:visits.rows,posts:grid.rows,taste_match:isMe?null:await matchFor(pool,me,t.id)});
+      const flags=(await pool.query('SELECT saved_visibility,visits_visibility FROM users WHERE id=$1',[t.id])).rows[0]||{};
+      const friend=!!me&&!isMe&&(await pool.query(`SELECT ${H.friendSQL('$2','$1')} AS ok`,[me,t.id])).rows[0].ok;
+      const share=level=>isMe||level==='public'||(level==='friends'&&friend);
+      let saved_venues=null;
+      if(share(flags.saved_visibility||'private')){
+        const saved=await pool.query(`SELECT f.venue_id,v.name AS venue_name,v.slug AS venue_slug,v.neighborhood AS venue_neighborhood FROM favorites f JOIN venues v ON v.id=f.venue_id AND ${VENUE_OK} WHERE f.user_id=$1 ORDER BY f.venue_id LIMIT 12`,[t.id]);
+        saved_venues=saved.rows;
+      }
+      Object.assign(out,counts,{top_rankings:top.rows,recent_visits:visits.rows,saved_venues,posts:grid.rows,taste_match:isMe?null:await matchFor(pool,me,t.id)});
     }
     res.json(out);
   }));

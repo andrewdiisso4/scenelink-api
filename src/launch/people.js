@@ -43,6 +43,10 @@ function install({router,pool,auth,write}) {
     const r=await pool.query(`SELECT u.id,u.username,u.display_name,u.avatar_url,b.created_at AS blocked_at
       FROM user_blocks b JOIN users u ON u.id=b.blocked_id WHERE b.blocker_id=$1 ORDER BY b.created_at DESC,u.id LIMIT 200`,[req.user.id]);res.json({blocked:r.rows});
   }));
+  router.get('/users/muted',...secured,H.wrap(async(req,res)=>{
+    const r=await pool.query(`SELECT u.id,u.username,u.display_name,u.avatar_url,m.created_at AS muted_at
+      FROM user_mutes m JOIN users u ON u.id=m.muted_id WHERE m.muter_id=$1 ORDER BY m.created_at DESC,u.id LIMIT 200`,[req.user.id]);res.json({muted:r.rows});
+  }));
   router.put('/auth/profile',...secured,write,H.wrap(async(req,res)=>res.json(await Profile.update(pool,req.user.id,req.body))));
   router.patch('/users/me/settings',...secured,write,H.wrap(async(req,res)=>{
     const result=await Profile.update(pool,req.user.id,req.body,true);
@@ -65,6 +69,19 @@ function install({router,pool,auth,write}) {
   router.delete('/users/:identifier/block',...secured,write,H.wrap(async(req,res)=>{
     const me=req.user.id,target=H.id(req.params.identifier,'user');
     await H.transaction(pool,async db=>{await H.lockPair(db,me,target);await db.query('DELETE FROM user_blocks WHERE blocker_id=$1 AND blocked_id=$2',[me,target]);});res.json({success:true,unblocked_id:target});
+  }));
+  router.post('/users/:identifier/mute',...secured,write,H.wrap(async(req,res)=>{
+    const me=req.user.id,target=H.id(req.params.identifier,'user');if(me===target)throw new H.HttpError(400,'You cannot mute yourself');
+    const result=await H.transaction(pool,async db=>{
+      await H.lockPair(db,me,target);
+      const exists=await db.query('SELECT id FROM users WHERE id=$1 AND is_active IS TRUE',[target]);if(!exists.rows.length)throw new H.HttpError(404,'User unavailable');
+      const r=await db.query('INSERT INTO user_mutes(muter_id,muted_id) VALUES($1,$2) ON CONFLICT(muter_id,muted_id) DO NOTHING RETURNING muter_id',[me,target]);
+      return{success:true,muted_id:target,already_muted:!r.rows.length};
+    });res.status(201).json(result);
+  }));
+  router.delete('/users/:identifier/mute',...secured,write,H.wrap(async(req,res)=>{
+    const me=req.user.id,target=H.id(req.params.identifier,'user');
+    await H.transaction(pool,async db=>{await H.lockPair(db,me,target);await db.query('DELETE FROM user_mutes WHERE muter_id=$1 AND muted_id=$2',[me,target]);});res.json({success:true,unmuted_id:target});
   }));
   router.get('/users/:identifier',auth.optionalAuth,H.noStore,profileRoute);
   router.get('/friends',...secured,H.wrap(async(req,res)=>{

@@ -103,6 +103,8 @@
     removeFriend:         function (userId) { return DEL('/friends/' + encodeURIComponent(userId)); },
     blockUser:            function (userId) { return POST('/users/' + encodeURIComponent(userId) + '/block'); },
     unblockUser:          function (userId) { return DEL('/users/' + encodeURIComponent(userId) + '/block'); },
+    muteUser:             function (userId) { return POST('/users/' + encodeURIComponent(userId) + '/mute'); },
+    unmuteUser:           function (userId) { return DEL('/users/' + encodeURIComponent(userId) + '/mute'); },
     reportUser:           function (userId, reason) { return POST('/reports', { target_type: 'user', target_id: userId, reason: reason }); },
     reportContent:        function (type, id, reason) { return POST('/reports', { target_type: type, target_id: id, reason: reason }); },
 

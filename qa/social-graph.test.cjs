@@ -53,10 +53,12 @@ test('follow graph, rankings, taste match and statuses respect privacy over real
     CREATE TABLE users (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), email text, username text UNIQUE, display_name text, avatar_url text,
       neighborhood text, city text, bio text, created_at timestamptz DEFAULT NOW(), is_private boolean NOT NULL DEFAULT false, allow_messages text DEFAULT 'friends',
       discoverable boolean DEFAULT true, social_links jsonb DEFAULT '[]', show_achievements boolean DEFAULT false, is_active boolean DEFAULT true,
-      is_suspended boolean DEFAULT false, role text DEFAULT 'user', auth_version int DEFAULT 0, email_verified_at timestamptz DEFAULT NOW(), verified_email text);
+      is_suspended boolean DEFAULT false, role text DEFAULT 'user', auth_version int DEFAULT 0, email_verified_at timestamptz DEFAULT NOW(), verified_email text,
+      saved_visibility text NOT NULL DEFAULT 'private', visits_visibility text NOT NULL DEFAULT 'public');
     CREATE TABLE friendships (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_a_id uuid, user_b_id uuid, requester_id uuid, status text,
       created_at timestamptz DEFAULT NOW(), updated_at timestamptz DEFAULT NOW(), UNIQUE(user_a_id,user_b_id));
     CREATE TABLE user_blocks (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), blocker_id uuid, blocked_id uuid, reason text, created_at timestamptz DEFAULT NOW(), UNIQUE(blocker_id,blocked_id));
+    CREATE TABLE user_mutes (muter_id uuid, muted_id uuid, created_at timestamptz DEFAULT NOW(), PRIMARY KEY (muter_id, muted_id));
     CREATE TABLE notifications (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, actor_id uuid, type text, ref_type text, ref_id uuid, data jsonb);
     CREATE TABLE auth_revocations(token_hash text PRIMARY KEY, expires_at timestamptz);
     CREATE TABLE venues (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text, slug text, neighborhood text, category text, type text, cuisine text, is_active boolean DEFAULT true, business_status text);

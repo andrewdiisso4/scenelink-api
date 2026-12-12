@@ -23,7 +23,7 @@ test('account deletion uses verified confirmation, real schema cleanup and immed
   const root=path.resolve(__dirname,'..');
   await db.exec(fs.readFileSync(path.join(root,'src/config/schema.sql'),'utf8'));
   const migrations=['migrations','src/migrations'].flatMap(dir=>fs.readdirSync(path.join(root,dir))
-    .filter(file=>/^(002_|003_|004_|005_|006_|007_|008_|009_|010_|011_|012_|013_|014_|016_|018_).*\.sql$/.test(file))
+    .filter(file=>/^(002_|003_|004_|005_|006_|007_|008_|009_|010_|011_|012_|013_|014_|016_|018_|033_).*\.sql$/.test(file))
     .map(file=>path.join(root,dir,file))).sort((a,b)=>path.basename(a).localeCompare(path.basename(b))||a.localeCompare(b));
   for(const file of migrations)await db.exec(fs.readFileSync(file,'utf8'));
   // This optional table is created by the real analytics router, not by SQL migrations.

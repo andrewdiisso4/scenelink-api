@@ -20,6 +20,7 @@ async function start(t, mailer) {
       is_suspended boolean DEFAULT false, is_private boolean DEFAULT false, allow_messages text DEFAULT 'friends',
       profile_revision int DEFAULT 1, social_links jsonb DEFAULT '[]', discoverable boolean DEFAULT true,
       show_achievements boolean DEFAULT true, share_read_receipts boolean DEFAULT false,
+      saved_visibility text NOT NULL DEFAULT 'private', visits_visibility text NOT NULL DEFAULT 'public',
       email_verified_at timestamptz, verified_email text);
     CREATE TABLE email_verification_tokens(
       token_hash char(64) PRIMARY KEY, user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
