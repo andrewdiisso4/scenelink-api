@@ -21,6 +21,15 @@ const { startHarness, readSSE } = require('./helpers/concierge-v2-harness.cjs');
     await check('capabilities advertise chat v2 and streaming when the model is configured', async () => {
       const c = await (await fetch(h.base + '/concierge/capabilities')).json();
       assert.equal(c.chat, 'v2'); assert.equal(c.stream, true); assert.equal(c.llm, true);
+      const health = await (await fetch(h.base + '/concierge/health')).json();
+      assert.equal(health.ok, true);
+      assert.equal(health.llm_enabled, true);
+      assert.equal(health.key_configured, true);
+      assert.equal(health.model, 'gpt-4o-mini');
+      assert.equal(health.fast_model, 'gpt-4o');
+      assert.equal(health.fallback_model, 'gpt-4o');
+      assert.ok(health.neighborhoods.count >= 52);
+      assert.equal(JSON.stringify(health).includes('test-only-not-a-key'), false);
     });
     await check('SQL tools ground a natural request in real rows (JSON mode)', async () => {
       const r = await ask({ message: 'Romantic Italian dinner in the North End' }, { ip: ip() });
@@ -107,7 +116,7 @@ const { startHarness, readSSE } = require('./helpers/concierge-v2-harness.cjs');
       assert.equal(down.source, 'directory'); assert.ok(down.notice); assert.ok(down.venues.length >= 1 && down.venues.every(v => v.neighborhood === 'North End'));
       h.mock.mode = 'unknown-model';
       const fb = await ask({ message: 'Italian in the North End' }, { ip: ip() });
-      assert.equal(fb.source, 'openai'); assert.equal(h.mock.requests.at(-1).model, 'gpt-6-luna');
+      assert.equal(fb.source, 'openai'); assert.equal(h.mock.requests.at(-1).model, 'gpt-4o');
       h.mock.mode = 'ok';
       process.env.CONCIERGE_LLM_ENABLED = 'false';
       const off = await ask({ message: 'sushi in Back Bay' }, { ip: ip() });
@@ -150,6 +159,7 @@ const { startHarness, readSSE } = require('./helpers/concierge-v2-harness.cjs');
     await check('logs carry counts only, never message text, keys or coordinates', async () => {
       const text = logs.join('\n');
       assert.match(text, /\[concierge-v2\] source=openai/);
+      assert.match(text, /provider status=404 code=model_not_found model=gpt-4o-mini recovered=gpt-4o/);
       for (const secret of ['Romantic Italian', 'rooftop bar in the Seaport', 'test-only-not-a-key', '42.35051', 'Phantom', 'what\'s on my lists']) assert.ok(!text.includes(secret), 'log leaked: ' + secret);
     });
     orig.log(JSON.stringify({ result: 'pass', checks: checks.length }));

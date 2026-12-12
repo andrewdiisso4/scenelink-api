@@ -209,7 +209,7 @@ async function applySqlMigrations() {
   }
   files.sort((a, b) => path.basename(a).localeCompare(path.basename(b)) || a.localeCompare(b));
   const runAll = process.env.RUN_ALL_SQL_MIGRATIONS === 'true';
-  const selected = runAll ? files : files.filter((file) => /^(002_|003_|004_|005_|006_|007_|008_|009_|010_|011_|012_|013_|014_|016_|018_|019_|020_|021_|025_|026_|027_|029_|030_|032_).*\.sql$/i.test(path.basename(file)));
+  const selected = runAll ? files : files.filter((file) => /^(002_|003_|004_|005_|006_|007_|008_|009_|010_|011_|012_|013_|014_|016_|018_|019_|020_|021_|025_|026_|027_|029_|030_|031_|032_).*\.sql$/i.test(path.basename(file)));
   for (const file of selected) {
     try {
       const sql = fs.readFileSync(file, 'utf8');
@@ -233,6 +233,8 @@ async function initDatabase() {
     await applySqlMigrations();
     const seeded = await require('./services/neighborhoods').seed(pool);
     console.log(`✅ Neighborhoods seeded: ${seeded.upserted}`);
+    const areas = await require('./services/concierge-areas').refresh(pool);
+    console.log(`✅ Concierge neighborhoods: ${areas.count} via ${areas.source}`);
     await require('./routes/business').initialize();
 
     // Check if we need to seed. Re-seed if the DB was seeded with the old small dataset
