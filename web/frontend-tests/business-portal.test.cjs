@@ -31,7 +31,7 @@ async function mount(t, {handle,storage={},page='business.html',url='/business'}
     };
     for(const sc of w.document.scripts) {
         if(!sc.src && (!sc.type || sc.type==='text/javascript')) w.eval(sc.textContent);
-        if(sc.src && /\/sl-(?:business-access|business-app|reset-password)\.js/.test(sc.src)) {
+        if(sc.src && /\/sl-(?:entitlements|business-access|business-app|reset-password)\.js/.test(sc.src)) {
             w.eval(fs.readFileSync(path.join(root,new URL(sc.src).pathname),'utf8'));
         }
     }
@@ -49,6 +49,12 @@ test('claim acknowledgement keeps pending owners out and preserves password whit
     await h.submit('bzFormClaim',{bzClaimName:'Fixture Café',bzClaimEmail:owner.email,bzClaimPass:' password '});
     assert.equal(h.calls.length,1);
     assert.equal(h.calls[0].body.password,' password ');
+    assert.equal(h.calls[0].body.tier,undefined);
+    assert.deepEqual([...h.el('bzClaimTier').options].map(option=>option.value),['starter']);
+    assert.match(h.el('bzClaimTier').selectedOptions[0].textContent,/1 venue/);
+    assert.match(h.el('bzClaimTier').selectedOptions[0].textContent,/10 photos/);
+    assert.match(h.el('bizPricing').textContent,/25 venues/);
+    assert.doesNotMatch(h.el('bzClaimTier').innerHTML,/enterprise|group|professional/);
     assert.match(h.el('bizAccessStatus').textContent,/awaiting ownership review/i);
     assert.equal(h.el('bizDashboard').classList.contains('active'),false);
     assert.equal(h.w.localStorage.getItem('sl_biz_token'),null);
@@ -63,6 +69,9 @@ test('approved login verifies the business session, opens the owned venue and re
     assert(h.el('bizDashboard').classList.contains('active'));
     assert.equal(h.el('bdEditHours').value,owner.venue.hours_display);
     assert.equal(h.el('bdViewListing').getAttribute('href'),'/explore?venue=venue-fixture');
+    const slugged={...owner,venue:{...owner.venue,slug:'fixture-cafe'}};
+    const linked=await mount(t,{storage:{sl_biz_token:'fixture'},handle:c=>c.path==='/api/business/me'?reply({user:slugged}):undefined});
+    assert.equal(linked.el('bdViewListing').getAttribute('href'),'/venues/fixture-cafe');
     assert.deepEqual(['bdStatViews','bdStatSaves','bdStatPlans','bdStatClicks'].map(id=>h.el(id).textContent),['12','0','3','2']);
     h.w.setAnalyticsRange(null,'quarter'); await tick();
     assert(h.calls.some(c=>c.path.endsWith('/analytics?days=90')));

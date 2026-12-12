@@ -560,9 +560,9 @@
                     <div class="bz-plan-p">$0</div>
                     <div class="bz-plan-d">Get your venue on SceneLink during private beta</div>
                     <ul>
-                        <li><i class="fas fa-check"></i> Claim &amp; manage 1 venue listing</li>
+                        <li><i class="fas fa-check"></i> Claim &amp; manage 1 venue</li>
                         <li><i class="fas fa-check"></i> Basic listing details (name, address, category)</li>
-                        <li><i class="fas fa-check"></i> Photo gallery <span style="color:#D4AF37;font-size:11px;font-weight:700;letter-spacing:1px;">(beta team adds for you)</span></li>
+                        <li><i class="fas fa-check"></i> Photo gallery, up to 10 photos</li>
                         <li><i class="fas fa-check"></i> Business hours &amp; website link</li>
                         <li style="color:var(--dim)"><i class="fas fa-clock" style="color:var(--dim)"></i> Owner reply to reviews &mdash; <em>private beta</em></li>
                         <li style="color:var(--dim)"><i class="fas fa-clock" style="color:var(--dim)"></i> Reservation link &mdash; <em>private beta</em></li>
@@ -576,9 +576,9 @@
                     <div class="bz-plan-p" style="font-size:24px;">Indicative<br><span style="font-size:14px;color:var(--dim);font-weight:400;">$99/mo at public launch</span></div>
                     <div class="bz-plan-d">For venues that want to participate in the Business Beta now and convert at public launch</div>
                     <ul>
-                        <li><i class="fas fa-check"></i> Everything in Free</li>
+                        <li><i class="fas fa-check"></i> 1 venue, plus paid features</li>
+                        <li><i class="fas fa-check"></i> Expanded gallery, up to 50 photos</li>
                         <li style="color:var(--dim)"><i class="fas fa-clock" style="color:var(--dim)"></i> Owner Insights (analytics) &mdash; <em>private beta</em></li>
-                        <li style="color:var(--dim)"><i class="fas fa-clock" style="color:var(--dim)"></i> Expanded venue gallery &mdash; <em>private beta</em></li>
                         <li style="color:var(--dim)"><i class="fas fa-clock" style="color:var(--dim)"></i> Events &amp; promos tools &mdash; <em>private beta</em></li>
                         <li><i class="fas fa-check"></i> Featured placement eligibility (curated by SceneLink)</li>
                         <li><i class="fas fa-check"></i> Direct support from the SceneLink team</li>
@@ -591,7 +591,8 @@
                     <div class="bz-plan-d">For restaurant groups &amp; venue brands &mdash; contact sales</div>
                     <ul>
                         <li><i class="fas fa-check"></i> Everything in Business</li>
-                        <li><i class="fas fa-check"></i> Multiple venues managed by the SceneLink team during beta</li>
+                        <li><i class="fas fa-check"></i> Up to 25 venues</li>
+                        <li><i class="fas fa-check"></i> Up to 99 photos per venue</li>
                         <li style="color:var(--dim)"><i class="fas fa-clock" style="color:var(--dim)"></i> Multi-venue self-serve dashboard &mdash; <em>private beta</em></li>
                         <li style="color:var(--dim)"><i class="fas fa-clock" style="color:var(--dim)"></i> Group-wide reporting &mdash; <em>private beta</em></li>
                         <li style="color:var(--dim)"><i class="fas fa-clock" style="color:var(--dim)"></i> Role-based team access &mdash; <em>planned</em></li>
@@ -914,10 +915,9 @@
                 <div class="sl-auth-field">
                     <label for="bzClaimTier">Plan</label>
                     <select class="bd-form-select" id="bzClaimTier">
-                        <option value="starter">Free — Single venue</option>
-                        <option value="professional">Business Beta — Talk to us · Single venue</option>
-                        <option value="enterprise">Hospitality Group — Custom · Multi-venue</option>
+                        <option value="starter">Free — 1 venue · 10 photos</option>
                     </select>
+                    <p style="margin:8px 0 0;color:var(--dim);font-size:12px;line-height:1.45;">Claims start on the Free plan. Business (1 venue, paid features, 50 photos) and Hospitality Group (25 venues, 99 photos) are arranged with the SceneLink team.</p>
                 </div>
                 <button type="submit" class="sl-auth-submit" id="bzClaimSubmit">Submit claim</button>
                 <div class="bz-login-foot">
@@ -966,7 +966,11 @@
     <script>
     (function(){
         'use strict';
-        function tierLabel(t){ return {starter:'Free',pro:'Business',professional:'Business',enterprise:'Hospitality Group'}[t]||'Free'; }
+        function tierLabel(t){
+            if (window.SLEntitlements) return window.SLEntitlements.label(t);
+            var map = {starter:'Free',free:'Free',pro:'Business',professional:'Business',business:'Business',enterprise:'Hospitality Group',group:'Hospitality Group'};
+            return map[String(t||'').toLowerCase()] || 'Free';
+        }
         function showDash(u){
             document.getElementById('bizLanding').classList.add('hidden');
             var dash=document.getElementById('bizDashboard');
@@ -1104,37 +1108,43 @@ function loadEnterpriseVenues() {
 }
 
 // Show multi-venue features for all tiers
+function canonicalPlanId(tier) {
+    if (window.SLEntitlements) return window.SLEntitlements.planId(tier);
+    var map = {starter:'free',free:'free',pro:'business',professional:'business',business:'business',enterprise:'group',group:'group'};
+    return map[String(tier||'').toLowerCase()] || 'free';
+}
 function showEnterpriseFeatures(tier) {
     var entTab = document.getElementById('bdEnterpriseTab');
     var notice = document.getElementById('mvTierNotice');
     var msg = document.getElementById('mvTierMsg');
     var sub = document.getElementById('mvTierSub');
     var locCount = document.getElementById('mvLocationCount');
+    var planId = canonicalPlanId(tier);
 
     // Always show the tab for all tiers
     if(entTab) entTab.style.display = '';
 
-    if(tier === 'starter') {
+    if(planId === 'free') {
         if(notice) notice.style.display = '';
-        if(msg) msg.textContent = 'Multi-venue management is a Hospitality Group feature.';
-        if(sub) sub.textContent = 'Ask about managing additional approved locations and viewing their activity from one account.';
+        if(msg) msg.textContent = 'Multi-venue management is a Hospitality Group feature (up to 25 venues).';
+        if(sub) sub.textContent = 'Free includes 1 venue and 10 photos. Ask about managing additional approved locations.';
         if(locCount) locCount.textContent = '1 location · Free';
         var upBtn1 = notice ? notice.querySelector('.bz-open-login') : null;
-        if(upBtn1) { upBtn1.dataset.tier = 'enterprise'; upBtn1.textContent = 'Contact Sales'; }
-    } else if(tier === 'professional' || tier === 'pro') {
+        if(upBtn1) { upBtn1.dataset.tier = 'group'; upBtn1.textContent = 'Contact Sales'; }
+    } else if(planId === 'business') {
         if(notice) notice.style.display = '';
-        if(msg) msg.textContent = 'Multi-venue management is a Hospitality Group feature.';
-        if(sub) sub.textContent = 'Contact us to discuss additional locations and the Hospitality Group dashboard.';
+        if(msg) msg.textContent = 'Multi-venue management is a Hospitality Group feature (up to 25 venues).';
+        if(sub) sub.textContent = 'Business includes 1 venue, paid features, and 50 photos.';
         if(locCount) locCount.textContent = '1 location · Business';
         var upBtn2 = notice ? notice.querySelector('.bz-open-login') : null;
-        if(upBtn2) { upBtn2.dataset.tier = 'enterprise'; upBtn2.textContent = 'Contact Sales'; }
-    } else if(tier === 'enterprise') {
+        if(upBtn2) { upBtn2.dataset.tier = 'group'; upBtn2.textContent = 'Contact Sales'; }
+    } else {
         if(notice) notice.style.display = 'none';
-        if(locCount) locCount.textContent = 'Hospitality Group';
+        if(locCount) locCount.textContent = 'Hospitality Group · 25 venues';
         // Populate the reporting table independently of the location switcher.
         if (typeof loadEnterpriseVenues === 'function') {
             loadEnterpriseVenues().then(function(venues){
-                if (locCount && venues.length) locCount.textContent = venues.length + ' location' + (venues.length>1?'s':'') + ' · Hospitality Group';
+                if (locCount && venues.length) locCount.textContent = venues.length + ' of 25 location' + (venues.length>1?'s':'') + ' · Hospitality Group';
             });
         }
     }
@@ -1182,8 +1192,8 @@ function openUpgradeInterestModal() {
                     '<input id="uiVenueName" type="text" placeholder="Venue name" value="' + String(defaultVenue).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;') + '" style="padding:11px 14px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.10);border-radius:8px;color:#fff;font-size:14px;" / aria-label="Venue name">' +
                     '<select id="uiTier" style="padding:11px 14px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.10);border-radius:8px;color:#fff;font-size:14px;">' +
                         '<option value="">Plan you\'re interested in…</option>' +
-                        '<option value="professional">Professional</option>' +
-                        '<option value="enterprise">Enterprise / Hospitality Group</option>' +
+                        '<option value="business">Business — 1 venue, paid features, 50 photos</option>' +
+                        '<option value="group">Hospitality Group — up to 25 venues, 99 photos</option>' +
                         '<option value="custom">Just want to talk first</option>' +
                     '</select>' +
                     '<textarea id="uiMessage" placeholder="What would you like to know?" style="padding:11px 14px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.10);border-radius:8px;color:#fff;font-size:14px;min-height:90px;resize:vertical;"></textarea>' +
@@ -1244,8 +1254,26 @@ function openUpgradeInterestModal() {
 
 
     <!-- AI concierge script removed from business page — not appropriate for venue owner dashboard -->
+<script src="/js/sl-entitlements.js?v=connected-20261209-staging-combined-v1" defer></script>
 <script src="/js/sl-business-access.js?v=connected-20261209-staging-combined-v1" defer></script>
 <script src="/js/sl-business-app.js?v=connected-20261209-staging-combined-v1" defer></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    var path = (location.pathname || '/').replace(/\/+$/, '') || '/';
+    if (path === '/pricing') {
+        var pricing = document.getElementById('bizPricing');
+        if (pricing) pricing.scrollIntoView();
+    }
+    if (path === '/business/login') {
+        var login = document.getElementById('bizLoginBtn');
+        if (login) login.click();
+    }
+    if (path === '/claim') {
+        var claim = document.getElementById('bizClaimBtn');
+        if (claim) claim.click();
+    }
+});
+</script>
 
     <script src="js/sl-bundle-7d-ui.js?v=connected-20261209-staging-combined-v1" defer></script>
   <script src="js/sl-phase8-launch.js?v=connected-20261209-staging-combined-v1" defer></script>

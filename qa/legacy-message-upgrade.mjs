@@ -94,9 +94,11 @@ try{
  assert.equal((await pool.query("SELECT count(*)::int n FROM launch_schema_versions WHERE version='social-privacy-mute-2026-12-12'")).rows[0].n,1);
  pass('privacy033 repeats on a populated legacy schema and does not rewrite existing accounts');
  const beforeLoyalty=(await pool.query('SELECT id,email,display_name,profile_revision,auth_version FROM users ORDER BY id')).rows;
+ const beforePerf=(await pool.query('SELECT id,slug,name,lat,lng,neighborhood,is_active FROM venues ORDER BY id')).rows;
  const loyalty034=await fs.readFile(path.join(backend,'migrations/034_loyalty_core.sql'),'utf8');
  await pool.query(loyalty034);await pool.query(loyalty034);
  assert.deepEqual((await pool.query('SELECT id,email,display_name,profile_revision,auth_version FROM users ORDER BY id')).rows,beforeLoyalty);
+ assert.deepEqual((await pool.query('SELECT id,slug,name,lat,lng,neighborhood,is_active FROM venues ORDER BY id')).rows,beforePerf);
  assert.equal((await pool.query('SELECT count(*)::int n FROM loyalty_tiers')).rows[0].n,5);
  assert.equal((await pool.query("SELECT count(*)::int n FROM loyalty_tiers WHERE key='newcomer' AND min_lifetime=0")).rows[0].n,1);
  assert.equal((await pool.query("SELECT count(*)::int n FROM loyalty_tiers WHERE key='icon' AND min_lifetime=10000")).rows[0].n,1);
@@ -106,6 +108,14 @@ try{
  assert.equal((await pool.query("SELECT count(*)::int n FROM loyalty_achievements WHERE legacy_badge_id IS NOT NULL")).rows[0].n,6);
  assert.equal((await pool.query("SELECT count(*)::int n FROM launch_schema_versions WHERE version='loyalty-core-2026-12-12'")).rows[0].n,1);
  pass('loyalty034 repeats on a populated legacy schema and does not rewrite existing accounts');
+ const perf035=await fs.readFile(path.join(backend,'migrations/035_map_venue_perf_indexes.sql'),'utf8');
+ await pool.query(perf035);await pool.query(perf035);
+ assert.deepEqual((await pool.query('SELECT id,email,display_name,profile_revision,auth_version FROM users ORDER BY id')).rows,beforeLoyalty);
+ assert.deepEqual((await pool.query('SELECT id,slug,name,lat,lng,neighborhood,is_active FROM venues ORDER BY id')).rows,beforePerf);
+ const perfIndexes=(await pool.query("SELECT indexname FROM pg_indexes WHERE schemaname='public' AND indexname IN ('idx_venues_discovery_name','idx_venues_map_points') ORDER BY indexname")).rows.map(r=>r.indexname);
+ assert.deepEqual(perfIndexes,['idx_venues_discovery_name','idx_venues_map_points']);
+ assert.equal((await pool.query("SELECT count(*)::int n FROM launch_schema_versions WHERE version='map-venue-perf-2026-12-12'")).rows[0].n,1);
+ pass('perf035 repeats on a populated legacy schema and does not rewrite venues');
  // Exercise actual new HTTP handlers against upgraded old-main database.
  process.env.DATABASE_URL=url;process.env.NODE_ENV='test';process.env.JWT_SECRET=crypto.randomBytes(48).toString('hex');process.env.EMAIL_PROVIDER='disabled';
  for(const n of ['SMTP_HOST','SMTP_USER','SMTP_PASS','CLOUDINARY_URL','CLOUDINARY_UPLOAD_PRESET','SENTRY_DSN','OPENAI_API_KEY','ADMIN_SECRET'])delete process.env[n];
