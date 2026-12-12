@@ -4,17 +4,7 @@
 // This is category/identity filtering, never proof of ingredients, noise, hours,
 // accessibility or availability. Unknown negative facts require clarification.
 const MAX_MESSAGE=500,MAX_EXCLUSIONS=12;
-const LOCATION_ALIASES={
-  'south boston':'South Boston',southie:'South Boston','east boston':'East Boston',eastie:'East Boston',
-  'kendall square':'Cambridge','harvard square':'Cambridge','central square':'Cambridge',
-  'davis square':'Somerville','union square':'Somerville','theater district':'Downtown',
-  'theatre district':'Downtown','financial district':'Downtown'
-};
-const LOCATIONS=['Allston','Back Bay','Beacon Hill','Boston','Brookline','Cambridge','Dorchester','Downtown',
-  'Fenway','Jamaica Plain','North End','Seaport','Somerville','South End','Fort Point','South Boston',
-  'Chinatown','West End','East Boston','Charlestown','Roslindale','Brighton','Hyde Park','Mission Hill',
-  'Roxbury','Mattapan','Quincy'];
-for(const name of LOCATIONS)LOCATION_ALIASES[name.toLowerCase()]=name;
+const areas=require('./concierge-areas');
 const CUISINES=['italian','japanese','mexican','chinese','thai','indian','french','mediterranean','greek',
   'lebanese','seafood','steakhouse','american','vietnamese','korean','spanish','southern','vegan','vegetarian'];
 const TYPE_TERMS=[
@@ -27,7 +17,6 @@ const NEGATIVE=/\b(?:except(?:\s+for)?|excluding|exclude|avoid|without|do\s+not|
 const NAMED_COMMAND=/^(?:please\s+)?(?:(?:tell\s+me\s+about|look\s+up|lookup)\s+|(?:find|show\s+me)\s+(?:(?:the|a|an)\s+)?(?:venue|restaurant|bar|caf[eé])\s+(?:named|called)\s+)/i;
 const literal=value=>value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/\s+/g,'\\s+');
 const wordChar=value=>/[\p{L}\p{N}_]/u.test(value||'');
-const locationTerms=Object.entries(LOCATION_ALIASES).sort((a,b)=>b[0].length-a[0].length);
 
 function quotes(text){
   const spans=[];const re=/"([^"\r\n]*)"|“([^”\r\n]*)”/g;let match;
@@ -50,7 +39,7 @@ function mask(text,spans){
   return chars.join('');
 }
 function locationAt(text,index){
-  for(const [phrase,name]of locationTerms){
+  for(const [phrase,name]of areas.pairs()){
     const match=text.slice(index).match(new RegExp('^'+literal(phrase),'i'));
     if(match){
       if(wordChar(text[index+match[0].length]))continue;

@@ -32,7 +32,7 @@ const CARD_COLUMNS = `
   CASE
     WHEN v.google_photo_names IS NOT NULL AND jsonb_array_length(v.google_photo_names) > 0
       THEN '/api/photo?name=' || (v.google_photo_names->>0) || '&w=480'
-    WHEN to_jsonb(v)->>'photo_source' = 'google_live' AND v.google_place_id ~ '^[A-Za-z0-9_-]{10,255}$' THEN '/api/photo?name=places/' || v.google_place_id || '/photos/latest&w=480'
+    WHEN v.photo_source = 'google_live' AND v.google_place_id ~ '^[A-Za-z0-9_-]{10,255}$' THEN '/api/photo?name=places/' || v.google_place_id || '/photos/latest&w=480'
     WHEN v.image_url IS NOT NULL AND v.image_url NOT LIKE '%unsplash.com%' AND v.image_url NOT LIKE '%pexels.com%'
       THEN v.image_url
     ELSE NULL

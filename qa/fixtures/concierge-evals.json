@@ -6,7 +6,7 @@
   {"id":"rooftop-seaport","q":"rooftop bar in the Seaport","expect":{"tool":"search_venues","kind":"venues","neighborhood":"Seaport","min":1,"tag":"rooftop"}},
   {"id":"sushi-back-bay","q":"best sushi in Back Bay","expect":{"tool":"search_venues","kind":"venues","neighborhood":"Back Bay","cuisine":"Japanese","min":1}},
   {"id":"ramen-cambridge","q":"ramen in Cambridge","expect":{"tool":"search_venues","kind":"venues","neighborhood":"Cambridge","min":1,"tag":"ramen"}},
-  {"id":"thai-harvard","q":"Thai food near Harvard Square","expect":{"tool":"search_venues","kind":"venues","neighborhood":"Cambridge","cuisine":"Thai","min":1}},
+  {"id":"thai-harvard","q":"Thai food near Harvard Square","expect":{"tool":"search_venues","kind":"venues","neighborhood":"Harvard Square","cuisine":"Thai","min":1}},
   {"id":"brunch","q":"brunch spots in the South End","expect":{"tool":"search_venues","kind":"venues","neighborhood":"South End","min":1,"tag":"brunch"}},
   {"id":"sports-fenway","q":"sports bar in Fenway to watch the game","expect":{"tool":"search_venues","kind":"venues","neighborhood":"Fenway","min":1}},
   {"id":"vegan-jp","q":"vegan restaurant in Jamaica Plain","expect":{"tool":"search_venues","kind":"venues","neighborhood":"Jamaica Plain","cuisine":"Vegan","min":1}},
