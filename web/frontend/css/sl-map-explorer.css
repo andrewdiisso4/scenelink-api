@@ -8,7 +8,10 @@
 .slm-nav{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;order:3;width:100%}
 .slm-nav a{color:#b9c1ca;text-decoration:none;padding:6px 10px;border-radius:999px;white-space:nowrap;font-size:14px}
 .slm-nav a:hover,.slm-nav a[aria-current=page]{color:#18150d;background:#e3bc54}
-.slm-header .sl-universal-search{flex:1;min-width:0;order:2}
+.slm-header .sl-universal-search{flex:1 1 280px;min-width:200px;order:2}
+.slm-auth{display:flex;gap:8px;align-items:center;flex:0 0 auto;order:3}
+.slm-auth a{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:6px 12px;border-radius:999px;border:1px solid rgba(212,175,55,.7);color:#f5f6f7;text-decoration:none;font-weight:700;font-size:13px;white-space:nowrap}
+.slm-auth a[data-sl-auth-action="signup"]{background:#e3bc54;color:#18150d}
 .slm-app{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
 .slm-panel{order:2;background:#11151a;border-top:1px solid #262d34;padding:12px 14px calc(12px + env(safe-area-inset-bottom));overflow:auto;max-height:34dvh;transition:max-height .2s ease}
 .slm-sheet-open .slm-panel{max-height:78dvh}
@@ -107,7 +110,9 @@
 .slm-preview-copy{padding:10px 14px 14px}
 .slm-preview-details{display:inline-flex;align-items:center;min-height:40px;padding:8px 12px;border-radius:999px;background:#e3bc54;color:#18150d!important;font-weight:750;text-decoration:none}
 @media (max-width:760px){
-  .slm-header{flex-wrap:nowrap;align-items:center;padding:6px 10px}
+  .slm-header{flex-wrap:wrap;align-items:center;padding:6px 10px}
+  .slm-header .sl-universal-search{flex:1 0 100%;min-width:0;order:4;margin:0}
+  .slm-auth{order:2;margin-left:auto}
   .slm-nav-toggle{display:inline-flex;align-items:center;min-height:40px;padding:6px 12px;border-radius:999px;border:1px solid #49535e;background:#191e23;color:#f5f6f7;font:inherit;font-weight:650}
   .slm-nav{display:none;position:absolute;top:100%;left:0;right:0;flex-direction:column;width:auto;padding:8px;background:#0f1215;border-bottom:1px solid #262d34;z-index:40}
   body.slm-nav-open .slm-nav{display:flex}
