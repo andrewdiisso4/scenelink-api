@@ -195,9 +195,10 @@ function hardPriceCap(filters = {}) {
     const cap = Number.isInteger(filters.priceMax) ? filters.priceMax : Number.isInteger(filters.budget) ? filters.budget : null;
     if (!cap || cap < 1 || cap > 4) return null;
     const message = String(filters.original || '');
-    if (!message) return cap;
-    if (/\b(?:cheap|cheaper|budget|affordable|inexpensive)\b|\$/.test(message)) return cap;
-    return null;
+    // "Upscale" is a ranking hint. A cap inherited from an earlier turn, or set by
+    // cheap / $ / budget, still limits the directory.
+    if (message && /\b(?:upscale|fancy|fine dining)\b/i.test(message) && !/\b(?:cheap|cheaper|budget|affordable|inexpensive)\b|\$/.test(message)) return null;
+    return cap;
 }
 
 // Tool args + free text → one retrieval plan. Explicit tool fields win when set.

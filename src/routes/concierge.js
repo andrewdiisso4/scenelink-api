@@ -113,7 +113,10 @@ async function queryVenues(intent, limit) {
             else conditions.push(venuePredicateSQL('', expanded, value => { values.push(value); return '$' + i++; }));
         }
         const message = String(intent.original || '');
-        const cap = intent.budget && (!message || /\b(?:cheap|cheaper|budget|affordable|inexpensive)\b|\$/.test(message)) ? intent.budget : null;
+        const budget = intent.budget;
+        const cap = Number.isInteger(budget) && budget >= 1 && budget <= 4
+            && !(message && /\b(?:upscale|fancy|fine dining)\b/i.test(message) && !/\b(?:cheap|cheaper|budget|affordable|inexpensive)\b|\$/.test(message))
+            ? budget : null;
         if (cap) {
             conditions.push(`${reviewedPriceSQL('venues')} <= $${i}`);
             values.push(cap);

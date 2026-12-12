@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { PGlite } = require('@electric-sql/pglite');
-const { understandMessage, planRetrieval } = require('../src/services/concierge-query-understanding');
+const { understandMessage, planRetrieval, hardPriceCap } = require('../src/services/concierge-query-understanding');
 const { createConciergeTools } = require('../src/services/concierge-tools');
 const { venueTypeSQL } = require('../src/services/concierge-query-constraints');
 const discovery = require('../src/launch/discovery');
@@ -110,6 +110,9 @@ test('query understanding keeps adjectives as ranking signals and food as cuisin
   const plan = planRetrieval({ cuisines: ['cocktails'], venue_type: 'cocktail_bar', query_text: 'trendy' });
   assert.equal(plan.foodCuisines.length, 0);
   assert.equal(plan.venueType, 'cocktail_bar');
+  assert.equal(hardPriceCap({ budget: 2, original: 'For 4 people' }), 2);
+  assert.equal(hardPriceCap({ budget: 2, original: 'cheap tacos tonight' }), 2);
+  assert.equal(hardPriceCap({ budget: 3, original: 'upscale cocktail lounge' }), null);
   assert.equal(understandMessage('zzzz blorple').nonsense, true);
   assert.equal(understandMessage('upscale cocktail lounge in the Seaport').venueType, 'cocktail_bar');
   assert.deepEqual(understandMessage('upscale cocktail lounge in the Seaport').neighborhoods, ['Seaport']);

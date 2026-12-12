@@ -171,7 +171,10 @@ async function fetchCandidateVenues(filters, limit = MAX_CANDIDATE_VENUES, reche
         ? (filters.role === 'dinner' ? 'dinner_stage' : filters.role === 'drinks' ? 'drinks_stage' : (filters.venueType || (understood && understood.venueType) || null))
         : null;
     const baseAreas = (filters.neighborhoods || []).filter(name => String(name).trim().toLowerCase() !== 'boston');
-    const cap = filters.priceMax && (!filters.original || /\b(?:cheap|cheaper|budget|affordable|inexpensive)\b|\$/.test(String(filters.original))) ? filters.priceMax : null;
+    const priceMessage = String(filters.original || '');
+    const cap = Number.isInteger(filters.priceMax) && filters.priceMax >= 1 && filters.priceMax <= 4
+        && !(priceMessage && /\b(?:upscale|fancy|fine dining)\b/i.test(priceMessage) && !/\b(?:cheap|cheaper|budget|affordable|inexpensive)\b|\$/.test(priceMessage))
+        ? filters.priceMax : null;
     async function once(opts) {
         const where = [availableVenueSQL(''), visibleDiscoveryVenueSQL('venues')];
         const params = [];

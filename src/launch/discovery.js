@@ -157,26 +157,12 @@ function install({router,pool,auth}) {
     }
     const detail = req.query.view === 'detail';
     const columns = listSQL(detail, schema);
-    let counts, rows;
-    let searchNote = null;
-    [counts, rows] = await Promise.all([
+    const [counts, rows] = await Promise.all([
       pool.query(`SELECT COUNT(*)::int AS total FROM venues v WHERE ${countWhere}`, countValues),
       pool.query(`SELECT ${columns} FROM venues v WHERE ${where} ORDER BY ${f.order} LIMIT $${values.length+1} OFFSET $${values.length+2}`,[...values,limit,offset])
     ]);
-    if (counts.rows[0].total === 0 && f.q && !openNow) {
-      const broad = build({...req.query, q: '', search: ''}, mode, schema);
-      const broadLimit = H.integer(req.query.limit, mode === 'featured' ? 6 : 24, 1, mode === 'map' ? 1000 : 100);
-      const broadOffset = H.integer(req.query.offset, 0, 0, 100000, 'offset');
-      const broadValues = [...broad.values, broadLimit, broadOffset];
-      [counts, rows] = await Promise.all([
-        pool.query(`SELECT COUNT(*)::int AS total FROM venues v WHERE ${broad.where}`, broad.countValues),
-        pool.query(`SELECT ${columns} FROM venues v WHERE ${broad.where} ORDER BY ${broad.order} LIMIT $${broadValues.length-1} OFFSET $${broadValues.length}`, broadValues)
-      ]);
-      searchNote = 'No exact text match for that, so these are well-listed Boston spots. Try a venue type, cuisine, or neighborhood.';
-    }
     cached(res); const total=counts.rows[0].total;
     const body={venues:rows.rows.map(row => present(row, detail, at)),total,limit,offset,has_more:offset+rows.rows.length<total,query:f.q,sort_applied:f.sortApplied,selection_basis:'catalog_not_live_availability',view:detail?'detail':'card'};
-    if (searchNote) { body.search_note = searchNote; body.relaxed = ['query_text']; }
     if (req.query.neighborhood && req.query.neighborhood !== 'all') {
       body.neighborhood_resolved = f.neighborhoodResolved;
       body.neighborhood_unrecognized = f.neighborhoodUnrecognized;
