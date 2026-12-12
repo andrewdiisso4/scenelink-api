@@ -222,10 +222,39 @@
   }
   window.SLMapReturn = { safe: safeMapReturn };
 
+  function ensureDiscoverLink() {
+    if (/^\/discover(\.html)?$/.test(location.pathname)) return;
+    var navs = $$('.sl-header-nav, #phase8NavLinks, .sl-phase8-links, .slv-nav');
+    navs.forEach(function (nav) {
+      if ($$('a', nav).some(function (a) {
+        var href = a.getAttribute('href') || '';
+        return href === '/discover' || href === '/discover.html';
+      })) return;
+      var model = $$('a', nav).filter(function (a) { return /\/(?:social-feed|neighborhoods|explore)(?:\.html)?$/.test(a.getAttribute('href') || ''); })[0];
+      if (!model) return;
+      if (nav.classList.contains('slv-nav')) {
+        model.insertAdjacentHTML('afterend', ' · <a href="/discover">Discover</a>');
+        return;
+      }
+      var link = document.createElement('a');
+      link.href = '/discover';
+      link.className = (model.className || '').replace(/\bactive\b/g, '').trim();
+      link.setAttribute('data-page', 'discover');
+      link.textContent = 'Discover';
+      model.insertAdjacentElement('afterend', link);
+    });
+  }
+  function ensureDiscoverRail() {
+    if (/^\/(?:discover|admin|offline|404)(?:\.html)?\/?$/.test(location.pathname)) return;
+    if (document.body && document.body.hasAttribute('data-sl-discover-page')) return;
+    loadScript('/js/sl-discover-rail.js?v=' + TAG).catch(function () {});
+  }
   function boot() {
     ensureMapReturn();
     ensureSearchAndConcierge();
     ensureMapLink();
+    ensureDiscoverLink();
+    ensureDiscoverRail();
     ensureFullMapLink();
     mountMiniMaps(document);
     // Late-rendered navs (bundled headers) and event pages.

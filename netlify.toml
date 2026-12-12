@@ -23,6 +23,11 @@
   to = "/signup.html"
   status = 200
 
+[[redirects]]
+  from = "/discover"
+  to = "/discover.html"
+  status = 200
+
 [[headers]]
   for = "/api/*"
   [headers.values]
