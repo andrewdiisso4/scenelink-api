@@ -31,4 +31,63 @@ function visibleDiscoveryVenueSQL(alias = 'v') {
       AND ${r}->'canonical_identity' = ${identity('duplicate_canonical')}
   ))`;
 }
-module.exports={visibleDiscoveryVenueSQL};
+
+function assertDiscoveryAlias(alias) {
+  if (!/^[a-z_][a-z0-9_]*$/i.test(alias) || alias.toLowerCase() === 'duplicate_canonical') {
+    throw new Error('Explicit safe outer venue alias required');
+  }
+  return alias;
+}
+
+/**
+ * Same visibility rules as visibleDiscoveryVenueSQL once duplicate_of and
+ * duplicate_review are real columns. Reads those columns directly so a map or
+ * directory scan does not serialize the whole venue row with to_jsonb.
+ * A null duplicate_of stays visible and does not open the canonical lookup.
+ */
+function visibleDiscoveryColumnSQL(alias = 'v') {
+  alias = assertDiscoveryAlias(alias);
+  const identity = a => `jsonb_build_object('name',${a}.name,'address',${a}.address,'city',${a}.city)`;
+  const review = `${alias}.duplicate_review`;
+  return `(${alias}.duplicate_of IS NULL OR NOT EXISTS (
+    SELECT 1 FROM venues duplicate_canonical
+    WHERE duplicate_canonical.id = ${alias}.duplicate_of
+      AND duplicate_canonical.id <> ${alias}.id
+      AND ${availableVenueSQL('duplicate_canonical')}
+      AND duplicate_canonical.duplicate_of IS NULL
+      AND ${review}->>'status' = 'reviewed_duplicate'
+      AND ${review}->>'canonical_id' = duplicate_canonical.id::text
+      AND ${review}->'alias_identity' = ${identity(alias)}
+      AND ${review}->'canonical_identity' = ${identity('duplicate_canonical')}
+  ))`;
+}
+
+/**
+ * Hot path for /api/venues and /api/map/points.
+ * schema null: caller has not looked at the catalog, so keep the pre-017 to_jsonb predicate.
+ * schema without duplicate columns: to_jsonb(row)->>'duplicate_of' is NULL on every row,
+ * which makes the legacy predicate identically TRUE. Skip that per-row serialization.
+ * schema with both columns: use the column predicate.
+ */
+function visibleDiscoveryHotSQL(alias = 'v', schema = null) {
+  assertDiscoveryAlias(alias);
+  if (!schema) return visibleDiscoveryVenueSQL(alias);
+  if (!schema.duplicate_of || !schema.duplicate_review) return 'TRUE';
+  return visibleDiscoveryColumnSQL(alias);
+}
+
+/** One catalog lookup per request. Not cached: migration 017 can land while the process is up. */
+async function discoverySchema(db) {
+  const result = await db.query(`SELECT column_name FROM information_schema.columns
+    WHERE table_name = 'venues'
+      AND column_name IN ('duplicate_of', 'duplicate_review', 'field_provenance')
+      AND table_schema NOT IN ('pg_catalog', 'information_schema')`);
+  const names = new Set((result.rows || []).map(row => row.column_name).filter(Boolean));
+  return {
+    duplicate_of: names.has('duplicate_of'),
+    duplicate_review: names.has('duplicate_review'),
+    field_provenance: names.has('field_provenance'),
+  };
+}
+
+module.exports={visibleDiscoveryVenueSQL, visibleDiscoveryColumnSQL, visibleDiscoveryHotSQL, discoverySchema};

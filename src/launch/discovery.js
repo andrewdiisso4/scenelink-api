@@ -1,14 +1,15 @@
 'use strict';
 const H = require('./shared');
 const {publicVenue,availableVenueSQL} = require('../services/venue-helpers');
-const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discovery');
+const {visibleDiscoveryVenueSQL, visibleDiscoveryHotSQL, discoverySchema} = require('../services/venue-duplicate-discovery');
 const {reviewedPriceSQL} = require('../services/venue-facts');
 const {isOpenAt, openNowStatus} = require('../services/opening-hours');
 const {expand, venuePredicateSQL, suggest} = require('../services/neighborhoods');
 const {fts, DISCOVERY_HAY} = require('../services/venue-search-sql');
 const NIGHTLIFE = ['bar','nightclub','lounge','cocktail_bar','brewery','beer_hall','dive_bar','rooftop_bar','pub','wine_bar','club','music'];
 const ALIASES = {southie:'south boston',rooftops:'rooftop',cocktails:'cocktail',restaurants:'restaurant',bars:'bar'};
-const CARD = `v.id,v.slug,v.name,v.type,v.category,v.cuisine,v.neighborhood,v.neighborhood_slug,v.city,v.state,v.address,v.price_level,v.price_label,to_jsonb(v)->'field_provenance' AS field_provenance,
+const PROVENANCE_SQL = "to_jsonb(v)->'field_provenance'";
+const CARD = `v.id,v.slug,v.name,v.type,v.category,v.cuisine,v.neighborhood,v.neighborhood_slug,v.city,v.state,v.address,v.price_level,v.price_label,${PROVENANCE_SQL} AS field_provenance,
   NULL::numeric AS rating,NULL::integer AS review_count,'unverified'::text AS metrics_status,v.source,v.enriched_at,v.last_enriched_at,v.needs_manual_review,v.lat,v.lng,v.website,v.has_real_photo,v.reservation_url,v.opentable_url,v.resy_url,v.reservation_live,v.reservation_provider,
   v.trending,v.featured,v.spotlight,NULL::boolean AS is_open_now,
   CASE WHEN CASE WHEN jsonb_typeof(v.google_photo_names)='array' THEN jsonb_array_length(v.google_photo_names)>0 ELSE false END
@@ -20,10 +21,16 @@ const DETAIL = CARD + `,v.zip_code,v.phone,v.description,v.short_desc,v.hours_js
   v.image_url,v.image_urls,v.cover_image_url,v.tags,v.features,v.vibe,v.vibe_tags,v.cover_charge,v.dress_code,
   v.google_maps_url,v.updated_at,v.is_claimed,v.data_attribution AS data_attribution`;
 const HAYSTACK = DISCOVERY_HAY;
-// field_provenance stays a jsonb key read. Migration 017 can land after the
-// process is up; a direct column reference would 500 until then, and a cached
-// NULL would hide reviewed prices after the column appears.
+// Detail reads stay on to_jsonb so one venue still resolves if 017 has not landed.
+// List/map selects use the real column once discoverySchema sees it, so a page of
+// cards does not serialize every wide venue row.
+const DETAIL_EXTRA = DETAIL.slice(CARD.length);
 const LIST = `${CARD}, v.hours_json, v.hours_display`;
+function listSQL(detail, schema) {
+  const provenance = schema && schema.field_provenance ? 'v.field_provenance' : PROVENANCE_SQL;
+  const card = CARD.split(PROVENANCE_SQL).join(provenance);
+  return detail ? card + DETAIL_EXTRA : `${card}, v.hours_json, v.hours_display`;
+}
 function present(row, detail, at) {
   const venue = publicVenue(row);
   venue.open_now_status = openNowStatus(row.hours_json, row.hours_display, at);
@@ -40,8 +47,12 @@ function openInstant(query) {
   if (!Number.isFinite(at.getTime())) throw new H.HttpError(400, 'Invalid open-now time');
   return at;
 }
-function build(query = {}, mode = 'all') {
+function build(query = {}, mode = 'all', schema = null) {
+  // The to_jsonb predicate stays in source so pre-017 callers keep a readable schema.
+  // A probed schema replaces it: real columns, or TRUE when those columns are absent
+  // (to_jsonb(row)->>'duplicate_of' is NULL for every pre-017 row).
   const values = [], conditions = [availableVenueSQL('v'), visibleDiscoveryVenueSQL('v')];
+  conditions[1] = visibleDiscoveryHotSQL('v', schema);
   const add = value => { values.push(value); return '$'+values.length; };
   const q = H.text(query.q ?? query.search, 'search', 160).toLowerCase();
   const rawTokens = q.split(/\s+/).filter(t => t && !['in','near','the','and','a','an','of'].includes(t));
@@ -96,10 +107,11 @@ function build(query = {}, mode = 'all') {
   return {q,where:conditions.join(' AND '),values,countValues,order,sortApplied,neighborhoodResolved,neighborhoodUnrecognized};
 }
 function install({router,pool,auth}) {
-  const cached = res => res.setHeader('Cache-Control','public, max-age=30, s-maxage=30');
+  const cached = res => res.setHeader('Cache-Control','public, max-age=30, s-maxage=30, stale-while-revalidate=30');
   async function browse(req,res,mode) {
     const at = openInstant(req.query);
-    const f=build(req.query,mode), limit=H.integer(req.query.limit,mode==='featured'?6:24,1,mode==='map'?1000:100), offset=H.integer(req.query.offset,0,0,100000,'offset');
+    const schema = await discoverySchema(pool);
+    const f=build(req.query,mode,schema), limit=H.integer(req.query.limit,mode==='featured'?6:24,1,mode==='map'?1000:100), offset=H.integer(req.query.offset,0,0,100000,'offset');
     const openNow = req.query.open_now === '1' || req.query.open_now === 'true';
     let where = f.where, countWhere = f.where, values = f.values, countValues = f.countValues;
     if (openNow) {
@@ -112,9 +124,10 @@ function install({router,pool,auth}) {
       countValues = [...f.countValues, ids];
     }
     const detail = req.query.view === 'detail';
+    const columns = listSQL(detail, schema);
     const [counts,rows]=await Promise.all([
       pool.query(`SELECT COUNT(*)::int AS total FROM venues v WHERE ${countWhere}`, countValues),
-      pool.query(`SELECT ${detail ? DETAIL : LIST} FROM venues v WHERE ${where} ORDER BY ${f.order} LIMIT $${values.length+1} OFFSET $${values.length+2}`,[...values,limit,offset])
+      pool.query(`SELECT ${columns} FROM venues v WHERE ${where} ORDER BY ${f.order} LIMIT $${values.length+1} OFFSET $${values.length+2}`,[...values,limit,offset])
     ]);
     cached(res); const total=counts.rows[0].total;
     const body={venues:rows.rows.map(row => present(row, detail, at)),total,limit,offset,has_more:offset+rows.rows.length<total,query:f.q,sort_applied:f.sortApplied,selection_basis:'catalog_not_live_availability',view:detail?'detail':'card'};
@@ -126,9 +139,10 @@ function install({router,pool,auth}) {
   }
   for (const [path,mode] of [['/venues','all'],['/venues/search','all'],['/venues/explore','all'],['/venues/map','map'],['/venues/nightlife','nightlife'],['/venues/tonight','tonight'],['/venues/featured','featured']]) router.get(path,H.wrap((q,s)=>browse(q,s,mode)));
   router.get('/venues/facets',H.wrap(async(req,res)=>{
+    const schema = await discoverySchema(pool);
     const r=await pool.query(`SELECT array_agg(DISTINCT neighborhood ORDER BY neighborhood) FILTER (WHERE COALESCE(neighborhood,'')<>'') AS neighborhoods,
       array_agg(DISTINCT type ORDER BY type) FILTER (WHERE COALESCE(type,'')<>'') AS types,
-      array_agg(DISTINCT cuisine ORDER BY cuisine) FILTER (WHERE COALESCE(cuisine,'')<>'') AS cuisines FROM venues WHERE ${availableVenueSQL('')} AND ${visibleDiscoveryVenueSQL('venues')}`);
+      array_agg(DISTINCT cuisine ORDER BY cuisine) FILTER (WHERE COALESCE(cuisine,'')<>'') AS cuisines FROM venues WHERE ${availableVenueSQL('')} AND ${visibleDiscoveryHotSQL('venues', schema)}`);
     cached(res);res.json(r.rows[0]);
   }));
   async function detail(req,res) {
@@ -142,12 +156,13 @@ function install({router,pool,auth}) {
   router.get('/search/universal',auth.optionalAuth,H.noStore,H.wrap(async(req,res)=>{
     const q=H.text(req.query.q,'search',160),limit=H.integer(req.query.limit,6,1,20),me=req.user?.id||null;
     if(q.length<2) return res.json({venues:[],users:[],neighborhoods:[],categories:[],events:[]});
-    const f=build({q}), pattern='%'+H.like(q)+'%';
+    const schema = await discoverySchema(pool);
+    const f=build({q}, 'all', schema), pattern='%'+H.like(q)+'%';
     const [v,u,n,c,e]=await Promise.all([
-      pool.query(`SELECT ${LIST} FROM venues v WHERE ${f.where} ORDER BY ${f.order} LIMIT $${f.values.length+1}`,[...f.values,limit]),
+      pool.query(`SELECT ${listSQL(false, schema)} FROM venues v WHERE ${f.where} ORDER BY ${f.order} LIMIT $${f.values.length+1}`,[...f.values,limit]),
       require('./people').searchPeople(pool,me,q,limit).then(rows=>({rows})),
       suggest(pool, q, limit).catch(err => { console.error('[search] neighborhoods', err.message); return []; }),
-      pool.query(`SELECT DISTINCT type AS name FROM venues WHERE ${availableVenueSQL('')} AND ${visibleDiscoveryVenueSQL('venues')} AND type ILIKE $1 ORDER BY type LIMIT $2`,[pattern,limit]),
+      pool.query(`SELECT DISTINCT type AS name FROM venues WHERE ${availableVenueSQL('')} AND ${visibleDiscoveryHotSQL('venues', schema)} AND type ILIKE $1 ORDER BY type LIMIT $2`,[pattern,limit]),
       searchEvents(pool,pattern,Math.min(limit,6)).catch(err=>{console.error('[search] events unavailable:',err.message);return null;})
     ]);
     res.json({query:q,venues:v.rows.map(row => present(row, false, new Date())),users:u.rows,neighborhoods:Array.isArray(n)?n:[],categories:c.rows,events:e||[],events_unavailable:e===null});

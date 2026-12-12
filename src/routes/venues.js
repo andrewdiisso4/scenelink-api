@@ -1,7 +1,7 @@
 const express = require('express');
 const pool = require('../config/database');
 const { fts } = require('../services/venue-search-sql');
-const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discovery');
+const {visibleDiscoveryHotSQL, discoverySchema} = require('../services/venue-duplicate-discovery');
 const {publicVenue} = require('../services/venue-helpers');
 const {isOpenAt, openNowStatus} = require('../services/opening-hours');
 const { optionalAuth } = require('../middleware/auth');
@@ -100,6 +100,17 @@ const DETAIL_COLUMNS = `
   ${THUMB_EXPR}
 `;
 
+function pageLimit(value, fallback, max) {
+  const n = Number.parseInt(value, 10);
+  if (!Number.isFinite(n) || n < 1) return fallback;
+  return Math.min(n, max);
+}
+function pageOffset(value) {
+  const n = Number.parseInt(value, 10);
+  if (!Number.isFinite(n) || n < 1) return 0;
+  return Math.min(n, 100000);
+}
+
 function columnsForView(view) {
   if (view === 'detail') return DETAIL_COLUMNS;
   if (view === 'map')    return MAP_COLUMNS;
@@ -109,7 +120,7 @@ function columnsForView(view) {
 // ------------------------------------------------------------------
 // Filters
 // ------------------------------------------------------------------
-function buildVenueFilters(query) {
+function buildVenueFilters(query, schema) {
   const conditions = [];
   const values = [];
   let idx = 1;
@@ -158,7 +169,7 @@ function buildVenueFilters(query) {
     }
   }
 
-  conditions.push('v.is_active = true', visibleDiscoveryVenueSQL('v'));
+  conditions.push('v.is_active = true', visibleDiscoveryHotSQL('v', schema));
   return {
     where: conditions.length ? 'WHERE ' + conditions.join(' AND ') : 'WHERE v.is_active = true',
     values
@@ -166,7 +177,8 @@ function buildVenueFilters(query) {
 }
 
 async function prepareFilters(query) {
-  const built = buildVenueFilters(query);
+  const schema = await discoverySchema(pool);
+  const built = buildVenueFilters(query, schema);
   if (query.open_now !== '1' && query.open_now !== 'true') return built;
   const at = query.at ? new Date(query.at) : new Date();
   if (query.at && !Number.isFinite(at.getTime())) return {error: 'Invalid open-now time'};
@@ -199,8 +211,8 @@ router.get('/', optionalAuth, async (req, res) => {
     const { where, values } = built;
     const view = req.query.view === 'detail' ? 'detail' : 'card';
     const columns = columnsForView(view);
-    const limit = Math.min(parseInt(req.query.limit) || 30, 100);
-    const offset = parseInt(req.query.offset) || 0;
+    const limit = pageLimit(req.query.limit, 30, 100);
+    const offset = pageOffset(req.query.offset);
 
     // Snapshot values for count query BEFORE pushing pagination params
     const countValues = [...values];
@@ -210,7 +222,7 @@ router.get('/', optionalAuth, async (req, res) => {
     const [countQ, result] = await Promise.all([
       pool.query(`SELECT COUNT(*) FROM venues v ${where}`, countValues),
       pool.query(
-        `SELECT ${columns} FROM venues v ${where} ORDER BY v.rating DESC NULLS LAST, v.buzz_score DESC NULLS LAST LIMIT $${pIdx - 1} OFFSET $${pIdx}`,
+        `SELECT ${columns} FROM venues v ${where} ORDER BY v.rating DESC NULLS LAST, v.buzz_score DESC NULLS LAST, v.id LIMIT $${pIdx - 1} OFFSET $${pIdx}`,
         rowValues
       ),
     ]);
@@ -229,10 +241,10 @@ router.get('/map', optionalAuth, async (req, res) => {
     const built = await prepareFilters(req.query);
     if (built.error) return res.status(400).json({error: built.error});
     const { where, values } = built;
-    const limit = Math.min(parseInt(req.query.limit) || 500, 1000);
+    const limit = pageLimit(req.query.limit, 500, 1000);
     values.push(limit);
     const result = await pool.query(
-      `SELECT ${MAP_COLUMNS} FROM venues v ${where} AND v.lat IS NOT NULL AND v.lng IS NOT NULL ORDER BY v.buzz_score DESC NULLS LAST LIMIT $${values.length}`,
+      `SELECT ${MAP_COLUMNS} FROM venues v ${where} AND v.lat IS NOT NULL AND v.lng IS NOT NULL ORDER BY v.buzz_score DESC NULLS LAST, v.id LIMIT $${values.length}`,
       values
     );
     sendCached(res, 120);
@@ -248,10 +260,10 @@ router.get('/tonight', optionalAuth, async (req, res) => {
     const built = await prepareFilters(req.query);
     if (built.error) return res.status(400).json({error: built.error});
     const { where, values } = built;
-    const limit = Math.min(parseInt(req.query.limit) || 24, 60);
+    const limit = pageLimit(req.query.limit, 24, 60);
     values.push(limit);
     const result = await pool.query(
-      `SELECT ${CARD_COLUMNS} FROM venues v ${where} AND (v.trending = true OR v.featured = true OR v.spotlight = true OR v.buzz_score >= 50) ORDER BY v.buzz_score DESC NULLS LAST, v.rating DESC NULLS LAST LIMIT $${values.length}`,
+      `SELECT ${CARD_COLUMNS} FROM venues v ${where} AND (v.trending = true OR v.featured = true OR v.spotlight = true OR v.buzz_score >= 50) ORDER BY v.buzz_score DESC NULLS LAST, v.rating DESC NULLS LAST, v.id LIMIT $${values.length}`,
       values
     );
     sendCached(res, 60);
@@ -267,11 +279,11 @@ router.get('/explore', optionalAuth, async (req, res) => {
     const built = await prepareFilters(req.query);
     if (built.error) return res.status(400).json({error: built.error});
     const { where, values } = built;
-    const limit = Math.min(parseInt(req.query.limit) || 30, 100);
-    const offset = parseInt(req.query.offset) || 0;
+    const limit = pageLimit(req.query.limit, 30, 100);
+    const offset = pageOffset(req.query.offset);
     values.push(limit, offset);
     const result = await pool.query(
-      `SELECT ${CARD_COLUMNS} FROM venues v ${where} ORDER BY v.rating DESC NULLS LAST, v.review_count DESC NULLS LAST LIMIT $${values.length - 1} OFFSET $${values.length}`,
+      `SELECT ${CARD_COLUMNS} FROM venues v ${where} ORDER BY v.rating DESC NULLS LAST, v.review_count DESC NULLS LAST, v.id LIMIT $${values.length - 1} OFFSET $${values.length}`,
       values
     );
     sendCached(res, 60);
@@ -290,11 +302,11 @@ router.get('/nightlife', optionalAuth, async (req, res) => {
     const typePlaceholders = nightlifeTypes.map((_, i) => `$${baseFilters.values.length + i + 1}`).join(',');
     const where = baseFilters.where + ` AND v.type IN (${typePlaceholders})`;
     const values = [...baseFilters.values, ...nightlifeTypes];
-    const limit = Math.min(parseInt(req.query.limit) || 30, 100);
-    const offset = parseInt(req.query.offset) || 0;
+    const limit = pageLimit(req.query.limit, 30, 100);
+    const offset = pageOffset(req.query.offset);
     values.push(limit, offset);
     const result = await pool.query(
-      `SELECT ${CARD_COLUMNS} FROM venues v ${where} ORDER BY v.buzz_score DESC NULLS LAST, v.rating DESC NULLS LAST LIMIT $${values.length - 1} OFFSET $${values.length}`,
+      `SELECT ${CARD_COLUMNS} FROM venues v ${where} ORDER BY v.buzz_score DESC NULLS LAST, v.rating DESC NULLS LAST, v.id LIMIT $${values.length - 1} OFFSET $${values.length}`,
       values
     );
     sendCached(res, 60);
@@ -307,9 +319,10 @@ router.get('/nightlife', optionalAuth, async (req, res) => {
 
 router.get('/featured', optionalAuth, async (req, res) => {
   try {
-    const limit = Math.min(parseInt(req.query.limit) || 12, 30);
+    const schema = await discoverySchema(pool);
+    const limit = pageLimit(req.query.limit, 12, 30);
     const result = await pool.query(
-      `SELECT ${CARD_COLUMNS} FROM venues v WHERE v.is_active = true AND ${visibleDiscoveryVenueSQL('v')} AND (v.featured = true OR v.trending = true OR v.spotlight = true) ORDER BY v.rating DESC NULLS LAST LIMIT $1`,
+      `SELECT ${CARD_COLUMNS} FROM venues v WHERE v.is_active = true AND ${visibleDiscoveryHotSQL('v', schema)} AND (v.featured = true OR v.trending = true OR v.spotlight = true) ORDER BY v.rating DESC NULLS LAST, v.id LIMIT $1`,
       [limit]
     );
     sendCached(res, 120);
@@ -325,10 +338,10 @@ router.get('/search', optionalAuth, async (req, res) => {
     const built = await prepareFilters(req.query);
     if (built.error) return res.status(400).json({error: built.error});
     const { where, values } = built;
-    const limit = Math.min(parseInt(req.query.limit) || 30, 100);
+    const limit = pageLimit(req.query.limit, 30, 100);
     values.push(limit);
     const result = await pool.query(
-      `SELECT ${CARD_COLUMNS} FROM venues v ${where} ORDER BY v.rating DESC NULLS LAST LIMIT $${values.length}`,
+      `SELECT ${CARD_COLUMNS} FROM venues v ${where} ORDER BY v.rating DESC NULLS LAST, v.id LIMIT $${values.length}`,
       values
     );
     sendCached(res, 30);
