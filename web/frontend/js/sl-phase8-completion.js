@@ -83,12 +83,41 @@
       grid.innerHTML = '<div style="grid-column:1/-1;border:1px solid rgba(212,175,55,.22);border-radius:18px;padding:22px;color:rgba(255,255,255,.72);background:rgba(255,255,255,.04)">The venue directory could not load in this browser session. <a href="/explore.html" style="color:#D4AF37;font-weight:800">Open Explore</a> to browse Boston venues.</div>';
     }
   }
+  function formatCount(n){
+    var value = Number(n);
+    if (!Number.isFinite(value) || value < 0) return '';
+    try { return value.toLocaleString('en-US'); } catch (_) { return String(value); }
+  }
+  async function hydrateProof(){
+    var venues = document.querySelector('[data-sl-proof="venues"]');
+    var hoods = document.querySelector('[data-sl-proof="neighborhoods"]');
+    if (!venues && !hoods) return;
+    try {
+      var data = await api('/neighborhoods');
+      var totals = data && data.totals;
+      if (!totals) return;
+      var venueLabel = formatCount(totals.venues);
+      var hoodLabel = formatCount(totals.neighborhoods);
+      if (venues && venueLabel) venues.textContent = venueLabel;
+      if (hoods && hoodLabel) hoods.textContent = hoodLabel;
+    } catch (_) {}
+  }
   function wireSearch(){
     var form = $('#phase8SearchForm');
     if (!form) return;
+    var input = $('#phase8SearchInput');
+    var clear = form.querySelector('.sl-phase8-search-clear');
+    function syncClear(){ if (clear) clear.hidden = !(input && String(input.value || '').length); }
+    if (input) input.addEventListener('input', syncClear);
+    if (clear && input) clear.addEventListener('click', function(){
+      input.value = '';
+      syncClear();
+      input.dispatchEvent(new Event('input', {bubbles:true}));
+      input.focus();
+    });
     form.addEventListener('submit', function(e){
       e.preventDefault();
-      var q = ($('#phase8SearchInput') || {}).value || '';
+      var q = (input || {}).value || '';
       window.location.href = '/explore.html' + (q.trim() ? '?q=' + encodeURIComponent(q.trim()) : '');
     });
     $all('[data-phase8-query]').forEach(function(btn){
@@ -206,6 +235,6 @@
     });
     $all('#slRightPanelCount').forEach(function(el){ if (/loading/i.test(el.textContent || '')) el.textContent = 'Finding venues'; });
   }
-  function boot(){ hydrateHomeVenues(); wireSearch(); wireContact(); wireBusinessInterest(); wireSaveButtons(); wireMobileNav(); patchInitialPanels(); }
+  function boot(){ hydrateHomeVenues(); hydrateProof(); wireSearch(); wireContact(); wireBusinessInterest(); wireSaveButtons(); wireMobileNav(); patchInitialPanels(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();

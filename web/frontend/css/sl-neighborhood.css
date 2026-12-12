@@ -220,6 +220,7 @@ body.sl-nb-page .sl-phase8-nav-inner {
   background: rgba(16, 18, 22, .94);
   box-shadow: 0 18px 50px rgba(0, 0, 0, .35);
 }
+.sl-nb-search { position: relative; }
 .sl-nb-search input, .sl-nb-sort {
   width: 100%;
   min-height: 52px;
