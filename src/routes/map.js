@@ -10,10 +10,10 @@
 const express = require('express');
 const pool = require('../config/database');
 const { optionalAuth } = require('../middleware/auth');
-const { visibleDiscoveryVenueSQL } = require('../services/venue-duplicate-discovery');
+const { visibleDiscoveryHotSQL, discoverySchema } = require('../services/venue-duplicate-discovery');
 const { publicVenueImage } = require('../services/venue-helpers');
 const { openNowStatus, isOpenAt } = require('../services/opening-hours');
-const { PUBLIC_EVENT, EVENT_COLUMNS, publicEvent } = require('../launch/events');
+const { PUBLIC_EVENT, publicEvent } = require('../launch/events');
 const { EVENT_TODAY_SQL } = require('../services/event-calendar');
 const { groupEventSlots } = require('../services/event-grouping');
 const { expand, venuePredicateSQL, bySlug } = require('../services/neighborhoods');
@@ -28,6 +28,16 @@ const CATEGORY_TYPES = Object.freeze({
 });
 
 const VENUE_POINT_LIMIT = 6000;
+
+// Map cards do not need attending_count, descriptions, or a to_jsonb projection.
+const MAP_EVENT_COLUMNS = `e.id, e.title, e.category, e.venue_id,
+  CASE WHEN e.venue_id IS NOT NULL THEN v.name ELSE e.venue_name END AS venue_name,
+  CASE WHEN e.venue_id IS NOT NULL THEN v.slug ELSE e.venue_slug END AS venue_slug,
+  CASE WHEN e.venue_id IS NOT NULL THEN v.neighborhood ELSE e.venue_neighborhood END AS venue_neighborhood,
+  to_char(e.date,'YYYY-MM-DD') AS date, e.start_time, e.end_time, e.price, e.event_url, e.image_url,
+  e.attraction_key, e.event_class,
+  COALESCE(v.lat, e.lat) AS lat, COALESCE(v.lng, e.lng) AS lng,
+  CASE WHEN v.lat IS NOT NULL THEN 'venue' WHEN e.lat IS NOT NULL THEN 'provider_venue' ELSE NULL END AS location_source`;
 
 function categoryOf(type, category) {
   const t = String(type || category || '').toLowerCase();
@@ -82,6 +92,8 @@ router.get('/points', optionalAuth, async (req, res) => {
     const resolved = expanded && expanded.recognized ? expanded.matches[0] : null;
     const openNow = req.query.open_now === '1' || req.query.open_now === 'true';
     const now = new Date();
+    const schema = await discoverySchema(pool);
+    const visible = visibleDiscoveryHotSQL('v', schema);
 
     const out = { venues: [], events: [], filters: { kinds: [...kinds], category: category || 'all', open_now: openNow, when: when || null, date: date || null, q: q || null, neighborhood: resolved ? resolved.slug : (neighborhood || null), bbox: box || null } };
     if (neighborhood) {
@@ -91,11 +103,17 @@ router.get('/points', optionalAuth, async (req, res) => {
     }
 
     const totals = await pool.query(`SELECT
-        (SELECT count(*)::int FROM venues v WHERE v.is_active = true AND ${visibleDiscoveryVenueSQL('v')}) AS venues_total,
-        (SELECT count(*)::int FROM venues v WHERE v.is_active = true AND ${visibleDiscoveryVenueSQL('v')} AND v.lat IS NOT NULL AND v.lng IS NOT NULL) AS venues_with_coords,
+        venue_counts.venues_total,
+        venue_counts.venues_with_coords,
         (SELECT count(*)::int FROM events e LEFT JOIN venues v ON v.id=e.venue_id WHERE ${PUBLIC_EVENT()} AND e.date >= ${EVENT_TODAY_SQL}) AS events_total,
         (SELECT count(*)::int FROM events e LEFT JOIN venues v ON v.id=e.venue_id WHERE ${PUBLIC_EVENT()} AND e.date >= ${EVENT_TODAY_SQL}
-            AND COALESCE(v.lat,e.lat) IS NOT NULL AND COALESCE(v.lng,e.lng) IS NOT NULL) AS events_with_coords`);
+            AND COALESCE(v.lat,e.lat) IS NOT NULL AND COALESCE(v.lng,e.lng) IS NOT NULL) AS events_with_coords
+      FROM (
+        SELECT
+          count(*) FILTER (WHERE v.is_active IS TRUE AND ${visible})::int AS venues_total,
+          count(*) FILTER (WHERE v.is_active IS TRUE AND ${visible} AND v.lat IS NOT NULL AND v.lng IS NOT NULL)::int AS venues_with_coords
+        FROM venues v
+      ) venue_counts`);
     const t = totals.rows[0];
     out.coverage = {
       venues: { total: t.venues_total, with_coords: t.venues_with_coords, without_coords: t.venues_total - t.venues_with_coords },
@@ -106,7 +124,7 @@ router.get('/points', optionalAuth, async (req, res) => {
     if (kinds.has('venue') && !date && !(when && when !== 'upcoming')) {
       const values = [];
       const bind = v => { values.push(v); return '$' + values.length; };
-      const where = ['v.is_active = true', visibleDiscoveryVenueSQL('v'), 'v.lat IS NOT NULL', 'v.lng IS NOT NULL'];
+      const where = ['v.is_active IS TRUE', visible, 'v.lat IS NOT NULL', 'v.lng IS NOT NULL'];
       if (category && category !== 'all') where.push(`lower(COALESCE(NULLIF(v.type,''), v.category, '')) = ANY(${bind(CATEGORY_TYPES[category])}::text[])`);
       if (neighborhood) where.push(expanded.recognized ? venuePredicateSQL('v', expanded, bind) : 'FALSE');
       if (box) where.push(`v.lat BETWEEN ${bind(box[0])} AND ${bind(box[2])}`, `v.lng BETWEEN ${bind(box[1])} AND ${bind(box[3])}`);
@@ -116,7 +134,7 @@ router.get('/points', optionalAuth, async (req, res) => {
       }
       const r = await pool.query(`SELECT v.id, v.slug, v.name, v.type, v.category, v.cuisine, v.neighborhood, v.neighborhood_slug, v.lat, v.lng,
           v.hours_json, v.hours_display, v.image_url
-        FROM venues v WHERE ${where.join(' AND ')} ORDER BY v.buzz_score DESC NULLS LAST, v.name LIMIT ${VENUE_POINT_LIMIT + 1}`, values);
+        FROM venues v WHERE ${where.join(' AND ')} ORDER BY v.buzz_score DESC NULLS LAST, v.name, v.id LIMIT ${VENUE_POINT_LIMIT + 1}`, values);
       // 5-15k venues: the full city returns the top VENUE_POINT_LIMIT; viewport (bbox) queries
       // are filtered in SQL so zoomed-in views stay complete. Clients cluster pins.
       out.venues_truncated = r.rows.length > VENUE_POINT_LIMIT;
@@ -160,7 +178,7 @@ router.get('/points', optionalAuth, async (req, res) => {
         }
       }
       if (q) where.push(`lower(concat_ws(' ', e.title, e.category, CASE WHEN e.venue_id IS NOT NULL THEN v.name ELSE e.venue_name END)) LIKE ${bind(like(q))}`);
-      const r = await pool.query(`SELECT ${EVENT_COLUMNS} FROM events e LEFT JOIN venues v ON v.id=e.venue_id
+      const r = await pool.query(`SELECT ${MAP_EVENT_COLUMNS} FROM events e LEFT JOIN venues v ON v.id=e.venue_id
         WHERE ${where.join(' AND ')} ORDER BY e.date, e.start_time NULLS LAST, e.id LIMIT 3000`, values);
       const cards = groupEventSlots(r.rows.map(publicEvent));
       out.events_without_coords = 0;
