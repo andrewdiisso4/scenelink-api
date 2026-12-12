@@ -84,6 +84,13 @@ exports.conciergeUserLimiter = rateLimit({
     message: { error: 'You’ve reached the hourly Concierge limit. Please try again a bit later.' },
 });
 
+// ── Public business venue search: 30 per 10 min per trusted client IP ────────
+exports.businessSearchLimiter = withClientIpLimit({
+    windowMs: 10 * 60 * 1000,
+    max: 30,
+    message: { error: 'Too many venue searches. Please wait a few minutes.' },
+});
+
 // ── Contact form / newsletter: 8 per 10 min per IP ───────────────────────────
 exports.contactLimiter = rateLimit({
     ...common,

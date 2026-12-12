@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const H = require('../launch/shared');
 
 function configured(env = process.env) {
   const secret = env.STRIPE_SECRET_KEY || '';
@@ -82,19 +83,35 @@ function eventDecision(event) {
   return {eventId: event.id, venueId, ownerId};
 }
 
-async function fulfill(pool, decision) {
-  const owned = await pool.query(
+async function applyPayment(db, decision) {
+  const owned = await db.query(
     `SELECT 1 FROM business_users WHERE id=$1 AND venue_id=$2 AND status='active'`,
     [decision.ownerId, decision.venueId]
   );
   if (!owned.rows.length) return {applied: false, reason: 'owner_venue_mismatch'};
-  const inserted = await pool.query(
+  const existing = await db.query(
+    `SELECT 1 FROM promotion_payment_events WHERE event_id=$1`,
+    [decision.eventId]
+  );
+  if (existing.rows.length) return {applied: false, reason: 'duplicate_event'};
+  // Apply the feature before recording the event. A transient failure rolls
+  // the insert back with the update, so Stripe can retry the same event id.
+  const updated = await db.query(
+    `UPDATE venues SET featured=true, updated_at=NOW() WHERE id=$1 AND is_claimed=true RETURNING id`,
+    [decision.venueId]
+  );
+  if (!updated.rows.length) return {applied: false, reason: 'venue_not_updated'};
+  const inserted = await db.query(
     `INSERT INTO promotion_payment_events(event_id, venue_id) VALUES ($1,$2) ON CONFLICT (event_id) DO NOTHING RETURNING event_id`,
     [decision.eventId, decision.venueId]
   );
   if (!inserted.rows.length) return {applied: false, reason: 'duplicate_event'};
-  await pool.query(`UPDATE venues SET featured=true, updated_at=NOW() WHERE id=$1 AND is_claimed=true`, [decision.venueId]);
   return {applied: true};
+}
+
+async function fulfill(pool, decision) {
+  if (typeof pool.connect === 'function') return H.transaction(pool, db => applyPayment(db, decision));
+  return applyPayment(pool, decision);
 }
 
 async function webhook(req, res, pool, env = process.env) {

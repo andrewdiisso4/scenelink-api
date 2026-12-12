@@ -111,7 +111,8 @@
     }
 
     function showAccount(user) {
-        operator = {email:user.email, venueName:user.venue_name, venue_id:user.venue_id, tier:user.tier};
+        operator = {email:user.email, venueName:user.venue_name, venue_id:user.venue_id, tier:user.tier,
+            entitlements:user.entitlements || null};
         _activeVenueId = user.venue_id;
         switchInFlight = false;
         switchNeedsReload = false;
@@ -128,7 +129,12 @@
         $('bdSaveListing').disabled = !user.venue;
         const view = $('bdViewListing');
         view.hidden = !user.venue_id || user.venue?.is_active !== true;
-        if (!view.hidden) view.href = '/explore?venue=' + encodeURIComponent(user.venue_id);
+        if (!view.hidden) {
+            var slug = user.venue && user.venue.slug;
+            view.href = slug
+                ? '/venues/' + encodeURIComponent(slug)
+                : '/explore?venue=' + encodeURIComponent(user.venue_id);
+        }
         loadReport(30, true);
         loadReviews();
         loadPhotos();
@@ -407,10 +413,18 @@
             .catch(function () { setText('bdPhotosGrid','Gallery unavailable. Reopen Photos to retry.'); });
     }
 
+    function planCaps(tier) {
+        if (operator.entitlements && Number.isInteger(operator.entitlements.venues) && Number.isInteger(operator.entitlements.photos)) {
+            return operator.entitlements;
+        }
+        if (window.SLEntitlements) return window.SLEntitlements.describe(tier);
+        return {id:'free', label:'Free', venues:1, photos:10, paid:false};
+    }
+
     function renderPhotosFromBackend(photos) {
         var c = $('bdPhotosGrid'); if (!c) return;
         var u = getLocalUser() || {};
-        var max = u.tier === 'starter' ? 10 : 99;
+        var max = planCaps(u.tier).photos;
         var countEl = $('bdPhotoCount');
         if (countEl) countEl.textContent = '(' + photos.length + '/' + max + ')';
 
@@ -643,13 +657,13 @@
                 if (!relevant()) return;
                 if (!Array.isArray(data?.venues)) throw Error('Unable to load locations.');
                 const venues = data.venues;
-                const shouldShow = venues.length > 1 || operator.tier === 'enterprise' || operator.tier === 'pro';
+                const shouldShow = venues.length > 1 || planCaps(operator.tier).id === 'group';
                 $('bdVenueSwitcher').hidden = !shouldShow;
                 populateVenueSwitcher(venues);
                 injectAddVenueButton(operator, venues.length);
             })
             .catch(function () {
-                if (!relevant() || !['enterprise','pro'].includes(operator.tier)) return;
+                if (!relevant() || planCaps(operator.tier).id !== 'group') return;
                 $('bdVenueSwitcher').hidden = false;
                 $('bdVenueSelect').replaceChildren(new Option('Locations unavailable', ''));
                 setText('bdSwitchStatus', 'Could not load locations. Reload the dashboard to retry.');
@@ -740,10 +754,10 @@
         btn.innerHTML = '<i class="fas fa-plus"></i> Add Venue';
         switcher.appendChild(btn);
         btn.addEventListener('click', function () {
-            var tier = (u && u.tier) || 'starter';
-            var maxAllowed = tier === 'enterprise' ? 99 : (tier === 'pro' ? 3 : 1);
+            var plan = planCaps((u && u.tier) || 'starter');
+            var maxAllowed = plan.venues;
             if (existingCount >= maxAllowed) {
-                toast('Your ' + tier + ' plan allows ' + maxAllowed + ' venue(s). Upgrade to add more.', true);
+                toast('Your ' + plan.label + ' plan allows ' + maxAllowed + ' venue(s). Upgrade to add more.', true);
                 return;
             }
             var name = prompt('Venue name:');
