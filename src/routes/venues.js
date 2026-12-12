@@ -91,7 +91,7 @@ const DETAIL_COLUMNS = `
   v.is_active, v.is_claimed,
   v.reservation_url, v.opentable_url, v.resy_url, v.yelp_url,
   v.google_maps_url, v.place_id, v.source,
-  v.field_provenance AS field_provenance,
+  to_jsonb(v)->'field_provenance' AS field_provenance,
   v.google_place_id, v.google_photo_names, v.has_real_photo,
   v.website_live, v.reservation_live, v.reservation_provider,
   v.business_status, v.needs_manual_review, v.review_reasons, v.data_quality_score,
