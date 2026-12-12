@@ -69,14 +69,10 @@ function build(query = {}, mode = 'all', schema = null) {
   }
   if (understood) {
     for (const cuisine of understood.cuisines) if (!matchTerms.includes(cuisine)) matchTerms.push(cuisine);
-    for (const token of understood.softTokens) if (!matchTerms.includes(token)) matchTerms.push(token);
   }
-  if (matchTerms.length) {
-    const parts = [];
-    for (const word of matchTerms) {
-      parts.push(`(${fts('v')} @@ plainto_tsquery('simple', ${add(word)}) OR ${HAYSTACK} ILIKE ${add('%'+H.like(word)+'%')} OR ${profileText('v')} ILIKE ${add('%'+H.like(word)+'%')})`);
-    }
-    conditions.push('(' + parts.join(' OR ') + ')');
+  // Concrete words are all required. Adjectives were already removed, so "trendy" cannot zero a cocktail-bar search.
+  for (const word of matchTerms) {
+    conditions.push(`(${fts('v')} @@ plainto_tsquery('simple', ${add(word)}) OR ${HAYSTACK} ILIKE ${add('%'+H.like(word)+'%')} OR ${profileText('v')} ILIKE ${add('%'+H.like(word)+'%')})`);
   }
   if (query.city && query.city !== 'all') conditions.push(`v.city ILIKE ${add('%'+H.like(H.text(query.city,'city',80))+'%')}`);
   if (query.cuisine && query.cuisine !== 'all') {
