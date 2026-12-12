@@ -51,6 +51,8 @@ router.post('/', requireAuth, async (req, res) => {
        RETURNING id, rating, content, created_at`,
       [req.user.id, vid, score, content || '']
     );
+    try { await require('../loyalty/service').afterReview(pool, req.user.id, Object.assign({ venue_id: vid }, result.rows[0])); }
+    catch (err) { console.error('[loyalty] review', err && err.message); }
     res.status(201).json({ review: result.rows[0] });
   } catch (err) {
     console.error('Create review error:', err);

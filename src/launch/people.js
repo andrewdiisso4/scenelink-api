@@ -116,6 +116,7 @@ function install({router,pool,auth,write}) {
   }));
   for(const action of ['accept','decline'])router.post('/friends/'+action,...secured,write,H.wrap(async(req,res)=>{
     const me=req.user.id,fid=H.id(req.body?.friendship_id,'friendship');
+    let acceptedPair=null;
     const outcome=await H.transaction(pool,async db=>{
       const initial=await db.query('SELECT user_a_id,user_b_id FROM friendships WHERE id=$1 AND (user_a_id=$2 OR user_b_id=$2)',[fid,me]);if(!initial.rows.length)throw new H.HttpError(404,'Request unavailable');
       const target=initial.rows[0].user_a_id===me?initial.rows[0].user_b_id:initial.rows[0].user_a_id;
@@ -126,8 +127,12 @@ function install({router,pool,auth,write}) {
       if(f.status===desired)return{friendship_id:fid,status:desired};
       if(f.status!=='pending')throw new H.HttpError(409,'This request is no longer pending');
       await db.query('UPDATE friendships SET status=$2,updated_at=NOW() WHERE id=$1',[fid,desired]);
-      if(action==='accept')await H.notify(db,target,me,'friend_accepted','friendship',fid);return{friendship_id:fid,status:desired};
-    });res.json(outcome);
+      if(action==='accept')await H.notify(db,target,me,'friend_accepted','friendship',fid);
+      if(action==='accept')acceptedPair={userId:me,friendId:target,friendshipId:fid};
+      return{friendship_id:fid,status:desired};
+    });
+    if(acceptedPair){try{await require('../loyalty/service').afterFriendshipAccepted(pool,acceptedPair.userId,acceptedPair.friendId,acceptedPair.friendshipId);}catch(err){console.error('[loyalty] friendship',err&&err.message);}}
+    res.json(outcome);
   }));
   router.delete('/friends/:identifier',...secured,write,H.wrap(async(req,res)=>{
     const me=req.user.id,target=H.id(req.params.identifier,'user');

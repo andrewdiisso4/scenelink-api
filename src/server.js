@@ -108,6 +108,7 @@ app.use('/api/lists', require('./routes/lists'));
 app.use('/api/plans', require('./routes/plans'));
 app.use('/api/reviews', require('./routes/reviews'));
 app.use('/api/checkins', require('./routes/checkins'));
+app.use('/api/loyalty', require('./routes/loyalty'));
 app.use('/api/business', require('./routes/promotion-billing'));
 app.use('/api/business', require('./routes/business'));
 app.use('/api/analytics', require('./routes/analytics'));
@@ -209,7 +210,7 @@ async function applySqlMigrations() {
   }
   files.sort((a, b) => path.basename(a).localeCompare(path.basename(b)) || a.localeCompare(b));
   const runAll = process.env.RUN_ALL_SQL_MIGRATIONS === 'true';
-  const selected = runAll ? files : files.filter((file) => /^(002_|003_|004_|005_|006_|007_|008_|009_|010_|011_|012_|013_|014_|016_|018_|019_|020_|021_|025_|026_|027_|029_|030_|031_|032_|033_).*\.sql$/i.test(path.basename(file)));
+  const selected = runAll ? files : files.filter((file) => /^(002_|003_|004_|005_|006_|007_|008_|009_|010_|011_|012_|013_|014_|016_|018_|019_|020_|021_|025_|026_|027_|029_|030_|031_|032_|033_|034_).*\.sql$/i.test(path.basename(file)));
   for (const file of selected) {
     try {
       const sql = fs.readFileSync(file, 'utf8');

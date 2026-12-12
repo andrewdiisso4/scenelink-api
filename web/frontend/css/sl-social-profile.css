@@ -25,3 +25,17 @@
   .slsp .slsp-badge-grid{grid-template-columns:1fr 1fr}
 }
 @media(prefers-reduced-motion:reduce){.slsp *{scroll-behavior:auto!important;transition:none!important}}
+.slsp .sl-loyalty-card{grid-column:1/-1}
+.slsp .sl-loyalty{display:grid;gap:14px}
+.slsp .sl-loyalty-top{display:flex;justify-content:space-between;gap:16px;align-items:flex-end;flex-wrap:wrap}
+.slsp .sl-loyalty-value{font-size:clamp(28px,4vw,40px);line-height:1.05;letter-spacing:-.03em;margin:0}
+.slsp .sl-loyalty-value span{font-size:14px;font-weight:650;letter-spacing:0;color:var(--sp-muted)}
+.slsp .sl-loyalty-meter p{margin:8px 0 0;color:var(--sp-muted);font-size:13px}
+.slsp .sl-loyalty-achievements{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+.slsp .sl-loyalty-chip{padding:14px;border:1px solid #36333f;border-radius:12px;background:#101117}
+.slsp .sl-loyalty-chip[data-state=earned]{border-color:#796433;background:#3a30131e}
+.slsp .sl-loyalty-chip p{margin:0 0 6px;color:var(--sp-muted);font-size:13px}
+.slsp .sl-loyalty-list{list-style:none;padding:0;margin:0}
+.slsp .sl-loyalty-list li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #ffffff0c}
+.slsp .sl-loyalty-list li:last-child{border-bottom:0}
+@media(max-width:760px){.slsp .sl-loyalty-achievements{grid-template-columns:1fr}}
