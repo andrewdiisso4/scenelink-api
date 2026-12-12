@@ -598,18 +598,32 @@ router.delete('/events/:id', requireAdmin, async (req, res) => {
 router.patch('/reviews/:id', requireAdmin, async (req, res) => {
     try {
         const { is_hidden } = req.body || {};
-        // Ensure column exists
         try {
             await pool.query(`ALTER TABLE reviews ADD COLUMN IF NOT EXISTS is_hidden BOOLEAN DEFAULT false`);
+            await pool.query(`ALTER TABLE reviews ADD COLUMN IF NOT EXISTS moderation_status TEXT DEFAULT 'visible'`);
         } catch (_) {}
+        const hidden = !!is_hidden;
         const q = await pool.query(
-            'UPDATE reviews SET is_hidden=$1 WHERE id=$2 RETURNING *',
-            [!!is_hidden, req.params.id]
+            `UPDATE reviews SET is_hidden=$1, moderation_status=CASE WHEN $1 THEN 'hidden' ELSE 'visible' END WHERE id=$2 RETURNING id, is_hidden, moderation_status`,
+            [hidden, req.params.id]
         );
         if (!q.rows.length) return res.status(404).json({ error: 'Not found' });
         res.json({ ok: true, review: q.rows[0] });
     } catch (err) {
         res.status(500).json({ error: err.message });
+    }
+});
+
+// POST /api/admin/badges — grant or revoke Editor, Critic, or Influencer.
+// Members have no self-serve grant. An admin cannot badge their own account.
+router.post('/badges', requireAdmin, async (req, res) => {
+    try {
+        const result = await require('../launch/badges').changeBadge(pool, req.user && req.user.id || null, req.body || {});
+        res.json(result);
+    } catch (err) {
+        const status = err.status || 500;
+        if (status >= 500) console.error('[admin/badges]', err.message);
+        res.status(status).json({ error: status >= 500 ? 'Internal server error' : err.message });
     }
 });
 
