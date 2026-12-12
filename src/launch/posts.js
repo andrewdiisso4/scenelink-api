@@ -122,7 +122,9 @@ function install({router,pool,auth,write}) {
       if(ranked.rows[0]&&ranked.rows[0].audience!==aud)throw new H.HttpError(409,'Log this visit with the same audience as your ranking for this place.','RANKING_AUDIENCE');
       const ins=await db.query('INSERT INTO checkins(id,user_id,venue_id,note,audience) VALUES($1,$2,$3,$4,$5) ON CONFLICT(id) DO NOTHING RETURNING id',[cid,me,vid,note||null,aud]);
       const r=await db.query('SELECT * FROM checkins WHERE id=$1',[cid]);const c=r.rows[0];if(!c||c.user_id!==me||c.venue_id!==vid||String(c.note||'')!==note||c.audience!==aud)throw new H.HttpError(409,'Conflicting check-in submission');return{checkin:c,replayed:!ins.rows.length};
-    });res.status(result.replayed?200:201).json(result);
+    });
+    try{await require('../loyalty/service').afterCheckin(pool,me,result.checkin);}catch(err){console.error('[loyalty] check-in',err&&err.message);}
+    res.status(result.replayed?200:201).json(result);
   }));
   // Public "Tonight in Boston" widget. The legacy /api/checkins/tonight-stats handler is
   // unreachable behind the launch-router /checkins guard, so the canonical route lives here.

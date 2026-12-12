@@ -31,14 +31,18 @@ router.post('/toggle',requireAuth,H.wrap(async(req,res)=>{
     if(old.rows.length){await db.query('DELETE FROM favorites WHERE user_id=$1 AND venue_id=$2',[me,venueId]);return false;}
     await availableVenue(db,venueId);
     await db.query('INSERT INTO favorites(user_id,venue_id) VALUES($1,$2) ON CONFLICT(user_id,venue_id) DO NOTHING',[me,venueId]);return true;
-  });res.json({favorited,venue_id:venueId});
+  });
+  if(favorited){try{await require('../loyalty/service').afterSave(pool,me);}catch(err){console.error('[loyalty] save',err&&err.message);}}
+  res.json({favorited,venue_id:venueId});
 }));
 router.post('/:venueId',requireAuth,H.wrap(async(req,res)=>{
   const venueId=H.id(req.params.venueId,'venue'),me=req.user.id;
   await H.transaction(pool,async db=>{
     await lockFavorite(db,me,venueId);await availableVenue(db,venueId);
     await db.query('INSERT INTO favorites(user_id,venue_id) VALUES($1,$2) ON CONFLICT(user_id,venue_id) DO NOTHING',[me,venueId]);
-  });res.json({ok:true,favorited:true,venue_id:venueId});
+  });
+  try{await require('../loyalty/service').afterSave(pool,me);}catch(err){console.error('[loyalty] save',err&&err.message);}
+  res.json({ok:true,favorited:true,venue_id:venueId});
 }));
 router.delete('/:venueId',requireAuth,H.wrap(async(req,res)=>{
   const venueId=H.id(req.params.venueId,'venue'),me=req.user.id;

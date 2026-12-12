@@ -175,6 +175,8 @@ router.post('/accept', requireAuth, async (req, res) => {
        VALUES ($1, $2, 'friend_accept', 'friendship', $3)`,
       [row.requester_id, me, friendship_id]
     );
+    try { await require('../loyalty/service').afterFriendshipAccepted(pool, me, row.requester_id, friendship_id); }
+    catch (err) { console.error('[loyalty] friendship', err && err.message); }
     res.json({ friendship_id, status: 'accepted' });
   } catch (err) {
     console.error('[friends] accept error:', err);

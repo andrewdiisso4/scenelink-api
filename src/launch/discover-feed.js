@@ -155,6 +155,8 @@ function install({ router, pool, auth, write }) {
         [req.user.id, venueId, rating, content || '', JSON.stringify(dishes), JSON.stringify(tags), visited, comped, discover, JSON.stringify(photos)]);
       return inserted.rows[0];
     });
+    try { await require('../loyalty/service').afterReview(pool, req.user.id, Object.assign({ venue_id: venueId }, review)); }
+    catch (err) { console.error('[loyalty] review', err && err.message); }
     res.status(201).json({ review });
   }));
 
