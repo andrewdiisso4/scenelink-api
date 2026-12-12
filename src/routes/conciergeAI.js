@@ -23,8 +23,9 @@ const { classifyIntent } = require('../services/concierge-intent');
 const { parseNeighborhoods } = require('../services/concierge-constraints');
 const { resolveConversation } = require('../services/concierge-conversation');
 const { modeFor, runTypedPlan } = require('../services/concierge-typed-plan');
-const { venueTypeSQL, exclusionSQL } = require('../services/concierge-query-constraints');
-const { expand, venuePredicateSQL } = require('../services/neighborhoods');
+const { venueTypeSQL, exclusionSQL, directoryOrderSQL, venueTypeFamilySQL } = require('../services/concierge-query-constraints');
+const { expand, venuePredicateSQL, regionPeers } = require('../services/neighborhoods');
+const { understandMessage } = require('../services/concierge-query-understanding');
 const {publicVenue,availableVenueSQL} = require('../services/venue-helpers');
 const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discovery');
 const {reviewedPriceSQL} = require('../services/venue-facts');
@@ -165,68 +166,92 @@ const VENUE_SELECT = `
 `;
 
 async function fetchCandidateVenues(filters, limit = MAX_CANDIDATE_VENUES, recheckIds = null) {
-    const where = [availableVenueSQL(''), visibleDiscoveryVenueSQL('venues')];
-    const params = [];
-    let i = 1;
-
-    if (filters.venueName != null) {
-        where.push(`lower(name) = lower($${i++})`);
-        params.push(filters.venueName);
-    }
-    const areas = (filters.neighborhoods || []).filter(name => String(name).trim().toLowerCase() !== 'boston');
-    if (areas.length) {
-        const expanded = expand(areas);
-        if (!expanded.recognized) where.push('FALSE');
-        else where.push(venuePredicateSQL('', expanded, value => { params.push(value); return '$' + i++; }));
-    }
-    if (filters.priceMax) {
-        const price = reviewedPriceSQL('venues');
-        where.push(`${price} <= $${i}`);
-        params.push(filters.priceMax);
-        i++;
-    }
-    const roleChoice = filters.role === 'dinner' ? 'dinner_stage' : filters.role === 'drinks' ? 'drinks_stage' : null;
-    const placeConstraint = roleChoice ? venueTypeSQL(roleChoice) : filters.venueName == null ? venueTypeSQL(filters.venueType) : null;
-    if (placeConstraint) where.push(placeConstraint);
-    if (filters.cuisines && filters.cuisines.length) {
-        const likes = filters.cuisines.map((_, idx) => `cuisine ILIKE $${i + idx}`);
-        where.push(`(${likes.join(' OR ')})`);
-        filters.cuisines.forEach(c => params.push(`%${c}%`));
-        i += filters.cuisines.length;
-    }
-
-    const excluded = exclusionSQL(filters, i);
-    where.push(...excluded.conditions);
-    params.push(...excluded.values);
-    if (Array.isArray(filters.excludeIds) && filters.excludeIds.length) {
-        params.push(filters.excludeIds.filter(id => typeof id === 'string' && UUID.test(id)));
-        where.push(`NOT (id = ANY($${params.length}::uuid[]))`);
-    }
-    if (recheckIds !== null) {
-        const ids = recheckIds.filter(id => typeof id === 'string' && UUID.test(id));
-        if (!ids.length) return [];
-        params.push(ids);
-        where.push(`id = ANY($${params.length}::uuid[])`);
-    }
-
-    // Search constraints come from facts; seed popularity, random order and
-    // unreviewed marketing copy never become a recommendation score.
-    const sql = `
+    const understood = typeof understandMessage === 'function' && filters && filters.original ? understandMessage(filters.original) : null;
+    const placeType = filters.venueName == null
+        ? (filters.role === 'dinner' ? 'dinner_stage' : filters.role === 'drinks' ? 'drinks_stage' : (filters.venueType || (understood && understood.venueType) || null))
+        : null;
+    const baseAreas = (filters.neighborhoods || []).filter(name => String(name).trim().toLowerCase() !== 'boston');
+    const cap = filters.priceMax && (!filters.original || /\b(?:cheap|cheaper|budget|affordable|inexpensive)\b|\$/.test(String(filters.original))) ? filters.priceMax : null;
+    async function once(opts) {
+        const where = [availableVenueSQL(''), visibleDiscoveryVenueSQL('venues')];
+        const params = [];
+        let i = 1;
+        if (filters.venueName != null) {
+            where.push(`lower(name) = lower($${i++})`);
+            params.push(filters.venueName);
+        }
+        const areas = opts.areas || [];
+        if (areas.length) {
+            const expanded = expand(areas);
+            if (!expanded.recognized) where.push('FALSE');
+            else where.push(venuePredicateSQL('', expanded, value => { params.push(value); return '$' + i++; }));
+        }
+        if (cap) {
+            where.push(`${reviewedPriceSQL('venues')} <= $${i}`);
+            params.push(cap);
+            i++;
+        }
+        const typeSQL = opts.family && placeType && typeof venueTypeFamilySQL === 'function' && placeType !== 'dinner_stage' && placeType !== 'drinks_stage'
+            ? venueTypeFamilySQL(placeType) : venueTypeSQL(placeType);
+        if (typeSQL) where.push(typeSQL);
+        if (filters.cuisines && filters.cuisines.length) {
+            const likes = filters.cuisines.map((_, idx) => `cuisine ILIKE $${i + idx}`);
+            where.push(`(${likes.join(' OR ')})`);
+            filters.cuisines.forEach(c => params.push(`%${c}%`));
+            i += filters.cuisines.length;
+        }
+        const excluded = exclusionSQL(filters, i);
+        where.push(...excluded.conditions);
+        params.push(...excluded.values);
+        i = excluded.nextIndex;
+        if (Array.isArray(filters.excludeIds) && filters.excludeIds.length) {
+            params.push(filters.excludeIds.filter(id => typeof id === 'string' && UUID.test(id)));
+            where.push(`NOT (id = ANY($${params.length}::uuid[]))`);
+        }
+        if (recheckIds !== null) {
+            const ids = recheckIds.filter(id => typeof id === 'string' && UUID.test(id));
+            if (!ids.length) return {rows: []};
+            params.push(ids);
+            where.push(`id = ANY($${params.length}::uuid[])`);
+        }
+        const ranked = typeof directoryOrderSQL === 'function' ? directoryOrderSQL({tokens: understood ? understood.rankTokens : []}) : 'lower(name), id';
+        const sql = (orderBy) => `
         SELECT ${VENUE_SELECT}
         FROM venues
         WHERE ${where.join(' AND ')}
-        ORDER BY lower(name), id
+        ORDER BY ${orderBy}
         LIMIT ${Math.max(1, Math.min(Number.isSafeInteger(limit) ? limit : 20, 30))}
     `;
-    let r;
-    try { r = await pool.query(sql, params); }
-    catch (err) {
-        if (!(err && err.code === '42703' && /field_provenance/.test(err.message || ''))) throw err;
-        r = await pool.query(sql.replace(/\bfield_provenance\b/, 'NULL::jsonb AS field_provenance'), params);
+        async function run(orderBy) {
+            try { return await pool.query(sql(orderBy), params); }
+            catch (err) {
+                if (!err || err.code !== '42703') throw err;
+                if (/field_provenance/.test(err.message || '') && /\bfield_provenance\b/.test(sql(orderBy))) {
+                    return pool.query(sql(orderBy).replace(/\bfield_provenance\b/, 'NULL::jsonb AS field_provenance'), params);
+                }
+                if (orderBy !== 'lower(name), id') return run('lower(name), id');
+                throw err;
+            }
+        }
+        return run(ranked);
     }
-
-    // Never silently drop cuisine, neighborhood or price constraints.
-    return r.rows.slice(0, limit).map(row => {
+    let result = await once({areas: baseAreas, family: false});
+    if (!result.rows.length && filters.venueName == null && !recheckIds && placeType && typeof venueTypeFamilySQL === 'function') {
+        const broader = await once({areas: baseAreas, family: true});
+        if (broader.rows.length) result = broader;
+    }
+    if (!result.rows.length && filters.venueName == null && !recheckIds && baseAreas.length) {
+        const peers = typeof regionPeers === 'function' ? regionPeers(baseAreas) : null;
+        if (peers && peers.recognized) {
+            const near = await once({areas: peers.matches.map(item => item.name), family: true});
+            if (near.rows.length) result = near;
+        }
+        if (!result.rows.length) {
+            const anywhere = await once({areas: [], family: true});
+            if (anywhere.rows.length) result = anywhere;
+        }
+    }
+    return result.rows.slice(0, limit).map(row => {
         const venue = publicVenue(row);
         if (venue && venue.slug) venue.url = '/venues/' + encodeURIComponent(venue.slug);
         return venue;

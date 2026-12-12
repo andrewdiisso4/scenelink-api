@@ -196,4 +196,26 @@ function selectByListedHours(rows, times, now = new Date()) {
   return {rows, checkAt, matchedOpen: false, note: 'None of these matches have listed hours that show them open then. Confirm hours with each venue.'};
 }
 
-module.exports = {isOpenAt, openNowStatus, openCheckTime, selectByListedHours, bostonWallTime};
+// Confirmed-open rows stay first. Unknown hours stay as unverified candidates
+// instead of being discarded. Confirmed-closed rows are omitted when anything else remains.
+function partitionListedHours(rows, times, now = new Date()) {
+  const checkAt = openCheckTime(times, now);
+  if (!checkAt || !Array.isArray(rows) || !rows.length) return {rows: rows || [], checkAt: null, matchedOpen: false, note: ''};
+  const open = [];
+  const unknown = [];
+  const closed = [];
+  for (const row of rows) {
+    const state = isOpenAt(row.hours_json, row.hours_display, checkAt);
+    if (state === true) open.push(row);
+    else if (state === false) closed.push(row);
+    else unknown.push(row);
+  }
+  const kept = open.length || unknown.length ? [...open, ...unknown] : closed;
+  let note = '';
+  if (open.length) note = 'These matches are open according to listed hours. Confirm with the venue.' + (unknown.length ? ' Places without listed hours are included after confirmed-open spots.' : '');
+  else if (unknown.length) note = 'None of these matches have listed hours that show them open then. Confirm hours with each venue.';
+  else note = 'Listed hours show these places closed then. Confirm with each venue.';
+  return {rows: kept, checkAt, matchedOpen: open.length > 0, note};
+}
+
+module.exports = {isOpenAt, openNowStatus, openCheckTime, selectByListedHours, partitionListedHours, bostonWallTime};

@@ -33,10 +33,10 @@ test('real SQL normalizes cocktail-bar category and type aliases while preservin
   await withCatalog(async db=>{
     const {rows}=await db.query('SELECT name FROM venues WHERE '+venueTypeSQL('cocktail_bar')+' ORDER BY name');
     assert.deepEqual(rows.map(row=>row.name),[
-      'category-case-space','category-hyphen','category-space','category-underscore','generic-bar',
+      'category-case-space','category-hyphen','category-space','category-underscore',
       'type-hyphen','type-space','type-underscore'
     ]);
-    assert(!rows.some(row=>['pub','brewery','unknown-null','unknown-blank'].includes(row.name)));
+    assert(!rows.some(row=>['generic-bar','pub','brewery','unknown-null','unknown-blank'].includes(row.name)));
   });
 });
 

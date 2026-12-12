@@ -12,6 +12,7 @@ const { optionalAuth, requireAdmin } = require('../middleware/auth');
 const { conciergeChatLimiter, conciergeUserLimiter, clientIp } = require('../middleware/rateLimits');
 const areas = require('../services/concierge-areas');
 const { classifyIntent } = require('../services/concierge-intent');
+const { directorySearchArgs } = require('../services/concierge-query-understanding');
 const { resolveConversation, searchContextFor } = require('../services/concierge-conversation');
 const { createConciergeTools, cleanLocation } = require('../services/concierge-tools');
 const agent = require('../services/concierge-agent');
@@ -25,9 +26,6 @@ const STATUS_LABELS = {
     get_my_taste: 'Using your rankings…'
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const NEAR_RE = /\b(near me|nearby|closest|close to me|around me|walking distance|closer)\b/i;
-const VIBE_TEXT = { livemusic: 'live music', fine: 'fine dining', cocktail: 'cocktail', romantic: 'romantic', rooftop: 'rooftop', brunch: 'brunch', sports: 'sports', casual: 'casual', nightclub: 'club', lgbtq: 'lgbtq' };
-const TYPE_MAP = { restaurant: 'restaurant', bar: 'bar', pub: 'bar', lounge: 'bar', cocktail_bar: 'cocktail_bar', cafe: 'cafe', club: 'nightlife', nightlife: 'nightlife' };
 
 function shownIds(state) {
     const list = state && typeof state === 'object' && Array.isArray(state.shown) ? state.shown : [];
@@ -51,21 +49,7 @@ async function deterministicTurn({ message, history, state, page, tools, applyPa
         const r = await tools.searchEvents({ window: w ? w.kind : null, date: w && w.date || null, kinds: f.eventKinds || [], neighborhoods: f.neighborhoods || [], venue_name: null, query_text: null });
         return { reply: agent.safeReply([], r.cards), venues: [], events: r.cards, suggestions: agent.defaultSuggestions({ venues: [], events: r.cards, hasLocation }), search: searchContextFor(f, r.cards.map(e => ({ name: e.venue_name, neighborhood: e.neighborhood }))) };
     }
-    const times = Array.isArray(f.times) ? f.times : [];
-    const after = times.find(t => /^after:\d{2}:\d{2}$/.test(t));
-    const r = await tools.searchVenues({
-        query_text: null,
-        neighborhoods: f.neighborhoods || [],
-        cuisines: f.cuisines || [],
-        vibes: (f.vibes || []).map(v => VIBE_TEXT[v]).filter(Boolean),
-        venue_type: TYPE_MAP[f.venueType] || null,
-        price_max: f.priceMax || f.budget || null,
-        open: after ? null : times.includes('latenight') ? 'late' : times.includes('tonight') ? 'tonight' : null,
-        open_at: after ? after.slice(6) : null,
-        near_me: hasLocation && NEAR_RE.test(message),
-        near_venue_id: page && page.type === 'venue' && NEAR_RE.test(message) ? page.id : null,
-        radius_miles: null, sort: 'best', exclude_ids: [], limit: 6
-    });
+    const r = await tools.searchVenues(directorySearchArgs({ message, filters: f, hasLocation, page }));
     return { reply: agent.safeReply(r.cards, [], { note: r.note, relaxed: r.relaxed }), venues: r.cards, events: [], needs_location: Boolean(r.needs_location),
         suggestions: agent.defaultSuggestions({ venues: r.cards, events: [], hasLocation }), search: searchContextFor(f, r.cards) };
 }
@@ -153,14 +137,17 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
             if (result) {
                 payload = { ok: true, source: 'openai', grounded: result.grounded, reply: result.reply, venues: result.venues, events: result.events,
                     suggestions: result.suggestions, needs_location: result.needs_location, show_on_map: result.show_on_map, action: result.action, notes: result.notes,
+                    retrieval_mode: 'llm', fallback_active: false, fallback_reason: null,
                     state: { search: null, shown: result.venues.map(v => v.id) }, session_id: sessionId };
             } else {
                 send('status', { tool: 'directory', label: 'Searching the SceneLink directory…' });
                 const d = await deterministicTurn({ message, history, state: body.state, page, tools, applyPageContext, hasLocation: Boolean(location) });
                 agent.usage.fallback_turns++;
+                if (typeof agent.noteFallback === 'function') agent.noteFallback(fallbackReason);
                 const showMap = /\bmap\b/i.test(message);
                 payload = { ok: true, source: 'directory', grounded: true, reply: d.reply, venues: d.venues, events: d.events, suggestions: d.suggestions,
                     needs_location: Boolean(d.needs_location) && !location, show_on_map: showMap, action: null, notes: [],
+                    retrieval_mode: 'directory', fallback_active: true, fallback_reason: fallbackReason || 'directory',
                     notice: fallbackReason && fallbackReason !== 'llm_off' ? 'The AI assistant is busy right now, so these are straight SceneLink directory results.' : null,
                     state: { search: d.search || null, shown: d.venues.map(v => v.id) }, session_id: sessionId };
             }
@@ -212,6 +199,9 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
             requests: snap.requests,
             llm_turns: snap.llm_turns,
             fallback_turns: snap.fallback_turns,
+            fallback_active: Boolean(snap.last_fallback_reason),
+            last_fallback_reason: snap.last_fallback_reason || null,
+            last_fallback_at: snap.last_fallback_at || null,
             errors: snap.errors
         });
     });

@@ -30,6 +30,7 @@ function fixture(env, status = 200, { withdrawn = false, plan = false } = {}) {
         '../services/concierge-query-constraints': {
             venueTypeSQL: () => null, exclusionSQL: () => ({ conditions: [], values: [] })
         },
+        '../services/concierge-query-understanding': { understandMessage: () => null },
         '../services/venue-helpers': { publicVenue: row => row, availableVenueSQL: () => 'true' },
         '../services/venue-duplicate-discovery': { visibleDiscoveryVenueSQL: () => 'true' },
         '../services/venue-facts': {},

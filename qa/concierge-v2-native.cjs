@@ -61,7 +61,9 @@ const { startHarness, readSSE } = require('./helpers/concierge-v2-harness.cjs');
     });
     await check('near me asks for location, then sorts by real distance', async () => {
       const none = await ask({ message: 'closest cocktail bar near me' }, { ip: ip() });
-      assert.equal(none.needs_location, true); assert.equal(none.venues.length, 0);
+      assert.equal(none.needs_location, true);
+      assert.ok(none.venues.length >= 1, 'near me without a location still returns directory picks');
+      assert.match(none.reply, /location|neighborhood/i);
       const near = await ask({ message: 'closest cocktail bar near me', location: { lat: 42.35051, lng: -71.07799 } }, { ip: ip() });
       const d = near.venues.map(v => v.distance_mi);
       assert.ok(d.length >= 1 && d.every(x => typeof x === 'number')); assert.deepEqual(d, [...d].sort((a, b) => a - b));

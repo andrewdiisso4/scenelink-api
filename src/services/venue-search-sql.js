@@ -29,4 +29,14 @@ function discoveryHay(alias = 'v') {
 
 const DISCOVERY_HAY = discoveryHay('v');
 
-module.exports = { fts, hay, discoveryHay, DISCOVERY_HAY };
+// vibe_tags, features, and badges are jsonb in schema.sql / migration 009.
+// ::text is valid for jsonb, text[], and text, so a search still runs when a
+// column's concrete type differs. This expression is optional for planners;
+// queries stay correct without the profile trigram index.
+function profileText(alias = 'v') {
+  const cols = ['vibe_tags', 'features', 'badges', 'tags', 'vibe'];
+  const blob = cols.map(column => `COALESCE(${alias}.${column}::text, '')`).join(` || ' ' || `);
+  return `lower(regexp_replace(${blob}, '[^a-zA-Z0-9]+', ' ', 'g'))`;
+}
+
+module.exports = { fts, hay, discoveryHay, DISCOVERY_HAY, profileText };
