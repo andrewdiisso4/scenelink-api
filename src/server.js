@@ -270,6 +270,9 @@ app.get('/api/_sentry-test', (req, res, next) => {
 });
 
 // ==================== ERROR HANDLING ====================
+// Friendly Business Portal paths. Netlify _redirects serves the same pages.
+app.use(require('./routes/business-pages'));
+
 // 404 handler for unknown API routes (after all routes are mounted)
 app.use('/api', (req, res) => {
   res.status(404).json({ error: 'Endpoint not found', path: req.originalUrl });

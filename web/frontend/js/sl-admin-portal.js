@@ -519,6 +519,24 @@
     }
   }
 
+  // Labels and caps match src/business/entitlements.js. The portal page also
+  // loads sl-entitlements.js; this fallback keeps the chip correct if it has not.
+  function businessTierChip(tier) {
+    var described = window.SLEntitlements && window.SLEntitlements.describe(tier);
+    if (!described) {
+      var aliases = {starter:'free', free:'free', pro:'business', professional:'business', business:'business', enterprise:'group', group:'group'};
+      var plans = {
+        free: {id:'free', label:'Free', venues:1, photos:10, paid:false},
+        business: {id:'business', label:'Business', venues:1, photos:50, paid:true},
+        group: {id:'group', label:'Hospitality Group', venues:25, photos:99, paid:true}
+      };
+      described = plans[aliases[String(tier == null ? '' : tier).trim().toLowerCase()] || 'free'];
+    }
+    var gold = described.id !== 'free';
+    var title = described.venues + ' venue' + (described.venues === 1 ? '' : 's') + ' · ' + described.photos + ' photos';
+    return '<span class="chip' + (gold ? ' gold' : '') + '" title="' + esc(title) + '">' + esc(described.label) + '</span>';
+  }
+
   // ── Business users ────────────────────────────────────────────────────────
   async function loadBusiness() {
     const tbody = $('#businessTbody');
@@ -537,7 +555,7 @@
         <tr>
           <td><a href="mailto:${esc(u.email)}" style="color:var(--gold)">${esc(u.email)}</a></td>
           <td><strong>${esc(u.venue_name)}</strong></td>
-          <td>${u.tier === 'professional' ? '<span class="chip gold">professional</span>' : u.tier === 'enterprise' ? '<span class="chip gold">enterprise</span>' : '<span class="chip">starter</span>'}</td>
+          <td>${businessTierChip(u.tier)}</td>
           <td>${act ? '<span class="chip" style="color:var(--green)">active</span>' : '<span class="chip" style="color:var(--red)">'+esc(u.status)+'</span>'}</td>
           <td>${u.venue_id ? '<i class="fas fa-check" style="color:var(--green)"></i> linked' : '<span class="text-muted">unlinked</span>'}</td>
           <td>${fmtDate(u.created_at)}</td>

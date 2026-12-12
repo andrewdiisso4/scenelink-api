@@ -5,11 +5,13 @@ const { generateBusinessToken: generateToken, requireBusinessAuth: requireAuth }
 const H = require('../launch/shared');
 const identity = require('../launch/identity');
 const {businessVenue} = require('../services/business-venue-dto');
+const entitlements = require('../business/entitlements');
+const {upgradeInterestEmail} = require('../business/upgrade-email');
 
 const router = express.Router();
 
 // Rate limiters for sensitive endpoints
-const { authLimiter, passwordResetLimiter, contactLimiter } = require('../middleware/rateLimits');
+const { authLimiter, passwordResetLimiter, contactLimiter, businessSearchLimiter } = require('../middleware/rateLimits');
 
 // ═══════════════════════════════════════════════════════════════════
 // Ensure business_users table exists (idempotent)
@@ -121,8 +123,13 @@ async function lockBusinessOwner(db, id) {
     return owner;
 }
 
+function accountPlan(user) {
+    const described = entitlements.describe(user && user.tier);
+    return {...user, plan: described.id, entitlements: described};
+}
+
 async function requireVenueSlot(db, id, tier) {
-    tier = tier || 'starter';
+    const plan = entitlements.describe(tier);
     const result = await db.query(
         `SELECT COUNT(*)::int AS n FROM (
             SELECT venue_id FROM business_users WHERE id=$1 AND venue_id IS NOT NULL
@@ -131,12 +138,51 @@ async function requireVenueSlot(db, id, tier) {
          ) a`, [id]
     );
     const current = result.rows[0].n;
-    const max = tier === 'enterprise' ? 99 : (tier === 'pro' ? 3 : 1);
+    const max = plan.venues;
     if (current >= max) {
-        const error = new H.HttpError(403, `Your ${tier} plan allows ${max} venue${max === 1 ? '' : 's'}. Upgrade to add more.`);
-        error.venueLimit = {current, max, tier};
+        const error = new H.HttpError(403, `Your ${plan.label} plan allows ${max} venue${max === 1 ? '' : 's'}. Upgrade to add more.`);
+        error.venueLimit = {current, max, tier: plan.id};
         throw error;
     }
+}
+
+const LISTING_URL_FIELDS = new Set([
+    'website', 'reservation_url', 'opentable_url', 'resy_url', 'cover_image_url', 'image_url',
+]);
+
+function listingHttpUrl(value, name) {
+    if (value == null) return null;
+    if (typeof value !== 'string') throw new H.HttpError(400, `Invalid ${name}`);
+    const text = value.trim();
+    if (!text) return null;
+    if (text.length > 2048 || /[\u0000-\u0020\u007f\\]/.test(text)) throw new H.HttpError(400, `Invalid ${name}`);
+    let url;
+    try { url = new URL(text); }
+    catch (_) { throw new H.HttpError(400, `Invalid ${name}`); }
+    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username || url.password) {
+        throw new H.HttpError(400, `Invalid ${name}`);
+    }
+    return url.href;
+}
+
+function listingNumber(value, name, min, max, integer) {
+    if (value == null) return null;
+    if (typeof value === 'string' && value.trim() === '') return null;
+    if (typeof value !== 'number' && typeof value !== 'string') throw new H.HttpError(400, `Invalid ${name}`);
+    const n = typeof value === 'number' ? value : Number(value.trim());
+    if (!Number.isFinite(n) || (integer && !Number.isInteger(n)) || n < min || n > max) {
+        throw new H.HttpError(400, `Invalid ${name}`);
+    }
+    return n;
+}
+
+function clearedText(value, name, max) {
+    if (value == null) return null;
+    if (typeof value !== 'string') throw new H.HttpError(400, `${name} must be text`);
+    const text = value.trim();
+    if (!text) return null;
+    if (text.length > max || /\u0000/.test(text)) throw new H.HttpError(400, `Invalid ${name}`);
+    return text;
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -148,7 +194,8 @@ router.post('/claim', authLimiter, async (req, res) => {
         const venue_name = body.venue_name || body.venueName;
         const email = identity.email(body.email);
         const password = body.password;
-        const tier = body.tier;
+        // Client-supplied tier is ignored. A browser request cannot grant business or group.
+        const tier = entitlements.CLAIM_TIER;
         const phone = body.phone;
         const website = body.website;
         if (!venue_name || !email || !password) {
@@ -182,7 +229,7 @@ router.post('/claim', authLimiter, async (req, res) => {
             `INSERT INTO business_users (email, password_hash, venue_name, venue_id, tier, phone, website, status)
              VALUES ($1,$2,$3,$4,$5,$6,$7,'pending')
              RETURNING id, email, venue_name, venue_id, tier, status, created_at`,
-            [email, password_hash, venue_name, venue_id, tier || 'starter', phone || null, website || null]
+            [email, password_hash, venue_name, venue_id, tier, phone || null, website || null]
         );
 
         const user = insert.rows[0];
@@ -192,12 +239,14 @@ router.post('/claim', authLimiter, async (req, res) => {
             pending_review: true,
             message: 'Your claim was received. Venue access begins after ownership review.',
             user: {
-                id: user.id,
-                email: user.email,
-                venue_name: user.venue_name,
-                venue_id: user.venue_id,
-                tier: user.tier,
-                status: user.status,
+                ...accountPlan({
+                    id: user.id,
+                    email: user.email,
+                    venue_name: user.venue_name,
+                    venue_id: user.venue_id,
+                    tier: user.tier,
+                    status: user.status,
+                }),
                 role: 'business',
                 matched_venue: businessVenue(matchedVenue)
             }
@@ -255,12 +304,14 @@ router.post('/login', authLimiter, async (req, res) => {
             ok: true,
             token,
             user: {
-                id: user.id,
-                email: user.email,
-                venue_name: user.venue_name,
-                venue_id: user.venue_id,
-                tier: user.tier,
-                status: user.status,
+                ...accountPlan({
+                    id: user.id,
+                    email: user.email,
+                    venue_name: user.venue_name,
+                    venue_id: user.venue_id,
+                    tier: user.tier,
+                    status: user.status,
+                }),
                 role: 'business',
                 venue: businessVenue(venue)
             }
@@ -299,7 +350,7 @@ router.get('/me', H.noStore, requireAuth, requireBusiness, async (req, res) => {
                 if (v.rows.length) venue = v.rows[0];
             } catch (_) {}
         }
-        res.json({ user: { ...user, role: 'business', venue: businessVenue(venue) } });
+        res.json({ user: { ...accountPlan(user), role: 'business', venue: businessVenue(venue) } });
     } catch (err) {
         if (err instanceof H.HttpError) return res.status(err.status).json({error:err.message});
         console.error('[business/me]', err);
@@ -398,7 +449,11 @@ router.post('/venue', H.noStore, requireAuth, requireBusiness, async (req, res) 
 // ═══════════════════════════════════════════════════════════════════
 async function handleVenueUpdate(req, res) {
     try {
+        const body = req.body || {};
         const expected = expectedActiveVenueId(req);
+        // instagram is validated with the other links. venues has no instagram column,
+        // so a valid value is not persisted (that would be a schema change).
+        if (Object.hasOwn(body, 'instagram')) listingHttpUrl(body.instagram, 'instagram');
 
         const allowed = [
             'name', 'description', 'address', 'neighborhood', 'city',
@@ -408,28 +463,38 @@ async function handleVenueUpdate(req, res) {
             'reservation_url', 'opentable_url', 'resy_url',
             'lat', 'lng'
         ];
+        const textFields = {
+            description: 8000, address: 500, neighborhood: 100, city: 100, phone: 64,
+            price_label: 32, hours_display: 2000, dress_code: 100, vibe: 500, type: 50, cuisine: 100,
+        };
         const updates = [];
         const values = [];
         let idx = 1;
         for (const key of allowed) {
-            if (req.body[key] !== undefined) {
-                let val = req.body[key];
-                // Coerce tags into jsonb (column is jsonb). Accept array or comma string.
-                if (key === 'tags') {
-                    let arr;
-                    if (Array.isArray(val)) arr = val.map(String);
-                    else if (typeof val === 'string' && val.trim()) arr = val.split(',').map(s => s.trim()).filter(Boolean);
-                    else arr = [];
-                    val = JSON.stringify(arr);
-                }
-                // Coerce numeric fields
-                if (['price_level', 'lat', 'lng'].includes(key) && val !== null && val !== '') {
-                    val = Number(val);
-                    if (Number.isNaN(val)) continue;
-                }
-                updates.push(`${key} = $${idx++}`);
-                values.push(val);
+            if (body[key] === undefined) continue;
+            let val = body[key];
+            if (key === 'name') {
+                if (typeof val !== 'string' || !val.trim()) throw new H.HttpError(400, 'A venue name is required');
+                val = H.text(val, 'name', 255, {required: true});
+            } else if (key === 'tags') {
+                let arr;
+                if (Array.isArray(val)) arr = val.map(String);
+                else if (typeof val === 'string' && val.trim()) arr = val.split(',').map(s => s.trim()).filter(Boolean);
+                else arr = [];
+                val = JSON.stringify(arr);
+            } else if (key === 'price_level') {
+                val = listingNumber(val, 'price_level', 1, 4, true);
+            } else if (key === 'lat') {
+                val = listingNumber(val, 'lat', -90, 90, false);
+            } else if (key === 'lng') {
+                val = listingNumber(val, 'lng', -180, 180, false);
+            } else if (LISTING_URL_FIELDS.has(key)) {
+                val = listingHttpUrl(val, key);
+            } else if (Object.hasOwn(textFields, key)) {
+                val = clearedText(val, key, textFields[key]);
             }
+            updates.push(`${key} = $${idx++}`);
+            values.push(val);
         }
         if (!updates.length) return res.status(400).json({ error: 'No valid fields to update' });
         const venue = await H.transaction(pool, async db => {
@@ -513,14 +578,8 @@ router.get('/reviews', H.noStore, requireAuth, requireBusiness, async (req, res)
 // ═══════════════════════════════════════════════════════════════════
 // GET /api/business/health — public health check
 // ═══════════════════════════════════════════════════════════════════
-router.get('/health', async (req, res) => {
-    try {
-        const r = await pool.query('SELECT COUNT(*)::int AS n FROM business_users');
-        res.json({ ok: true, service: 'business', accounts: r.rows[0].n });
-    } catch (err) {
-        if (err instanceof H.HttpError) return res.status(err.status).json({error:err.message});
-        res.status(500).json({ ok: false, error: err.message });
-    }
+router.get('/health', (req, res) => {
+    res.json({ ok: true });
 });
 
 // ─── Helper: resolve the "active" venue for this business user ─────
@@ -710,8 +769,18 @@ router.post('/photos', H.noStore, requireAuth, requireBusiness, async (req, res)
         const venue_id = await resolveActiveVenueId(req);
         if (!venue_id) return res.status(404).json({ error: 'No linked venue' });
         const { url, caption } = req.body || {};
-        if (!url || typeof url !== 'string') return res.status(400).json({ error: 'url required' });
-        if (url.length > 2000) return res.status(400).json({ error: 'url too long' });
+        const photoUrl = listingHttpUrl(url, 'photo url');
+        if (!photoUrl) return res.status(400).json({ error: 'url required' });
+        const owner = await pool.query('SELECT tier FROM business_users WHERE id=$1', [req.user.id]);
+        const cap = entitlements.photoCap(owner.rows[0] && owner.rows[0].tier);
+        const existing = await pool.query('SELECT COUNT(*)::int AS n FROM venue_photos WHERE venue_id=$1', [venue_id]);
+        if (existing.rows[0].n >= cap) {
+            return res.status(403).json({
+                error: `Your ${entitlements.label(owner.rows[0] && owner.rows[0].tier)} plan allows ${cap} photos.`,
+                photos: existing.rows[0].n,
+                max: cap,
+            });
+        }
 
         // Determine next sort_order
         const s = await pool.query(
@@ -723,7 +792,7 @@ router.post('/photos', H.noStore, requireAuth, requireBusiness, async (req, res)
         const r = await pool.query(
             `INSERT INTO venue_photos (venue_id, url, caption, sort_order, uploaded_by)
              VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-            [venue_id, url, caption || null, sort_order, req.user.id]
+            [venue_id, photoUrl, caption || null, sort_order, req.user.id]
         );
         res.json({ ok: true, photo: r.rows[0] });
     } catch (err) {
@@ -910,25 +979,36 @@ router.post('/reset-password', passwordResetLimiter, H.noStore, H.wrap(async (re
 // GET /api/business/venues/search?q=name
 // Public — used by the "Claim your venue" flow to find an existing listing.
 // ══════════════════════════════════════════════════════════════════════════
-router.get('/venues/search', async (req, res) => {
+router.get('/venues/search', businessSearchLimiter, async (req, res) => {
     try {
-        const q = String(req.query.q || '').trim();
+        const q = String(req.query.q || '').trim().slice(0, 80);
         if (q.length < 2) return res.json({ venues: [] });
+        const escaped = H.like(q);
         const result = await pool.query(
             `SELECT v.id, v.slug, v.name, v.type, v.neighborhood, v.address,
                     EXISTS(SELECT 1 FROM business_users bu WHERE bu.venue_id=v.id AND bu.status='active') AS claimed
                FROM venues v
-              WHERE v.name ILIKE $1
-                 OR v.neighborhood ILIKE $1
-              ORDER BY (v.name ILIKE $2) DESC, v.name ASC
+              WHERE v.is_active IS TRUE
+                AND (v.name ILIKE $1 ESCAPE '\\' OR v.neighborhood ILIKE $1 ESCAPE '\\')
+              ORDER BY (v.name ILIKE $2 ESCAPE '\\') DESC, v.name ASC
               LIMIT 20`,
-            [`%${q}%`, `${q}%`]
+            [`%${escaped}%`, `${escaped}%`]
         );
-        res.json({ venues: result.rows.map(businessVenue) });
+        res.json({
+            venues: result.rows.map(row => ({
+                id: row.id,
+                slug: row.slug,
+                name: row.name,
+                type: row.type,
+                neighborhood: row.neighborhood,
+                address: row.address,
+                claimed: row.claimed === true,
+            })),
+        });
     } catch (err) {
-        if (err instanceof H.HttpError) return res.status(err.status).json({error:err.message});
+        if (err instanceof H.HttpError) return res.status(err.status).json({error: err.message});
         console.error('[business/venues/search]', err);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: 'Venue search is unavailable' });
     }
 });
 
@@ -958,6 +1038,9 @@ router.post('/upgrade-interest', contactLimiter, async (req, res) => {
         }
 
         const cleanEmail = String(email).trim().toLowerCase();
+        const cleanVenue = String(venue_name || '').trim().slice(0, 255) || null;
+        const cleanTier = String(desired_tier || '').trim().slice(0, 64) || null;
+        const cleanMessage = String(message || '').trim().slice(0, 5000) || null;
         const result = await pool.query(
             `INSERT INTO business_upgrade_interest (business_user_id, email, venue_name, desired_tier, message)
              VALUES ($1,$2,$3,$4,$5)
@@ -965,29 +1048,27 @@ router.post('/upgrade-interest', contactLimiter, async (req, res) => {
             [
                 business_user_id || null,
                 cleanEmail,
-                String(venue_name || '').trim().slice(0, 255) || null,
-                String(desired_tier || '').trim().slice(0, 64) || null,
-                String(message || '').trim().slice(0, 5000) || null,
+                cleanVenue,
+                cleanTier,
+                cleanMessage,
             ]
         );
 
+        const salesMail = upgradeInterestEmail({
+            email: cleanEmail,
+            venueName: cleanVenue,
+            desiredTier: cleanTier,
+            message: cleanMessage,
+        });
         // Forward to sales (info@scenelink.app) — non-blocking
         setImmediate(async () => {
             try {
                 const mailer = require('../services/mailer');
                 await mailer.sendMail({
-                    to: mailer.CONTACT_FORWARD_TO,
+                    to: mailer.CONTACT_FORWARD_TO || salesMail.to,
                     replyTo: cleanEmail,
-                    subject: `[Business Upgrade] ${venue_name || cleanEmail} → ${desired_tier || 'tier inquiry'}`,
-                    html: `<div style="font-family:sans-serif;max-width:520px;padding:24px;background:#0d0d0d;color:#fff;border-radius:12px">
-                        <h3 style="color:#D4AF37;margin:0 0 12px">New business upgrade interest</h3>
-                        <table style="width:100%;color:#ccc;font-size:14px;border-collapse:collapse">
-                          <tr><td style="padding:6px 0;color:#888">Email</td><td><a href="mailto:${cleanEmail}" style="color:#D4AF37">${cleanEmail}</a></td></tr>
-                          <tr><td style="padding:6px 0;color:#888">Venue</td><td>${venue_name || '(not provided)'}</td></tr>
-                          <tr><td style="padding:6px 0;color:#888">Desired tier</td><td>${desired_tier || '(not specified)'}</td></tr>
-                        </table>
-                        ${message ? `<div style="margin-top:16px;padding:14px;background:#111;border:1px solid #1a1a1a;border-radius:8px;color:#fff;line-height:1.6;white-space:pre-wrap">${String(message).replace(/[<>&]/g, c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]))}</div>` : ''}
-                      </div>`,
+                    subject: salesMail.subject,
+                    html: salesMail.html,
                 });
                 // Send acknowledgment to requester
                 await mailer.sendMail({

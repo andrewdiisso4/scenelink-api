@@ -41,7 +41,7 @@ test('every business venue response sanitizes a sentinel driver row, including c
  mock('../src/config/database',fixturePool);
  mock('../src/middleware/auth',{generateBusinessToken:()=> 'local-fixture-token',requireBusinessAuth:(req,res,next)=>{req.user={id:ownerId,role:'business'};next();}});
  mock('bcryptjs',{hash:async()=> 'local-test-hash',compare:async()=>true});
- mock('../src/middleware/rateLimits',{authLimiter:(req,res,next)=>next(),passwordResetLimiter:(req,res,next)=>next(),contactLimiter:(req,res,next)=>next()});
+ mock('../src/middleware/rateLimits',{authLimiter:(req,res,next)=>next(),passwordResetLimiter:(req,res,next)=>next(),contactLimiter:(req,res,next)=>next(),businessSearchLimiter:(req,res,next)=>next()});
  mock('../src/services/mailer',{});
  const routePath=require.resolve('../src/routes/business'),previousRoute=require.cache[routePath];delete require.cache[routePath];
  let server;
@@ -59,7 +59,17 @@ test('every business venue response sanitizes a sentinel driver row, including c
   ];
   for(const [method,path,body,pick,fixtureMode]of cases){
    mode=fixtureMode||'';const response=await fetch(base+path,{method,headers:{'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
-   const data=await response.json();assert(response.ok,method+' '+path+': '+JSON.stringify(data));assert(!JSON.stringify(data).includes(sentinel),method+' '+path);clean(pick(data));
+   const data=await response.json();assert(response.ok,method+' '+path+': '+JSON.stringify(data));assert(!JSON.stringify(data).includes(sentinel),method+' '+path);
+   if(path.startsWith('/venues/search')){
+    const row=data.venues[0];
+    assert.equal(row.name,venue.name);
+    assert.equal(Object.hasOwn(row,'field_provenance'),false);
+    assert.equal(Object.hasOwn(row,'reviewed_fields'),false);
+    assert.equal(Object.hasOwn(row,'duplicate_of'),false);
+    assert.equal(Object.hasOwn(row,'duplicate_review'),false);
+    continue;
+   }
+   clean(pick(data));
   }
   assert(queries.length>cases.length);
  }finally{

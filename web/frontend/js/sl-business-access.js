@@ -157,7 +157,7 @@
       throw Error('Use at least 8 characters and at most 72 UTF-8 bytes.');
     const email = byId('bzClaimEmail').value.trim();
     const d = await request('claim', {body:{venue_name:byId('bzClaimName').value.trim(), email,
-      password, tier:byId('bzClaimTier').value}});
+      password}});
     if (!current()) return;
     if (!d.ok || d.pending_review !== true) throw Error('Claim submission was not confirmed.');
     forms.claim.reset();
@@ -177,8 +177,12 @@
 
   document.querySelectorAll('#bizLoginBtn,#bizClaimBtn,.bz-open-login').forEach(btn =>
     btn.addEventListener('click', () => {
-      if (btn.dataset.tier === 'enterprise') { window.openUpgradeInterestModal(); return; }
-      if (btn.dataset.tier) byId('bzClaimTier').value = btn.dataset.tier;
+      var requested = (btn.dataset.tier || '').toLowerCase();
+      if (requested && requested !== 'starter' && requested !== 'free') {
+        if (typeof window.openUpgradeInterestModal === 'function') window.openUpgradeInterestModal();
+        return;
+      }
+      if (btn.dataset.tier && byId('bzClaimTier')) byId('bzClaimTier').value = 'starter';
       open(btn.id === 'bizLoginBtn' ? 'login' : 'claim', btn);
     }));
   byId('bzClaimTier').addEventListener('change', event => {
