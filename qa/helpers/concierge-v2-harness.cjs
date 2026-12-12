@@ -23,7 +23,7 @@ async function startMockOpenAI() {
       let parsed = {}; try { parsed = JSON.parse(body); } catch (_) {}
       mock.requests.push(parsed);
       if (mock.mode === 'fail') { res.writeHead(500, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: { message: 'mock outage' } })); }
-      if (mock.mode === 'unknown-model' && parsed.model !== 'gpt-6-luna') { res.writeHead(404, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: { code: 'model_not_found' } })); }
+      if (mock.mode === 'unknown-model' && parsed.model !== 'gpt-4o') { res.writeHead(404, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: { code: 'model_not_found' } })); }
       const response = scriptedModel(parsed);
       if (!parsed.stream) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify(response)); }
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -85,7 +85,7 @@ async function startHarness() {
     ALLOW_DEMO_SEED: 'false', FORCE_RESEED: 'false', EMAIL_PROVIDER: 'disabled',
     CONCIERGE_LLM_ENABLED: 'true', OPENAI_API_KEY: 'test-only-not-a-key', OPENAI_BASE_URL: mock.url
   });
-  for (const name of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'CLOUDINARY_URL', 'SENTRY_DSN', 'CONCIERGE_AI_PILOT_ENABLED', 'CONCIERGE_AI_PILOT_USER_IDS', 'ADMIN_SECRET', 'TICKETMASTER_API_KEY', 'SCENELINK_API_CONSUMER_KEY', 'CONCIERGE_MODEL']) delete process.env[name];
+  for (const name of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'CLOUDINARY_URL', 'SENTRY_DSN', 'CONCIERGE_AI_PILOT_ENABLED', 'CONCIERGE_AI_PILOT_USER_IDS', 'ADMIN_SECRET', 'TICKETMASTER_API_KEY', 'SCENELINK_API_CONSUMER_KEY', 'CONCIERGE_MODEL', 'CONCIERGE_FAST_MODEL', 'CONCIERGE_FALLBACK_MODEL']) delete process.env[name];
   const pool = require(path.join(root, 'src/config/database'));
   const existing = await pool.query("SELECT count(*)::int n FROM information_schema.tables WHERE table_schema='public'");
   if (existing.rows[0].n !== 0) throw new Error('REFUSED: harness database must be empty');

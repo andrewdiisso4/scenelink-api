@@ -5,6 +5,7 @@ const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discover
 const {reviewedPriceSQL} = require('../services/venue-facts');
 const {isOpenAt, openNowStatus} = require('../services/opening-hours');
 const {expand, venuePredicateSQL, suggest} = require('../services/neighborhoods');
+const {fts, DISCOVERY_HAY} = require('../services/venue-search-sql');
 const NIGHTLIFE = ['bar','nightclub','lounge','cocktail_bar','brewery','beer_hall','dive_bar','rooftop_bar','pub','wine_bar','club','music'];
 const ALIASES = {southie:'south boston',rooftops:'rooftop',cocktails:'cocktail',restaurants:'restaurant',bars:'bar'};
 const CARD = `v.id,v.slug,v.name,v.type,v.category,v.cuisine,v.neighborhood,v.neighborhood_slug,v.city,v.state,v.address,v.price_level,v.price_label,to_jsonb(v)->'field_provenance' AS field_provenance,
@@ -12,13 +13,16 @@ const CARD = `v.id,v.slug,v.name,v.type,v.category,v.cuisine,v.neighborhood,v.ne
   v.trending,v.featured,v.spotlight,NULL::boolean AS is_open_now,
   CASE WHEN CASE WHEN jsonb_typeof(v.google_photo_names)='array' THEN jsonb_array_length(v.google_photo_names)>0 ELSE false END
     THEN '/api/photo?name=' || (v.google_photo_names->>0) || '&w=600'
-    WHEN to_jsonb(v)->>'photo_source' = 'google_live' AND v.google_place_id ~ '^[A-Za-z0-9_-]{10,255}$' THEN '/api/photo?name=places/' || v.google_place_id || '/photos/latest&w=600'
+    WHEN v.photo_source = 'google_live' AND v.google_place_id ~ '^[A-Za-z0-9_-]{10,255}$' THEN '/api/photo?name=places/' || v.google_place_id || '/photos/latest&w=600'
     WHEN v.image_url IS NOT NULL AND v.image_url NOT ILIKE '%unsplash.com%' AND v.image_url NOT ILIKE '%pexels.com%' THEN v.image_url
     ELSE NULL END AS thumbnail_url`;
 const DETAIL = CARD + `,v.zip_code,v.phone,v.description,v.short_desc,v.hours_json,v.hours_display,
   v.image_url,v.image_urls,v.cover_image_url,v.tags,v.features,v.vibe,v.vibe_tags,v.cover_charge,v.dress_code,
-  v.google_maps_url,v.updated_at,v.is_claimed,to_jsonb(v)->'data_attribution' AS data_attribution`;
-const HAYSTACK = `concat_ws(' ',v.name,v.type,v.category,v.cuisine,v.neighborhood,v.city,v.state,v.address,v.description,v.vibe,v.vibe_tags::text,v.tags::text)`;
+  v.google_maps_url,v.updated_at,v.is_claimed,v.data_attribution AS data_attribution`;
+const HAYSTACK = DISCOVERY_HAY;
+// field_provenance stays a jsonb key read. Migration 017 can land after the
+// process is up; a direct column reference would 500 until then, and a cached
+// NULL would hide reviewed prices after the column appears.
 const LIST = `${CARD}, v.hours_json, v.hours_display`;
 function present(row, detail, at) {
   const venue = publicVenue(row);
@@ -42,10 +46,16 @@ function build(query = {}, mode = 'all') {
   const q = H.text(query.q ?? query.search, 'search', 160).toLowerCase();
   const rawTokens = q.split(/\s+/).filter(t => t && !['in','near','the','and','a','an','of'].includes(t));
   if (rawTokens.length > 12) throw new H.HttpError(400, 'Use at most 12 search words');
-  for (const term of rawTokens) conditions.push(`${HAYSTACK} ILIKE ${add('%'+H.like(ALIASES[term] || term)+'%')}`);
-  for (const [key,column] of [['city','v.city'],['cuisine','v.cuisine'],['vibe',"concat_ws(' ',v.vibe,v.vibe_tags::text,v.tags::text)"]]) {
-    if (query[key] && query[key] !== 'all') conditions.push(`${column} ILIKE ${add('%'+H.like(H.text(query[key],key,80))+'%')}`);
+  for (const term of rawTokens) {
+    const word = ALIASES[term] || term;
+    conditions.push(`(${fts('v')} @@ plainto_tsquery('simple', ${add(word)}) OR ${HAYSTACK} ILIKE ${add('%'+H.like(word)+'%')})`);
   }
+  if (query.city && query.city !== 'all') conditions.push(`v.city ILIKE ${add('%'+H.like(H.text(query.city,'city',80))+'%')}`);
+  if (query.cuisine && query.cuisine !== 'all') {
+    const cuisine = H.text(query.cuisine,'cuisine',80).toLowerCase();
+    conditions.push(`lower(COALESCE(v.cuisine,'')) ILIKE ${add('%'+H.like(cuisine)+'%')}`);
+  }
+  if (query.vibe && query.vibe !== 'all') conditions.push(`concat_ws(' ',v.vibe,v.vibe_tags::text,v.tags::text) ILIKE ${add('%'+H.like(H.text(query.vibe,'vibe',80))+'%')}`);
   let neighborhoodResolved = null, neighborhoodUnrecognized = false;
   if (query.neighborhood && query.neighborhood !== 'all') {
     const n = H.text(query.neighborhood,'neighborhood',80);

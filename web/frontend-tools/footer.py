@@ -25,7 +25,7 @@ SOCIAL = {
  }
 }
 
-DISCOVER = [('Explore','/explore'),('Nightlife','/nightlife'),("Tonight\u2019s Picks",'/tonight'),('Events','/events'),('Map','/map'),('Neighborhoods','/neighborhoods')]
+DISCOVER = [('Explore','/explore'),('Discover','/discover'),('Nightlife','/nightlife'),("Tonight\u2019s Picks",'/tonight'),('Events','/events'),('Map','/map'),('Neighborhoods','/neighborhoods')]
 PLAN = [('My Lists','/my-lists'),('Plan Builder','/plan-with-friends'),('Social Feed','/social-feed'),('My Profile','/profile')]
 COMPANY = [('About','/about'),('Contact','/contact')]
 BUSINESS = [('For Business','/business'),('Plans &amp; pricing','/business#bizPricing')]

@@ -30,6 +30,18 @@ test('unconfirmed success shape retains draft and retry ID',async t=>{const m=aw
 
 const visit=(id,user_id=PEER,audience='friends')=>({id,kind:'checkin',display_name:'Test member',user_id,audience,body:'VISIT '+id,venue_id:CID,venue_slug:'stale-venue-slug',venue_name:'Boston test place',created_at:'2026-11-18T23:00:00Z'});
 function scope(m,name){m.w.document.querySelector('.sf-tab[data-tab="'+name+'"]').click();}
+test('signed-out visitors can switch feed tabs without requesting a signed-in feed',async t=>{
+ const m=await make(t,{token:null});
+ assert.equal(m.$('socialFeed').style.display,'none');
+ scope(m,'friends');
+ await tick();
+ assert.equal(m.w.document.querySelector('[data-tab=friends]').getAttribute('aria-pressed'),'true');
+ assert.equal(m.w.document.querySelector('[data-tab=all]').getAttribute('aria-pressed'),'false');
+ assert.equal(m.calls.filter(c=>c.url.includes('/posts/feed')||c.url.includes('scope=friends')).length,0);
+ scope(m,'all');
+ await tick();
+ assert.equal(m.w.document.querySelector('[data-tab=all]').getAttribute('aria-pressed'),'true');
+});
 test('Friends & You uses server scope on every page and drops a delayed All response',async t=>{
  let all,first=true;
  const m=await make(t,{handle:c=>{

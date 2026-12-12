@@ -16,7 +16,7 @@ function feedSQL() {
     UNION ALL
     SELECT r.id,r.user_id,r.content,r.venue_id,NULL::text,NULL::text,r.created_at,'review',NULL::text,NULL::uuid,'public',0,0,false,r.rating::numeric
       FROM reviews r JOIN users u ON u.id=r.user_id JOIN venues v ON v.id=r.venue_id AND v.is_active
-      WHERE NOT $4::boolean AND ${H.profileSQL()} AND ${H.notMutedSQL()} AND ${ownerFilter('r')} AND COALESCE(to_jsonb(r)->>'is_hidden','false') <> 'true' AND u.email NOT LIKE 'seed_reviewer_%@scenelink.app'
+      WHERE NOT $4::boolean AND ${H.profileSQL()} AND ${H.notMutedSQL()} AND ${ownerFilter('r')} AND ${H.reviewModerationSQL('r')} AND NOT ${H.fixtureAccountSQL('u')}
     UNION ALL
     SELECT md5(vr.user_id::text||':'||vr.venue_id::text)::uuid,vr.user_id,vr.note,vr.venue_id,NULL::text,NULL::text,vr.updated_at,'ranking',vr.tier::text,NULL::uuid,vr.audience,0,0,false,vr.score::numeric
       FROM venue_rankings vr JOIN users u ON u.id=vr.user_id JOIN venues v ON v.id=vr.venue_id AND v.is_active

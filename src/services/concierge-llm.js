@@ -320,6 +320,7 @@ async function defaultTransport(body, signal) {
     if (!response.ok) {
         const error = new Error('OpenAI ' + response.status);
         error.status = response.status;
+        try { const j = await response.json(); error.code = j && j.error && (j.error.code || j.error.type) || null; } catch (_) {}
         throw error;
     }
     return response.json();
@@ -340,10 +341,27 @@ async function runToolConcierge({ message, history = [], filters = {}, search, s
     const ignored = [];
     let partySize = filters.group_size || null;
     let input = [{ role: 'user', content: [{ type: 'input_text', text: userPrompt(message, history, filters, { events: withEvents, page }) }] }];
+    const agent = require('./concierge-agent');
+    const cfg = agent.modelConfig();
+    let modelName = (process.env.OPENAI_MODEL || '').trim() || cfg.model;
+    async function complete(body) {
+        body.model = modelName;
+        try { return await transport(body, controller.signal); }
+        catch (err) {
+            const missing = err && (err.status === 404 || err.code === 'model_not_found' || err.code === 'model_not_available');
+            if (missing && cfg.fallbackModel && modelName !== cfg.fallbackModel && !controller.signal.aborted) {
+                agent.noteProvider(err, modelName, cfg.fallbackModel);
+                modelName = cfg.fallbackModel;
+                body.model = modelName;
+                return transport(body, controller.signal);
+            }
+            throw err;
+        }
+    }
     try {
         for (let round = 0; round < 3; round++) {
             const body = {
-                model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+                model: modelName,
                 store: false,
                 instructions: withEvents
                     ? 'You are SceneLink Concierge for Boston venues and events. Recommend only venues returned by search_venues and events returned by search_events. Never invent a venue, event or a fact that is null in the tool result. Do not claim a table, ticket, or current availability. Reply in JSON after the tools return.'
@@ -353,7 +371,7 @@ async function runToolConcierge({ message, history = [], filters = {}, search, s
                 tool_choice: 'auto',
                 max_output_tokens: parseInt(process.env.OPENAI_MAX_OUTPUT_TOKENS || '700', 10)
             };
-            const raw = await transport(body, controller.signal);
+            const raw = await complete(body);
             const calls = functionCalls(raw);
             if (!calls.length) {
                 if (!found.size && !foundEvents.size) throw new Error('Model skipped venue search');

@@ -33,6 +33,7 @@ test('profile, friends, messages, and block rules stay atomic and bidirectional'
       status text, created_at timestamptz DEFAULT NOW(), updated_at timestamptz DEFAULT NOW(), UNIQUE(user_a_id, user_b_id)
     );
     CREATE TABLE user_blocks (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), blocker_id uuid, blocked_id uuid, reason text, created_at timestamptz DEFAULT NOW(), UNIQUE(blocker_id, blocked_id));
+    CREATE TABLE content_reports (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), reporter_id uuid, target_type text, target_id uuid, reason text, status text DEFAULT 'open');
     CREATE TABLE user_mutes (muter_id uuid, muted_id uuid, created_at timestamptz DEFAULT NOW(), PRIMARY KEY (muter_id, muted_id));
     CREATE TABLE notifications (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, actor_id uuid, type text, ref_type text, ref_id uuid, data jsonb, read_at timestamptz, created_at timestamptz DEFAULT NOW());
     CREATE TABLE auth_revocations (token_hash text PRIMARY KEY, expires_at timestamptz);

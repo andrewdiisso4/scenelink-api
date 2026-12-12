@@ -14,6 +14,7 @@ const { parseNeighborhoods } = require('./concierge-constraints');
 const { queryConciergeEvents, EVENT_KINDS } = require('./concierge-event-search');
 const { expand, venuePredicateSQL } = require('./neighborhoods');
 const { groupEventSlots } = require('./event-grouping');
+const { fts, hay } = require('./venue-search-sql');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const VENUE_TYPES = ['restaurant', 'bar', 'cocktail_bar', 'cafe', 'nightlife'];
@@ -125,7 +126,7 @@ function venueFacts(c) {
         id: c.id, name: c.name, neighborhood: c.neighborhood, cuisine: c.cuisine, category: c.category || c.type,
         price: c.price_label, hours: c.hours_display, open_status_listed_hours: c.open_status,
         distance_mi: c.distance_mi, community_score: c.community, tags: c.tags, vibe: c.vibe, description: c.short_desc,
-        has_photo: c.has_real_photo === true, booking_provider: c.booking && c.booking.url ? c.booking.provider : null
+        page: c.url, has_photo: c.has_real_photo === true, booking_provider: c.booking && c.booking.url ? c.booking.provider : null
     };
 }
 
@@ -158,11 +159,13 @@ function eventFacts(c) {
     };
 }
 
+const SEARCH_FTS = fts('v');
+const SEARCH_HAY = hay('v');
+let provenanceExpr = 'v.field_provenance';
 const VENUE_SELECT = (distance) => `v.id, v.slug, v.name, v.type, v.cuisine, v.category, v.neighborhood, v.city, v.address,
-    v.source, to_jsonb(v)->'field_provenance' AS field_provenance, v.price_level, v.short_desc, v.description,
+    v.source, ${provenanceExpr} AS field_provenance, v.price_level, v.short_desc, v.description,
     v.cover_image_url, v.image_url, v.image_urls, v.reservation_url, v.opentable_url, v.resy_url, v.website,
-    v.lat, v.lng, v.hours_display, to_jsonb(v)->'hours_json' AS hours_json,
-    to_jsonb(v)->>'vibe' AS vibe, to_jsonb(v)->'tags' AS tags, ${distance} AS distance_mi`;
+    v.lat, v.lng, v.hours_display, v.hours_json, v.vibe, v.tags, ${distance} AS distance_mi`;
 
 const COMMUNITY_JOIN = `LEFT JOIN (
     SELECT r.venue_id, count(*)::int AS community_count, avg(r.score)::numeric(4,2) AS community_score
@@ -179,12 +182,22 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
             FROM venues v ${community ? COMMUNITY_JOIN : ''}
             WHERE ${where.join(' AND ')}
             ORDER BY ${order(community)} LIMIT ${limit}`;
+        const run = async (community) => {
+            try { return (await pool.query(base(community), values)).rows; }
+            catch (err) {
+                if (provenanceExpr !== 'NULL::jsonb' && err && err.code === '42703' && /field_provenance/.test(err.message || '')) {
+                    provenanceExpr = 'NULL::jsonb';
+                    return run(community);
+                }
+                throw err;
+            }
+        };
         if (communityAvailable) {
-            try { return (await pool.query(base(true), values)).rows; } catch (err) {
+            try { return await run(true); } catch (err) {
                 if (err && (err.code === '42P01' || err.code === '42703')) communityAvailable = false; else throw err;
             }
         }
-        return (await pool.query(base(false), values)).rows;
+        return run(false);
     }
 
     async function originFor(args) {
@@ -217,18 +230,18 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
         const from = (args.near_me || args.near_venue_id || sort === 'distance') ? await originFor(args) : null;
         const radius = Number.isFinite(args.radius_miles) && args.radius_miles > 0 ? Math.min(args.radius_miles, 10) : 1.5;
 
-        const hay = `lower(concat_ws(' ', v.name, v.cuisine, v.category, v.type, v.short_desc, to_jsonb(v)->>'vibe', (to_jsonb(v)->'tags')::text))`;
         const typeSQL = type && venueTypeSQL(type);
         const fetchLimit = (open || openAt) ? 80 : limit;
         // Build with fresh bind parameters each time so a relaxed query has no unused parameters.
         function build(soft) {
             const values = [];
             const bind = v => { values.push(v); return '$' + values.length; };
+            const textMatch = (term) => `(${SEARCH_FTS} @@ plainto_tsquery('simple', ${bind(term)}) OR ${SEARCH_HAY} ILIKE ${bind(like(term))})`;
             const where = [availableVenueSQL('v'), visibleDiscoveryVenueSQL('v')];
             if (areas.length) where.push(venuePredicateSQL('v', expand(areas), bind));
-            if (cuisines.length) { const c = bind(cuisines.map(like)); where.push(`(lower(COALESCE(v.cuisine,'')) ILIKE ANY(${c}) OR lower(COALESCE(v.type,'')) ILIKE ANY(${c}) OR lower(COALESCE(v.category,'')) ILIKE ANY(${c}) OR lower(COALESCE((to_jsonb(v)->'tags')::text,'')) ILIKE ANY(${c}))`); }
-            if (soft && vibes.length) where.push(`${hay} ILIKE ANY(${bind(vibes.map(like))})`);
-            if (soft && text) where.push(`${hay} ILIKE ${bind(like(text))}`);
+            if (cuisines.length) { const c = bind(cuisines.map(like)); where.push(`(lower(COALESCE(v.cuisine,'')) ILIKE ANY(${c}) OR lower(COALESCE(v.type,'')) ILIKE ANY(${c}) OR lower(COALESCE(v.category,'')) ILIKE ANY(${c}) OR lower(COALESCE(v.tags::text,'')) ILIKE ANY(${c}))`); }
+            if (soft && vibes.length) where.push('(' + vibes.map(textMatch).join(' OR ') + ')');
+            if (soft && text) where.push(textMatch(text));
             if (typeSQL) where.push(typeSQL.replace(/\b(type|category)\b(?=\s*,|\s*\))/g, 'v.$1'));
             if (priceMax) where.push(`${reviewedPriceSQL('v')} <= ${bind(priceMax)}`);
             if (exclude.length) where.push(`NOT (v.id::text = ANY(${bind(exclude)}::text[]))`);
@@ -382,4 +395,4 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
     return { searchVenues, getVenueDetails, searchEvents, whatsOpenTonight, getMySaved, getMyTaste, venuesByIds, knownVenueNames, signedIn: Boolean(user), hasLocation: Boolean(origin) };
 }
 
-module.exports = { createConciergeTools, cleanLocation, venueCard, eventCard, venueFacts, eventFacts, COMMUNITY_MIN_RANKINGS, VENUE_TYPES };
+module.exports = { createConciergeTools, cleanLocation, venueCard, eventCard, venueFacts, eventFacts, COMMUNITY_MIN_RANKINGS, VENUE_TYPES, SEARCH_FTS, SEARCH_HAY };

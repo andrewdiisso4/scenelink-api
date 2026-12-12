@@ -29,6 +29,7 @@ const { groupEventSlots } = require('../services/event-grouping');
 const { PUBLIC_EVENT, EVENT_COLUMNS, publicEvent } = require('../launch/events');
 const { parseNeighborhoods } = require('../services/concierge-constraints');
 const { expand, venuePredicateSQL } = require('../services/neighborhoods');
+const areas = require('../services/concierge-areas');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,200}$/;
@@ -142,14 +143,16 @@ async function queryVenues(intent, limit) {
     i = excluded.nextIndex;
 
     const whereClause = conditions.length ? ('WHERE ' + conditions.join(' AND ')) : '';
-    const sql = `
+    // Direct columns stay index-friendly. A reduced schema (no hours/vibe/tags/provenance
+    // columns yet) falls back to to_jsonb extraction, which returns null for a missing key.
+    const sql = (mode) => `
         SELECT id, slug, name, type, cuisine, category, neighborhood, city, address,
-               source, to_jsonb(venues)->'field_provenance' AS field_provenance, NULL::numeric AS rating, price_level, NULL::numeric AS buzz_score, NULL::text AS why_hot, pair_with, short_desc, description,
+               source, ${mode === 'fast' ? 'field_provenance' : "to_jsonb(venues)->'field_provenance'"} AS field_provenance, NULL::numeric AS rating, price_level, NULL::numeric AS buzz_score, NULL::text AS why_hot, pair_with, short_desc, description,
                cover_image_url, image_url, reservation_url, opentable_url, resy_url, yelp_url,
                google_maps_url, lat, lng, NULL::boolean AS is_open_now, hours_display,
-               to_jsonb(venues)->'hours_json' AS hours_json,
+               ${mode === 'fast' ? 'hours_json' : "to_jsonb(venues)->'hours_json' AS hours_json"},
                NULL::boolean AS trending, NULL::boolean AS featured, NULL::integer AS going_count,
-               to_jsonb(venues)->>'vibe' AS vibe, to_jsonb(venues)->'tags' AS tags
+               ${mode === 'fast' ? 'vibe' : "to_jsonb(venues)->>'vibe' AS vibe"}, ${mode === 'fast' ? 'tags' : "to_jsonb(venues)->'tags' AS tags"}
         FROM venues
         ${whereClause}
         ORDER BY lower(name), id
@@ -157,13 +160,26 @@ async function queryVenues(intent, limit) {
     `;
     values.push(limit);
 
-    const result = await pool.query(sql, values);
+    let result;
+    const mode = queryVenues.listMode === 'compat' ? 'compat' : 'fast';
+    try { result = await pool.query(sql(mode), values); }
+    catch (err) {
+        if (!(err && err.code === '42703') || mode === 'compat') throw err;
+        queryVenues.listMode = 'compat';
+        result = await pool.query(sql('compat'), values);
+    }
     // Isolated query extracts do not load the hours helper. Missing hours stay unfiltered.
     const timed = typeof selectByListedHours === 'function'
       ? selectByListedHours(result.rows, intent && intent.times, new Date())
       : {rows: result.rows, note: ''};
     if (intent && typeof intent === 'object') intent.hoursNote = timed.note || '';
-    return timed.rows.map(row => { const copy = {...row}; delete copy.hours_json; return publicVenue(copy); });
+    return timed.rows.map(row => {
+        const copy = {...row};
+        delete copy.hours_json;
+        const venue = publicVenue(copy);
+        if (venue && venue.slug) venue.url = '/venues/' + encodeURIComponent(venue.slug);
+        return venue;
+    });
 }
 
 // ═════════════════════════════════════════════════════════════
@@ -248,8 +264,9 @@ function generateActions(intent, venues) {
 // MAIN ROUTE: POST /api/concierge
 // ═════════════════════════════════════════════════════════════
 router.post('/', aiLimiter, optionalAuth, async (req, res) => {
-    const startedAt = Date.now();
+        const startedAt = Date.now();
     try {
+        await areas.refresh(pool);
         if(typeof req.body?.message!=='string')return res.status(400).json({error:'message must be text'});
         const message = req.body.message.trim();
         res.setHeader('Cache-Control','private, no-store');

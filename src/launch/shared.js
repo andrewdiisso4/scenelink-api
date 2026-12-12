@@ -40,6 +40,25 @@ function https(value) {
 function fixtureAccountSQL(alias = 'u') {
   return `(lower(COALESCE(${alias}.email, '')) IN ('demo@scenelink.app','reviewer@scenelink.app','reviewer-friend@scenelink.app') OR lower(COALESCE(${alias}.email, '')) LIKE 'seed_reviewer_%@scenelink.app')`;
 }
+// Venue review lists are public surfaces. Fixture and suspended accounts never
+// appear, including to themselves. Private profiles are visible to the author
+// and accepted friends only — an accepted follow is not enough.
+function reviewAudienceSQL(alias = 'u', viewer = '$1') {
+  return `(${alias}.is_active IS TRUE AND COALESCE(${alias}.is_suspended, false) = false
+    AND NOT ${fixtureAccountSQL(alias)}
+    AND (${viewer}::uuid IS NULL OR NOT EXISTS (SELECT 1 FROM user_blocks b WHERE
+      (b.blocker_id = ${viewer}::uuid AND b.blocked_id = ${alias}.id) OR
+      (b.blocked_id = ${viewer}::uuid AND b.blocker_id = ${alias}.id)))
+    AND (${alias}.id = ${viewer}::uuid OR COALESCE(${alias}.is_private, false) = false OR ${friendSQL(alias + '.id', viewer)}))`;
+}
+function reviewModerationSQL(alias = 'r') {
+  return `(COALESCE((to_jsonb(${alias})->>'is_hidden')::boolean, false) IS NOT TRUE
+    AND COALESCE(NULLIF(to_jsonb(${alias})->>'moderation_status', ''), 'visible') = 'visible')`;
+}
+function reviewReportSQL(alias = 'r') {
+  return `NOT EXISTS (SELECT 1 FROM content_reports cr
+    WHERE cr.target_type = 'review' AND cr.target_id = ${alias}.id AND cr.status = 'actioned')`;
+}
 function actorSQL(alias = 'u', viewer = '$1') {
   return `(${alias}.is_active IS TRUE AND COALESCE(${alias}.is_suspended, false) = false
     AND (${alias}.id = ${viewer}::uuid OR NOT ${fixtureAccountSQL(alias)})
@@ -138,4 +157,4 @@ function wrap(fn) { return async (req,res,next) => {
 }; }
 function noStore(req,res,next) { res.setHeader('Cache-Control','private, no-store'); res.vary('Authorization'); next(); }
 function newId(value) { return value === undefined ? crypto.randomUUID() : id(value, 'client_id'); }
-module.exports = { UUID,HttpError,id,text,integer,audience,like,https,fixtureAccountSQL,actorSQL,friendSQL,followSQL,profileSQL,notMutedSQL,audienceCeilingSQL,engagementVisibleSQL,audienceSQL,postSQL,cursor,encodeCursor,page,timeSQL,transaction,lockPair,relation,notify,wrap,noStore,newId };
+module.exports = { UUID,HttpError,id,text,integer,audience,like,https,fixtureAccountSQL,reviewAudienceSQL,reviewModerationSQL,reviewReportSQL,actorSQL,friendSQL,followSQL,profileSQL,notMutedSQL,audienceCeilingSQL,engagementVisibleSQL,audienceSQL,postSQL,cursor,encodeCursor,page,timeSQL,transaction,lockPair,relation,notify,wrap,noStore,newId };

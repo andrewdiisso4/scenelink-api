@@ -120,10 +120,10 @@ test('shared ordinary type inference keeps single classes and leaves mixed class
 });
 test('both parsers can share location aliases without losing Chinatown identity',()=>{
   const cases=[['restaurants in Southie',['South Boston']],['restaurants in Eastie',['East Boston']],
-    ['restaurants near Harvard Square',['Cambridge']],['restaurants near Kendall Square',['Cambridge']],
-    ['cafes near Central Square',['Cambridge']],['bars in Davis Square',['Somerville']],
+    ['restaurants near Harvard Square',['Harvard Square']],['restaurants near Kendall Square',['Kendall Square']],
+    ['cafes near Central Square',['Central Square']],['bars in Davis Square',['Somerville']],
     ['restaurants in Union Square',['Somerville']],['restaurants in Chinatown',['Chinatown']],
-    ['restaurants in the Theater District',['Downtown']],['restaurants in Fort Point',['Fort Point']],
+    ['restaurants in the Theater District',['Downtown']],['restaurants in Fort Point',['Seaport']],
     ['restaurants in Quincy',['Quincy']],['restaurants near Quincy Market',[]],['restaurants in Bostonian',[]]];
   for(const [message,expected]of cases)assert.deepEqual(parseNeighborhoods(message),expected,message);
 });

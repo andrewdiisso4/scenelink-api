@@ -10,15 +10,19 @@
 // - Logs carry counts and timings only, never message text.
 
 const crypto = require('crypto');
+const areas = require('./concierge-areas');
 
 const RESPONSES_URL = 'https://api.openai.com/v1/responses';
-const DEFAULT_MODEL = 'gpt-6.1-terra';
-const DEFAULT_FALLBACK_MODEL = 'gpt-6-luna';
+// Real Chat Completions / Responses models. Override with CONCIERGE_MODEL and
+// CONCIERGE_FAST_MODEL. The fast model is the fallback when the primary name
+// is not on the account (404 / model_not_found).
+const DEFAULT_MODEL = 'gpt-4o-mini';
+const DEFAULT_FAST_MODEL = 'gpt-4o';
 // USD per 1M tokens: [input, cached input, output]. Used only for the usage estimate.
 const PRICES = {
     'gpt-6.1-terra': [1, 0.05, 5], 'gpt-6-luna': [0.1, 0.01, 0.5], 'gpt-6.2-sol': [2, 0.1, 10], 'gpt-6.1-sol': [2, 0.1, 10],
     'gpt-6-sol': [2, 0.2, 10], 'gpt-5.4-mini': [0.75, 0.075, 4.5], 'gpt-5.4-nano': [0.2, 0.02, 1.25], 'gpt-5-mini': [0.25, 0.025, 2],
-    'gpt-4.1-mini': [0.4, 0.1, 1.6], 'gpt-4o-mini': [0.15, 0.075, 0.6]
+    'gpt-4.1-mini': [0.4, 0.1, 1.6], 'gpt-4o-mini': [0.15, 0.075, 0.6], 'gpt-4o': [2.5, 1.25, 10]
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_MESSAGE = 500;
@@ -30,12 +34,25 @@ function int(name, fallback, min, max) {
     const n = parseInt(process.env[name] || '', 10);
     return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
 }
+function cleanModel(value) {
+    const name = String(value || '').trim();
+    if (!name || name.toLowerCase() === 'none') return '';
+    return /^[A-Za-z0-9._:-]{1,80}$/.test(name) ? name : '';
+}
 function modelConfig() {
-    const model = (process.env.CONCIERGE_MODEL || '').trim() || DEFAULT_MODEL;
-    const fb = (process.env.CONCIERGE_FALLBACK_MODEL || '').trim();
+    const model = cleanModel(process.env.CONCIERGE_MODEL) || DEFAULT_MODEL;
+    const fastModel = cleanModel(process.env.CONCIERGE_FAST_MODEL) || DEFAULT_FAST_MODEL;
+    const explicit = (process.env.CONCIERGE_FALLBACK_MODEL || '').trim();
+    let fallbackModel = null;
+    if (explicit.toLowerCase() === 'none') fallbackModel = null;
+    else if (cleanModel(explicit)) fallbackModel = cleanModel(explicit);
+    else if (fastModel !== model) fallbackModel = fastModel;
+    else fallbackModel = model === DEFAULT_FAST_MODEL ? DEFAULT_MODEL : DEFAULT_FAST_MODEL;
+    if (fallbackModel === model) fallbackModel = null;
     return {
         model,
-        fallbackModel: fb === 'none' ? null : (fb || (model === DEFAULT_FALLBACK_MODEL ? null : DEFAULT_FALLBACK_MODEL)),
+        fastModel,
+        fallbackModel,
         effort: ['none', 'low', 'medium', 'high'].includes(process.env.CONCIERGE_REASONING_EFFORT) ? process.env.CONCIERGE_REASONING_EFFORT : 'low',
         maxOutputTokens: int('CONCIERGE_MAX_OUTPUT_TOKENS', 1200, 200, 4000),
         maxRounds: int('CONCIERGE_MAX_TOOL_ROUNDS', 4, 1, 6),
@@ -97,7 +114,39 @@ function takeTurn(key) {
     return n;
 }
 function usageSnapshot() { rollDay(); const { ...copy } = usage; copy.by_model = JSON.parse(JSON.stringify(usage.by_model)); copy.tracked_keys_today = perKeyTurns.size; return copy; }
-function resetUsageForTests() { for (const k of Object.keys(usage)) if (typeof usage[k] === 'number') usage[k] = 0; usage.by_model = {}; usage.day = ''; perKeyTurns.clear(); }
+const diagnostics = { at: null, last_status: null, last_code: null, last_model: null, recovered_with: null, model_not_found: 0 };
+function providerFields(err) {
+    const status = Number.isInteger(err && err.status) ? err.status : null;
+    const raw = err && typeof err.code === 'string' ? err.code : '';
+    const code = /^[A-Za-z0-9._:-]{1,64}$/.test(raw) ? raw : null;
+    return { status, code };
+}
+function modelMissing(err) {
+    const { status, code } = providerFields(err);
+    if (status === 404 || code === 'model_not_found' || code === 'model_not_available') return true;
+    return status === 400 && typeof code === 'string' && code.includes('model');
+}
+// Counts and model names only. Never pass response bodies or secrets in err.message.
+function noteProvider(err, modelName, recoveredWith, { log = true } = {}) {
+    if (err && err.name === 'AbortError') return diagnostics;
+    const { status, code } = providerFields(err);
+    diagnostics.at = new Date().toISOString();
+    diagnostics.last_status = status;
+    diagnostics.last_code = code;
+    diagnostics.last_model = typeof modelName === 'string' ? modelName.slice(0, 80) : null;
+    diagnostics.recovered_with = recoveredWith ? String(recoveredWith).slice(0, 80) : null;
+    if (status === 404 || code === 'model_not_found') diagnostics.model_not_found += 1;
+    if (log) console.warn('[concierge-v2] provider status=%s code=%s model=%s recovered=%s', status == null ? '-' : String(status), code || '-', diagnostics.last_model || '-', diagnostics.recovered_with || '-');
+    return diagnostics;
+}
+function diagnosticsSnapshot() {
+    return { ...diagnostics };
+}
+function resetUsageForTests() {
+    for (const k of Object.keys(usage)) if (typeof usage[k] === 'number') usage[k] = 0;
+    usage.by_model = {}; usage.day = ''; perKeyTurns.clear();
+    diagnostics.at = null; diagnostics.last_status = null; diagnostics.last_code = null; diagnostics.last_model = null; diagnostics.recovered_with = null; diagnostics.model_not_found = 0;
+}
 
 // ---------------------------------------------------------------- tools
 const nullableString = { type: ['string', 'null'] };
@@ -172,7 +221,8 @@ function systemPrompt({ now, signedIn, hasLocation, personalize }) {
         'You are SceneLink Concierge, a Boston food, nightlife and events guide inside the SceneLink app. You sound like a well-connected local friend: warm, quick, specific, never salesy.',
         `Now: ${when} (Boston time).`,
         'GROUNDING RULES (strict):',
-        '- Recommend or name only venues and events returned by your tools in this conversation. Never use outside knowledge to name places, dishes, chefs, prices, hours or ratings.',
+        '- Recommend or name only venues and events returned by your tools in this conversation. Never use outside knowledge to name places, dishes, chefs, prices, hours, ratings, reviews or links.',
+        '- Each venue page field is that place\'s real /venues/... path. Do not invent a different URL, photo, neighborhood or category.',
         '- Use the exact names from tool results. Put every place you mention in venue_ids/event_ids.',
         '- If a fact is null or missing in the tool result, do not state it. Say it is not listed only if it matters.',
         '- Never claim a reservation, a ticket, a table or live availability. Hours come from listed hours; say "per listed hours" when it matters.',
@@ -324,7 +374,7 @@ function groundingCheck(reply, { knownText, directoryNames }) {
     const known = knownText.map(k => k.toLowerCase());
     const isKnown = p => {
         const v = p.toLowerCase().replace(/^the\s+/, '');
-        if (ALLOWED_PROPER.has(v)) return true;
+        if (ALLOWED_PROPER.has(v) || areas.hasPhrase(v)) return true;
         return known.some(k => k === v || k.includes(v) || (v.length > 5 && v.includes(k) && k.length > 3));
     };
     for (const { phrase, words, atStart } of properPhrases(text)) {
@@ -475,13 +525,17 @@ async function runConciergeAgent({ message, history = [], page = null, tools, sh
         const run = name => transport(body(name, opts), { signal: controller.signal, onTextDelta: d => extractor.push(d) });
         let resp;
         try { resp = await run(model); } catch (err) {
-            // Unknown/retired model or unsupported parameter: retry once on the fallback model.
-            if (cfg.fallbackModel && model !== cfg.fallbackModel && (err.status === 404 || err.status === 400) && !controller.signal.aborted) {
+            // Unknown model: one retry on the fast/fallback model, then the route uses the directory.
+            if (cfg.fallbackModel && model !== cfg.fallbackModel && modelMissing(err) && !controller.signal.aborted) {
+                const failed = model;
+                noteProvider(err, failed, cfg.fallbackModel);
                 if (extractor.emitted) onReset();
-                model = cfg.fallbackModel; resp = await run(model);
+                model = cfg.fallbackModel;
+                try { resp = await run(model); } catch (err2) { noteProvider(err2, model, null, { log: false }); throw err2; }
             } else if ((err.status === 429 || err.status >= 500) && !controller.signal.aborted && !extractor.emitted) {
-                await new Promise(r => setTimeout(r, 400)); resp = await run(model);
-            } else throw err;
+                await new Promise(r => setTimeout(r, 400));
+                try { resp = await run(model); } catch (err2) { noteProvider(err2, model, null, { log: false }); throw err2; }
+            } else { noteProvider(err, model, null, { log: false }); throw err; }
         }
         rounds++;
         const u = usageOf(resp);
@@ -556,7 +610,8 @@ function safetyIdentifier(key) {
 }
 
 module.exports = {
-    DEFAULT_MODEL, DEFAULT_FALLBACK_MODEL, PRICES, TOOLS, FINAL_SCHEMA, MAX_MESSAGE, MAX_SESSION_TURNS,
+    DEFAULT_MODEL, DEFAULT_FAST_MODEL, PRICES, TOOLS, FINAL_SCHEMA, MAX_MESSAGE, MAX_SESSION_TURNS,
     modelConfig, llmEnabled, runConciergeAgent, defaultTransport, parseSSE, replyExtractor, groundingCheck, properPhrases, safeReply,
-    cleanHistory, redact, recordUsage, takeTurn, usageSnapshot, resetUsageForTests, costOf, safetyIdentifier, systemPrompt, defaultSuggestions, cleanSuggestions, usage
+    cleanHistory, redact, recordUsage, takeTurn, usageSnapshot, resetUsageForTests, costOf, safetyIdentifier, systemPrompt, defaultSuggestions, cleanSuggestions, usage,
+    noteProvider, diagnosticsSnapshot, modelMissing
 };

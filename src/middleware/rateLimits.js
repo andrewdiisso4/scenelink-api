@@ -63,17 +63,15 @@ exports.passwordResetLimiter = withClientIpLimit({
 exports.withClientIpLimit = withClientIpLimit;
 exports.clientIp = clientIp;
 
-// ── AI/Concierge: 20 per 10 min per IP ───────────────────────────────────────
-exports.aiLimiter = rateLimit({
-    ...common,
+// ── AI/Concierge: 20 per 10 min per visitor (not the shared Netlify edge) ──
+exports.aiLimiter = withClientIpLimit({
     windowMs: 10 * 60 * 1000,
     max: 20,
     message: { error: 'Rate limit reached for AI requests. Please wait a few minutes.' },
 });
 
-// ── Concierge v2 chat: 30 per 10 min per IP, plus 60 per hour per signed-in user ──
-exports.conciergeChatLimiter = rateLimit({
-    ...common,
+// ── Concierge v2 chat: 30 per 10 min per visitor, plus 60 per hour per signed-in user ──
+exports.conciergeChatLimiter = withClientIpLimit({
     windowMs: 10 * 60 * 1000,
     max: 30,
     message: { error: 'You’re sending messages quickly. Please wait a few minutes and try again.' },
@@ -82,7 +80,7 @@ exports.conciergeUserLimiter = rateLimit({
     ...common,
     windowMs: 60 * 60 * 1000,
     max: 60,
-    keyGenerator: req => (req.user && req.user.id ? 'u:' + req.user.id : 'ip:' + req.ip),
+    keyGenerator: req => (req.user && req.user.id ? 'u:' + req.user.id : 'ip:' + clientIp(req)),
     message: { error: 'You’ve reached the hourly Concierge limit. Please try again a bit later.' },
 });
 

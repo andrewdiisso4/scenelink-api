@@ -220,9 +220,12 @@
     document.addEventListener('click', function(e){
       var tab=e.target.closest&&e.target.closest('.sf-tab'); if(!tab) return;
       var scope=tab.getAttribute('data-tab');
-      if(!STATE.me || !['all','following','friends'].includes(scope) || STATE.activeTab===scope) return;
+      if(!['all','following','friends'].includes(scope) || STATE.activeTab===scope) return;
       STATE.activeTab=scope;
       renderFeedTabs();
+      // Guests can change tabs. Friends and Following stay signed-in reads, so a
+      // signed-out click must not hit the feed guard or look stuck on All.
+      if(!STATE.me) return;
       loadFeed(true);
     });
   }

@@ -1,0 +1,50 @@
+/* Discover hub. Header and footer come from the shared SceneLink chrome. */
+body.sl-discover-page { background: #050506; color: #f5f6f7; }
+body.sl-discover-page main { min-height: 60vh; }
+.sld-wrap { width: min(980px, calc(100% - 32px)); margin: 0 auto; }
+.sld-hero { padding: 36px 0 8px; }
+.sld-kicker { margin: 0 0 8px; color: #e3bc54; letter-spacing: .16em; font-size: 12px; font-weight: 750; }
+.sld-hero h1 { margin: 0 0 8px; font-size: clamp(2.2rem, 5vw, 3.4rem); letter-spacing: -.04em; }
+.sld-lede { margin: 0; max-width: 62ch; color: #b9c1ca; line-height: 1.5; }
+.sld-filters { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; margin: 22px 0; }
+.sld-roles { display: flex; flex-wrap: wrap; gap: 8px; }
+.sld-chip, .sld-select, .sld-btn {
+  min-height: 44px; border-radius: 999px; border: 1px solid rgba(227, 188, 84, .45);
+  background: transparent; color: #f5f6f7; font: inherit; font-weight: 700; padding: 8px 14px; cursor: pointer;
+}
+.sld-chip[aria-pressed="true"], .sld-btn--gold { background: #e3bc54; color: #18150d; border-color: #e3bc54; }
+.sld-select { background: #14161a; }
+.sld-hood { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #b9c1ca; }
+.sld-status { min-height: 1.4em; color: #b9c1ca; }
+.sld-list { display: grid; gap: 14px; }
+.sld-card {
+  display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 14px;
+  padding: 14px; border: 1px solid rgba(255,255,255,.08); border-radius: 16px; background: #14161a;
+}
+.sld-photo, .sld-photo-fallback {
+  width: 112px; height: 112px; border-radius: 12px; object-fit: cover; background: #221e16;
+}
+.sld-photo-fallback { display: grid; place-items: center; color: #b9c1ca; font-size: 13px; text-align: center; padding: 8px; }
+.sld-card h2 { margin: 0 0 4px; font-size: 1.15rem; }
+.sld-card h2 a { color: #f5f6f7; }
+.sld-meta, .sld-note { margin: 0; color: #b9c1ca; }
+.sld-note { margin-top: 8px; color: #f5f6f7; line-height: 1.45; }
+.sld-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.sld-badge { font-size: 12px; font-weight: 750; color: #18150d; background: #e3bc54; border-radius: 999px; padding: 3px 8px; }
+.sld-photos { display: flex; gap: 8px; margin-top: 10px; }
+.sld-photos img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; }
+.sld-more, .sld-actions { margin: 16px 0 8px; }
+.sld-empty {
+  padding: 28px 22px; border: 1px dashed rgba(227, 188, 84, .45); border-radius: 18px; background: #12110e;
+}
+.sld-empty h2 { margin: 0 0 8px; }
+.sld-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.sld-dialog { width: min(520px, calc(100% - 24px)); border: 0; border-radius: 16px; padding: 20px; background: #16140f; color: #f5f6f7; }
+.sld-dialog::backdrop { background: rgba(0,0,0,.62); }
+.sld-dialog label { display: block; margin: 12px 0; }
+.sld-dialog select, .sld-dialog textarea { width: 100%; margin-top: 6px; border-radius: 10px; border: 1px solid rgba(255,255,255,.16); background: #0e0e0e; color: inherit; font: inherit; padding: 10px; }
+.sld-dialog textarea { min-height: 120px; }
+@media (max-width: 640px) {
+  .sld-card { grid-template-columns: 1fr; }
+  .sld-photo, .sld-photo-fallback { width: 100%; height: 180px; }
+}
