@@ -44,6 +44,55 @@ function localVenuePhoto(url) {
   } catch (_) { return null; }
   return '/images/venues/' + path.basename(url);
 }
+const PREVIEW_LIMIT = 6;
+function isGoogleUrl(url) {
+  if (typeof url !== 'string') return false;
+  if (/(?:^|\/)api\/photo(?:[?/]|$)/i.test(url)) return true;
+  try {
+    const host = new URL(url, 'https://scenelink.local').hostname.toLowerCase().replace(/\.$/, '');
+    return ['googleapis.com', 'googleusercontent.com', 'gstatic.com'].some(domain => host === domain || host.endsWith('.' + domain));
+  } catch (_) { return false; }
+}
+function isBlockedStock(url) {
+  if (typeof url !== 'string' || /placeholder-/i.test(url)) return true;
+  try {
+    const host = new URL(url, 'https://scenelink.local').hostname.toLowerCase().replace(/\.$/, '');
+    return ['unsplash.com', 'pexels.com'].some(domain => host === domain || host.endsWith('.' + domain));
+  } catch (_) { return false; }
+}
+function photoWidth(url) {
+  if (typeof url !== 'string') return 0;
+  let best = 0;
+  for (const re of [/(?:^|[?&,/])w[_=](\d{2,5})\b/gi, /[?&](?:width|maxWidthPx)=(\d{2,5})\b/gi]) {
+    let match;
+    while ((match = re.exec(url))) {
+      const n = Number(match[1]);
+      if (n > best && n <= 20000) best = n;
+    }
+  }
+  return best;
+}
+function creditFor(photo, url) {
+  if (!photo || !photo.licensed || photo.licensed.url !== url) return null;
+  return {
+    url,
+    author: photo.licensed.author || null,
+    license: photo.licensed.license || null,
+    source: photo.licensed.source || null,
+  };
+}
+function withoutGoogle(source) {
+  return {
+    ...source,
+    thumbnail_url: isGoogleUrl(source.thumbnail_url) ? null : source.thumbnail_url,
+    image_url: isGoogleUrl(source.image_url) ? null : source.image_url,
+    cover_image_url: isGoogleUrl(source.cover_image_url) ? null : source.cover_image_url,
+    venue_image: isGoogleUrl(source.venue_image) ? null : source.venue_image,
+    image_urls: asList(source.image_urls).filter(url => !isGoogleUrl(url)),
+    google_photo_names: [],
+    photo_source: source.photo_source === 'google_live' ? null : source.photo_source,
+  };
+}
 function photoFrom(row) {
   const source = {
     ...row,
@@ -51,18 +100,25 @@ function photoFrom(row) {
     google_photo_names: asList(row.google_photo_names),
     is_active: row.is_active !== false,
   };
-  const photo = publicPhoto(source);
-  if (photo && photo.url) {
-    const credit = photo.licensed ? {
-      url: photo.url,
-      author: photo.licensed.author || null,
-      license: photo.licensed.license || null,
-      source: photo.licensed.source || null,
-    } : null;
-    return {url: photo.url, credit};
-  }
-  const local = localVenuePhoto(source.image_url) || localVenuePhoto(source.cover_image_url);
-  return local ? {url: local, credit: null} : null;
+  // Stored, owner, Cloudinary, and licensed files outrank the Google photo proxy.
+  const storedPhoto = publicPhoto(withoutGoogle(source));
+  const storedUrl = storedPhoto && storedPhoto.url && !isGoogleUrl(storedPhoto.url) ? storedPhoto.url : null;
+  const local = storedUrl ? null : (
+    localVenuePhoto(source.image_url) || localVenuePhoto(source.cover_image_url) || localVenuePhoto(source.venue_image)
+  );
+  const full = storedUrl || local ? null : publicPhoto(source);
+  const url = storedUrl || local || (full && full.url) || null;
+  if (!url || isBlockedStock(url)) return null;
+  return {
+    url,
+    credit: creditFor(storedUrl ? storedPhoto : full, url),
+    venue_name: row.name || null,
+    venue_slug: row.slug || null,
+    featured: row.featured === true || row.featured === 't' || row.featured === 'true',
+    google: isGoogleUrl(url),
+    width: photoWidth(url),
+    id: String(row.id || ''),
+  };
 }
 
 function topCategories(counts) {
@@ -106,7 +162,11 @@ async function loadDirectory(db = pool) {
       to_jsonb(v)->>'google_place_id' AS google_place_id,
       to_jsonb(v)->>'photo_source' AS photo_source
     FROM venues v
-    WHERE ${where} AND (v.neighborhood_slug IS NOT NULL OR btrim(COALESCE(v.neighborhood,'')) <> '')`);
+    WHERE ${where} AND (
+      v.neighborhood_slug IS NOT NULL
+      OR btrim(COALESCE(v.neighborhood,'')) <> ''
+      OR (v.lat IS NOT NULL AND v.lng IS NOT NULL)
+    )`);
   const now = new Date();
   const rows = venues.rows.map(row => ({
     ...row,
@@ -132,6 +192,37 @@ async function loadDirectory(db = pool) {
   return directoryCache.value;
 }
 
+function coordinatePair(row) {
+  if (row.lat == null || row.lat === '' || row.lng == null || row.lng === '') return null;
+  const lat = Number(row.lat), lng = Number(row.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  return {lat, lng};
+}
+function photoTargets(row, prepared) {
+  const coords = coordinatePair(row);
+  if (coords) {
+    const hit = N.assignNeighborhood(coords.lat, coords.lng);
+    if (!hit) return [];
+    const slugs = [hit.slug];
+    if (hit.parent_slug && hit.parent_slug !== hit.slug) slugs.push(hit.parent_slug);
+    return slugs;
+  }
+  const slug = row.neighborhood_slug || null;
+  const label = String(row.label || '').trim().toLowerCase();
+  const targets = [];
+  for (const area of prepared) {
+    const owned = slug ? area.slugs.has(slug) : Boolean(label) && label !== 'boston' && area.labels.has(label);
+    if (owned) targets.push(area.slug);
+  }
+  return targets;
+}
+function comparePhotos(a, b) {
+  return Number(b.featured === true) - Number(a.featured === true)
+    || Number(a.google === true) - Number(b.google === true)
+    || (b.width - a.width)
+    || String(a.venue_name || '').localeCompare(String(b.venue_name || ''))
+    || String(a.id || '').localeCompare(String(b.id || ''));
+}
 function indexPhotos(photoRows) {
   const prepared = N.list().map(area => ({
     slug: area.slug,
@@ -139,21 +230,18 @@ function indexPhotos(photoRows) {
     labels: N.legacyLabels(area),
   }));
   const buckets = new Map(prepared.map(area => [area.slug, []]));
-  const sorted = photoRows.slice().sort((a, b) =>
-    Number(b.featured === true) - Number(a.featured === true)
-    || String(a.name || '').localeCompare(String(b.name || ''))
-    || String(a.id || '').localeCompare(String(b.id || '')));
-  for (const row of sorted) {
+  const ranked = [];
+  for (const row of photoRows) {
     const photo = photoFrom(row);
-    if (!photo) continue;
-    const slug = row.neighborhood_slug || null;
-    const label = String(row.label || '').trim().toLowerCase();
-    for (const area of prepared) {
-      const owned = slug ? area.slugs.has(slug) : Boolean(label) && label !== 'boston' && area.labels.has(label);
-      if (!owned) continue;
-      const list = buckets.get(area.slug);
-      if (list.length >= 3 || list.some(item => item.url === photo.url)) continue;
-      list.push(photo);
+    if (photo) ranked.push({row, photo});
+  }
+  ranked.sort((a, b) => comparePhotos(a.photo, b.photo));
+  for (const item of ranked) {
+    for (const slug of photoTargets(item.row, prepared)) {
+      const list = buckets.get(slug);
+      if (!list || list.length >= PREVIEW_LIMIT) continue;
+      if (list.some(entry => entry.url === item.photo.url || (item.photo.venue_slug && entry.venue_slug === item.photo.venue_slug))) continue;
+      list.push(item.photo);
     }
   }
   return buckets;
@@ -195,12 +283,19 @@ function summary(neighborhood, directory, {detail = false} = {}) {
   const counts = countsFor(neighborhood, directory);
   const photos = (directory.photoIndex && directory.photoIndex.get(neighborhood.slug)) || [];
   const region = N.regionFor(neighborhood.slug);
+  const hero = photos[0] || null;
   const body = N.publicShape(neighborhood, {
     counts,
     region: region.id,
     region_label: region.label,
-    hero_photo_url: photos[0] ? photos[0].url : null,
-    preview_photos: photos.map(photo => photo.url),
+    hero_photo_url: hero ? hero.url : null,
+    hero_mode: hero ? 'photo' : 'map',
+    silhouette: N.silhouette(neighborhood),
+    preview_photos: photos.map(photo => ({
+      url: photo.url,
+      venue_name: photo.venue_name || null,
+      venue_slug: photo.venue_slug || null,
+    })),
     photo_credits: photos.map(photo => photo.credit).filter(Boolean),
     top_categories: topCategories(counts),
   });

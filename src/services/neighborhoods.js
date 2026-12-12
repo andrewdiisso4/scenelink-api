@@ -94,6 +94,74 @@ function regionFor(slug) {
 }
 function regions() { return REGIONS.map(([id, label]) => ({id, label})); }
 function childrenOf(slug) { return load().filter(n => n.parent_slug === slug); }
+function sqDist(a, b) {
+  const dx = a[0] - b[0], dy = a[1] - b[1];
+  return dx * dx + dy * dy;
+}
+function sqSegDist(p, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  if (dx === 0 && dy === 0) return sqDist(p, a);
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)));
+  return sqDist(p, [a[0] + t * dx, a[1] + t * dy]);
+}
+function simplifyRing(ring, tolerance) {
+  if (!ring || ring.length < 4) return [];
+  if (ring.length <= 16) return ring;
+  const tol2 = tolerance * tolerance;
+  const keep = new Uint8Array(ring.length);
+  keep[0] = 1;
+  keep[ring.length - 1] = 1;
+  const stack = [[0, ring.length - 1]];
+  while (stack.length) {
+    const pair = stack.pop();
+    const start = pair[0], end = pair[1];
+    let max = 0, index = -1;
+    for (let i = start + 1; i < end; i++) {
+      const dist = sqSegDist(ring[i], ring[start], ring[end]);
+      if (dist > max) { max = dist; index = i; }
+    }
+    if (index !== -1 && max > tol2) {
+      keep[index] = 1;
+      stack.push([start, index], [index, end]);
+    }
+  }
+  const out = [];
+  for (let i = 0; i < ring.length; i++) if (keep[i]) out.push(ring[i]);
+  return out.length >= 4 ? out : ring;
+}
+/** Compact SVG path (viewBox 0 0 100 64) of the outer rings, for directory cards. */
+function silhouette(n) {
+  if (!n) return null;
+  if (Object.hasOwn(n, '_silhouette')) return n._silhouette;
+  const box = n.bbox;
+  const spanX = box ? box.ne_lng - box.sw_lng : 0;
+  const spanY = box ? box.ne_lat - box.sw_lat : 0;
+  if (!box || !(spanX > 0) || !(spanY > 0) || !n.polygons || !n.polygons.length) {
+    n._silhouette = null;
+    return null;
+  }
+  const tolerance = Math.max(spanX, spanY) / 72;
+  const pad = 8, innerW = 100 - pad * 2, innerH = 64 - pad * 2;
+  const scale = Math.min(innerW / spanX, innerH / spanY);
+  const originX = pad + (innerW - spanX * scale) / 2;
+  const originY = pad + (innerH - spanY * scale) / 2;
+  const parts = [];
+  for (const poly of n.polygons) {
+    const ring = poly && poly[0];
+    if (!ring || ring.length < 4) continue;
+    const simple = simplifyRing(ring, tolerance);
+    if (simple.length < 4) continue;
+    let path = '';
+    for (let i = 0; i < simple.length; i++) {
+      const x = originX + (simple[i][0] - box.sw_lng) * scale;
+      const y = originY + (box.ne_lat - simple[i][1]) * scale;
+      path += (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1);
+    }
+    parts.push(path + 'Z');
+  }
+  n._silhouette = parts.length ? parts.join('') : null;
+  return n._silhouette;
+}
 function publicShape(n, extra = {}) {
   return {
     slug: n.slug, name: n.name, city: n.city, parent_slug: n.parent_slug, kind: n.kind, blurb: n.blurb,
@@ -370,7 +438,7 @@ async function suggest(pool, query, limit) {
 
 module.exports = {
   FILE, PAGE_SLUGS, REGIONS, DINING, CAFES, BARS, NIGHTLIFE,
-  load, reload, list, bySlug, regionFor, regions, childrenOf, publicShape, assignNeighborhood, expand,
+  load, reload, list, bySlug, regionFor, regions, childrenOf, publicShape, silhouette, assignNeighborhood, expand,
   venuePredicateSQL, groupSlugs, legacyLabels, attachCounts, searchHits, resolveQuery,
   labelDiff, seed, emptyCounts, countBuckets, suggest,
 };
