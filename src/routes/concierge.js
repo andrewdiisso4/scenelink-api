@@ -15,11 +15,12 @@ const pool = require('../config/database');
 const analyticsWrites = require('../services/analytics-writes');
 const { classifyIntent } = require('../services/concierge-intent');
 const { resolveConversation, searchContextFor } = require('../services/concierge-conversation');
-const { venueTypeSQL, exclusionSQL } = require('../services/concierge-query-constraints');
+const { venueTypeSQL, exclusionSQL, directoryOrderSQL, venueTypeFamilySQL } = require('../services/concierge-query-constraints');
 const {publicVenue,availableVenueSQL} = require('../services/venue-helpers');
 const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discovery');
 const {reviewedPriceSQL} = require('../services/venue-facts');
-const {selectByListedHours} = require('../services/opening-hours');
+const {selectByListedHours, partitionListedHours} = require('../services/opening-hours');
+const {understandMessage} = require('../services/concierge-query-understanding');
 const { queryConciergeEvents } = require('../services/concierge-event-search');
 const { optionalAuth } = require('../middleware/auth');
 const { runAIConcierge, isEnabled: aiEnabled } = require('./conciergeAI');
@@ -28,7 +29,7 @@ const { publicLlmEnabled, runToolConcierge } = require('../services/concierge-ll
 const { groupEventSlots } = require('../services/event-grouping');
 const { PUBLIC_EVENT, EVENT_COLUMNS, publicEvent } = require('../launch/events');
 const { parseNeighborhoods } = require('../services/concierge-constraints');
-const { expand, venuePredicateSQL } = require('../services/neighborhoods');
+const { expand, venuePredicateSQL, regionPeers } = require('../services/neighborhoods');
 const areas = require('../services/concierge-areas');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -84,68 +85,50 @@ const { aiLimiter } = require('../middleware/rateLimits');
 // ═════════════════════════════════════════════════════════════
 async function queryVenues(intent, limit) {
     limit = limit || 5;
-    const conditions = [availableVenueSQL(''), visibleDiscoveryVenueSQL('venues')];
-    const values = [];
-    let i = 1;
-
-    if (intent.venueName != null) {
-        conditions.push(`lower(name) = lower($${i++})`);
-        values.push(intent.venueName);
-    }
-
-    // Cuisine filter
-    if (intent.cuisines.length) {
-        const cs = intent.cuisines.map(function(c){ return '%' + c + '%'; });
-        conditions.push(`(LOWER(cuisine) ILIKE ANY($${i}) OR LOWER(type) ILIKE ANY($${i}))`);
-        values.push(cs);
-        i++;
-    }
-
-    const placeType = intent.venueName == null ? intent.venueType : null;
-    const placeConstraint = venueTypeSQL(placeType);
-    if (placeConstraint) conditions.push(placeConstraint);
-
-    // Vibe → type mapping
-    const typeFilters = [];
-    if (intent.vibes.indexOf('rooftop') !== -1) typeFilters.push('rooftop');
-    if (intent.vibes.indexOf('cocktail') !== -1 && placeType !== 'cocktail_bar') typeFilters.push('cocktail','bar','lounge');
-    if (intent.vibes.indexOf('nightclub') !== -1) typeFilters.push('nightclub','club');
-    if (intent.vibes.indexOf('livemusic') !== -1) typeFilters.push('live music','music','jazz');
-    if (intent.vibes.indexOf('brunch') !== -1) typeFilters.push('cafe','restaurant');
-    if (intent.vibes.indexOf('sports') !== -1) typeFilters.push('sports bar','bar');
-    if (typeFilters.length) {
-        const tf = typeFilters.map(function(t){ return '%' + t + '%'; });
-        conditions.push(`(LOWER(type) ILIKE ANY($${i}) OR LOWER(category) ILIKE ANY($${i}))`);
-        values.push(tf);
-        i++;
-    }
-
-    // Neighborhood filter: slug, exact name, or alias. Not a fuzzy city match.
-    // "Boston" alone is the city, not a neighborhood, so it does not constrain the catalog.
-    const areas = intent.neighborhoods.filter(name => String(name).trim().toLowerCase() !== 'boston');
-    if (areas.length) {
-        const expanded = expand(areas);
-        if (!expanded.recognized) conditions.push('FALSE');
-        else conditions.push(venuePredicateSQL('', expanded, value => { values.push(value); return '$' + i++; }));
-    }
-
-    // Budget filter
-    if (intent.budget) {
-        const price = reviewedPriceSQL('venues');
-        conditions.push(`${price} <= $${i}`);
-        values.push(intent.budget);
-        i++;
-    }
-
-    const excluded = exclusionSQL(intent, i);
-    conditions.push(...excluded.conditions);
-    values.push(...excluded.values);
-    i = excluded.nextIndex;
-
-    const whereClause = conditions.length ? ('WHERE ' + conditions.join(' AND ')) : '';
-    // Direct columns stay index-friendly. A reduced schema (no hours/vibe/tags/provenance
-    // columns yet) falls back to to_jsonb extraction, which returns null for a missing key.
-    const sql = (mode) => `
+    const understood = typeof understandMessage === 'function' && intent && intent.original ? understandMessage(intent.original) : null;
+    const rankTokens = understood ? understood.rankTokens : [];
+    const placeType = intent.venueName == null ? (intent.venueType || (understood && understood.venueType) || null) : null;
+    const baseAreas = (intent.neighborhoods || []).filter(name => String(name).trim().toLowerCase() !== 'boston');
+    async function once(opts) {
+        const conditions = [availableVenueSQL(''), visibleDiscoveryVenueSQL('venues')];
+        const values = [];
+        let i = 1;
+        if (intent.venueName != null) {
+            conditions.push(`lower(name) = lower($${i++})`);
+            values.push(intent.venueName);
+        }
+        if (intent.cuisines.length) {
+            const cs = intent.cuisines.map(function(c){ return '%' + c + '%'; });
+            conditions.push(`(LOWER(cuisine) ILIKE ANY($${i}) OR LOWER(type) ILIKE ANY($${i}) OR LOWER(name) ILIKE ANY($${i}))`);
+            values.push(cs);
+            i++;
+        }
+        const placeConstraint = opts.family && placeType && typeof venueTypeFamilySQL === 'function'
+            ? venueTypeFamilySQL(placeType) : venueTypeSQL(placeType);
+        if (placeConstraint) conditions.push(placeConstraint);
+        const areas = opts.areas || [];
+        if (areas.length) {
+            const expanded = expand(areas);
+            if (!expanded.recognized) conditions.push('FALSE');
+            else conditions.push(venuePredicateSQL('', expanded, value => { values.push(value); return '$' + i++; }));
+        }
+        const message = String(intent.original || '');
+        const budget = intent.budget;
+        const cap = Number.isInteger(budget) && budget >= 1 && budget <= 4
+            && !(message && /\b(?:upscale|fancy|fine dining)\b/i.test(message) && !/\b(?:cheap|cheaper|budget|affordable|inexpensive)\b|\$/.test(message))
+            ? budget : null;
+        if (cap) {
+            conditions.push(`${reviewedPriceSQL('venues')} <= $${i}`);
+            values.push(cap);
+            i++;
+        }
+        const excluded = exclusionSQL(intent, i);
+        conditions.push(...excluded.conditions);
+        values.push(...excluded.values);
+        i = excluded.nextIndex;
+        const whereClause = conditions.length ? ('WHERE ' + conditions.join(' AND ')) : '';
+        const ranked = typeof directoryOrderSQL === 'function' ? directoryOrderSQL({tokens: rankTokens}) : 'lower(name), id';
+        const sql = (mode, orderBy) => `
         SELECT id, slug, name, type, cuisine, category, neighborhood, city, address,
                source, ${mode === 'fast' ? 'field_provenance' : "to_jsonb(venues)->'field_provenance'"} AS field_provenance, NULL::numeric AS rating, price_level, NULL::numeric AS buzz_score, NULL::text AS why_hot, pair_with, short_desc, description,
                cover_image_url, image_url, reservation_url, opentable_url, resy_url, yelp_url,
@@ -155,24 +138,41 @@ async function queryVenues(intent, limit) {
                ${mode === 'fast' ? 'vibe' : "to_jsonb(venues)->>'vibe' AS vibe"}, ${mode === 'fast' ? 'tags' : "to_jsonb(venues)->'tags' AS tags"}
         FROM venues
         ${whereClause}
-        ORDER BY lower(name), id
+        ORDER BY ${orderBy}
         LIMIT $${i}
     `;
-    values.push(limit);
-
-    let result;
-    const mode = queryVenues.listMode === 'compat' ? 'compat' : 'fast';
-    try { result = await pool.query(sql(mode), values); }
-    catch (err) {
-        if (!(err && err.code === '42703') || mode === 'compat') throw err;
-        queryVenues.listMode = 'compat';
-        result = await pool.query(sql('compat'), values);
+        values.push(limit);
+        async function run(mode, orderBy) {
+            try { return await pool.query(sql(mode, orderBy), values); }
+            catch (err) {
+                if (!err || err.code !== '42703') throw err;
+                if (orderBy !== 'lower(name), id') return run(mode, 'lower(name), id');
+                if (mode !== 'compat') { queryVenues.listMode = 'compat'; return run('compat', 'lower(name), id'); }
+                throw err;
+            }
+        }
+        return run(queryVenues.listMode === 'compat' ? 'compat' : 'fast', ranked);
     }
-    // Isolated query extracts do not load the hours helper. Missing hours stay unfiltered.
-    const timed = typeof selectByListedHours === 'function'
-      ? selectByListedHours(result.rows, intent && intent.times, new Date())
-      : {rows: result.rows, note: ''};
-    if (intent && typeof intent === 'object') intent.hoursNote = timed.note || '';
+    let broadenNote = '';
+    let result = await once({areas: baseAreas, family: false});
+    if (!result.rows.length && intent.venueName == null && placeType && typeof venueTypeFamilySQL === 'function') {
+        const broader = await once({areas: baseAreas, family: true});
+        if (broader.rows.length) { result = broader; broadenNote = 'I included closely related place types.'; }
+    }
+    if (!result.rows.length && intent.venueName == null && baseAreas.length) {
+        const peers = typeof regionPeers === 'function' ? regionPeers(baseAreas) : null;
+        if (peers && peers.recognized) {
+            const near = await once({areas: peers.matches.map(item => item.name), family: true});
+            if (near.rows.length) { result = near; broadenNote = 'Nothing in ' + baseAreas.join(', ') + ' matched, so I widened this to nearby areas.'; }
+        }
+        if (!result.rows.length) {
+            const anywhere = await once({areas: [], family: true});
+            if (anywhere.rows.length) { result = anywhere; broadenNote = 'Nothing in ' + baseAreas.join(', ') + ' matched, so I widened this to Greater Boston.'; }
+        }
+    }
+    const timer = typeof partitionListedHours === 'function' ? partitionListedHours : (typeof selectByListedHours === 'function' ? selectByListedHours : null);
+    const timed = timer ? timer(result.rows, intent && intent.times, new Date()) : {rows: result.rows, note: ''};
+    if (intent && typeof intent === 'object') intent.hoursNote = [timed.note, broadenNote].filter(Boolean).join(' ');
     return timed.rows.map(row => {
         const copy = {...row};
         delete copy.hours_json;
@@ -436,6 +436,9 @@ router.post('/', aiLimiter, optionalAuth, async (req, res) => {
             source: 'rule-based',
             response,
             notice: llmNotice || null,
+            fallback_active: Boolean(llmNotice),
+            fallback_reason: llmNotice ? 'llm_unavailable' : null,
+            retrieval_mode: llmNotice ? 'directory_fallback' : 'directory',
             venues,
             events,
             page_context: page ? { type: page.type, applied: usedPage } : null,

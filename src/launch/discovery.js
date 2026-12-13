@@ -5,7 +5,9 @@ const {visibleDiscoveryVenueSQL, visibleDiscoveryHotSQL, discoverySchema} = requ
 const {reviewedPriceSQL} = require('../services/venue-facts');
 const {isOpenAt, openNowStatus} = require('../services/opening-hours');
 const {expand, venuePredicateSQL, suggest} = require('../services/neighborhoods');
-const {fts, DISCOVERY_HAY} = require('../services/venue-search-sql');
+const {fts, DISCOVERY_HAY, profileText} = require('../services/venue-search-sql');
+const {aliasedTypeSQL} = require('../services/concierge-query-constraints');
+const {understandMessage} = require('../services/concierge-query-understanding');
 const NIGHTLIFE = ['bar','nightclub','lounge','cocktail_bar','brewery','beer_hall','dive_bar','rooftop_bar','pub','wine_bar','club','music'];
 const ALIASES = {southie:'south boston',rooftops:'rooftop',cocktails:'cocktail',restaurants:'restaurant',bars:'bar'};
 const PROVENANCE_SQL = "to_jsonb(v)->'field_provenance'";
@@ -55,11 +57,22 @@ function build(query = {}, mode = 'all', schema = null) {
   conditions[1] = visibleDiscoveryHotSQL('v', schema);
   const add = value => { values.push(value); return '$'+values.length; };
   const q = H.text(query.q ?? query.search, 'search', 160).toLowerCase();
-  const rawTokens = q.split(/\s+/).filter(t => t && !['in','near','the','and','a','an','of'].includes(t));
+  const understood = q ? understandMessage(q) : null;
+  const rawTokens = q.split(/\s+/).map(token => token.replace(/^[^a-z0-9%]+|[^a-z0-9%]+$/g, '')).filter(token => token && token !== '_' && !['in','near','the','and','a','an','of','with','for','me','my','to','on','at','or'].includes(token));
   if (rawTokens.length > 12) throw new H.HttpError(400, 'Use at most 12 search words');
+  const adjective = new Set(['trendy','hip','stylish','chic','buzzy','cozy','intimate','quiet','lively','rowdy','upscale','fancy','romantic','chill','casual','relaxed','best','good','great','nice','popular']);
+  const matchTerms = [];
   for (const term of rawTokens) {
+    if (adjective.has(term)) continue;
     const word = ALIASES[term] || term;
-    conditions.push(`(${fts('v')} @@ plainto_tsquery('simple', ${add(word)}) OR ${HAYSTACK} ILIKE ${add('%'+H.like(word)+'%')})`);
+    if (!matchTerms.includes(word)) matchTerms.push(word);
+  }
+  if (understood) {
+    for (const cuisine of understood.cuisines) if (!matchTerms.includes(cuisine)) matchTerms.push(cuisine);
+  }
+  // Concrete words are all required. Adjectives were already removed, so "trendy" cannot zero a cocktail-bar search.
+  for (const word of matchTerms) {
+    conditions.push(`(${fts('v')} @@ plainto_tsquery('simple', ${add(word)}) OR ${HAYSTACK} ILIKE ${add('%'+H.like(word)+'%')} OR ${profileText('v')} ILIKE ${add('%'+H.like(word)+'%')})`);
   }
   if (query.city && query.city !== 'all') conditions.push(`v.city ILIKE ${add('%'+H.like(H.text(query.city,'city',80))+'%')}`);
   if (query.cuisine && query.cuisine !== 'all') {
@@ -96,15 +109,30 @@ function build(query = {}, mode = 'all', schema = null) {
   const countValues = values.slice();
   const sort = query.sort || (q ? 'relevance' : 'name');
   if (!['relevance','name','rating'].includes(sort)) throw new H.HttpError(400,'Invalid sort');
-  let order = '';
-  if (q && sort==='relevance') {
-    const exact = add(q), prefix = add(H.like(q)+'%');
-    order = `CASE WHEN lower(v.name)=${exact} THEN 0 WHEN v.name ILIKE ${prefix} THEN 1 ELSE 2 END, `;
+  // Unqualified name order stays the default. A text query ranks by how many
+  // real terms match, then by photo and listed rating. Seed flags stay out.
+  let order = 'lower(v.name) ASC, v.id ASC';
+  if (q && sort === 'relevance') {
+    const exact = add(q), prefix = add(H.like(q) + '%');
+    const parts = [`(CASE WHEN lower(v.name)=${exact} THEN 400 WHEN v.name ILIKE ${prefix} THEN 220 ELSE 0 END)`];
+    for (const word of matchTerms) {
+      const needle = add('%' + H.like(word) + '%');
+      parts.push(`(CASE WHEN ${HAYSTACK} ILIKE ${needle} OR ${profileText('v')} ILIKE ${needle} THEN 36 ELSE 0 END)`);
+    }
+    const typed = understood && understood.venueType ? aliasedTypeSQL(understood.venueType, 'v') : null;
+    if (typed) parts.push(`(CASE WHEN ${typed} THEN 180 ELSE 0 END)`);
+    for (const token of understood ? understood.rankTokens : []) {
+      if (!/^[a-z0-9][a-z0-9 -]{0,32}$/.test(token)) continue;
+      const needle = add('%' + H.like(token) + '%');
+      parts.push(`(CASE WHEN ${HAYSTACK} ILIKE ${needle} OR ${profileText('v')} ILIKE ${needle} THEN 28 ELSE 0 END)`);
+    }
+    parts.push(`(CASE WHEN v.has_real_photo IS TRUE OR COALESCE(v.cover_image_url, v.image_url) IS NOT NULL OR (jsonb_typeof(v.google_photo_names)='array' AND jsonb_array_length(v.google_photo_names)>0) THEN 24 ELSE 0 END)`);
+    parts.push(`(CASE WHEN COALESCE(v.rating, 0) > 0 THEN LEAST(COALESCE(v.rating, 0), 5) * 4 + LEAST(COALESCE(v.review_count, 0), 400) / 40.0 ELSE 0 END)`);
+    parts.push(`(CASE WHEN lower(COALESCE(v.name, '')) ~ '^bar in ' THEN -40 ELSE 0 END)`);
+    order = '(' + parts.join(' + ') + ') DESC, ' + order;
   }
-  // Keep the legacy query accepted, but do not rank by unverified seed ratings.
-  const sortApplied = sort==='rating' ? 'name' : sort;
-  order += 'lower(v.name) ASC, v.id ASC';
-  return {q,where:conditions.join(' AND '),values,countValues,order,sortApplied,neighborhoodResolved,neighborhoodUnrecognized};
+  const sortApplied = sort === 'rating' ? 'name' : sort;
+  return {q,where:conditions.join(' AND '),values,countValues,order,sortApplied,neighborhoodResolved,neighborhoodUnrecognized,understood: understood ? {venueType: understood.venueType, nonsense: understood.nonsense} : null};
 }
 function install({router,pool,auth}) {
   const cached = res => res.setHeader('Cache-Control','public, max-age=30, s-maxage=30, stale-while-revalidate=30');
@@ -125,7 +153,7 @@ function install({router,pool,auth}) {
     }
     const detail = req.query.view === 'detail';
     const columns = listSQL(detail, schema);
-    const [counts,rows]=await Promise.all([
+    const [counts, rows] = await Promise.all([
       pool.query(`SELECT COUNT(*)::int AS total FROM venues v WHERE ${countWhere}`, countValues),
       pool.query(`SELECT ${columns} FROM venues v WHERE ${where} ORDER BY ${f.order} LIMIT $${values.length+1} OFFSET $${values.length+2}`,[...values,limit,offset])
     ]);

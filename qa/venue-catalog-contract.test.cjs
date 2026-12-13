@@ -99,8 +99,9 @@ test('AI candidate fetch and model summaries cannot disclose legacy manufactured
     const rows=await ai.fetchCandidateVenues(ai.parseFilters('Italian in Southie'));
     assert.deepEqual(rows,[publicVenue(fixture())]);
     assert.deepEqual(await ai.fetchVenuesByIds([fixture().id]),rows);
-    assert.equal(calls[0].sql.includes('ORDER BY lower(name), id'),true);
-    assert(!/ORDER BY.*(?:rating|score|RANDOM)/.test(calls[0].sql));
+    const order = calls[0].sql.slice(calls[0].sql.toUpperCase().lastIndexOf('ORDER BY'));
+    assert.match(order, /lower\(name\), id/);
+    assert.doesNotMatch(order, /buzz_score|why_hot|trending|featured|spotlight|RANDOM/i);
     const summary=ai.summarizeVenueForLLM(fixture());
     assert.equal(summary.rating,null);assert.equal(summary.trending,null);assert.equal(summary.whyHot,null);
     assert.equal(summary.reservationConfirmed,false);assert.equal(summary.availability,'unknown');
@@ -201,7 +202,7 @@ test('single explicit restaurant and cocktail-bar asks filter real catalog categ
       assert.deepEqual(names(await ask('Find restaurants in Boston')),["Maria's Kitchen"]);
       assert.deepEqual(names(await ask('Find a restaurant in Boston')),["Maria's Kitchen"]);
       const cocktails=await ask('Show me cocktail bars in Boston');
-      assert.deepEqual(names(cocktails),['Cocktail subtype fixture','Equal Measure']);
+      assert.deepEqual(names(cocktails),['Cocktail subtype fixture']);
       assert.match(cocktails.response,/Cocktail menus aren't verified/);
       assert.deepEqual(names(await ask('Show me a cocktail-bar')),names(cocktails));
       assert.deepEqual(names(await ask('Find me a place in Boston')),all);

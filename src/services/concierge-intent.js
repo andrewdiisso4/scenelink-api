@@ -28,12 +28,15 @@ const CUISINES = {
 
 const VIBES = {
     romantic: ['date','romantic','anniversary','intimate','date night','dating'],
-    rooftop: ['rooftop','view','skyline','terrace'],
+    rooftop: ['rooftop','view','skyline','terrace','roof deck'],
     cocktail: ['cocktail','speakeasy','mixology','craft drinks'],
     nightclub: ['club','nightclub','dance','dancing','dj'],
     livemusic: ['live music','band','concert','jazz','acoustic'],
     casual: ['casual','chill','relaxed','laid back'],
     fine: ['fine dining','upscale','fancy','special occasion','tasting menu'],
+    trendy: ['trendy','hip','stylish','chic','buzzy'],
+    cozy: ['cozy','quiet'],
+    lively: ['lively','rowdy','bustling'],
     brunch: ['brunch','breakfast','mimosa','eggs benedict'],
     sports: ['sports bar','sports','game','watch the game'],
     lgbtq: ['lgbtq','gay','queer','pride'],

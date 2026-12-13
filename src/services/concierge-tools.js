@@ -8,16 +8,17 @@
 const { publicVenue, availableVenueSQL, venueHasDisplayablePhoto } = require('./venue-helpers');
 const { visibleDiscoveryVenueSQL } = require('./venue-duplicate-discovery');
 const { reviewedPriceSQL } = require('./venue-facts');
-const { venueTypeSQL } = require('./concierge-query-constraints');
+const { aliasedTypeSQL, venueTypeFamilySQL } = require('./concierge-query-constraints');
 const { isOpenAt, bostonWallTime } = require('./opening-hours');
 const { parseNeighborhoods } = require('./concierge-constraints');
 const { queryConciergeEvents, EVENT_KINDS } = require('./concierge-event-search');
-const { expand, venuePredicateSQL } = require('./neighborhoods');
+const { expand, venuePredicateSQL, regionPeers } = require('./neighborhoods');
 const { groupEventSlots } = require('./event-grouping');
-const { fts, hay } = require('./venue-search-sql');
+const { fts, hay, profileText } = require('./venue-search-sql');
+const { planRetrieval, nightlifeArea } = require('./concierge-query-understanding');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const VENUE_TYPES = ['restaurant', 'bar', 'cocktail_bar', 'cafe', 'nightlife'];
+const VENUE_TYPES = ['restaurant', 'bar', 'cocktail_bar', 'cafe', 'nightlife', 'wine_bar', 'brewery', 'pub', 'lounge'];
 const OPEN_WINDOWS = ['now', 'tonight', 'late'];
 const COMMUNITY_MIN_RANKINGS = 3; // never show a score built from one or two people
 const MAX_RESULTS = 8;
@@ -161,6 +162,95 @@ function eventFacts(c) {
 
 const SEARCH_FTS = fts('v');
 const SEARCH_HAY = hay('v');
+const SEARCH_PROFILE = profileText('v');
+const SEARCH_EXTRAS = ', v.rating, v.review_count, v.has_real_photo, v.google_photo_names, v.vibe_tags, v.features, v.badges';
+
+function listText(value) {
+    if (Array.isArray(value)) return value.join(' ');
+    if (value == null) return '';
+    return String(value);
+}
+function rowBlob(row) {
+    return [row.name, row.cuisine, row.category, row.type, row.short_desc, row.description, row.vibe, row.neighborhood, listText(row.tags), listText(row.vibe_tags), listText(row.features), listText(row.badges)]
+        .join(' ').toLowerCase().replace(/[^a-z0-9]+/g, ' ');
+}
+function normLabel(value) {
+    return String(value || '').toLowerCase().trim().replace(/[_-]+/g, ' ');
+}
+function typeHits(row, kind) {
+    if (!kind) return false;
+    const type = normLabel(row.type), category = normLabel(row.category), name = normLabel(row.name);
+    const blob = type + ' ' + category + ' ' + name;
+    if (kind === 'cocktail_bar') return /cocktail|speakeasy|mixology/.test(blob);
+    if (kind === 'wine_bar') return /wine/.test(blob);
+    if (kind === 'brewery') return /brew/.test(blob);
+    if (kind === 'pub') return /\bpub\b/.test(blob);
+    if (kind === 'lounge') return /\blounge\b/.test(blob);
+    if (kind === 'cafe') return /cafe|coffee|espresso/.test(blob);
+    if (kind === 'restaurant') return type === 'restaurant' || category === 'restaurant';
+    if (kind === 'nightlife' || kind === 'club') return /nightclub|nightlife|\bclub\b/.test(blob);
+    if (kind === 'bar') return /\b(bar|bars|pub|lounge|nightlife|speakeasy|cocktail|wine bar)\b/.test(blob);
+    return false;
+}
+function familyHits(row, kind) {
+    const kinds = { cocktail_bar: ['cocktail_bar', 'bar', 'lounge', 'wine_bar', 'pub'], wine_bar: ['wine_bar', 'bar', 'lounge'], pub: ['pub', 'bar'], brewery: ['brewery', 'bar', 'pub'], lounge: ['lounge', 'bar', 'cocktail_bar'], bar: ['bar', 'cocktail_bar', 'pub', 'lounge', 'wine_bar'], cafe: ['cafe'], restaurant: ['restaurant'], nightlife: ['nightlife', 'bar'] };
+    return (kinds[kind] || [kind]).some(item => typeHits(row, item));
+}
+function rowHasPhoto(row) {
+    if (row.has_real_photo === true || row.cover_image_url || row.image_url) return true;
+    const names = row.google_photo_names;
+    if (Array.isArray(names) && names.length) return true;
+    return typeof names === 'string' && names && !['null', '[]', '{}', ''].includes(names.trim());
+}
+function scoreRow(row, plan) {
+    const blob = ' ' + rowBlob(row) + ' ';
+    let score = 0;
+    if (plan.venueType && typeHits(row, plan.venueType)) score += 220;
+    else if (plan.venueType && familyHits(row, plan.venueType)) score += 60;
+    for (const cuisine of plan.foodCuisines) if (blob.includes(' ' + cuisine + ' ') || blob.includes(cuisine)) score += 140;
+    for (const token of plan.rankTokens) {
+        const needle = token.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        if (needle && blob.includes(needle)) score += 36;
+    }
+    const name = normLabel(row.name);
+    for (const word of plan.focus || []) {
+        if (name.includes(word)) score += 90;
+        else if (blob.includes(word)) score += 12;
+    }
+    if (rowHasPhoto(row)) score += 28;
+    const rating = Number(row.rating) || 0;
+    const reviews = Number(row.review_count) || 0;
+    if (rating > 0) score += Math.min(rating, 5) * 4 + Math.min(reviews, 500) / 40;
+    if (row.hours_json || row.hours_display) score += 8;
+    const desc = String(row.short_desc || row.description || '');
+    if (desc.trim().length > 40 && !/a popular .+ in /i.test(desc)) score += 8;
+    if (/^bar in\b/i.test(String(row.name || '')) || /^bar in\b/i.test(desc)) score -= 36;
+    if (plan.venueType === 'cocktail_bar' && !/cocktail|speakeasy|mixology/.test(blob)) score -= 40;
+    const rankings = Number(row.community_count) || 0;
+    if (rankings >= COMMUNITY_MIN_RANKINGS && row.community_score != null) score += Number(row.community_score) * 8;
+    if (plan.quality && nightlifeArea(row.neighborhood)) score += 8;
+    const price = Number(row.price_level);
+    if (price >= 1 && price <= 4) score += 2;
+    if (plan.quality && price >= 3) score += 8;
+    if (plan.priceMax && price >= 1 && price <= plan.priceMax) score += 12;
+    return score;
+}
+function applyOpenWindow(rows, when) {
+    if (!when || !rows.length) return { rows, note: '' };
+    const open = [], unknown = [], closed = [];
+    for (const row of rows) {
+        const state = isOpenAt(row.hours_json, row.hours_display, when);
+        if (state === true) open.push(row);
+        else if (state === false) closed.push(row);
+        else unknown.push(row);
+    }
+    const kept = open.length || unknown.length ? [...open, ...unknown] : closed;
+    let note = '';
+    if (open.length) note = 'Open per listed hours; confirm with the venue.' + (unknown.length ? ' Places without listed hours are included after confirmed-open spots.' : '');
+    else if (unknown.length) note = 'No matches have listed hours showing them open then. These are unverified candidates; confirm hours with each venue.';
+    else note = 'Listed hours show these places closed then. Confirm with each venue.';
+    return { rows: kept, note };
+}
 let provenanceExpr = 'v.field_provenance';
 const VENUE_SELECT = (distance) => `v.id, v.slug, v.name, v.type, v.cuisine, v.category, v.neighborhood, v.city, v.address,
     v.source, ${provenanceExpr} AS field_provenance, v.price_level, v.short_desc, v.description,
@@ -177,8 +267,8 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
     const origin = cleanLocation(location);
     let communityAvailable = true;
 
-    async function runVenueQuery(where, values, order, limit, distanceSQL) {
-        const base = (community) => `SELECT ${VENUE_SELECT(distanceSQL)}${community ? ', cr.community_count, cr.community_score' : ', NULL::int AS community_count, NULL::numeric AS community_score'}
+    async function runVenueQuery(where, values, order, limit, distanceSQL, extras = '') {
+        const base = (community) => `SELECT ${VENUE_SELECT(distanceSQL)}${extras}${community ? ', cr.community_count, cr.community_score' : ', NULL::int AS community_count, NULL::numeric AS community_score'}
             FROM venues v ${community ? COMMUNITY_JOIN : ''}
             WHERE ${where.join(' AND ')}
             ORDER BY ${order(community)} LIMIT ${limit}`;
@@ -189,6 +279,7 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
                     provenanceExpr = 'NULL::jsonb';
                     return run(community);
                 }
+                if (extras && err && err.code === '42703') return runVenueQuery(where, values, order, limit, distanceSQL, '');
                 throw err;
             }
         };
@@ -213,72 +304,130 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
     async function searchVenues(raw = {}, { relaxable = true } = {}) {
         const args = raw && typeof raw === 'object' ? raw : {};
         const at = now();
-        const { areas, ignored } = areaList(args.neighborhoods);
-        const cuisines = terms(args.cuisines);
-        const vibes = terms(args.vibes);
-        const text = clip(args.query_text || '', 60).toLowerCase();
-        const type = VENUE_TYPES.includes(args.venue_type) ? args.venue_type : null;
-        const priceMax = Number.isInteger(args.price_max) && args.price_max >= 1 && args.price_max <= 4 ? args.price_max : null;
-        const open = OPEN_WINDOWS.includes(args.open) ? args.open : null;
-        const openAt = typeof args.open_at === 'string' ? args.open_at : null;
+        const plan = planRetrieval({ ...args, venue_type: VENUE_TYPES.includes(args.venue_type) ? args.venue_type : (args.venue_type || null) });
+        if (!VENUE_TYPES.includes(plan.venueType)) plan.venueType = VENUE_TYPES.includes(args.venue_type) ? args.venue_type : plan.venueType;
+        if (plan.venueType && !VENUE_TYPES.includes(plan.venueType)) plan.venueType = null;
+        const { ignored } = areaList(args.neighborhoods);
         const exclude = ids(args.exclude_ids, 40);
         const limit = Math.min(MAX_RESULTS, Number.isInteger(args.limit) && args.limit > 0 ? args.limit : 6);
         const sort = ['best', 'distance', 'community_score'].includes(args.sort) ? args.sort : 'best';
-        if (args.near_me && !origin && !(args.near_venue_id) && !(page && page.type === 'venue')) {
-            return { venues: [], cards: [], needs_location: true, note: 'The user has not shared a location. Ask them to tap "Use my location", or ask for a neighborhood.' };
-        }
-        const from = (args.near_me || args.near_venue_id || sort === 'distance') ? await originFor(args) : null;
+        const openAt = typeof args.open_at === 'string' ? args.open_at : null;
+        const missingLocation = (args.near_me === true || plan.nearMe) && !origin && !(args.near_venue_id) && !(page && page.type === 'venue');
+        const from = (!missingLocation && (args.near_me || plan.nearMe || args.near_venue_id || sort === 'distance')) ? await originFor({ ...args, near_me: args.near_me === true || plan.nearMe }) : null;
         const radius = Number.isFinite(args.radius_miles) && args.radius_miles > 0 ? Math.min(args.radius_miles, 10) : 1.5;
-
-        const typeSQL = type && venueTypeSQL(type);
-        const fetchLimit = (open || openAt) ? 80 : limit;
-        // Build with fresh bind parameters each time so a relaxed query has no unused parameters.
-        function build(soft) {
+        let profileOk = true;
+        const fetchLimit = (plan.open || openAt) ? 1500 : 400;
+        function stages(usePrice) {
+            const typeName = plan.venueType;
+            const list = [];
+            if (plan.softTokens.length) list.push({ type: typeName ? 'strict' : 'none', areas: plan.areas, soft: true, price: usePrice, relax: [] });
+            list.push({
+                type: typeName ? 'strict' : 'none', areas: plan.areas, soft: false, price: usePrice,
+                relax: plan.softTokens.length ? ['query_text', 'vibes'] : (plan.nonsense ? ['category'] : []),
+                note: plan.nonsense ? 'I did not catch a specific place or cuisine, so these are well-listed Boston spots. Tell me a neighborhood, cuisine, or vibe to narrow it.' : ''
+            });
+            if (typeName) list.push({ type: 'family', areas: plan.areas, soft: false, price: usePrice, relax: ['venue_type'] });
+            if (plan.areas.length) {
+                const peers = regionPeers(plan.areas);
+                const peerNames = peers.recognized ? peers.matches.map(item => item.name).filter(name => name && name !== 'Boston') : [];
+                if (peerNames.length) list.push({ type: typeName ? 'family' : 'none', areas: peerNames, soft: false, price: usePrice, relax: ['neighborhood'], note: 'Nothing in ' + plan.areas.join(', ') + ' matched, so I widened this to nearby areas.' });
+                list.push({ type: typeName ? 'family' : 'none', areas: [], soft: false, price: usePrice, relax: ['neighborhood'], note: 'Nothing in ' + plan.areas.join(', ') + ' matched, so I widened this to Greater Boston.' });
+            }
+            if (!plan.foodCuisines.length) {
+                list.push({ type: 'none', areas: [], soft: false, price: usePrice, relax: ['category'], note: plan.nonsense ? 'I did not catch a specific place or cuisine, so these are well-listed Boston spots. Tell me a neighborhood, cuisine, or vibe to narrow it.' : '' });
+            }
+            return list;
+        }
+        async function fetchStage(spec) {
             const values = [];
             const bind = v => { values.push(v); return '$' + values.length; };
-            const textMatch = (term) => `(${SEARCH_FTS} @@ plainto_tsquery('simple', ${bind(term)}) OR ${SEARCH_HAY} ILIKE ${bind(like(term))})`;
+            const textMatch = (term) => {
+                const parts = [`${SEARCH_FTS} @@ plainto_tsquery('simple', ${bind(term)})`, `${SEARCH_HAY} ILIKE ${bind(like(term))}`];
+                if (profileOk) parts.push(`${SEARCH_PROFILE} ILIKE ${bind(like(term))}`);
+                return '(' + parts.join(' OR ') + ')';
+            };
             const where = [availableVenueSQL('v'), visibleDiscoveryVenueSQL('v')];
-            if (areas.length) where.push(venuePredicateSQL('v', expand(areas), bind));
-            if (cuisines.length) { const c = bind(cuisines.map(like)); where.push(`(lower(COALESCE(v.cuisine,'')) ILIKE ANY(${c}) OR lower(COALESCE(v.type,'')) ILIKE ANY(${c}) OR lower(COALESCE(v.category,'')) ILIKE ANY(${c}) OR lower(COALESCE(v.tags::text,'')) ILIKE ANY(${c}))`); }
-            if (soft && vibes.length) where.push('(' + vibes.map(textMatch).join(' OR ') + ')');
-            if (soft && text) where.push(textMatch(text));
-            if (typeSQL) where.push(typeSQL.replace(/\b(type|category)\b(?=\s*,|\s*\))/g, 'v.$1'));
-            if (priceMax) where.push(`${reviewedPriceSQL('v')} <= ${bind(priceMax)}`);
+            if (spec.areas && spec.areas.length) {
+                const expanded = expand(spec.areas);
+                if (expanded.recognized) where.push(venuePredicateSQL('v', expanded, bind));
+            }
+            if (plan.foodCuisines.length) {
+                const c = bind(plan.foodCuisines.map(like));
+                const food = [`lower(COALESCE(v.cuisine,'')) ILIKE ANY(${c})`, `lower(COALESCE(v.name,'')) ILIKE ANY(${c})`, `lower(COALESCE(v.category,'')) ILIKE ANY(${c})`, `lower(COALESCE(v.tags::text,'')) ILIKE ANY(${c})`];
+                if (profileOk) food.push(`${SEARCH_PROFILE} ILIKE ANY(${c})`);
+                where.push('(' + food.join(' OR ') + ')');
+            }
+            if (spec.soft && plan.softTokens.length) where.push('(' + plan.softTokens.map(textMatch).join(' OR ') + ')');
+            const typeSQL = spec.type === 'strict' ? aliasedTypeSQL(plan.venueType, 'v') : spec.type === 'family' ? venueTypeFamilySQL(plan.venueType, 'v') : null;
+            if (typeSQL) where.push(typeSQL);
+            if (spec.price && plan.priceMax) where.push(`${reviewedPriceSQL('v')} <= ${bind(plan.priceMax)}`);
             if (exclude.length) where.push(`NOT (v.id::text = ANY(${bind(exclude)}::text[]))`);
             let distanceSQL = 'NULL::numeric';
             if (from) {
                 const la = bind(from.lat), ln = bind(from.lng);
                 distanceSQL = `(3958.8 * 2 * asin(sqrt(power(sin(radians((v.lat::float8 - ${la}::float8) / 2)), 2) + cos(radians(${la}::float8)) * cos(radians(v.lat::float8)) * power(sin(radians((v.lng::float8 - ${ln}::float8) / 2)), 2))))`;
                 where.push('v.lat IS NOT NULL AND v.lng IS NOT NULL');
-                if (args.near_me || args.near_venue_id) where.push(`${distanceSQL} <= ${bind(radius)}::float8`);
+                if (args.near_me || args.near_venue_id || plan.nearMe) where.push(`${distanceSQL} <= ${bind(radius)}::float8`);
             }
-            const order = community => {
-                const photo = `(COALESCE(v.cover_image_url, v.image_url) IS NOT NULL)`;
-                if (from && (sort === 'distance' || args.near_me || args.near_venue_id)) return `${distanceSQL} ASC, lower(v.name), v.id`;
-                if (sort === 'community_score' && community) return `cr.community_score DESC NULLS LAST, ${photo} DESC, lower(v.name), v.id`;
-                return `${community ? '(cr.community_count >= ' + COMMUNITY_MIN_RANKINGS + ') IS TRUE DESC, cr.community_score DESC NULLS LAST, ' : ''}${photo} DESC, (v.hours_display IS NOT NULL) DESC, lower(v.name), v.id`;
-            };
-            return runVenueQuery(where, values, order, fetchLimit, distanceSQL);
+            const order = () => 'lower(v.name), v.id';
+            try {
+                return await runVenueQuery(where, values, order, fetchLimit, distanceSQL, profileOk ? SEARCH_EXTRAS : '');
+            } catch (err) {
+                if (profileOk && err && err.code === '42703') {
+                    profileOk = false;
+                    return fetchStage(spec);
+                }
+                throw err;
+            }
         }
-        const relaxed = [];
-        let rows = await build(true);
-        // Relax soft filters (vibe, keyword) once, and say so, instead of returning nothing.
-        if (!rows.length && relaxable && (vibes.length || text)) {
-            if (vibes.length) relaxed.push('vibes');
-            if (text) relaxed.push('query_text');
-            rows = await build(false);
+        async function runStages(usePrice) {
+            const relaxed = [];
+            let note = '';
+            let rows = [];
+            for (const spec of stages(usePrice)) {
+                rows = await fetchStage(spec);
+                if (rows.length) {
+                    for (const label of spec.relax || []) if (!relaxed.includes(label)) relaxed.push(label);
+                    if (spec.note && (spec.relax || []).length) note = spec.note;
+                    break;
+                }
+            }
+            return { rows, relaxed, note };
         }
-        let note = '';
-        const when = checkTime(open, openAt, at);
+        let found = relaxable === false ? await runStages(Boolean(plan.priceMax)) : await runStages(Boolean(plan.priceMax));
+        if (!found.rows.length && plan.priceMax && relaxable !== false) {
+            found = await runStages(false);
+            if (found.rows.length) {
+                found.relaxed.push('price');
+                found.note = 'I could not confirm a price within budget, so these matches are not price-checked.';
+            }
+        }
+        let rows = found.rows;
+        const distanceSort = Boolean(from) && (sort === 'distance' || args.near_me || args.near_venue_id || plan.nearMe);
+        const sortRows = list => list.sort((a, b) => {
+            if (distanceSort && a.distance_mi != null && b.distance_mi != null && a.distance_mi !== b.distance_mi) return Number(a.distance_mi) - Number(b.distance_mi);
+            if (!distanceSort && sort === 'community_score') {
+                const delta = (Number(b.community_score) || -1) - (Number(a.community_score) || -1);
+                if (delta) return delta;
+            }
+            const delta = scoreRow(b, plan) - scoreRow(a, plan);
+            if (delta) return delta;
+            const name = String(a.name || '').localeCompare(String(b.name || ''));
+            return name || String(a.id).localeCompare(String(b.id));
+        });
+        let note = found.note || '';
+        const when = checkTime(plan.open, openAt, at);
         if (when) {
-            const openRows = rows.filter(r => isOpenAt(r.hours_json, r.hours_display, when) === true);
-            const unknown = rows.filter(r => isOpenAt(r.hours_json, r.hours_display, when) === null).length;
-            note = openRows.length ? 'Open per listed hours; confirm with the venue.' + (unknown ? ' ' + unknown + ' matching places without listed hours were left out.' : '')
-                : 'No matches have listed hours showing them open then.' + (unknown ? ' ' + unknown + ' matches have no listed hours.' : '');
-            rows = openRows;
-        }
-        const cards = rows.slice(0, limit).map(r => venueCard(r, { now: at, origin }));
-        return { cards, venues: cards.map(venueFacts), relaxed, unrecognized: ignored, note, origin: from ? from.from : null };
+            const timed = applyOpenWindow(rows, when);
+            const open = timed.rows.filter(row => isOpenAt(row.hours_json, row.hours_display, when) === true);
+            const rest = timed.rows.filter(row => isOpenAt(row.hours_json, row.hours_display, when) !== true);
+            rows = open.length ? [...sortRows(open), ...sortRows(rest)] : sortRows(timed.rows);
+            note = [note, timed.note].filter(Boolean).join(' ');
+        } else rows = sortRows(rows);
+        if (missingLocation) note = ['Share your location or name a neighborhood and I’ll sort these closer to you. Here are strong picks in the meantime.', note].filter(Boolean).join(' ');
+        rows = rows.slice(0, limit);
+        const cards = rows.map(r => venueCard(r, { now: at, origin }));
+        return { cards, venues: cards.map(venueFacts), relaxed: found.relaxed, unrecognized: ignored, note, needs_location: missingLocation, origin: from ? from.from : null };
     }
 
     async function getVenueDetails(raw = {}) {

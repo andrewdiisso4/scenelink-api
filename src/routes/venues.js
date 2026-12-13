@@ -1,6 +1,7 @@
 const express = require('express');
 const pool = require('../config/database');
-const { fts } = require('../services/venue-search-sql');
+const { fts, profileText } = require('../services/venue-search-sql');
+const { understandMessage } = require('../services/concierge-query-understanding');
 const {visibleDiscoveryHotSQL, discoverySchema} = require('../services/venue-duplicate-discovery');
 const {publicVenue} = require('../services/venue-helpers');
 const {isOpenAt, openNowStatus} = require('../services/opening-hours');
@@ -151,10 +152,16 @@ function buildVenueFilters(query, schema) {
   }
   if (query.q || query.search) {
     const term = String(query.q || query.search);
-    const like = `%${term.toLowerCase()}%`;
-    conditions.push(`(${fts('v')} @@ plainto_tsquery('simple', $${idx}) OR lower(v.name) ILIKE $${idx + 1} OR lower(COALESCE(v.cuisine,'')) ILIKE $${idx + 1} OR lower(COALESCE(v.neighborhood,'')) ILIKE $${idx + 1} OR lower(COALESCE(v.category,'')) ILIKE $${idx + 1} OR lower(COALESCE(v.description,'')) ILIKE $${idx + 1})`);
-    values.push(term, like);
-    idx += 2;
+    const plan = understandMessage(term);
+    const adjectives = new Set(['trendy','hip','stylish','chic','buzzy','cozy','intimate','quiet','lively','rowdy','upscale','fancy','romantic','chill','casual','relaxed']);
+    const tokens = term.toLowerCase().split(/\s+/).map(token => token.replace(/^[^a-z0-9%]+|[^a-z0-9%]+$/g, '')).filter(token => token && token !== '_' && !adjectives.has(token) && !['in','near','the','and','a','an','of','with','for','me','to'].includes(token));
+    for (const cuisine of plan.cuisines) if (!tokens.includes(cuisine)) tokens.push(cuisine);
+    for (const word of tokens) {
+      const like = `%${word.replace(/[\\%_]/g, '\\$&')}%`;
+      conditions.push(`(${fts('v')} @@ plainto_tsquery('simple', $${idx}) OR lower(v.name) ILIKE $${idx + 1} OR lower(COALESCE(v.cuisine,'')) ILIKE $${idx + 1} OR lower(COALESCE(v.neighborhood,'')) ILIKE $${idx + 1} OR lower(COALESCE(v.category,'')) ILIKE $${idx + 1} OR lower(COALESCE(v.description,'')) ILIKE $${idx + 1} OR ${profileText('v')} ILIKE $${idx + 1})`);
+      values.push(word, like);
+      idx += 2;
+    }
   }
 
   // Geospatial bounding box for map views: "sw_lat,sw_lng,ne_lat,ne_lng"

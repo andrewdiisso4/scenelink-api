@@ -232,6 +232,15 @@ function expand(inputs) {
   return {recognized, slugs: [...slugs], names: [...names], matches: matched};
 }
 
+/** Same curated region as the named areas (Boston Core, Waterfront, and so on). */
+function regionPeers(inputs) {
+  const expanded = expand(inputs);
+  if (!expanded.recognized || !expanded.matches.length) return {recognized: false, slugs: [], names: [], matches: []};
+  const ids = new Set(expanded.matches.map(n => regionFor(n.slug).id));
+  const peers = load().filter(n => ids.has(regionFor(n.slug).id));
+  return expand(peers.map(n => n.slug));
+}
+
 /** SQL fragment. `bind` pushes a value and returns its $n placeholder. Unrecognized queries match nothing. */
 function venuePredicateSQL(alias, expanded, bind) {
   if (!expanded || !expanded.recognized) return 'FALSE';
@@ -438,7 +447,7 @@ async function suggest(pool, query, limit) {
 
 module.exports = {
   FILE, PAGE_SLUGS, REGIONS, DINING, CAFES, BARS, NIGHTLIFE,
-  load, reload, list, bySlug, regionFor, regions, childrenOf, publicShape, silhouette, assignNeighborhood, expand,
+  load, reload, list, bySlug, regionFor, regions, childrenOf, publicShape, silhouette, assignNeighborhood, expand, regionPeers,
   venuePredicateSQL, groupSlugs, legacyLabels, attachCounts, searchHits, resolveQuery,
   labelDiff, seed, emptyCounts, countBuckets, suggest,
 };
