@@ -78,7 +78,10 @@ footer .footer-logo-img {
    pill is a contextual (ask-this-query) action — distinct, not a dup.
    ==================================================================== */
 .nav-enhanced .nav-center,
-.sl-header-nav { flex-wrap: nowrap !important; }
+.sl-header-nav,
+.sl-phase8-links,
+.slm-nav,
+.slv-nav { flex-wrap: nowrap !important; }
 
 .nav-enhanced .nav-center .nav-link,
 .sl-header-nav .sl-header-nav-link,
@@ -352,46 +355,58 @@ footer .footer-logo-img {
   margin-bottom: 14px !important;
 }
 
-/* Keep authenticated controls reachable when search and all nav links coexist.
-   The navigation gets a dedicated row rather than overflowing a clipped page. */
+/* One header row from laptop width up. Links do not wrap; the search slot
+   shrinks instead of covering Social or any other tab. */
 @media (min-width: 901px) {
   .header-enhanced .nav-enhanced {
-    display: grid !important;
-    grid-template-columns: auto minmax(0, 1fr) auto !important;
-    grid-template-areas: "brand search account" "links links links";
-    height: auto !important;
-    min-height: 98px;
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    height: 72px !important;
+    min-height: 72px !important;
+    max-height: 72px !important;
     width: 100%;
     box-sizing: border-box;
-    padding: 8px 20px !important;
-    gap: 4px 16px !important;
+    padding: 0 12px !important;
+    gap: 8px !important;
   }
-  .header-enhanced .nav-left { grid-area: brand; min-width: 0; }
+  .header-enhanced .nav-left { flex: 0 0 auto; min-width: 0; }
   .header-enhanced .nav-enhanced > .sl-universal-search {
-    grid-area: search;
-    width: 100%;
-    min-width: 0 !important;
-    max-width: 520px !important;
+    display: flex !important;
+    flex: 0 1 240px !important;
+    min-width: 112px !important;
+    max-width: 420px !important;
+    width: auto !important;
     margin: 0 !important;
-    justify-self: center;
   }
   .header-enhanced .nav-right {
-    grid-area: account;
-    min-width: 0;
+    flex: 0 0 auto !important;
+    margin-left: auto !important;
     gap: 8px !important;
-    margin: 0 !important;
   }
   .header-enhanced .nav-center {
-    grid-area: links;
     display: flex !important;
+    flex: 0 0 auto !important;
+    flex-wrap: nowrap !important;
     position: static !important;
-    justify-content: center !important;
     align-items: center;
-    flex-wrap: wrap !important;
+    justify-content: flex-start !important;
+    width: auto !important;
     min-width: 0;
-    width: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
+    gap: 2px !important;
+  }
+  .header-enhanced .nav-center > li {
+    display: flex !important;
+    flex: 0 0 auto !important;
+    flex-wrap: nowrap !important;
+    align-items: center;
+    width: auto !important;
+  }
+  .header-enhanced .nav-center .nav-link {
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
   }
   .header-enhanced .mobile-menu-btn { display: none !important; }
   .header-enhanced #sl-user-dropdown .sl-ud-name { max-width: 100px; }
@@ -406,8 +421,25 @@ footer .footer-logo-img {
     backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
   }
   body.menu-open .header-enhanced { z-index: 9050 !important; }
-  .header-enhanced .nav-center { visibility: hidden !important; }
-  body.menu-open .header-enhanced .nav-center { visibility: visible !important; }
+  .header-enhanced .nav-center {
+    visibility: hidden !important;
+    position: fixed !important;
+    top: 0 !important;
+    right: 0 !important;
+    left: auto !important;
+    width: min(86vw, 340px) !important;
+    height: 100dvh !important;
+    margin: 0 !important;
+    transform: translate3d(100%, 0, 0) !important;
+    flex-direction: column !important;
+    pointer-events: none;
+    z-index: 9050 !important;
+  }
+  body.menu-open .header-enhanced .nav-center {
+    visibility: visible !important;
+    transform: translate3d(0, 0, 0) !important;
+    pointer-events: auto !important;
+  }
   body.menu-open .header-enhanced .nav-right,
   body.menu-open .header-enhanced .sl-universal-search { visibility: hidden !important; }
   body.menu-open .header-enhanced .mobile-menu-btn { z-index: 9060 !important; }
