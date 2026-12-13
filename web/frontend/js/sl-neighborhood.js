@@ -51,15 +51,23 @@
     });
   }
 
-  function photoBlock(url, fallback, badge) {
+  function silhouetteSvg(path) {
+    var d = String(path || '');
+    if (!/^[\d.\sMLZ-]+$/i.test(d)) return '';
+    return '<svg class="sl-nb-silhouette" viewBox="0 0 100 64" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><path d="' + d + '"></path></svg>';
+  }
+  function photoBlock(url, fallback, badge, silhouette) {
     var mark = esc(fallback);
     var src = safeUrl(url);
     var extra = badge || '';
+    var shape = silhouetteSvg(silhouette);
+    var shapeAttr = shape ? ' data-silhouette="' + esc(String(silhouette || '')) + '"' : '';
     if (!src) {
+      if (shape) return '<div class="sl-nb-photo sl-nb-photo--shape"' + shapeAttr + '>' + extra + shape + '</div>';
       return '<div class="sl-nb-photo sl-nb-photo--fallback" data-fallback="' + mark + '">' + extra +
         '<span class="sl-nb-monogram" aria-hidden="true">' + mark + '</span></div>';
     }
-    return '<div class="sl-nb-photo" data-fallback="' + mark + '"><img loading="lazy" decoding="async" src="' + esc(src) + '" alt="">' + extra + '</div>';
+    return '<div class="sl-nb-photo" data-fallback="' + mark + '"' + shapeAttr + '><img loading="lazy" decoding="async" src="' + esc(src) + '" alt="">' + extra + '</div>';
   }
   function bindPhotoFallback(root) {
     Array.prototype.forEach.call((root || document).querySelectorAll('.sl-nb-photo img, .sl-nb-hero-photo'), function (img) {
@@ -69,6 +77,13 @@
         var frame = img.closest('.sl-nb-photo');
         if (frame) {
           var badge = frame.querySelector('.sl-nb-badge');
+          var shape = silhouetteSvg(frame.getAttribute('data-silhouette'));
+          if (shape) {
+            frame.classList.remove('sl-nb-photo--fallback');
+            frame.classList.add('sl-nb-photo--shape');
+            frame.innerHTML = (badge ? badge.outerHTML : '') + shape;
+            return;
+          }
           frame.classList.add('sl-nb-photo--fallback');
           frame.innerHTML = (badge ? badge.outerHTML : '') + '<span class="sl-nb-monogram" aria-hidden="true">' + esc(frame.getAttribute('data-fallback') || '') + '</span>';
           return;
@@ -150,7 +165,7 @@
         var pills = (area.top_categories || []).slice(0, 3).map(function (item) {
           return '<li>' + esc(item.label) + '</li>';
         }).join('');
-        var photo = photoBlock(area.hero_photo_url, monogram(area.name), '<span class="sl-nb-badge">' + esc(countLabel(area.counts.venues)) + '</span>');
+        var photo = photoBlock(area.hero_photo_url, monogram(area.name), '<span class="sl-nb-badge">' + esc(countLabel(area.counts.venues)) + '</span>', area.silhouette);
         return '<article class="sl-nb-card">' +
           '<a class="sl-nb-card-link" href="' + href + '">' +
             photo +
@@ -218,13 +233,175 @@
       var dx = Number(a.lng) - Number(b.lng);
       return dy * dy + dx * dx;
     }
+    function previewPhotos(area) {
+      return (area.preview_photos || []).map(function (item) {
+        if (!item) return null;
+        if (typeof item === 'string') return {url: item, venue_name: '', venue_slug: ''};
+        return {url: item.url, venue_name: item.venue_name || '', venue_slug: item.venue_slug || ''};
+      }).filter(function (item) { return item && safeUrl(item.url); });
+    }
+    function fitArea(map, L, area) {
+      var b = area.bbox || {};
+      var nums = [b.sw_lat, b.sw_lng, b.ne_lat, b.ne_lng].map(Number);
+      if (nums.every(function (n) { return Number.isFinite(n); })) {
+        map.fitBounds([[nums[0], nums[1]], [nums[2], nums[3]]], { padding: [28, 28], maxZoom: 16, animate: false });
+        return;
+      }
+      var c = area.center || {};
+      if (Number.isFinite(Number(c.lat)) && Number.isFinite(Number(c.lng))) map.setView([Number(c.lat), Number(c.lng)], 14, { animate: false });
+    }
+    function drawBoundary(map, L, area) {
+      if (!area.geojson || !L.geoJSON) return null;
+      return L.geoJSON(area.geojson, {
+        interactive: false,
+        style: function () { return { color: '#e3bc54', weight: 2.5, opacity: 0.95, fillColor: '#e3bc54', fillOpacity: 0.12 }; }
+      }).addTo(map);
+    }
+    function leafletReady() {
+      var api = window.SLLeaflet;
+      if (!api || typeof api.load !== 'function') return Promise.reject(new Error('unavailable'));
+      return api.load();
+    }
+    function mountHeroMap(area) {
+      var el = document.getElementById('slNbHeroMap');
+      if (!el || el.__slNb) return;
+      el.__slNb = true;
+      leafletReady().then(function (L) {
+        if (!el.isConnected) return;
+        var map = L.map(el, {
+          zoomControl: false, attributionControl: true, scrollWheelZoom: false, dragging: false,
+          doubleClickZoom: false, boxZoom: false, keyboard: false, tap: false, touchZoom: false
+        });
+        if (window.SLMapCore) window.SLMapCore.decorate(L, map, { controls: false, keyboard: false, label: area.name + ' map' });
+        drawBoundary(map, L, area);
+        fitArea(map, L, area);
+        setTimeout(function () { if (map.invalidateSize) map.invalidateSize(); }, 50);
+      }).catch(function () {
+        el.remove();
+        hero.classList.add('sl-nb-hero--fallback');
+      });
+    }
+    function renderGallery(area) {
+      var host = document.getElementById('slNbGallery');
+      if (!host) return;
+      var photos = previewPhotos(area);
+      if (photos.length < 2) { host.hidden = true; host.innerHTML = ''; return; }
+      host.hidden = false;
+      host.innerHTML = '<div class="sl-nb-wrap"><h2>Venue photos</h2><div class="sl-nb-strip">' + photos.map(function (item) {
+        var href = item.venue_slug ? '/venues/' + encodeURIComponent(item.venue_slug) : '';
+        var body = '<img loading="lazy" decoding="async" src="' + esc(safeUrl(item.url)) + '" alt="' + esc(item.venue_name || 'Venue photo') + '">' +
+          '<span class="sl-nb-shot-name">' + esc(item.venue_name || 'Venue') + '</span>';
+        return href ? '<a class="sl-nb-shot" href="' + esc(href) + '">' + body + '</a>' : '<div class="sl-nb-shot">' + body + '</div>';
+      }).join('') + '</div></div>';
+    }
+    function venueHref(point) {
+      if (point.slug) return '/venues/' + encodeURIComponent(point.slug);
+      if (point.venue_slug) return '/venues/' + encodeURIComponent(point.venue_slug);
+      return point.url || '';
+    }
+    function drawPins(map, L, points) {
+      var C = window.SLMapCore;
+      if (!C || !map.__slPins) return;
+      map.__slPins.clearLayers();
+      var zoom = map.getZoom ? map.getZoom() : 14;
+      var cell = zoom >= 16 ? 0 : (zoom >= 14 ? 48 : 68);
+      var groups = {}, order = [];
+      points.forEach(function (point) {
+        if (!Number.isFinite(Number(point.lat)) || !Number.isFinite(Number(point.lng))) return;
+        var key = 'all';
+        if (cell && map.project) {
+          var pt = map.project([Number(point.lat), Number(point.lng)], zoom);
+          key = Math.floor(pt.x / cell) + ':' + Math.floor(pt.y / cell);
+        }
+        if (!groups[key]) { groups[key] = []; order.push(key); }
+        groups[key].push(point);
+      });
+      order.forEach(function (key) {
+        var group = groups[key];
+        if (group.length === 1 || !cell) {
+          group.forEach(function (point) {
+            var name = point.name || point.title || 'Place';
+            var category = point.kind === 'event' ? 'event' : (C.categories[point.category] ? point.category : C.categoryOf(point));
+            var marker = L.marker([Number(point.lat), Number(point.lng)], {
+              icon: C.pin(L, { item: point, category: category }),
+              title: name, alt: name, keyboard: true, riseOnHover: true
+            });
+            var href = venueHref(point);
+            marker.bindPopup(C.previewCard({
+              name: name,
+              image: point.thumbnail_url || '',
+              kicker: point.kind === 'event' ? 'Event' : (point.cuisine || point.category || 'Venue'),
+              meta: [point.neighborhood || point.venue_neighborhood || '', point.open_now_status === 'open' ? 'Open now' : ''].filter(Boolean).join(' · '),
+              href: href,
+              cta: 'View venue'
+            }), { closeButton: true, autoPanPadding: [24, 24] });
+            if (C.previewOnHover) C.previewOnHover(marker);
+            marker.addTo(map.__slPins);
+          });
+          return;
+        }
+        var lat = 0, lng = 0, events = 0;
+        group.forEach(function (point) { lat += Number(point.lat); lng += Number(point.lng); if (point.kind === 'event') events++; });
+        var marker = L.marker([lat / group.length, lng / group.length], {
+          icon: C.clusterIcon(L, group.length, { events: events === group.length }),
+          title: group.length + ' places here. Zoom in', keyboard: true
+        });
+        marker.on('click', function () {
+          var bounds = L.latLngBounds(group.map(function (point) { return [Number(point.lat), Number(point.lng)]; }));
+          if (map.getZoom() >= 18) map.setView(bounds.getCenter(), 19, { animate: false });
+          else map.fitBounds(bounds.pad(0.35), { maxZoom: 18, animate: false });
+        });
+        marker.addTo(map.__slPins);
+      });
+    }
+    function mountAreaMap(area, immediate) {
+      var canvas = document.getElementById('slNbMapCanvas');
+      var link = document.getElementById('slNbMapFull');
+      var href = '/map?neighborhood=' + encodeURIComponent(area.slug);
+      if (link) link.href = href;
+      if (!canvas || canvas.__slNbMap) return;
+      function start() {
+        if (canvas.__slNbMap) return;
+        canvas.__slNbMap = true;
+        leafletReady().then(function (L) {
+          if (!canvas.isConnected) return;
+          var map = L.map(canvas, { scrollWheelZoom: false, zoomControl: true, attributionControl: true });
+          if (window.SLMapCore) window.SLMapCore.decorate(L, map, { label: area.name + ' map' });
+          drawBoundary(map, L, area);
+          fitArea(map, L, area);
+          map.__slPins = L.layerGroup ? L.layerGroup().addTo(map) : L.featureGroup().addTo(map);
+          var points = [];
+          var draw = function () { drawPins(map, L, points); };
+          map.on('zoomend', draw);
+          getJson('/api/map/points?neighborhood=' + encodeURIComponent(area.slug)).then(function (data) {
+            points = (data && data.venues || []).concat(data && data.events || []);
+            draw();
+            setTimeout(function () { if (map.invalidateSize) map.invalidateSize(); }, 40);
+          }).catch(function () {
+            if (window.SLMapCore) window.SLMapCore.status(map, 'Places in ' + area.name + ' could not load.', 'warn', 6000);
+          });
+        }).catch(function () {
+          canvas.innerHTML = '<p class="sl-nb-map-fallback">The map could not load. <a href="' + esc(href) + '">Open full map</a></p>';
+        });
+      }
+      if (immediate || !('IntersectionObserver' in window)) { start(); return; }
+      var watcher = new IntersectionObserver(function (entries) {
+        if (entries.some(function (entry) { return entry.isIntersecting; })) {
+          watcher.disconnect();
+          start();
+        }
+      }, { rootMargin: '200px' });
+      watcher.observe(canvas);
+    }
     function renderHero(area, nearby) {
-      var photo = safeUrl(area.hero_photo_url);
+      var photo = area.hero_mode === 'photo' ? safeUrl(area.hero_photo_url) : '';
       var credit = (area.photo_credits || []).filter(function (item) { return item && item.url === area.hero_photo_url; })[0];
       var mapHref = '/map?neighborhood=' + encodeURIComponent(area.slug);
-      hero.className = 'sl-nb-hero' + (photo ? '' : ' sl-nb-hero--fallback');
+      hero.className = 'sl-nb-hero' + (photo ? '' : ' sl-nb-hero--map');
       hero.innerHTML =
-        (photo ? '<img class="sl-nb-hero-photo" src="' + esc(photo) + '" alt="">' : '') +
+        (photo
+          ? '<img class="sl-nb-hero-photo" src="' + esc(photo) + '" alt="">'
+          : '<div class="sl-nb-hero-map" id="slNbHeroMap" data-needs-leaflet></div>') +
         '<div class="sl-nb-hero-shade"></div>' +
         '<div class="sl-nb-wrap">' +
           '<p class="sl-nb-crumb"><a href="/neighborhoods">Neighborhoods</a> · ' + esc(area.region_label || 'Greater Boston') + '</p>' +
@@ -251,6 +428,9 @@
         }).join('') + '</div></div>' : '';
       }
       bindPhotoFallback(hero);
+      renderGallery(area);
+      if (!photo) mountHeroMap(area);
+      mountAreaMap(area, !photo);
     }
     function toolbar() {
       return '<div class="sl-nb-toolbar">' +
