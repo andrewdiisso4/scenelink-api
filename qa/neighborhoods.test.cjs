@@ -66,7 +66,8 @@ test('neighborhood counts match across the directory, venue list, and map', asyn
         neighborhood text, neighborhood_slug text, city text, address text,
         lat numeric, lng numeric, is_active boolean DEFAULT true, business_status text, buzz_score numeric,
         hours_json jsonb, hours_display text, has_real_photo boolean, price_level integer,
-        price_label text, updated_at timestamptz DEFAULT now(), image_url text, rating numeric
+        price_label text, updated_at timestamptz DEFAULT now(), image_url text, rating numeric,
+        featured boolean DEFAULT false
       );
       CREATE TABLE events (
         id uuid PRIMARY KEY, title text, description text, category text, venue_id uuid,
@@ -89,6 +90,25 @@ test('neighborhood counts match across the directory, venue list, and map', asyn
       ('33333333-3333-4333-8333-333333333333','bay','Bay Cafe','cafe','cafe','Back Bay','back-bay','Boston',42.351,-71.081,true,false,null,null,null),
       ('44444444-4444-4444-8444-444444444444','southie','Southie Text','restaurant','restaurant','South Boston',null,'Boston',42.337,-71.047,true,false,null,5,null),
       ('55555555-5555-4555-8555-555555555555','generic','Generic Boston','restaurant','restaurant','Boston',null,'Boston',42.351,-71.046,true,false,null,3.3,null)`, [hours]);
+    await db.query(`INSERT INTO venues (id, slug, name, type, category, neighborhood, neighborhood_slug, city, lat, lng, is_active, has_real_photo, image_url, featured)
+      VALUES
+      ('66666666-6666-4666-8666-666666666666','lab-cafe','Lab Cafe','cafe','cafe','Boston',null,'Cambridge',42.3625,-71.086,true,true,'https://images.scenelink.app/fixtures/lab.jpg',false),
+      ('77777777-7777-4777-8777-777777777777','square-lab','Square Lab','cafe','cafe','Beacon Hill','beacon-hill','Boston',42.3625,-71.086,true,true,'https://images.scenelink.app/fixtures/square-lab.jpg',false),
+      ('88888888-8888-4888-8888-888888888888','central-hall','Central Hall','bar','bar',null,null,'Cambridge',42.3624,-71.1034,true,true,'https://images.scenelink.app/fixtures/central.jpg',false),
+      ('99999999-9999-4999-8999-999999999999','west-room','West Room','restaurant','restaurant',null,null,'Boston',42.3651,-71.06545,true,true,'https://images.scenelink.app/fixtures/west.jpg',false),
+      ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','alpha-featured','Alpha Featured','restaurant','restaurant','Downtown','downtown','Boston',null,null,true,true,'https://res.cloudinary.com/scenelink/image/upload/c_fill,w_2400/alpha.jpg',true),
+      ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','beta-featured','Beta Featured','bar','bar','Downtown','downtown','Boston',null,null,true,true,'/api/photo?name=places/ChIJdowntownbeta1/photos/betaPHOTO1&w=600',true),
+      ('cccccccc-cccc-4ccc-8ccc-cccccccccccc','wide-cafe','Wide Cafe','cafe','cafe','Downtown','downtown','Boston',null,null,true,true,'https://res.cloudinary.com/scenelink/image/upload/c_fill,w_1800/wide.jpg',false),
+      ('dddddddd-dddd-4ddd-8ddd-dddddddddddd','mid-cafe','Mid Cafe','cafe','cafe','Downtown','downtown','Boston',null,null,true,true,'https://res.cloudinary.com/scenelink/image/upload/c_fill,w_900/mid.jpg',false),
+      ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','narrow-cafe','Narrow Cafe','cafe','cafe','Downtown','downtown','Boston',null,null,true,true,'https://res.cloudinary.com/scenelink/image/upload/c_fill,w_320/narrow.jpg',false),
+      ('ffffffff-ffff-4fff-8fff-ffffffffffff','plain-cafe','Plain Cafe','cafe','cafe','Downtown','downtown','Boston',null,null,true,true,'https://images.scenelink.app/fixtures/plain.jpg',false),
+      ('12121212-1212-4121-8121-121212121212','proxy-room','Proxy Room','bar','bar','Downtown','downtown','Boston',null,null,true,true,'/api/photo?name=places/ChIJdowntownproxy1/photos/proxyPHOTO1&w=1400',false),
+      ('13131313-1313-4131-8131-131313131313','small-proxy','Small Proxy','bar','bar','Downtown','downtown','Boston',null,null,true,true,'/api/photo?name=places/ChIJdowntownsmall1/photos/smallPHOTO1&w=400',false),
+      ('14141414-1414-4141-8141-141414141414','stock-unsplash','Stock Unsplash','bar','bar','Downtown','downtown','Boston',null,null,true,false,'https://images.unsplash.com/photo-123',false),
+      ('15151515-1515-4151-8151-151515151515','stock-pexels','Stock Pexels','bar','bar','Downtown','downtown','Boston',null,null,true,false,'https://images.pexels.com/photos/1/photo.jpg',false),
+      ('16161616-1616-4161-8161-161616161616','stock-placeholder','Stock Placeholder','bar','bar','Downtown','downtown','Boston',null,null,true,false,'https://cdn.example.com/placeholder-venue.jpg',false),
+      ('17171717-1717-4171-8171-171717171717','fenway-hall','Fenway Hall','restaurant','restaurant','Fenway','fenway','Boston',null,null,true,true,'https://images.scenelink.app/fixtures/fenway.jpg',false),
+      ('18181818-1818-4181-8181-181818181818','lost-photo','Lost Photo','restaurant','restaurant','Boston',null,'Boston',41,-70,true,true,'https://images.scenelink.app/fixtures/lost.jpg',false)`);
     const dbPath = require.resolve('../src/config/database');
     const previous = require.cache[dbPath];
     const adapter = { query: (sql, params) => db.query(sql, params) };
@@ -117,17 +137,52 @@ test('neighborhood counts match across the directory, venue list, and map', asyn
       assert.equal(seaport.counts.open_now, 1);
       assert.equal(seaport.region, 'waterfront');
       assert.equal(seaport.region_label, 'Waterfront & Harbor');
-      assert.deepEqual(seaport.preview_photos, ['https://images.scenelink.app/fixtures/harbor.jpg', 'https://images.scenelink.app/fixtures/oyster.jpg']);
-      assert.equal(seaport.hero_photo_url, seaport.preview_photos[0]);
+      assert.deepEqual(seaport.preview_photos, [
+        {url: 'https://images.scenelink.app/fixtures/harbor.jpg', venue_name: 'Harbor Bar', venue_slug: 'harbor'},
+        {url: 'https://images.scenelink.app/fixtures/oyster.jpg', venue_name: 'Oyster', venue_slug: 'oyster'},
+      ]);
+      assert.equal(seaport.hero_mode, 'photo');
+      assert.equal(seaport.hero_photo_url, seaport.preview_photos[0].url);
+      assert.match(seaport.silhouette, /^M/);
       assert.equal(backBay.hero_photo_url, null);
+      assert.equal(backBay.hero_mode, 'map');
       assert.deepEqual(backBay.preview_photos, []);
+      const slugsOf = area => (area.preview_photos || []).map(photo => photo.venue_slug);
+      const kendall = list.body.neighborhoods.find(n => n.slug === 'kendall-square');
+      const central = list.body.neighborhoods.find(n => n.slug === 'central-square');
+      const cambridge = list.body.neighborhoods.find(n => n.slug === 'cambridge');
+      const harvard = list.body.neighborhoods.find(n => n.slug === 'harvard-square');
+      const westEnd = list.body.neighborhoods.find(n => n.slug === 'west-end');
+      const fenway = list.body.neighborhoods.find(n => n.slug === 'fenway');
+      const downtown = list.body.neighborhoods.find(n => n.slug === 'downtown');
+      const beacon = list.body.neighborhoods.find(n => n.slug === 'beacon-hill');
+      assert.deepEqual(slugsOf(kendall), ['lab-cafe', 'square-lab']);
+      assert.deepEqual(slugsOf(central), ['central-hall']);
+      assert.deepEqual(slugsOf(cambridge), ['central-hall', 'lab-cafe', 'square-lab']);
+      assert.equal(cambridge.hero_mode, 'photo');
+      assert.deepEqual(slugsOf(harvard), []);
+      assert.equal(harvard.hero_mode, 'map');
+      assert.deepEqual(slugsOf(beacon), []);
+      assert.equal(beacon.hero_mode, 'map');
+      assert.deepEqual(slugsOf(westEnd), ['west-room']);
+      assert.equal(westEnd.preview_photos[0].venue_name, 'West Room');
+      assert.equal(westEnd.preview_photos[0].url, 'https://images.scenelink.app/fixtures/west.jpg');
+      assert.equal(fenway.hero_mode, 'photo');
+      assert.equal(fenway.preview_photos[0].venue_slug, 'fenway-hall');
+      assert.deepEqual(slugsOf(downtown), ['alpha-featured', 'beta-featured', 'wide-cafe', 'mid-cafe', 'narrow-cafe', 'plain-cafe']);
+      assert.equal(downtown.hero_mode, 'photo');
+      assert.equal(downtown.hero_photo_url, 'https://res.cloudinary.com/scenelink/image/upload/c_fill,w_2400/alpha.jpg');
+      assert.ok(downtown.preview_photos.every(photo => photo.url && photo.venue_name && photo.venue_slug));
+      const everyPhoto = list.body.neighborhoods.flatMap(n => n.preview_photos || []);
+      assert.equal(everyPhoto.some(photo => /unsplash\.com|pexels\.com|placeholder-/i.test(photo.url)), false);
+      assert.equal(everyPhoto.some(photo => photo.venue_slug === 'lost-photo' || photo.url.includes('lost.jpg')), false);
       assert.deepEqual(seaport.top_categories.map(row => row.key), ['restaurant', 'bar']);
       const somerville = list.body.neighborhoods.find(n => n.slug === 'somerville');
       assert.equal(somerville.has_page, true);
       assert.equal(somerville.url, '/neighborhoods/somerville');
       assert.equal(somerville.region, 'cambridge-somerville');
       assert.equal(list.body.totals.neighborhoods, list.body.neighborhoods.length);
-      assert.equal(list.body.totals.venues, 5);
+      assert.equal(list.body.totals.venues, 20);
       assert.ok(list.body.totals.with_venues >= 3);
       assert.equal(list.body.regions[0].id, 'all');
       assert.equal(backBay.counts.venues, 1);
@@ -156,6 +211,10 @@ test('neighborhood counts match across the directory, venue list, and map', asyn
       for (const body of [list.body, venues.body, mapPoints.body, unknown.body, resolved.body]) noRating(body);
       assert.equal(venues.body.venues.every(v => v.rating == null), true);
       assert.equal(venues.body.venues.find(v => v.slug === 'harbor').thumbnail_url, 'https://images.scenelink.app/fixtures/harbor.jpg');
+      const harborPoint = mapPoints.body.venues.find(v => v.slug === 'harbor');
+      assert.equal(harborPoint.slug, 'harbor');
+      assert.equal(harborPoint.url, '/venues/harbor');
+      assert.equal(harborPoint.thumbnail_url, 'https://images.scenelink.app/fixtures/harbor.jpg');
       const barsOnly = await get('/api/neighborhoods/seaport/venues?category=bar');
       const badCategory = await get('/api/neighborhoods/seaport/venues?category=not-a-group');
       assert.equal(barsOnly.body.total, 1);
