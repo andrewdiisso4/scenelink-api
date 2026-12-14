@@ -11,8 +11,8 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const pool = require('../config/database');
-const {publicVenue, publicPhoto, availableVenueSQL} = require('../services/venue-helpers');
-const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discovery');
+const {publicVenue, publicPhoto, licensedPhotoIds, availableVenueSQL} = require('../services/venue-helpers');
+const {visibleDiscoveryVenueSQL, visibleDiscoveryHotSQL} = require('../services/venue-duplicate-discovery');
 const {isOpenAt} = require('../services/opening-hours');
 const {PUBLIC_EVENT} = require('../launch/events');
 const {EVENT_TODAY_SQL} = require('../services/event-calendar');
@@ -20,8 +20,19 @@ const N = require('../services/neighborhoods');
 
 const router = express.Router();
 const CACHE_MS = 5 * 60 * 1000;
+const REFRESH_BACKOFF_MS = 5000;
 const CATEGORY_GROUPS = {restaurant: N.DINING, cafe: N.CAFES, bar: N.BARS, nightlife: N.NIGHTLIFE};
+const DIRECTORY_COLUMNS = [
+  'vibe', 'vibe_tags', 'featured', 'image_url', 'cover_image_url', 'venue_image',
+  'image_urls', 'google_photo_names', 'google_place_id', 'photo_source',
+  'duplicate_of', 'duplicate_review',
+];
+// One rebuild at a time. After the first success, callers keep the last good copy while a refresh runs.
 let directoryCache = {at: 0, value: null};
+let directoryInflight = null;
+let directoryGeneration = 0;
+let directoryBuilds = 0;
+let refreshNotBefore = 0;
 
 function asList(value) {
   if (Array.isArray(value)) return value;
@@ -130,7 +141,22 @@ function topCategories(counts) {
   ].filter(Boolean);
 }
 
-function clearDirectoryCache() { directoryCache = {at: 0, value: null}; }
+function clearDirectoryCache() {
+  directoryGeneration += 1;
+  directoryCache = {at: 0, value: null};
+  directoryInflight = null;
+  directoryBuilds = 0;
+  refreshNotBefore = 0;
+}
+function expireDirectoryCache() {
+  if (directoryCache.value) directoryCache.at = 0;
+  refreshNotBefore = 0;
+}
+function directoryBuildCount() { return directoryBuilds; }
+function whenDirectoryIdle() {
+  if (!directoryInflight) return Promise.resolve();
+  return directoryInflight.then(() => {}, () => {});
+}
 
 function clamp(value, fallback, max) {
   const n = parseInt(value, 10);
@@ -142,40 +168,84 @@ function todayInBoston(now = new Date()) {
   return new Intl.DateTimeFormat('en-CA', {timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit'}).format(now);
 }
 
-async function loadDirectory(db = pool) {
-  if (directoryCache.value && Date.now() - directoryCache.at < CACHE_MS) return directoryCache.value;
-  const where = `${availableVenueSQL('v')} AND ${visibleDiscoveryVenueSQL('v')}`;
-  const venues = await db.query(`SELECT v.id, v.neighborhood_slug, lower(btrim(COALESCE(v.neighborhood,''))) AS label,
+function directoryErrorCode(err) {
+  return err && /^[A-Z0-9_]{1,40}$/.test(String(err.code || '')) ? err.code : 'directory_error';
+}
+function columnExpr(columns, name, cast) {
+  return columns.has(name) ? `v.${name}` : `NULL::${cast}`;
+}
+function jsonbListGate(column) {
+  return `CASE
+      WHEN jsonb_typeof(v.${column}) = 'array' THEN jsonb_array_length(v.${column}) > 0
+      WHEN jsonb_typeof(v.${column}) = 'string' THEN length(v.${column} #>> '{}') > 2
+      ELSE false
+    END`;
+}
+async function directoryColumns(db) {
+  const result = await db.query(`SELECT column_name FROM information_schema.columns
+    WHERE table_name = 'venues' AND column_name = ANY($1::text[])
+      AND table_schema NOT IN ('pg_catalog', 'information_schema')`, [DIRECTORY_COLUMNS]);
+  const found = new Set();
+  for (const row of result.rows || []) if (DIRECTORY_COLUMNS.includes(row.column_name)) found.add(row.column_name);
+  return found;
+}
+function directoryWhere(columns) {
+  const schema = {
+    duplicate_of: columns.has('duplicate_of'),
+    duplicate_review: columns.has('duplicate_review'),
+  };
+  return `${availableVenueSQL('v')} AND ${visibleDiscoveryHotSQL('v', schema)}`;
+}
+function venueDirectorySQL(columns, where) {
+  return `-- directory-venues
+    SELECT v.id, v.neighborhood_slug, lower(btrim(COALESCE(v.neighborhood,''))) AS label,
       lower(COALESCE(NULLIF(v.type,''), v.category, '')) AS type,
       v.has_real_photo, v.hours_json, v.hours_display, NULLIF(btrim(COALESCE(v.cuisine,'')),'') AS cuisine,
-      v.price_level, v.updated_at, to_jsonb(v)->>'vibe' AS vibe, to_jsonb(v)->'vibe_tags' AS vibe_tags
+      v.price_level, v.updated_at,
+      ${columnExpr(columns, 'vibe', 'text')} AS vibe,
+      ${columnExpr(columns, 'vibe_tags', 'jsonb')} AS vibe_tags
     FROM venues v
-    WHERE ${where} AND (v.neighborhood_slug IS NOT NULL OR btrim(COALESCE(v.neighborhood,'')) <> '')`);
-  const photos = await db.query(`SELECT v.id, v.slug, v.name, v.address, v.city, v.lat, v.lng, v.is_active,
-      v.neighborhood_slug, lower(btrim(COALESCE(v.neighborhood,''))) AS label,
-      (to_jsonb(v)->>'featured') IN ('true','t') AS featured,
-      to_jsonb(v)->>'image_url' AS image_url,
-      to_jsonb(v)->>'cover_image_url' AS cover_image_url,
-      to_jsonb(v)->>'venue_image' AS venue_image,
-      to_jsonb(v)->'image_urls' AS image_urls,
-      to_jsonb(v)->'google_photo_names' AS google_photo_names,
-      to_jsonb(v)->>'google_place_id' AS google_place_id,
-      to_jsonb(v)->>'photo_source' AS photo_source
-    FROM venues v
-    WHERE ${where} AND (
-      v.neighborhood_slug IS NOT NULL
+    WHERE ${where} AND (v.neighborhood_slug IS NOT NULL OR btrim(COALESCE(v.neighborhood,'')) <> '')`;
+}
+function photoDirectorySQL(columns, where, licensedIds) {
+  const located = `(v.neighborhood_slug IS NOT NULL
       OR btrim(COALESCE(v.neighborhood,'')) <> ''
-      OR (v.lat IS NOT NULL AND v.lng IS NOT NULL)
-    )`);
-  const now = new Date();
-  const rows = venues.rows.map(row => ({
-    ...row,
-    open_now: isOpenAt(row.hours_json, row.hours_display, now) === true,
-    has_real_photo: row.has_real_photo === true,
-  }));
-  let events = [];
+      OR (v.lat IS NOT NULL AND v.lng IS NOT NULL))`;
+  const signals = [];
+  if (columns.has('image_url')) signals.push(`NULLIF(btrim(v.image_url), '') IS NOT NULL`);
+  if (columns.has('cover_image_url')) signals.push(`NULLIF(btrim(v.cover_image_url), '') IS NOT NULL`);
+  if (columns.has('venue_image')) signals.push(`NULLIF(btrim(v.venue_image), '') IS NOT NULL`);
+  if (columns.has('image_urls')) signals.push(jsonbListGate('image_urls'));
+  if (columns.has('google_photo_names')) signals.push(jsonbListGate('google_photo_names'));
+  if (columns.has('photo_source') && columns.has('google_place_id')) {
+    signals.push(`(v.photo_source = 'google_live' AND NULLIF(btrim(v.google_place_id), '') IS NOT NULL)`);
+  }
+  const params = [];
+  if (licensedIds.length) {
+    params.push(licensedIds);
+    signals.push(`v.id = ANY($${params.length}::uuid[])`);
+  }
+  const gate = signals.length ? ` AND (${signals.join(' OR ')})` : '';
+  const featured = columns.has('featured') ? '(v.featured IS TRUE) AS featured' : 'FALSE AS featured';
+  const sql = `-- directory-photos
+    SELECT v.id, v.slug, v.name, v.address, v.city, v.lat, v.lng, v.is_active,
+      v.neighborhood_slug, lower(btrim(COALESCE(v.neighborhood,''))) AS label,
+      ${featured},
+      ${columnExpr(columns, 'image_url', 'text')} AS image_url,
+      ${columnExpr(columns, 'cover_image_url', 'text')} AS cover_image_url,
+      ${columnExpr(columns, 'venue_image', 'text')} AS venue_image,
+      ${columnExpr(columns, 'image_urls', 'jsonb')} AS image_urls,
+      ${columnExpr(columns, 'google_photo_names', 'jsonb')} AS google_photo_names,
+      ${columnExpr(columns, 'google_place_id', 'text')} AS google_place_id,
+      ${columnExpr(columns, 'photo_source', 'text')} AS photo_source
+    FROM venues v
+    WHERE ${where} AND ${located}${gate}`;
+  return {sql, params};
+}
+async function directoryEvents(db) {
   try {
-    const result = await db.query(`SELECT COALESCE(e.neighborhood_slug, v.neighborhood_slug) AS neighborhood_slug,
+    const result = await db.query(`-- directory-events
+      SELECT COALESCE(e.neighborhood_slug, v.neighborhood_slug) AS neighborhood_slug,
         lower(btrim(COALESCE(CASE WHEN e.venue_id IS NOT NULL THEN v.neighborhood ELSE e.venue_neighborhood END,''))) AS label,
         to_char(e.date,'YYYY-MM-DD') AS date,
         (e.date = ${EVENT_TODAY_SQL}) AS tonight,
@@ -183,13 +253,72 @@ async function loadDirectory(db = pool) {
         CASE WHEN e.venue_id IS NOT NULL THEN v.name ELSE e.venue_name END AS venue_name
       FROM events e LEFT JOIN venues v ON v.id = e.venue_id
       WHERE ${PUBLIC_EVENT()} AND e.date >= ${EVENT_TODAY_SQL}`);
-    events = result.rows.map(row => ({...row, tonight: row.tonight === true || row.tonight === 't'}));
+    return result.rows.map(row => ({...row, tonight: row.tonight === true || row.tonight === 't'}));
   } catch (err) {
     if (!err || (err.code !== '42P01' && err.code !== '42703')) throw err;
+    return [];
   }
-  const photoIndex = indexPhotos(photos.rows);
-  directoryCache = {at: Date.now(), value: {rows, events, photoIndex, loaded_at: now.toISOString()}};
-  return directoryCache.value;
+}
+async function buildDirectory(db) {
+  const columns = await directoryColumns(db);
+  const where = directoryWhere(columns);
+  const photos = photoDirectorySQL(columns, where, licensedPhotoIds());
+  const [venues, photoRows, events] = await Promise.all([
+    db.query(venueDirectorySQL(columns, where)),
+    db.query(photos.sql, photos.params),
+    directoryEvents(db),
+  ]);
+  const now = new Date();
+  const rows = venues.rows.map(row => ({
+    ...row,
+    open_now: isOpenAt(row.hours_json, row.hours_display, now) === true,
+    has_real_photo: row.has_real_photo === true,
+  }));
+  return {rows, events, photoIndex: indexPhotos(photoRows.rows), loaded_at: now.toISOString()};
+}
+function startDirectoryBuild(db) {
+  if (directoryInflight) return directoryInflight;
+  const generation = directoryGeneration;
+  directoryBuilds += 1;
+  const run = buildDirectory(db).then(value => {
+    if (generation === directoryGeneration) {
+      directoryCache = {at: Date.now(), value};
+      refreshNotBefore = 0;
+    }
+    return value;
+  });
+  directoryInflight = run;
+  // finally() returns its own promise. Swallow that copy so a failed refresh is not an unhandled rejection.
+  run.finally(() => {
+    if (directoryInflight === run) directoryInflight = null;
+  }).catch(() => {});
+  run.catch(() => {
+    if (generation === directoryGeneration && directoryCache.value) refreshNotBefore = Date.now() + REFRESH_BACKOFF_MS;
+  });
+  return run;
+}
+async function loadDirectory(db = pool) {
+  if (directoryCache.value && Date.now() - directoryCache.at < CACHE_MS) return directoryCache.value;
+  if (directoryCache.value) {
+    if (!directoryInflight && Date.now() >= refreshNotBefore) {
+      startDirectoryBuild(db).catch(err => {
+        console.error('[neighborhoods] directory refresh failed:', directoryErrorCode(err));
+      });
+    }
+    return directoryCache.value;
+  }
+  return startDirectoryBuild(db);
+}
+async function warmDirectory(db = pool) {
+  const started = Date.now();
+  try {
+    await loadDirectory(db);
+    console.log('✅ Neighborhood directory cached in ' + (Date.now() - started) + 'ms');
+    return true;
+  } catch (err) {
+    console.error('[neighborhoods] directory cache warm failed:', directoryErrorCode(err));
+    return false;
+  }
 }
 
 function coordinatePair(row) {
@@ -479,4 +608,8 @@ router.get('/:slug', async (req, res, next) => {
 
 module.exports = router;
 module.exports.clearDirectoryCache = clearDirectoryCache;
+module.exports.expireDirectoryCache = expireDirectoryCache;
 module.exports.loadDirectory = loadDirectory;
+module.exports.warmDirectory = warmDirectory;
+module.exports.directoryBuildCount = directoryBuildCount;
+module.exports.whenDirectoryIdle = whenDirectoryIdle;

@@ -251,6 +251,7 @@ async function initDatabase() {
     } else {
       console.log(`✅ Database already has ${n} venues`);
     }
+    await require('./routes/neighborhoods').warmDirectory();
   } catch (err) {
     // Preserve the error for startup failure; never continue with partial schema.
     throw err;
