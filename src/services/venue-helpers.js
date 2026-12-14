@@ -84,6 +84,9 @@ function licensedRegistry() {
   } catch (_) { licensedCache = {}; }
   return licensedCache;
 }
+function licensedPhotoIds() {
+  return Object.keys(licensedRegistry()).filter(id => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id));
+}
 /** Same identity check the browser uses before it will show a licensed photo. */
 function licensedPhotoFor(row) {
   if (!row || row.is_active === false || !Object.hasOwn(licensedRegistry(), row.id)) return null;
@@ -423,7 +426,7 @@ async function upsertVenue(pool, v, opts = {}) {
 }
 
 module.exports = {
-  safePublicHttps, publicVenueImage, displayableImageUrl, publicPhoto, venueHasDisplayablePhoto, bookingLink, publicFieldEvidence, publicVenue, savedVenue, availableVenueSQL,
+  safePublicHttps, publicVenueImage, displayableImageUrl, publicPhoto, licensedPhotoIds, venueHasDisplayablePhoto, bookingLink, publicFieldEvidence, publicVenue, savedVenue, availableVenueSQL,
   slugify, uniqueSlug, toBool, toNum, parseVibeTags,
   normalizeCsvRow, validateVenue, computeQuality, upsertVenue, inferType
 };
