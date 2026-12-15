@@ -12,14 +12,14 @@ const { reviewedPriceSQL } = require('./venue-facts');
 const { availableVenueSQL, publicVenue } = require('./venue-helpers');
 const { visibleDiscoveryHotSQL } = require('./venue-duplicate-discovery');
 const { openNowStatus } = require('./opening-hours');
-const { EVENT_TODAY_SQL } = require('./event-calendar');
+const { EVENT_TODAY_SQL, EVENT_WEEKEND_SQL } = require('./event-calendar');
 const { groupEventSlots } = require('./event-grouping');
 
 const HAY = DISCOVERY_HAY;
 const SEARCH = searchVector('v');
 const EVENT_SEARCH = eventSearchVector('e');
 const ADJECTIVE_WORDS = new Set(Object.keys(ADJECTIVES));
-const STOP = new Set(['a', 'an', 'the', 'in', 'on', 'at', 'of', 'and', 'or', 'to', 'for', 'with', 'me', 'my', 'our', 'near', 'nearby', 'around', 'closest', 'close', 'some', 'something', 'please', 'find', 'show', 'want', 'looking', 'get', 'good', 'great', 'nice', 'best', 'popular', 'really', 'very', 'just', 'boston', 'place', 'places', 'spot', 'spots', 'only', 'that', 'this', 'from', 'into', 'over', 'under', 'than', 'too', 'not', 'no', 'any', 'your', 'you', 'is', 'are', 'it', 'its', 'be', 'have', 'has', 'was', 'were', 'but', 'so', 'if', 'as', 'by', 'out', 'up', 'down', 'there', 'here', 'what', 'where', 'when', 'who', 'how', 'can', 'could', 'would', 'should', 'i', 'im', 'lets', 'about', 'tonight', 'today', 'tomorrow', 'now', 'open', 'late', 'night', 'food', 'dinner', 'dining', 'lunch', 'brunch', 'breakfast', 'seating', 'view', 'views', 'rooftop', 'outdoor', 'patio', 'cheap', 'cheaper', 'budget', 'affordable', 'inexpensive', 'restaurant', 'restaurants', 'bar', 'bars', 'cocktail', 'cocktails', 'cafe', 'cafes', 'pub', 'pubs', 'lounge', 'lounges']);
+const STOP = new Set(['a', 'an', 'the', 'in', 'on', 'at', 'of', 'and', 'or', 'to', 'for', 'with', 'me', 'my', 'our', 'near', 'nearby', 'around', 'closest', 'close', 'some', 'something', 'anything', 'please', 'find', 'show', 'want', 'looking', 'get', 'good', 'great', 'nice', 'best', 'popular', 'really', 'very', 'just', 'boston', 'place', 'places', 'spot', 'spots', 'only', 'that', 'this', 'from', 'into', 'over', 'under', 'than', 'too', 'not', 'no', 'any', 'your', 'you', 'is', 'are', 'it', 'its', 'be', 'have', 'has', 'was', 'were', 'but', 'so', 'if', 'as', 'by', 'out', 'up', 'down', 'there', 'here', 'what', 'where', 'when', 'who', 'how', 'can', 'could', 'would', 'should', 'i', 'im', 'lets', 'about', 'tonight', 'today', 'tomorrow', 'now', 'open', 'late', 'night', 'food', 'dinner', 'dining', 'lunch', 'brunch', 'breakfast', 'seating', 'view', 'views', 'rooftop', 'outdoor', 'patio', 'cheap', 'cheaper', 'budget', 'affordable', 'inexpensive', 'restaurant', 'restaurants', 'bar', 'bars', 'cocktail', 'cocktails', 'cafe', 'cafes', 'pub', 'pubs', 'lounge', 'lounges', 'things', 'stuff', 'activities', 'activity', 'ideas', 'idea', 'fun', 'do', 'doing', 'going', 'weekend']);
 const CUISINE_WORDS = {
   mexican: ['mexican', 'taco', 'tacos', 'taqueria', 'burrito', 'burritos'],
   italian: ['italian', 'pasta', 'pizza', 'trattoria', 'osteria'],
@@ -143,10 +143,18 @@ function correctTypos(text) {
 }
 function wantsEvents(parsed) {
   if (!parsed || !parsed.raw) return false;
+  if (parsed.when === 'weekend' || parsed.when === 'upcoming' || parsed.browse) return true;
   const raw = parsed.raw.toLowerCase();
   if (parsed.open === 'tonight' || parsed.open === 'now') return true;
   if (parsed.features && parsed.features.live_music) return true;
   return /\b(tonight|today|tomorrow|weekend|concerts?|shows?|events?|tickets?|festivals?|comedy|theater|theatre|jazz|djs?|tours?|gigs?|performances?|live music)\b/.test(raw);
+}
+function eventWindowSQL(parsed) {
+  if (!parsed) return null;
+  if (parsed.when === 'weekend') return EVENT_WEEKEND_SQL;
+  if (parsed.open === 'tonight' || parsed.open === 'now') return `e.date = ${EVENT_TODAY_SQL}`;
+  if (parsed.when === 'upcoming') return `e.date BETWEEN ${EVENT_TODAY_SQL} AND (${EVENT_TODAY_SQL} + 6)`;
+  return null;
 }
 // A bare multi-word name ("Harbor & Pine", "Fictional Staging Only Fixture")
 // must match every word. Structured queries stay any-term.
@@ -196,12 +204,7 @@ function parseQuery(text) {
   if (features.outdoor) featureGroups.push(['outdoor', 'patio', 'terrace']);
   if (features.view) featureGroups.push(['view', 'skyline']);
   if (features.brunch) featureGroups.push(['brunch']);
-  if (features.live_music) {
-    const group = [];
-    if (/\blive\s+music\b/.test(lower)) group.push('live music');
-    if (/\bjazz\b/.test(lower)) group.push('jazz');
-    if (group.length) featureGroups.push(group);
-  }
+  if (features.live_music) featureGroups.push(['live music', 'concert', 'concerts', 'band', 'bands', 'jazz', 'gig', 'gigs', 'performance', 'performances']);
   const featureTerms = featureGroups.flat();
   if (/\blive\s+music\b/.test(lower)) {
     for (let i = keywords.length - 1; i >= 0; i--) if (keywords[i] === 'live' || keywords[i] === 'music') keywords.splice(i, 1);
@@ -212,12 +215,15 @@ function parseQuery(text) {
   const boostTokens = unique(understood.rankTokens.filter(token => !ADJECTIVE_WORDS.has(token)));
   if (understood.open === 'late') boostTokens.push('late-night', 'late night');
   const natural = tokens.length >= 3 || /\b(with|near|looking|somewhere|tonight)\b/i.test(lower);
-  const resolved = Boolean(understood.venueType || understood.cuisines.length || understood.neighborhoods.length || understood.priceMax || understood.open || featureTerms.length);
+  const when = /\b(this\s+weekend|weekend)\b/.test(lower) ? 'weekend' : (/\bthings to do\b|\bwhat to do\b|\bsomething to do\b/.test(lower) ? 'upcoming' : null);
+  const structured = Boolean(understood.venueType || understood.cuisines.length || understood.neighborhoods.length || understood.priceMax || understood.open || featureTerms.length);
+  const browse = !structured && keywords.length === 0 && Boolean(when);
+  const resolved = structured || browse;
   return {
     raw, neighborhoods: understood.neighborhoods.slice(0, 4), cuisines: understood.cuisines.slice(),
     venueType: understood.venueType, userVibes: unique(userVibes), boostTokens: unique(boostTokens),
     features, featureTerms: unique(featureTerms), featureGroups, keywords: keywords.slice(0, 8), focusWords: focusWords.slice(0, 8),
-    corrected: corrected !== original.toLowerCase(), original,
+    corrected: corrected !== original.toLowerCase(), original, when, browse,
     priceMax: understood.priceMax, open: understood.open, nearMe: understood.nearMe,
     tokenCount: counted.length, natural, simpleKeyword: tokens.length > 0 && tokens.length <= 2 && !natural && !resolved,
     resolved, source: 'rules'
@@ -402,7 +408,7 @@ function eventRecall(parsed, add, opts = {}) {
     return { sql: matchAll(parsed.keywords.slice(0, 8), add, vector), neighborhoodSql: null, tonight: false };
   }
   if (words.length) {
-    return { sql: matchAny(words.slice(0, 8), add, vector), neighborhoodSql: null, tonight: parsed.open === 'tonight' || parsed.open === 'now' };
+    return { sql: matchAny(words.slice(0, 16), add, vector), neighborhoodSql: null, tonight: parsed.open === 'tonight' || parsed.open === 'now' };
   }
   if (parsed.neighborhoods.length) {
     const expanded = expand(parsed.neighborhoods);
@@ -515,6 +521,7 @@ async function understandQuery(text, { allowLlm = false, transport = defaultTran
     }, controller.signal);
     const merged = mergeLlm(rules, parseLlmText(payload), rules.raw);
     merged.llmParseUsed = true;
+    merged.source = 'llm';
     parseCache.set(key, { exp: Date.now() + 10 * 60 * 1000, value: merged });
     return merged;
   } catch (_) {
@@ -552,6 +559,15 @@ function presentVenue(row) {
 async function queryVenues(pool, parsed, { limit, trgm, schema, vector }) {
   const values = [];
   const add = value => { values.push(value); return '$' + values.length; };
+  if (parsed && parsed.browse) {
+    const where = [availableVenueSQL('v'), visibleDiscoveryHotSQL('v', schema || null)];
+    const result = await pool.query(`SELECT ${VENUE_COLUMNS} FROM venues v WHERE ${where.join(' AND ')}
+      ORDER BY (CASE WHEN lower(COALESCE(v.name, '')) ~ '\\m(dining hall|cafeteria|food court)\\M' THEN 1 ELSE 0 END),
+        (CASE WHEN v.has_real_photo IS TRUE OR COALESCE(v.cover_image_url, v.image_url) IS NOT NULL THEN 1 ELSE 0 END) DESC,
+        COALESCE(v.review_count, 0) DESC, lower(v.name) ASC, v.id ASC
+      LIMIT ${add(limit)}`, values);
+    return result.rows.map(presentVenue);
+  }
   const text = textClause(parsed, add, { trgm, vector });
   const where = [availableVenueSQL('v'), visibleDiscoveryHotSQL('v', schema || null)];
   if (text.where) where.push(text.where);
@@ -567,11 +583,12 @@ async function queryEvents(pool, parsed, limit, eventVector) {
   const values = [];
   const add = value => { values.push(value); return '$' + values.length; };
   const recall = eventRecall(parsed, add, { vector: eventVector });
+  const windowSql = eventWindowSQL(parsed);
   let extra = '';
   if (recall.sql) extra = ' AND ' + recall.sql;
   else if (recall.neighborhoodSql) extra = ' AND ' + recall.neighborhoodSql;
-  else if (!recall.tonight && parsed.raw) extra = ' AND FALSE';
-  if (recall.tonight) extra += ` AND e.date = ${EVENT_TODAY_SQL}`;
+  else if (!windowSql && parsed.raw) extra = ' AND FALSE';
+  if (windowSql) extra += ' AND ' + windowSql;
   const result = await pool.query(`SELECT ${EVENT_COLUMNS} FROM events e LEFT JOIN venues v ON v.id = e.venue_id WHERE ${PUBLIC_EVENT()} AND e.date >= ${EVENT_TODAY_SQL}${extra} ORDER BY e.date, e.start_time NULLS LAST, e.id LIMIT 300`, values);
   return groupEventSlots(result.rows.map(publicEvent)).slice(0, limit).map(event => ({
     id: event.id, title: event.title, category: event.category, date: event.date, start_time: event.start_time,
@@ -693,6 +710,6 @@ function scoreVenue(row, plan) {
 }
 
 module.exports = {
-  parseQuery, publicParsed, understandQuery, textFilters, textScore, textClause, eventRecall, search, trgmReady, searchIndexed, scoreVenue, wantsEvents, correctTypos,
+  parseQuery, publicParsed, understandQuery, textFilters, textScore, textClause, eventRecall, eventWindowSQL, search, trgmReady, searchIndexed, scoreVenue, wantsEvents, correctTypos,
   SEARCH_MODEL, llmConfigured
 };

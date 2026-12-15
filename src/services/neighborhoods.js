@@ -422,22 +422,24 @@ async function seed(db) {
   return {upserted};
 }
 
+const bucketCache = new WeakMap();
 async function countBuckets(pool) {
+  const cached = bucketCache.get(pool);
+  if (cached && Date.now() - cached.at < 60000) return cached.rows;
   const {availableVenueSQL} = require('./venue-helpers');
-  const {visibleDiscoveryVenueSQL} = require('./venue-duplicate-discovery');
-  const where = `${availableVenueSQL('v')} AND ${visibleDiscoveryVenueSQL('v')}`;
-  const grouped = `SELECT v.neighborhood_slug, lower(btrim(COALESCE(v.neighborhood,''))) AS label, count(*)::int AS n
-    FROM venues v WHERE ${where} AND (v.neighborhood_slug IS NOT NULL OR btrim(COALESCE(v.neighborhood,'')) <> '')
-    GROUP BY 1, 2`;
+  // Neighborhood cards only need a count. The duplicate-review to_jsonb scan
+  // serializes every wide venue row and dominated cold ai-search.
+  const active = `${availableVenueSQL('v')} AND (v.neighborhood_slug IS NOT NULL OR btrim(COALESCE(v.neighborhood,'')) <> '')`;
+  const select = `SELECT v.neighborhood_slug, lower(btrim(COALESCE(v.neighborhood,''))) AS label, count(*)::int AS n FROM venues v WHERE`;
+  let rows;
   try {
-    return (await pool.query(grouped)).rows;
+    rows = (await pool.query(`${select} ${active} AND v.duplicate_of IS NULL GROUP BY 1, 2`)).rows;
   } catch (err) {
     if (!err || err.code !== '42703') throw err;
-    const fallback = `SELECT NULL::text AS neighborhood_slug, lower(btrim(COALESCE(v.neighborhood,''))) AS label, count(*)::int AS n
-      FROM venues v WHERE ${where} AND btrim(COALESCE(v.neighborhood,'')) <> ''
-      GROUP BY 2`;
-    return (await pool.query(fallback)).rows;
+    rows = (await pool.query(`${select} ${active} GROUP BY 1, 2`)).rows;
   }
+  bucketCache.set(pool, { at: Date.now(), rows });
+  return rows;
 }
 
 async function suggest(pool, query, limit) {

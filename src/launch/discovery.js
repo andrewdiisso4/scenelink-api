@@ -5,7 +5,7 @@ const {visibleDiscoveryVenueSQL, visibleDiscoveryHotSQL, discoverySchema} = requ
 const {reviewedPriceSQL} = require('../services/venue-facts');
 const {isOpenAt, openNowStatus} = require('../services/opening-hours');
 const {expand, venuePredicateSQL, suggest} = require('../services/neighborhoods');
-const {parseQuery, textFilters, textScore, eventRecall, trgmReady, wantsEvents, searchIndexed} = require('../services/ai-search');
+const {parseQuery, textFilters, textScore, eventRecall, eventWindowSQL, trgmReady, wantsEvents, searchIndexed} = require('../services/ai-search');
 const NIGHTLIFE = ['bar','nightclub','lounge','cocktail_bar','brewery','beer_hall','dive_bar','rooftop_bar','pub','wine_bar','club','music'];
 const PROVENANCE_SQL = "to_jsonb(v)->'field_provenance'";
 const CARD = `v.id,v.slug,v.name,v.type,v.category,v.cuisine,v.neighborhood,v.neighborhood_slug,v.city,v.state,v.address,v.price_level,v.price_label,${PROVENANCE_SQL} AS field_provenance,
@@ -190,11 +190,12 @@ async function searchEvents(pool,queryOrPattern,limit) {
   const values=[];
   const add=value=>{values.push(value);return '$'+values.length;};
   const recall=eventRecall(parsed, add, { vector: indexed.event });
+  const windowSql=eventWindowSQL(parsed);
   let extra='';
   if(recall.sql) extra=' AND '+recall.sql;
   else if(recall.neighborhoodSql) extra=' AND '+recall.neighborhoodSql;
-  else if(!recall.tonight && q) extra=' AND FALSE';
-  if(recall.tonight) extra+=` AND e.date=${EVENT_TODAY_SQL}`;
+  else if(!windowSql && q) extra=' AND FALSE';
+  if(windowSql) extra+=' AND '+windowSql;
   const r=await pool.query(`SELECT ${EVENT_COLUMNS} FROM events e LEFT JOIN venues v ON v.id=e.venue_id
     WHERE ${PUBLIC_EVENT()} AND e.date>=${EVENT_TODAY_SQL}${extra}
     ORDER BY e.date,e.start_time NULLS LAST,e.id LIMIT 300`,values);

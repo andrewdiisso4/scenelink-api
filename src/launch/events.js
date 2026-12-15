@@ -2,7 +2,7 @@
 // SceneLink attendance intent only. No payment, ticket inventory, capacity promise,
 // provider request, or provider confirmation is created by these endpoints.
 const H=require('./shared');
-const {parseQuery, eventRecall}=require('../services/ai-search');
+const {parseQuery, eventRecall, eventWindowSQL, searchIndexed}=require('../services/ai-search');
 const {EVENT_TODAY_SQL}=require('../services/event-calendar');
 const {groupEventSlots, collapseRecurring}=require('../services/event-grouping');
 const {safePublicHttps,availableVenueSQL}=require('../services/venue-helpers');
@@ -68,11 +68,13 @@ function install({router,pool,auth,write}) {
     if(req.query.is_featured==='true')conditions.push('e.is_featured IS TRUE');
     if(req.query.q){
       const parsed=parseQuery(H.text(req.query.q,'search',160));
-      const recall=eventRecall(parsed, add);
+      const indexed=await searchIndexed(pool);
+      const recall=eventRecall(parsed, add, { vector: indexed.event });
+      const windowSql=eventWindowSQL(parsed);
       if(recall.sql) conditions.push(recall.sql);
       else if(recall.neighborhoodSql) conditions.push(recall.neighborhoodSql);
-      else if(!recall.tonight) conditions.push('FALSE');
-      if(recall.tonight) conditions.push(`e.date=${EVENT_TODAY_SQL}`);
+      else if(!windowSql) conditions.push('FALSE');
+      if(windowSql) conditions.push(windowSql);
     }
     const limit=H.integer(req.query.limit,24,1,100),offset=H.integer(req.query.offset,0,0,100000,'offset');
     const join='FROM events e LEFT JOIN venues v ON v.id=e.venue_id LEFT JOIN event_rsvps mine ON mine.event_id=e.id AND mine.user_id=$1';

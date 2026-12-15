@@ -7,9 +7,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Client, Pool } = require('pg');
 const discovery = require('../src/launch/discovery');
-const { search, searchIndexed } = require('../src/services/ai-search');
+const { search, searchIndexed, parseQuery, eventRecall } = require('../src/services/ai-search');
+const { visibleDiscoveryVenueSQL } = require('../src/services/venue-duplicate-discovery');
+const { availableVenueSQL } = require('../src/services/venue-helpers');
 
-const QUERIES = ['sushi', 'coctail bar', 'romantic dinner in the South End', 'live music tonight', 'trendy cocktail bar', 'cheap late night food near Fenway', 'rooftop bar'];
+const QUERIES = ['sushi', 'coctail bar', 'romantic dinner in the South End', 'live music', 'live music tonight', 'trendy cocktail bar', 'cheap late night food near Fenway', 'rooftop bar in seaport', 'things to do this weekend'];
 
 function connectionString() {
   const fromEnv = process.env.TEST_DATABASE_URL;
@@ -47,12 +49,14 @@ test('directory search p95 stays under a second on 7000 Postgres rows', async t 
       rating numeric, review_count int, hours_json jsonb, hours_display text, source text
     )`);
     await bench.query(`CREATE TABLE events (
-      id uuid PRIMARY KEY, title text, description text, category text, venue_name text, venue_neighborhood text,
-      date date, start_time text, is_active boolean, source text, source_url text, source_review_status text,
-      source_reviewed_at timestamptz, event_url text
+      id uuid PRIMARY KEY, title text, description text, category text, venue_id uuid, venue_name text,
+      venue_slug text, venue_neighborhood text, date date, start_time text, end_time text, price text,
+      is_featured boolean, image_url text, is_active boolean, source text, source_url text,
+      source_review_status text, source_reviewed_at timestamptz, event_url text, external_id text,
+      attraction_key text, event_class text, lat numeric, lng numeric, created_at timestamptz, updated_at timestamptz
     )`);
-    await bench.query(`CREATE TABLE users (id uuid PRIMARY KEY)`);
-    await bench.query(`CREATE TABLE event_rsvps (event_id uuid, user_id uuid, status text, audience text)`);
+    await bench.query(`CREATE TABLE users (id uuid PRIMARY KEY, is_active boolean, is_suspended boolean, is_private boolean)`);
+    await bench.query(`CREATE TABLE event_rsvps (event_id uuid, user_id uuid, status text, audience text, revision int)`);
     await bench.query(fs.readFileSync(path.join(__dirname, '../migrations/038_ai_search_fts.sql'), 'utf8'));
     await bench.query(`
       INSERT INTO venues (id, slug, name, type, category, cuisine, neighborhood, neighborhood_slug, city, address, description, short_desc, vibe, tags, vibe_tags, features, badges, is_active, lat, lng, google_photo_names)
@@ -73,15 +77,97 @@ test('directory search p95 stays under a second on 7000 Postgres rows', async t 
         ('11111111-1111-4111-8111-111111111111','lumen','Lumen Cocktail Room','cocktail_bar','cocktail bar',NULL,'Back Bay','back-bay','Boston','Cocktails',true,'["cocktails"]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb),
         ('22222222-2222-4222-8222-222222222222','life','Life Alive','cafe','cafe','American','Cambridge','cambridge','Boston','Juice',true,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb),
         ('33333333-3333-4333-8333-333333333333','jazz','Downtown Jazz Bar','bar','bar',NULL,'Downtown','downtown','Boston','A room for live music and jazz',true,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb)`);
+    await bench.query(`INSERT INTO events (id, title, description, category, venue_name, venue_neighborhood, date, is_active, source, source_url, source_review_status, source_reviewed_at, event_url)
+      VALUES
+        ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','Weekend Symphony','A jazz concert','concert','Symphony Hall','Fenway', CURRENT_DATE + 3, true, 'official_venue','https://example.com/a','reviewed', now(), 'https://example.com/a'),
+        ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','Alive Juice Class','Wellness','wellness','Life Alive','Cambridge', CURRENT_DATE + 3, true, 'official_venue','https://example.com/b','reviewed', now(), 'https://example.com/b')`);
+    await bench.query(`ALTER TABLE venues ADD COLUMN IF NOT EXISTS duplicate_review jsonb`);
+    await bench.query(`UPDATE venues SET description = description || $1, duplicate_review = '{"status":"clean"}'::jsonb`, [' ' + 'wide '.repeat(80)]);
     await bench.query('ANALYZE venues');
+    const legacy = `SELECT count(*)::int AS n FROM venues v WHERE ${availableVenueSQL('v')} AND ${visibleDiscoveryVenueSQL('v')}`;
+    const legacyPlan = await bench.query('EXPLAIN (ANALYZE, FORMAT TEXT) ' + legacy);
+    const legacyTime = /Execution Time: ([0-9.]+)/.exec(legacyPlan.rows.map(row => row['QUERY PLAN']).join('\n'));
+    console.log('[ai-search] neighborhood to_jsonb scan ' + (legacyTime && legacyTime[1]) + 'ms');
+    console.log(legacyPlan.rows.map(row => row['QUERY PLAN']).join('\n'));
+    const bucketPlan = await bench.query(`EXPLAIN (ANALYZE, FORMAT TEXT) SELECT v.neighborhood_slug, lower(btrim(COALESCE(v.neighborhood,''))) AS label, count(*)::int AS n
+      FROM venues v WHERE ${availableVenueSQL('v')} AND (v.neighborhood_slug IS NOT NULL OR btrim(COALESCE(v.neighborhood,'')) <> '') GROUP BY 1, 2`);
+    console.log('[ai-search] countBuckets plan');
+    console.log(bucketPlan.rows.map(row => row['QUERY PLAN']).join('\n'));
     const schema = { duplicate_of: false, duplicate_review: false, field_provenance: false };
+    const searchSamples = [];
+    for (const q of QUERIES) {
+      const started = Date.now();
+      const found = await search(bench, { q, allowLlm: false, schema, trgm: true, limit: 8 });
+      const took = Date.now() - started;
+      searchSamples.push(took);
+      console.log('[ai-search] ' + q + ' ' + took + 'ms venues=' + found.venues.length + ' events=' + found.events.length);
+      if (q === 'things to do this weekend') assert.ok(found.venues.length > 0);
+      if (q === 'live music') {
+        assert.equal(found.venues.some(row => row.name === 'Life Alive'), false);
+        assert.ok(found.events.some(event => event.title === 'Weekend Symphony'));
+        assert.equal(found.events.some(event => event.title === 'Alive Juice Class'), false);
+      }
+    }
+    searchSamples.sort((a, b) => a - b);
+    const searchP95 = searchSamples[Math.ceil(searchSamples.length * 0.95) - 1];
+    console.log('[ai-search] cold search() llm off p95=' + searchP95 + 'ms max=' + searchSamples[searchSamples.length - 1] + 'ms');
+    assert.ok(searchP95 < 1000, 'cold search p95 ' + searchP95 + 'ms');
+    const live = parseQuery('live music');
+    const liveValues = [];
+    const addLive = value => { liveValues.push(value); return '$' + liveValues.length; };
+    const liveRecall = eventRecall(live, addLive, { vector: 'e.search_tsv' });
+    const livePlan = await bench.query('EXPLAIN (ANALYZE, FORMAT TEXT) SELECT e.id FROM events e WHERE e.is_active IS TRUE AND ' + liveRecall.sql, liveValues);
+    console.log('[ai-search] live music events plan');
+    console.log(livePlan.rows.map(row => row['QUERY PLAN']).join('\n'));
+    const previous = { enabled: process.env.CONCIERGE_LLM_ENABLED, key: process.env.OPENAI_API_KEY };
+    process.env.CONCIERGE_LLM_ENABLED = 'true';
+    process.env.OPENAI_API_KEY = 'test-only-not-a-key';
+    try {
+      const llmStarted = Date.now();
+      const withModel = await search(bench, {
+        q: 'please find me a place for oysters and a view tonight',
+        allowLlm: true,
+        schema,
+        trgm: true,
+        transport: async () => {
+          await new Promise(resolve => setTimeout(resolve, 400));
+          return { output_text: JSON.stringify({ neighborhoods: [], cuisines: [], venue_type: null, vibes: [], features: [], price_max: null, open: null, keywords: ['oysters'] }) };
+        }
+      });
+      const llmTook = Date.now() - llmStarted;
+      console.log('[ai-search] search with a 400ms model parse ' + llmTook + 'ms source=' + withModel.parsed.source);
+      assert.equal(withModel.parsed.source, 'llm');
+      assert.equal(withModel.llm_parse_used, true);
+      assert.ok(llmTook < 2000, 'llm search ' + llmTook + 'ms');
+      const hungStarted = Date.now();
+      const hung = await search(bench, {
+        q: 'looking for a quiet corner serving oysters tonight please',
+        allowLlm: true,
+        schema,
+        trgm: true,
+        timeoutMs: 1500,
+        transport: (_body, signal) => new Promise((_resolve, reject) => {
+          const fail = () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+          if (signal.aborted) fail();
+          else signal.addEventListener('abort', fail, { once: true });
+        })
+      });
+      const hungTook = Date.now() - hungStarted;
+      console.log('[ai-search] hung model falls back in ' + hungTook + 'ms source=' + hung.parsed.source);
+      assert.equal(hung.llm_parse_used, false);
+      assert.equal(hung.parsed.source, 'rules');
+      assert.ok(hungTook < 2200, 'timeout search ' + hungTook + 'ms');
+    } finally {
+      if (previous.enabled === undefined) delete process.env.CONCIERGE_LLM_ENABLED; else process.env.CONCIERGE_LLM_ENABLED = previous.enabled;
+      if (previous.key === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = previous.key;
+    }
     const indexed = await searchIndexed(bench);
     const samples = [];
     for (const q of QUERIES) {
       const built = discovery.build({ q, limit: '8' }, 'all', schema, { trgm: true, vector: indexed.venue });
       const explain = await bench.query(`EXPLAIN (ANALYZE, FORMAT TEXT) SELECT COUNT(*)::int AS total FROM venues v WHERE ${built.where}`, built.countValues);
       const plan = explain.rows.map(row => row['QUERY PLAN']).join('\n');
-      if (!/South End|Fenway/.test(q)) assert.match(plan, /search_tsv/, q + ' did not read the stored search vector\n' + plan);
+      if (!/South End|Fenway|weekend/.test(q)) assert.match(plan, /search_tsv/, q + ' did not read the stored search vector\n' + plan);
       const executed = /Execution Time: ([0-9.]+)/.exec(plan);
       assert.ok(executed && Number(executed[1]) < 200, q + ' count ' + (executed && executed[1]) + 'ms');
       for (let n = 0; n < 3; n++) {
