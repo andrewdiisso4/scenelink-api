@@ -49,6 +49,25 @@ test('event titles and a previously shown venue stay grounded', () => {
   const stored = preferStoredName('Try Rooftop at the Revere tonight.', [{ name: 'Rooftop at the Revere Hotel' }]);
   assert.match(stored, /Rooftop at the Revere Hotel/);
   assert.doesNotMatch(stored, /Rooftop at the Revere tonight/);
+  const full = 'Jaho Coffee Roaster & Wine Bar is a South End match';
+  assert.equal(preferStoredName(full, [{ name: 'Jaho Coffee Roaster & Wine Bar' }, { name: 'Jaho Coffee' }]), full);
+  const pair = 'Spy Bar and Rooftop at Revere are also listed as cocktail bars';
+  assert.equal(preferStoredName(pair, [{ name: 'Spy Bar' }, { name: 'Rooftop at Revere' }]), pair);
+  const theatre = groundingCheck('Boch Center Shubert Theatre. Other Friday is another show.', {
+    knownText: ['Boch Center Shubert Theatre', 'Boston Celtics vs. Utah Jazz'],
+    directoryNames: new Set()
+  });
+  assert.equal(theatre.ok, true, theatre.reason + ' ' + theatre.phrase);
+  const glued = groundingCheck('Boch Center Shubert Theatre. Other', {
+    knownText: ['Boch Center Shubert Theatre'],
+    directoryNames: new Set()
+  });
+  assert.equal(glued.ok, true, glued.reason + ' ' + glued.phrase);
+  const opponent = groundingCheck('Utah on Friday is the next one.', {
+    knownText: ['Boston Celtics vs. Utah Jazz', 'TD Garden'],
+    directoryNames: new Set()
+  });
+  assert.equal(opponent.ok, true, opponent.reason + ' ' + opponent.phrase);
   for (const phrase of ['PM. All', 'PM. Other Friday', 'AM. Price']) {
     const clock = groundingCheck('Tip: ' + phrase + ' stays on the card.', { knownText: [], directoryNames: new Set() });
     assert.equal(clock.ok, true, phrase + ' ' + clock.phrase);

@@ -40,6 +40,15 @@ function teamNames(message) {
     if (/\bred sox\b/.test(text)) names.push('red sox');
     return names;
 }
+function intentTimeoutReply(message) {
+    const text = String(message || '');
+    if (/\btd\s+garden\b/i.test(text) || /\bwatch the game\b/i.test(text)) return 'I didn’t finish the search near TD Garden in time. Ask again and I’ll pull sports bars within about 0.6 miles.';
+    if (teamNames(text).length) return 'I didn’t finish the schedule search in time. Ask again and I’ll check this week’s games.';
+    const parsed = parseQuery(text);
+    if (parsed.neighborhoods && parsed.neighborhoods[0]) return 'I didn’t finish that search in time. Ask again and I’ll look in ' + parsed.neighborhoods[0] + '.';
+    if (parsed.venueType) return 'I didn’t finish that ' + String(parsed.venueType).replace(/_/g, ' ') + ' search in time. Ask again and I’ll run it.';
+    return '';
+}
 function cheaperAsk(message) {
     return /\b(?:cheaper|less expensive|more affordable|a bit cheaper|something a bit cheaper)\b/i.test(String(message || ''));
 }
@@ -158,7 +167,7 @@ async function deterministicTurn({ message, history, state, page, tools, applyPa
         args.broaden_note = 'No cheaper ' + typeLabel + 's listed in the ' + area + '; here\'s a cheaper nearby option. Listed price_level is unverified.';
     }
     if (cheaperAsk(message) || /\b(?:something else|somewhere else|another one|different place|other options?)\b/i.test(message)) args.exclude_ids = shown;
-    const r = await tools.searchVenues({ ...args, signal });
+    const r = await tools.searchVenues({ ...args, signal, fallback: true });
     if (signal && signal.aborted) return null;
     r.cards = dedupeVenueRows(r.cards).filter(card => !shown.includes(String(card.id)) || !cheaperAsk(message));
     if (cheaperAsk(message) && !r.cards.length) {
@@ -228,15 +237,19 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
             const runSearch = tools.searchVenues.bind(tools);
             let sharedSearch = null;
             tools.searchVenues = (args, opts) => {
-                if (sharedSearch) {
+                const fromFallback = Boolean(args && args.fallback);
+                if (!fromFallback && sharedSearch) {
                     console.info('[concierge-v2] fallback step=shared_search');
                     return sharedSearch;
                 }
                 const caller = args && args.signal;
-                const signal = caller ? AbortSignal.any([turnClock.signal, caller]) : turnClock.signal;
-                sharedSearch = runSearch({ ...(args || {}), signal }, opts);
-                sharedSearch.then(() => { sharedSearch = null; }, () => { sharedSearch = null; });
-                return sharedSearch;
+                const signal = fromFallback ? (caller || fallbackAbort.signal) : (caller ? AbortSignal.any([turnClock.signal, caller]) : turnClock.signal);
+                const promise = runSearch({ ...(args || {}), signal }, opts);
+                if (!fromFallback) {
+                    sharedSearch = promise;
+                    promise.then(() => { if (sharedSearch === promise) sharedSearch = null; }, () => { if (sharedSearch === promise) sharedSearch = null; });
+                }
+                return promise;
             };
             const cfg = agent.modelConfig();
             const key = user ? 'u:' + user.id : 'ip:' + clientIp(req);
@@ -277,7 +290,7 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
             const shownCards = await tools.venuesByIds(shownIds(body.state));
             stopTurn = () => turnClock.abort();
             if (controller.signal.aborted) stopTurn(); else controller.signal.addEventListener('abort', stopTurn, { once: true });
-            hardStop = setTimeout(stopTurn, 10000);
+            hardStop = setTimeout(stopTurn, 8200);
             const fallbackAbort = new AbortController();
             let directoryPromise = null;
             const ensureDirectory = () => {
@@ -286,17 +299,15 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
             };
             let modelSpoke = false;
             let leadSent = false;
-            if (stream) {
-                send('status', { tool: 'search_venues', label: 'Looking through SceneLink…' });
-                leadTimer = setTimeout(() => {
-                    if (modelSpoke || closed) return;
-                    ensureDirectory().then(value => {
-                        if (!value || modelSpoke || closed || !value.reply) return;
-                        send('delta', { text: value.reply });
-                        leadSent = true;
-                    }).catch(() => {});
-                }, 1200);
-            }
+            if (stream) send('status', { tool: 'search_venues', label: 'Looking through SceneLink…' });
+            leadTimer = setTimeout(() => {
+                if (modelSpoke || closed) return;
+                ensureDirectory().then(value => {
+                    if (!stream || !value || modelSpoke || closed || !value.reply) return;
+                    send('delta', { text: value.reply });
+                    leadSent = true;
+                }).catch(() => {});
+            }, 1200);
             if (!agent.llmEnabled()) fallbackReason = 'llm_off';
             else if (turns > cfg.perKeyDailyTurns) fallbackReason = 'daily_turns';
             else if (overBudget) fallbackReason = 'budget';
@@ -357,9 +368,14 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
                     }
                 }
                 let d = raced.expired || !raced.value ? null : raced.value;
-                if ((!d || (!d.venues.length && !d.events.length)) && !(d && d.keep_empty)) {
+                const pricedFollowUp = cheaperAsk(message);
+                if (pricedFollowUp && (!d || (!d.venues.length && !d.events.length)) && !(d && d.keep_empty)) {
                     console.info('[concierge-v2] fallback step=shown_price ms=%d rows=%d', Date.now() - started, pricedShown.length);
                     d = { reply: pricedShown.length ? agent.safeReply(pricedShown, [], { note: 'These are the places already on screen, lowest listed price_level first. Those prices are unverified.' }) : 'Tell me a neighborhood or a cuisine and I’ll pull SceneLink picks.', venues: pricedShown, events: [], suggestions: agent.defaultSuggestions({ venues: [], events: [], hasLocation: Boolean(location) }), search: body.state && body.state.search || null };
+                } else if (!d || (!d.venues.length && !d.events.length)) {
+                    const honest = intentTimeoutReply(message);
+                    if (honest) d = { reply: honest, venues: [], events: [], suggestions: agent.defaultSuggestions({ venues: [], events: [], hasLocation: Boolean(location) }), search: body.state && body.state.search || null };
+                    else if (!d) d = { reply: 'Tell me a neighborhood or a cuisine and I’ll pull SceneLink picks.', venues: [], events: [], suggestions: agent.defaultSuggestions({ venues: [], events: [], hasLocation: Boolean(location) }), search: null };
                 }
                 d.venues = dedupeVenueRows(d.venues || []);
                 agent.usage.fallback_turns++;
