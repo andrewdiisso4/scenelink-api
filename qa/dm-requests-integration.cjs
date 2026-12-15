@@ -2,6 +2,8 @@
 // Called only by the guarded real HTTP/SQL localhost integration harness.
 const assert = require('node:assert/strict');
 module.exports = async function dmRequests({ api, pool, check, crypto }) {
+  const launchAuth = require('../src/launch/router').authLimit;
+  if (launchAuth) launchAuth.resetKey('127.0.0.1');
   const suffix = crypto.randomBytes(4).toString('hex'), accounts = [];
   await check('new accounts default to friends-only messages', async () => {
     for (const role of ['sender', 'recipient', 'closed']) {

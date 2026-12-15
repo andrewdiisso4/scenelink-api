@@ -48,6 +48,8 @@ module.exports = async function ({api, pool, check, crypto, req, root, base}) {
   // Separate these synthetic operator logins from earlier provider/auth limiter fixtures.
   const limiter = req('./src/middleware/rateLimits').authLimiter;
   limiter.resetKey('127.0.0.1');
+  const launchAuth = req('./src/launch/router').authLimit;
+  if (launchAuth) launchAuth.resetKey('127.0.0.1');
 
   async function page({token, cachedUser} = {}) {
     const errors = [], calls = [], pending = new Set(), vc = new VirtualConsole();
