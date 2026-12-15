@@ -156,6 +156,34 @@ test('a concierge turn stops by the hard budget when the model never answers', a
   assert.ok(took >= 7000, 'turn took ' + took + 'ms');
 });
 
+test('a tool call emitted before 8s may finish up to the 10s cap', async () => {
+  const { runConciergeAgent } = require('../src/services/concierge-agent');
+  const id = '11111111-1111-4111-8111-111111111111';
+  const started = Date.now();
+  let calls = 0;
+  const result = await runConciergeAgent({
+    message: 'cocktail bar in the South End',
+    tools: {
+      searchVenues: async () => ({ cards: [{ id, kind: 'venue', name: 'QA South End Cocktail' }], venues: [], relaxed: [], unrecognized: [], note: '' }),
+      knownVenueNames: async () => new Set()
+    },
+    transport: async () => {
+      calls += 1;
+      if (calls === 1) {
+        await new Promise(resolve => setTimeout(resolve, 6500));
+        return { output: [{ type: 'function_call', name: 'search_venues', call_id: 'call-1', arguments: '{}' }] };
+      }
+      await new Promise(resolve => setTimeout(resolve, 1800));
+      return { output_text: JSON.stringify({ reply: 'QA South End Cocktail is the pick.', venue_ids: [id], event_ids: [], suggestions: ['Show on map'], needs_location: false, show_on_map: false, action: { type: 'none', venue_ids: [], name: null } }) };
+    }
+  });
+  const took = Date.now() - started;
+  assert.equal(result.source, 'openai');
+  assert.match(result.reply, /QA South End Cocktail/);
+  assert.ok(took >= 8000, 'turn took ' + took + 'ms');
+  assert.ok(took < 10000, 'turn took ' + took + 'ms');
+});
+
 test('follow-ups keep cheaper, elsewhere, Fenway, and tomorrow', async () => {
   const first = await resolveConversation({ pool, message: 'Italian dinner in the South End', parse: classifyIntent });
   assert.equal(first.clarification, null);

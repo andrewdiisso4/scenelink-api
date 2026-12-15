@@ -188,16 +188,14 @@ function applyOpenWindow(rows, when) {
 }
 let provenanceExpr = 'v.field_provenance';
 function neighborhoodLabel(row) {
-    const slug = row && row.neighborhood_slug ? String(row.neighborhood_slug) : '';
-    if (slug) {
-        const area = bySlug(slug);
-        return area && area.name ? area.name : null;
-    }
+    // Tool cards use the stored neighborhood text. The slug is only a fallback
+    // when that column is empty. Grand Canal is stored as North End with a
+    // west-end slug; /api/venues shows the stored value.
     const text = String(row && row.neighborhood || '').trim();
-    if (!text) return null;
-    const expanded = expand([text]);
-    if (!expanded.recognized || !expanded.matches || !expanded.matches[0]) return null;
-    const area = bySlug(expanded.matches[0].slug) || expanded.matches[0];
+    if (text) return text;
+    const slug = row && row.neighborhood_slug ? String(row.neighborhood_slug) : '';
+    if (!slug) return null;
+    const area = bySlug(slug);
     return area && area.name ? area.name : null;
 }
 function normAddress(value) {
@@ -417,17 +415,17 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
                 relax: plan.softTokens.length ? ['query_text', 'vibes'] : (plan.nonsense ? ['category'] : []),
                 note: plan.nonsense ? 'I did not catch a specific place or cuisine, so these are well-listed Boston spots. Tell me a neighborhood, cuisine, or vibe to narrow it.' : ''
             });
-            if (typeName) list.push({ type: 'family', areas: plan.areas, soft: false, price: usePrice, relax: ['venue_type'] });
-            if (typeName && plan.areas.length && !plan.sportsBar) list.push({ type: 'none', areas: plan.areas, soft: false, price: usePrice, relax: ['venue_type'], note: 'Nothing matched that exact place type in ' + plan.areas.join(', ') + ', so these are other spots there.' });
+            if (typeName && !args.strict_type) list.push({ type: 'family', areas: plan.areas, soft: false, price: usePrice, relax: ['venue_type'] });
+            if (typeName && plan.areas.length && !plan.sportsBar && !args.strict_type) list.push({ type: 'none', areas: plan.areas, soft: false, price: usePrice, relax: ['venue_type'], note: 'Nothing matched that exact place type in ' + plan.areas.join(', ') + ', so these are other spots there.' });
             if (plan.areas.length) {
                 const peers = regionPeers(plan.areas);
                 const peerNames = peers.recognized ? peers.matches.map(item => item.name).filter(name => name && name !== 'Boston') : [];
-                if (peerNames.length) list.push({ type: typeName ? 'family' : 'none', areas: peerNames, soft: false, price: usePrice, relax: ['neighborhood'], note: 'Nothing in ' + plan.areas.join(', ') + ' matched, so I widened this to nearby areas.' });
+                if (peerNames.length && !args.local_only) list.push({ type: typeName ? 'family' : 'none', areas: peerNames, soft: false, price: usePrice, relax: ['neighborhood'], note: 'Nothing in ' + plan.areas.join(', ') + ' matched, so I widened this to nearby areas.' });
                 // The all-Boston price stages scan every active venue. A named neighborhood
                 // already has a local pass; the citywide price pass is the 17s query on prod.
-                if (!usePrice) list.push({ type: typeName ? 'family' : 'none', areas: [], soft: false, price: usePrice, relax: ['neighborhood'], note: 'Nothing in ' + plan.areas.join(', ') + ' matched, so I widened this to Greater Boston.' });
+                if (!usePrice && !args.local_only) list.push({ type: typeName ? 'family' : 'none', areas: [], soft: false, price: usePrice, relax: ['neighborhood'], note: 'Nothing in ' + plan.areas.join(', ') + ' matched, so I widened this to Greater Boston.' });
             }
-            if (!plan.foodCuisines.length && !(usePrice && plan.areas.length)) {
+            if (!plan.foodCuisines.length && !(usePrice && plan.areas.length) && !args.local_only) {
                 list.push({ type: 'none', areas: [], soft: false, price: usePrice, relax: ['category'], note: plan.nonsense ? 'I did not catch a specific place or cuisine, so these are well-listed Boston spots. Tell me a neighborhood, cuisine, or vibe to narrow it.' : '' });
             }
             return list;
@@ -513,6 +511,12 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
             console.info('[concierge-v2] fallback step=skip_price reason=no_reviewed_price');
             found = await runStages(false);
             unverifiedPrice = true;
+            if (args.price_required) {
+                found.rows = found.rows.filter(row => {
+                    const level = Number(row.price_level);
+                    return Number.isInteger(level) && level >= 1 && level <= plan.priceMax;
+                });
+            }
             if (found.rows.length) found.note = 'Listed price_level values are unverified, so these are ordered by that level and are not a confirmed price.';
         } else {
             found = await runStages(Boolean(plan.priceMax));

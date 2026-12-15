@@ -65,6 +65,27 @@ function modelConfig() {
 function llmEnabled() {
     return process.env.CONCIERGE_LLM_ENABLED === 'true' && Boolean(process.env.OPENAI_API_KEY && process.env.OPENAI_API_KEY.trim());
 }
+// One tiny Responses call through the keep-alive client so the first guest
+// turn does not pay for DNS, TCP and TLS. Never throws and never blocks listen.
+async function warmModel() {
+    if (!llmEnabled()) return false;
+    const cfg = modelConfig();
+    const timer = AbortSignal.timeout(4000);
+    try {
+        await defaultTransport({
+            model: cfg.fastModel || cfg.model,
+            store: false,
+            stream: false,
+            max_output_tokens: 16,
+            input: 'Reply with the word ok.'
+        }, { signal: timer });
+        console.info('[concierge-v2] warmup model=ok');
+        return true;
+    } catch (_) {
+        console.info('[concierge-v2] warmup model=skip');
+        return false;
+    }
+}
 function isReasoningModel(model) { return /^(gpt-5|gpt-6|o\d)/.test(model); }
 
 function clip(value, max) {
@@ -520,8 +541,11 @@ function groundingCheck(reply, { knownText, directoryNames, userText = '' }) {
             if (words === 1 && !directoryNames.has(p.toLowerCase())) continue;
             p = rest.join(' ');
         }
-        if (/^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}$/i.test(p)) continue;
-        const dated = p.replace(/\b(?:on|at)\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}(?:st|nd|rd|th)?\b/ig, ' ').replace(/\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}(?:st|nd|rd|th)?\b/ig, ' ').replace(/\s+/g, ' ').trim();
+        const month = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?';
+        if (new RegExp('^' + month + '\\s+\\d{1,2}(?:st|nd|rd|th)?$', 'i').test(p)) continue;
+        if (/^(?:friday|saturday|sunday|monday|tuesday|wednesday|thursday)(?:\s+night)?(?:\s+(?:at|on)\s+\d{1,2}(?::\d{2})?(?:\s*[ap]\.?m\.?)?)?$/i.test(p)) continue;
+        if (p.split(/\s+/).every(word => /^(?:\d{1,2}(?::\d{2})?|[ap]\.?m\.?)$/i.test(word))) continue;
+        const dated = p.replace(new RegExp('\\b(?:on|at)\\s+' + month + '\\s+\\d{1,2}(?:st|nd|rd|th)?\\b', 'ig'), ' ').replace(new RegExp('\\b' + month + '\\s+\\d{1,2}(?:st|nd|rd|th)?\\b', 'ig'), ' ').replace(/\s+/g, ' ').trim();
         if (dated !== p) {
             if (!dated || isKnown(dated) || dated.split(/\s+/).length < 2) continue;
             p = dated;
@@ -536,6 +560,21 @@ function groundingCheck(reply, { knownText, directoryNames, userText = '' }) {
     return { ok: true };
 }
 
+function preferStoredName(reply, cards) {
+    let text = String(reply || '');
+    for (const card of cards || []) {
+        const name = card && (card.name || card.title);
+        if (!name || text.includes(name)) continue;
+        const keys = normName(name).split(' ').filter(word => word.length > 3);
+        if (keys.length < 2) continue;
+        for (const { phrase } of properPhrases(text)) {
+            const folded = normName(phrase);
+            if (!folded || folded === normName(name)) continue;
+            if (keys.every(word => folded.includes(word))) text = text.split(phrase).join(name);
+        }
+    }
+    return text;
+}
 function candidateNames(reply) {
     return properPhrases(String(reply || '')).flatMap(x => {
         const parts = x.phrase.split(/\s+/);
@@ -606,10 +645,12 @@ async function runConciergeAgent({ message, history = [], page = null, tools, sh
     const abort = () => controller.abort();
     if (signal) { if (signal.aborted) abort(); else signal.addEventListener('abort', abort, { once: true }); }
     let sawText = false;
+    let toolSeen = false;
     const noteText = () => { sawText = true; };
-    // One model deadline. A tool round has no reply text yet; aborting at 3s
-    // cut off real turns whose first sentence arrives after the tool returns.
-    const hard = setTimeout(abort, cfg.hardCapMs || 8000);
+    // The first model call has 8s. If it has already emitted a tool call, let
+    // that round finish up to the 10s HTTP cap instead of aborting mid-tool.
+    const hard = setTimeout(() => { if (!toolSeen) abort(); }, cfg.hardCapMs || 8000);
+    const absolute = setTimeout(abort, 10000);
     const foundVenues = new Map(), foundEvents = new Map();
     const knownText = [];
     const toolsUsed = []; const notes = []; const relaxed = new Set();
@@ -731,6 +772,7 @@ async function runConciergeAgent({ message, history = [], page = null, tools, sh
             const { resp, streamed } = await call({ force: round === cfg.maxRounds - 1 });
             const calls = functionCalls(resp);
             if (!calls.length) { final = parseFinal(outputText(resp)); break; }
+            toolSeen = true;
             if (streamed) onReset();
             // Feed back everything the model produced (reasoning items + calls), then each output.
             for (const item of resp.output || []) if (item && (item.type === 'reasoning' || item.type === 'function_call')) input.push(item);
@@ -752,6 +794,7 @@ async function runConciergeAgent({ message, history = [], page = null, tools, sh
         return finish(final);
     } finally {
         clearTimeout(hard);
+        clearTimeout(absolute);
         if (signal) signal.removeEventListener('abort', abort);
     }
 
@@ -771,6 +814,7 @@ async function runConciergeAgent({ message, history = [], page = null, tools, sh
         // A name in the reply that matches a returned row but was left out of ids is still grounded: show it.
         if (!venues.length && foundVenues.size && reply) venues = [...foundVenues.values()].filter(v => v.name && reply.toLowerCase().includes(v.name.toLowerCase())).slice(0, 6);
         if (!events.length && foundEvents.size && reply) events = [...foundEvents.values()].filter(e => e.title && reply.toLowerCase().includes(e.title.toLowerCase())).slice(0, 6);
+        reply = preferStoredName(reply, [...venues, ...events]);
         const directoryNames = await tools.knownVenueNames(candidateNames(reply).filter(n => !knownText.some(k => k.toLowerCase() === n.toLowerCase())));
         const check = groundingCheck(reply, { knownText, directoryNames, userText: message });
         if (!check.ok) console.info('[concierge-v2] grounding reason=%s phrase=%s', check.reason || '-', String(check.phrase || '').slice(0, 60));
@@ -806,7 +850,7 @@ function safetyIdentifier(key) {
 
 module.exports = {
     DEFAULT_MODEL, DEFAULT_FAST_MODEL, PRICES, TOOLS, FINAL_SCHEMA, MAX_MESSAGE, MAX_SESSION_TURNS,
-    modelConfig, llmEnabled, runConciergeAgent, defaultTransport, parseSSE, replyExtractor, groundingCheck, properPhrases, safeReply,
+    modelConfig, llmEnabled, warmModel, runConciergeAgent, defaultTransport, parseSSE, replyExtractor, groundingCheck, properPhrases, safeReply,
     cleanHistory, redact, recordUsage, takeTurn, noteFallback, usageSnapshot, resetUsageForTests, costOf, safetyIdentifier, systemPrompt, defaultSuggestions, cleanSuggestions, usage,
     noteProvider, diagnosticsSnapshot, modelMissing, overBudget, tokensToday, readPersistedFallback, fallbackStatus, noteSuccess, isReasoningModel
 };
