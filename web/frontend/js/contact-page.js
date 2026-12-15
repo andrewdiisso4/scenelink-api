@@ -69,6 +69,19 @@ function initContactForm() {
     if (subjectSelect) subjectSelect.addEventListener('change', function () { validateSubject(subjectSelect); });
     if (msgTextarea)   msgTextarea.addEventListener('blur',   function () { validateMessage(msgTextarea); });
 
+    // "Report photo" links on credited venue photos land here pre-filled.
+    try {
+        var params = new URLSearchParams(window.location.search);
+        if (params.get('subject') === 'photo' && subjectSelect) {
+            subjectSelect.value = 'photo';
+            var venueRef = String(params.get('venue') || '').replace(/[^A-Za-z0-9._~-]/g, '').slice(0, 200);
+            if (msgTextarea && !msgTextarea.value) {
+                msgTextarea.value = 'Photo report / removal request for venue: ' + venueRef + '\n\n' +
+                    'Tell us why this photo should be corrected or removed (for example: you own it, it shows the wrong place, or it is outdated):\n';
+            }
+        }
+    } catch (_) {}
+
     form.addEventListener('submit', function (e) {
         e.preventDefault();
         var ok = [

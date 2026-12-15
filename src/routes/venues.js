@@ -3,7 +3,8 @@ const pool = require('../config/database');
 const { fts, profileText } = require('../services/venue-search-sql');
 const { understandMessage } = require('../services/concierge-query-understanding');
 const {visibleDiscoveryHotSQL, discoverySchema} = require('../services/venue-duplicate-discovery');
-const {publicVenue} = require('../services/venue-helpers');
+const {publicVenue, photoCreditSQL} = require('../services/venue-helpers');
+const CARD_CREDIT_SLOT = 'NULL::jsonb AS photo_credit';
 const {isOpenAt, openNowStatus} = require('../services/opening-hours');
 const { optionalAuth } = require('../middleware/auth');
 
@@ -62,7 +63,8 @@ const CARD_COLUMNS = `
   v.trending, v.featured, v.spotlight,
   v.reservation_url, v.reservation_live, v.reservation_provider,
   v.website, v.hours_display, v.hours_json,
-  ${THUMB_EXPR}
+  ${THUMB_EXPR},
+  NULL::jsonb AS photo_credit
 `;
 
 // Map-marker payload — bare minimum for clustering + popup
@@ -93,7 +95,8 @@ const DETAIL_COLUMNS = `
   v.reservation_url, v.opentable_url, v.resy_url, v.yelp_url,
   v.google_maps_url, v.place_id, v.source,
   to_jsonb(v)->'field_provenance' AS field_provenance,
-  v.google_place_id, v.google_photo_names, v.has_real_photo,
+  v.google_place_id, v.google_photo_names, v.has_real_photo, v.photo_source,
+  to_jsonb(v)->'photo_credit' AS photo_credit,
   v.website_live, v.reservation_live, v.reservation_provider,
   v.business_status, v.needs_manual_review, v.review_reasons, v.data_quality_score,
   v.enriched_at,
@@ -186,12 +189,13 @@ function buildVenueFilters(query, schema) {
 async function prepareFilters(query) {
   const schema = await discoverySchema(pool);
   const built = buildVenueFilters(query, schema);
+  built.schema = schema;
   if (query.open_now !== '1' && query.open_now !== 'true') return built;
   const at = query.at ? new Date(query.at) : new Date();
   if (query.at && !Number.isFinite(at.getTime())) return {error: 'Invalid open-now time'};
   const found = await pool.query(`SELECT v.id, v.hours_json, v.hours_display FROM venues v ${built.where}`, built.values);
   const ids = found.rows.filter(row => isOpenAt(row.hours_json, row.hours_display, at) === true).map(row => row.id);
-  return {where: `${built.where} AND v.id = ANY($${built.values.length + 1}::uuid[])`, values: [...built.values, ids]};
+  return {schema, where: `${built.where} AND v.id = ANY($${built.values.length + 1}::uuid[])`, values: [...built.values, ids]};
 }
 
 function presentVenue(row, detail) {
@@ -217,7 +221,10 @@ router.get('/', optionalAuth, async (req, res) => {
     if (built.error) return res.status(400).json({error: built.error});
     const { where, values } = built;
     const view = req.query.view === 'detail' ? 'detail' : 'card';
-    const columns = columnsForView(view);
+    const creditSchema = built && built.schema && built.schema.photo_credit ? built.schema : null;
+    const columns = view === 'detail'
+      ? (creditSchema ? DETAIL_COLUMNS.replace("to_jsonb(v)->'photo_credit' AS photo_credit", photoCreditSQL('v', creditSchema)) : DETAIL_COLUMNS)
+      : CARD_COLUMNS.replace(CARD_CREDIT_SLOT, photoCreditSQL('v', creditSchema));
     const limit = pageLimit(req.query.limit, 30, 100);
     const offset = pageOffset(req.query.offset);
 

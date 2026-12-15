@@ -15,7 +15,7 @@ function visibleDiscoveryVenueSQL(alias = 'v') {
   // non-null target avoids repeatedly serializing the outer wide row when a
   // canonical is missing. Only the matched canonical needs JSON inspection.
   // Empty/malformed targets and every original validity check are preserved.
-  return `(to_jsonb(${alias})->>'duplicate_of' IS NULL OR NOT EXISTS (
+  return `((to_jsonb(${alias})->>'hidden_at') IS NULL AND (to_jsonb(${alias})->>'duplicate_of' IS NULL OR NOT EXISTS (
     WITH ${metadata} AS MATERIALIZED (SELECT to_jsonb(${alias}) AS record),
     ${candidate} AS MATERIALIZED (
       SELECT duplicate_canonical.* FROM venues duplicate_canonical
@@ -29,7 +29,7 @@ function visibleDiscoveryVenueSQL(alias = 'v') {
       AND ${r}->>'canonical_id' = duplicate_canonical.id::text
       AND ${r}->'alias_identity' = ${identity(alias)}
       AND ${r}->'canonical_identity' = ${identity('duplicate_canonical')}
-  ))`;
+  )))`;
 }
 
 function assertDiscoveryAlias(alias) {
@@ -72,21 +72,25 @@ function visibleDiscoveryColumnSQL(alias = 'v') {
 function visibleDiscoveryHotSQL(alias = 'v', schema = null) {
   assertDiscoveryAlias(alias);
   if (!schema) return visibleDiscoveryVenueSQL(alias);
-  if (!schema.duplicate_of || !schema.duplicate_review) return 'TRUE';
-  return visibleDiscoveryColumnSQL(alias);
+  // A reversible hide (hidden_at) keeps the row and saved references; discovery skips it.
+  const hidden = schema.hidden_at ? `${alias}.hidden_at IS NULL` : null;
+  if (!schema.duplicate_of || !schema.duplicate_review) return hidden || 'TRUE';
+  return hidden ? `(${hidden} AND ${visibleDiscoveryColumnSQL(alias)})` : visibleDiscoveryColumnSQL(alias);
 }
 
 /** One catalog lookup per request. Not cached: migration 017 can land while the process is up. */
 async function discoverySchema(db) {
   const result = await db.query(`SELECT column_name FROM information_schema.columns
     WHERE table_name = 'venues'
-      AND column_name IN ('duplicate_of', 'duplicate_review', 'field_provenance')
+      AND column_name IN ('duplicate_of', 'duplicate_review', 'field_provenance', 'hidden_at', 'photo_credit')
       AND table_schema NOT IN ('pg_catalog', 'information_schema')`);
   const names = new Set((result.rows || []).map(row => row.column_name).filter(Boolean));
   return {
     duplicate_of: names.has('duplicate_of'),
     duplicate_review: names.has('duplicate_review'),
     field_provenance: names.has('field_provenance'),
+    hidden_at: names.has('hidden_at'),
+    photo_credit: names.has('photo_credit'),
   };
 }
 

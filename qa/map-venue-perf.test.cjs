@@ -21,7 +21,7 @@ function planText(result) {
 }
 
 test('hot discovery SQL skips to_jsonb unless the schema is still unknown', () => {
-  assert.equal(discoveryMod.visibleDiscoveryHotSQL('v', null).startsWith("(to_jsonb(v)->>'duplicate_of' IS NULL"), true);
+  assert.equal(discoveryMod.visibleDiscoveryHotSQL('v', null).startsWith("((to_jsonb(v)->>'hidden_at') IS NULL AND (to_jsonb(v)->>'duplicate_of' IS NULL"), true);
   assert.equal(discoveryMod.visibleDiscoveryHotSQL('v', {duplicate_of: false, duplicate_review: false}), 'TRUE');
   const column = discoveryMod.visibleDiscoveryColumnSQL('v');
   assert.equal(column.includes('to_jsonb('), false);

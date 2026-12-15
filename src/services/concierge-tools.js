@@ -5,7 +5,7 @@
 // Nothing here writes. Saving to a list or starting a plan happens only after
 // the user clicks a confirm button in the client, through the normal APIs.
 
-const { publicVenue, availableVenueSQL, venueHasDisplayablePhoto } = require('./venue-helpers');
+const { publicVenue, availableVenueSQL, venueHasDisplayablePhoto, photoCreditSQL } = require('./venue-helpers');
 const { visibleDiscoveryHotSQL, discoverySchema } = require('./venue-duplicate-discovery');
 const { reviewedPriceColumnSQL } = require('./venue-facts');
 const { aliasedTypeSQL, venueTypeFamilySQL } = require('./concierge-query-constraints');
@@ -99,6 +99,8 @@ function venueCard(row, { now = new Date(), origin = null } = {}) {
         hours_display: v.hours_display || null,
         open_status: listedOpen === true ? 'open' : listedOpen === false ? 'closed' : 'unknown',
         image_url: photoOf(v),
+        // Website, Commons and street-view photos render only with this credit.
+        photo_credit: v.photo_credit || null,
         has_real_photo: venueHasDisplayablePhoto(v),
         image_urls: Array.isArray(v.image_urls) ? v.image_urls.slice(0, 6) : [],
         short_desc: clip(v.short_desc || '', 180) || null,
@@ -298,10 +300,10 @@ function dedupeVenueRows(rows) {
     }
     return out;
 }
-const VENUE_SELECT = (distance) => `v.id, v.slug, v.name, v.type, v.cuisine, v.category, v.neighborhood, v.neighborhood_slug, v.city, v.address,
+const VENUE_SELECT = (distance, schema = null) => `v.id, v.slug, v.name, v.type, v.cuisine, v.category, v.neighborhood, v.neighborhood_slug, v.city, v.address,
     v.source, ${provenanceExpr} AS field_provenance, v.price_level, v.short_desc, v.description,
     v.cover_image_url, v.image_url, v.image_urls, v.reservation_url, v.opentable_url, v.resy_url, v.website,
-    v.lat, v.lng, v.hours_display, v.hours_json, v.vibe, v.tags, ${distance} AS distance_mi`;
+    v.lat, v.lng, v.hours_display, v.hours_json, v.vibe, v.tags, ${photoCreditSQL('v', schema)}, ${distance} AS distance_mi`;
 
 const COMMUNITY_JOIN = `LEFT JOIN (
     SELECT r.venue_id, count(*)::int AS community_count, avg(r.score)::numeric(4,2) AS community_score
@@ -367,7 +369,8 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
     }
 
     async function runVenueQuery(where, values, order, limit, distanceSQL, extras = '', signal = null) {
-        const base = () => `SELECT ${VENUE_SELECT(distanceSQL)}${extras}, NULL::int AS community_count, NULL::numeric AS community_score
+        const creditSchema = await venueSchema();
+        const base = () => `SELECT ${VENUE_SELECT(distanceSQL, creditSchema)}${extras}, NULL::int AS community_count, NULL::numeric AS community_score
             FROM venues v
             WHERE ${where.join(' AND ')}
             ORDER BY ${order(false)} LIMIT ${limit}`;

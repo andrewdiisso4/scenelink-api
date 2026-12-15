@@ -8,7 +8,7 @@
   'use strict';
   if (window.__SL_GLOBAL_DISCOVERY__) return;
   window.__SL_GLOBAL_DISCOVERY__ = true;
-  var TAG = 'connected-20261215-social-v1';
+  var TAG = 'connected-20261215-social-photos-v1';
   var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   function $(s, r) { return (r || document).querySelector(s); }
   function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }

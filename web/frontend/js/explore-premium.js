@@ -464,7 +464,9 @@ function renderList(){
 
     (nearby ? nearby.sort(filtered) : filtered).forEach(function(v){
         var distance = nearby ? nearby.distance(v) : '';
-        var img = (window.SLVenueImages && SLVenueImages.pick(v)) ||
+        // Website, Commons and street-view photos only render with their credit.
+        var credited = window.SLVenueData && SLVenueData.creditedPhoto ? SLVenueData.creditedPhoto(v) : null;
+        var img = (credited && credited.url) || (window.SLVenueImages && SLVenueImages.pick(v)) ||
                   v.thumbnail_url || v.cover_image_url || v.image_url || (v.image_urls && v.image_urls[0]) ||
                   (window.SLPhoto && SLPhoto.fallbackFor(v)) || '/assets/img/placeholder-venue.svg';
         var rating = v.rating ? parseFloat(v.rating).toFixed(1) : 'New';
@@ -493,7 +495,8 @@ function renderList(){
         card.setAttribute('data-slug', v.slug||'');
         card.innerHTML =
             '<div class="sl-list-card-imgwrap">' +
-                '<img class="sl-list-card-img" src="'+slEsc(img)+'" alt="'+slEsc(v.name)+'" loading="lazy">' +
+                '<img class="sl-list-card-img" src="'+slEsc(img)+'" alt="'+slEsc(credited && credited.street_view ? 'Street view near ' + v.name : v.name)+'" loading="lazy"'+(credited ? ' data-sl-credited-card' : '')+'>' +
+                (credited ? '<div class="sl-photo-credit sl-card-photo-credit" style="position:absolute;left:0;right:0;bottom:0;z-index:2;font-size:10px;line-height:1.35;padding:3px 7px;background:rgba(0,0,0,.62);color:#fff;overflow-wrap:anywhere">'+SLVenueData.photoCreditHtml(credited)+'</div>' : '') +
                 (badgeText ? '<div class="sl-list-card-badge '+badgeCls+'">'+badgeText+'</div>' : '') +
                 '<button class="sl-list-card-save'+(saved?' saved':'')+'" data-vid="'+slEsc(v.id)+'" title="Save to List">' +
                     '<i class="'+(saved?'fas':'far')+' fa-heart"></i>' +
@@ -522,6 +525,7 @@ function renderList(){
             if(e.target.closest('.sl-list-plan-btn')){ e.stopPropagation(); openPlanNight(v); return; }
             if(e.target.closest('.sl-list-view-btn')){ e.stopPropagation(); openDetail(v.id); return; }
             if(e.target.closest('a[href]')) return;
+            if(e.target.closest('.sl-card-photo-credit')) return;
             if(!map || !validMapPoint(v)){ openDetail(v.id); return; }
             selectVenue(v.id);
             if(currentView==='list'){
