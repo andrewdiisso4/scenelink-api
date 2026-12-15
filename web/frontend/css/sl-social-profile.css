@@ -25,7 +25,7 @@
   .slsp .slsp-badge-grid{grid-template-columns:1fr 1fr}
 }
 @media(prefers-reduced-motion:reduce){.slsp *{scroll-behavior:auto!important;transition:none!important}}
-.slsp .slsp-file{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.slsp input.slsp-file{position:absolute;width:1px;min-width:0;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .slsp .slsp-photo{position:relative}
 .slsp .slsp-photo-hit{display:inline-flex;padding:0;border:0;background:transparent;color:inherit;cursor:pointer;text-align:left;border-radius:22px}
 .slsp .slsp-photo-hit:focus-visible{outline:3px solid var(--sp-gold);outline-offset:3px}
