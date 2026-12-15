@@ -238,6 +238,80 @@ test('ampersand and punctuation do not keep two copies of one venue', async () =
   } finally { await db.close(); }
 });
 
+test('thin attributes relax, and nearby venues stay behind the named neighborhood', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`CREATE TABLE venues (
+      id uuid PRIMARY KEY, slug text, name text, type text, category text, cuisine text,
+      neighborhood text, neighborhood_slug text, city text, address text, description text, short_desc text,
+      vibe text, tags jsonb, vibe_tags jsonb, features jsonb, badges jsonb, is_active boolean,
+      business_status text, lat numeric, lng numeric, google_photo_names jsonb, price_level int,
+      field_provenance jsonb, source text, hours_json jsonb, hours_display text, has_real_photo boolean,
+      image_url text, cover_image_url text, rating numeric, review_count int
+    )`);
+    await db.query(`INSERT INTO venues (id, slug, name, type, category, cuisine, neighborhood, neighborhood_slug, city, description, vibe_tags, tags, is_active, price_level, google_photo_names, features, badges)
+      VALUES
+        ('11111111-1111-4111-8111-111111111111','harbor-room','Harbor Room','cocktail_bar','cocktail bar',NULL,'Seaport','seaport','Boston','A quiet cocktail lounge','[]'::jsonb,'["cocktails"]'::jsonb,true,3,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb),
+        ('22222222-2222-4222-8222-222222222222','fenway-grill','Fenway Grill','restaurant','restaurant','American','Fenway','fenway','Boston','Burgers and beer','[]'::jsonb,'["food"]'::jsonb,true,2,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb),
+        ('33333333-3333-4333-8333-333333333333','midnight','Midnight Tacos','restaurant','restaurant','Mexican','South End','south-end','Boston','Late-night tacos','["late-night"]'::jsonb,'["tacos"]'::jsonb,true,1,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb),
+        ('44444444-4444-4444-8444-444444444444','allston','Allston Tap','bar','bar',NULL,'Allston','allston','Boston','A neighborhood bar','[]'::jsonb,'[]'::jsonb,true,1,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb),
+        ('55555555-5555-4555-8555-555555555555','toscano','Toscano','wine_bar','wine bar',NULL,'Beacon Hill','beacon-hill','Boston','A wine bar for a date','["date-night"]'::jsonb,'["wine"]'::jsonb,true,3,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb),
+        ('66666666-6666-4666-8666-666666666666','north-wine','North End Wine','wine_bar','wine bar',NULL,'North End','north-end','Boston','Wine and small plates','["romantic"]'::jsonb,'["wine"]'::jsonb,true,3,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb),
+        ('77777777-7777-4777-8777-777777777777','west-wine','West End Wine','wine_bar','wine bar',NULL,'West End','west-end','Boston','A wine list','[]'::jsonb,'["wine"]'::jsonb,true,2,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb)`);
+    const schema = { duplicate_of: false, duplicate_review: false, field_provenance: true };
+    const lounge = await search(db, { q: 'quiet cocktail lounge with a view in seaport', allowLlm: false, schema, trgm: false });
+    assert.ok(lounge.venues.some(row => row.name === 'Harbor Room'), lounge.venues.map(row => row.name).join(', '));
+    assert.equal(lounge.relaxed, true);
+    const tacos = await search(db, { q: 'cheap tacos near fenway after midnight', allowLlm: false, schema, trgm: false });
+    assert.ok(tacos.venues.some(row => row.name === 'Midnight Tacos'), tacos.venues.map(row => row.name).join(', '));
+    assert.equal(tacos.venues.find(row => row.name === 'Midnight Tacos').proximity, 'nearby');
+    const dive = await search(db, { q: 'fun dive bar with live music in allston', allowLlm: false, schema, trgm: false });
+    assert.ok(dive.venues.some(row => row.name === 'Allston Tap'), dive.venues.map(row => row.name).join(', '));
+    assert.equal(dive.venues.find(row => row.name === 'Allston Tap').proximity, 'neighborhood');
+    const hill = await search(db, { q: 'cozy wine bar for a date in beacon hill', allowLlm: false, schema, trgm: false });
+    const hillNames = hill.venues.map(row => row.name);
+    assert.equal(hillNames[0], 'Toscano');
+    assert.equal(hill.venues[0].proximity, 'neighborhood');
+    assert.equal(hill.venues[0].neighborhood, 'Beacon Hill');
+    assert.ok(hillNames.indexOf('North End Wine') > 0);
+    assert.equal(hill.venues.find(row => row.name === 'North End Wine').proximity, 'nearby');
+    assert.equal(hill.venues.find(row => row.name === 'North End Wine').neighborhood, 'North End');
+    assert.equal(hill.venues.find(row => row.name === 'West End Wine').proximity, 'nearby');
+  } finally { await db.close(); }
+});
+
+test('the directory query starts before a slow model returns', async () => {
+  let venueAt = 0;
+  const pool = { async query(sql) {
+    const text = String(sql);
+    if (text.includes('FROM venues')) venueAt = venueAt || Date.now();
+    if (text.includes('pg_extension') || text.includes('information_schema')) return { rows: [] };
+    return { rows: [] };
+  }};
+  const previous = { enabled: process.env.CONCIERGE_LLM_ENABLED, key: process.env.OPENAI_API_KEY };
+  process.env.CONCIERGE_LLM_ENABLED = 'true';
+  process.env.OPENAI_API_KEY = 'test-key-not-real';
+  let transportDone = 0;
+  try {
+    await search(pool, {
+      q: 'please find a quiet cocktail lounge tonight',
+      allowLlm: true,
+      schema: { duplicate_of: false, duplicate_review: false, field_provenance: true },
+      trgm: false,
+      indexed: { venue: null, event: null },
+      transport: async () => {
+        await new Promise(resolve => setTimeout(resolve, 180));
+        transportDone = Date.now();
+        return { output_text: JSON.stringify({ neighborhoods: [], cuisines: [], venue_type: 'cocktail_bar', vibes: ['quiet'], features: [], price_max: null, open: null, keywords: [] }) };
+      }
+    });
+    assert.ok(venueAt > 0 && venueAt < transportDone, 'venue query at ' + venueAt + ' model done at ' + transportDone);
+  } finally {
+    if (previous.enabled === undefined) delete process.env.CONCIERGE_LLM_ENABLED; else process.env.CONCIERGE_LLM_ENABLED = previous.enabled;
+    if (previous.key === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = previous.key;
+  }
+});
+
 test('the directory parse uses gpt-6-luna and logs the outcome', async () => {
   const previous = { enabled: process.env.CONCIERGE_LLM_ENABLED, key: process.env.OPENAI_API_KEY, chat: process.env.CONCIERGE_MODEL, search: process.env.AI_SEARCH_MODEL };
   process.env.CONCIERGE_LLM_ENABLED = 'true';

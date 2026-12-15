@@ -369,21 +369,27 @@ function textScore(parsed, add, opts = {}) {
   const trgm = Boolean(opts && opts.trgm);
   const score = ['0'];
   if (!parsed) return score;
-  for (const word of parsed.keywords) score.push(fieldScore(word, add, trgm));
-  for (const word of parsed.focusWords || []) score.push(fieldScore(word, add, trgm));
+  if (opts.phrases !== false) {
+    for (const word of parsed.keywords) score.push(fieldScore(word, add, trgm));
+    for (const word of parsed.focusWords || []) score.push(fieldScore(word, add, trgm));
+  }
   if (parsed.venueType) {
     const sql = aliasedTypeSQL(parsed.venueType, 'v');
     if (sql) score.push(`(CASE WHEN ${sql} THEN 180 ELSE 0 END)`);
     const exactType = add(parsed.venueType.replace(/_/g, ' '));
     score.push(`(CASE WHEN regexp_replace(lower(COALESCE(v.type,'')), '[_-]+', ' ', 'g') = ${exactType} OR regexp_replace(lower(COALESCE(v.category,'')), '[_-]+', ' ', 'g') = ${exactType} THEN 70 ELSE 0 END)`);
-    for (const word of TYPE_WORDS[parsed.venueType] || []) {
-      if (parsed.raw.toLowerCase().includes(word)) score.push(fieldScore(word, add, trgm));
+    if (opts.phrases !== false) {
+      for (const word of TYPE_WORDS[parsed.venueType] || []) {
+        if (parsed.raw.toLowerCase().includes(word)) score.push(fieldScore(word, add, trgm));
+      }
     }
   }
-  for (const term of parsed.featureTerms) score.push(phraseScore(term, add, 70));
-  for (const term of parsed.boostTokens) {
-    if (!/^[a-z0-9][a-z0-9 -]{0,32}$/.test(term)) continue;
-    score.push(phraseScore(term, add, 28));
+  if (opts.phrases !== false) {
+    for (const term of parsed.featureTerms) score.push(phraseScore(term, add, 70));
+    for (const term of parsed.boostTokens) {
+      if (!/^[a-z0-9][a-z0-9 -]{0,32}$/.test(term)) continue;
+      score.push(phraseScore(term, add, 28));
+    }
   }
   if (parsed.neighborhoods && parsed.neighborhoods.length) {
     const expanded = expand(parsed.neighborhoods);
@@ -396,18 +402,23 @@ function textScore(parsed, add, opts = {}) {
     score.push(`(CASE WHEN lower(COALESCE(v.type,'') || ' ' || COALESCE(v.category,'')) ~ '\\m(theat(?:er|re)|performing arts|cinema|movie)\\M' THEN -400 ELSE 0 END)`);
   }
   if (parsed.features && parsed.features.food) score.push(`(CASE WHEN lower(COALESCE(v.type,'')) IN ('restaurant','dining') OR lower(COALESCE(v.category,'')) IN ('restaurant','dining') OR COALESCE(v.cuisine,'') <> '' THEN 36 ELSE 0 END)`);
-  if (parsed.open === 'late') score.push(phraseScore('late', add, 46));
+  if (parsed.open === 'late' && opts.phrases !== false) score.push(phraseScore('late', add, 46));
   if (parsed.priceMax) {
-    const price = reviewedPriceSQL('v');
     const cap = add(parsed.priceMax);
-    score.push(`(CASE WHEN ${price} IS NOT NULL AND ${price} <= ${cap} THEN 40 WHEN ${price} IS NOT NULL AND ${price} > ${cap} THEN -36 ELSE 0 END)`);
+    if (opts.phrases === false) {
+      const reviewed = `(v.field_provenance->'price_level')`;
+      score.push(`(CASE WHEN v.price_level >= 1 AND v.price_level <= ${cap} AND ${reviewed}->>'status' = 'reviewed' AND ${reviewed}->'value' = to_jsonb(v.price_level) THEN 40 WHEN v.price_level > ${cap} AND ${reviewed}->>'status' = 'reviewed' THEN -36 ELSE 0 END)`);
+    } else {
+      const price = reviewedPriceSQL('v');
+      score.push(`(CASE WHEN ${price} IS NOT NULL AND ${price} <= ${cap} THEN 40 WHEN ${price} IS NOT NULL AND ${price} > ${cap} THEN -36 ELSE 0 END)`);
+    }
   }
   if (parsed.raw) {
     const exact = add(parsed.raw.toLowerCase());
     const prefix = add(escapeLike(parsed.raw) + '%');
     score.push(`(CASE WHEN lower(v.name) = ${exact} THEN 400 WHEN v.name ILIKE ${prefix} THEN 220 ELSE 0 END)`);
   }
-  score.push(`(CASE WHEN v.has_real_photo IS TRUE OR COALESCE(v.cover_image_url, v.image_url) IS NOT NULL OR (jsonb_typeof(v.google_photo_names)='array' AND jsonb_array_length(v.google_photo_names)>0) THEN 24 ELSE 0 END)`);
+  score.push(`(CASE WHEN v.has_real_photo IS TRUE OR COALESCE(v.cover_image_url, v.image_url) IS NOT NULL THEN 24 ELSE 0 END)`);
   score.push(`(CASE WHEN COALESCE(v.rating, 0) > 0 THEN LEAST(COALESCE(v.rating, 0), 5) * 4 + LEAST(COALESCE(v.review_count, 0), 400) / 40.0 ELSE 0 END)`);
   score.push(`(CASE WHEN lower(COALESCE(v.name, '')) ~ '^bar in ' THEN -40 ELSE 0 END)`);
   score.push(`(CASE WHEN lower(COALESCE(v.name, '')) ~ '\\m(dining hall|cafeteria|food court)\\M' THEN -160 ELSE 0 END)`);
@@ -680,23 +691,147 @@ function peerSlugSQL(parsed, add) {
 async function selectVenues(pool, parsed, { limit, trgm, schema, vector, peers }) {
   const values = [];
   const add = value => { values.push(value); return '$' + values.length; };
-  const text = peers ? textFilters(parsed, add, { trgm, vector, skipArea: true }) : textClause(parsed, add, { trgm, vector });
+  const text = textFilters(parsed, add, { trgm, vector, skipArea: Boolean(peers) });
+  // Phrase and whole-row price scoring are fine on a text match. On a
+  // neighborhood-only scan they read every description and were the cold cost.
+  const textBound = Boolean(text.where) || (text.filters || []).some(sql => sql.includes('@@') || sql.includes('ILIKE'));
+  const phrases = !peers && textBound;
+  const score = peers ? null : textScore(parsed, add, { trgm, phrases });
   const where = [availableVenueSQL('v'), visibleDiscoveryHotSQL('v', schema || null)];
   if (peers) {
     const peerSql = peerSlugSQL(parsed, add);
-    if (!peerSql) return [];
+    if (!peerSql) return { rows: [], phrases: false };
     where.push(peerSql);
   }
   if (text.where) where.push(text.where);
   for (const filter of text.filters) where.push(filter);
-  const order = peers
-    ? '(CASE WHEN v.has_real_photo IS TRUE OR COALESCE(v.cover_image_url, v.image_url) IS NOT NULL THEN 1 ELSE 0 END) DESC, COALESCE(v.review_count, 0) DESC, lower(v.name) ASC, v.id ASC'
-    : '(' + text.score.join(' + ') + ') DESC, (CASE WHEN v.has_real_photo IS TRUE OR COALESCE(v.cover_image_url, v.image_url) IS NOT NULL THEN 1 ELSE 0 END) DESC, COALESCE(v.review_count, 0) DESC, lower(v.name) ASC, v.id ASC';
+  const photo = '(CASE WHEN v.has_real_photo IS TRUE OR COALESCE(v.cover_image_url, v.image_url) IS NOT NULL THEN 1 ELSE 0 END) DESC, COALESCE(v.review_count, 0) DESC, lower(v.name) ASC, v.id ASC';
+  const order = score ? '(' + score.join(' + ') + ') DESC, ' + photo : photo;
   const result = await pool.query(`SELECT ${VENUE_COLUMNS} FROM venues v WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ${add(limit)}`, values);
-  return result.rows;
+  return { rows: result.rows, phrases };
 }
+const SOFT_KEYWORDS = new Set(['after', 'midnight', 'dive', 'fun', 'quiet', 'cozy', 'view', 'views', 'nice', 'chill', 'late', 'night', 'open', 'around', 'little', 'really', 'very']);
+
+function boundaryTest(text, term) {
+  const word = String(term || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  if (!word) return false;
+  return new RegExp('\\b' + word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(String(text || ''));
+}
+function fieldPoints(row, word) {
+  const term = String(word || '').toLowerCase();
+  const stem = term.replace(/ies$/, 'y').replace(/(es|s)$/, '');
+  const name = String(row.name || '').toLowerCase();
+  if (name.includes(stem.length >= 4 ? stem : term)) return 90;
+  const typed = [row.type, row.category, row.cuisine].join(' ');
+  if (boundaryTest(typed, term)) return 52;
+  if (boundaryTest([row.description, row.short_desc].join(' '), term)) return 28;
+  if (boundaryTest([listText(row.tags), listText(row.vibe_tags)].join(' '), term)) return 24;
+  return 0;
+}
+function rowText(row) {
+  return [row.name, row.type, row.category, row.cuisine, row.description, row.short_desc, row.vibe, row.neighborhood, listText(row.tags), listText(row.vibe_tags), listText(row.features)].join(' ').toLowerCase();
+}
+function reviewedLevel(row) {
+  const evidence = row.field_provenance && row.field_provenance.price_level;
+  const level = Number(row.price_level);
+  if (!evidence || evidence.status !== 'reviewed' || Number(evidence.value) !== level) return null;
+  if (level >= 1 && level <= 4) return level;
+  return null;
+}
+function detailScore(row, parsed) {
+  const blob = rowText(row);
+  const raw = String(parsed.raw || '').toLowerCase();
+  const name = String(row.name || '').toLowerCase();
+  let score = 0;
+  if (raw && name === raw) score += 400;
+  else if (raw && name.startsWith(raw)) score += 220;
+  for (const word of parsed.keywords || []) score += fieldPoints(row, word);
+  for (const word of parsed.focusWords || []) score += fieldPoints(row, word);
+  let cuisinePoints = 0;
+  for (const cuisine of parsed.cuisines || []) {
+    cuisinePoints = Math.max(cuisinePoints, fieldPoints(row, cuisine));
+    for (const word of CUISINE_WORDS[cuisine] || []) cuisinePoints = Math.max(cuisinePoints, fieldPoints(row, word));
+  }
+  score += cuisinePoints;
+  if (parsed.venueType && typeHits(row, parsed.venueType)) score += 180;
+  if (parsed.venueType) {
+    const exact = String(parsed.venueType).replace(/_/g, ' ');
+    const type = String(row.type || '').toLowerCase().replace(/[_-]+/g, ' ');
+    const category = String(row.category || '').toLowerCase().replace(/[_-]+/g, ' ');
+    if (type === exact || category === exact) score += 70;
+    for (const word of TYPE_WORDS[parsed.venueType] || []) if (raw.includes(word)) score += fieldPoints(row, word);
+  }
+  if (parsed.neighborhoods && parsed.neighborhoods.length) {
+    const expanded = expand(parsed.neighborhoods);
+    if (expanded.recognized && expanded.slugs.includes(row.neighborhood_slug)) score += 800;
+  }
+  for (const term of parsed.featureTerms || []) if (blob.includes(String(term).toLowerCase())) score += 70;
+  for (const term of parsed.boostTokens || []) if (blob.includes(String(term).toLowerCase())) score += 28;
+  if (parsed.features && parsed.features.date_night && /\b(theat(?:er|re)|performing arts|cinema|movie)\b/.test(String(row.type || '') + ' ' + String(row.category || ''))) score -= 400;
+  if (parsed.features && parsed.features.food) {
+    const type = String(row.type || '').toLowerCase();
+    const category = String(row.category || '').toLowerCase();
+    if (type === 'restaurant' || type === 'dining' || category === 'restaurant' || category === 'dining' || row.cuisine) score += 36;
+  }
+  if (parsed.open === 'late' && blob.includes('late')) score += 46;
+  const price = reviewedLevel(row);
+  if (parsed.priceMax && price != null && price <= parsed.priceMax) score += 40;
+  else if (parsed.priceMax && price != null && price > parsed.priceMax) score -= 36;
+  if (row.has_real_photo === true || row.cover_image_url || row.image_url) score += 24;
+  const rating = Number(row.rating) || 0;
+  if (rating > 0) score += Math.min(rating, 5) * 4 + Math.min(Number(row.review_count) || 0, 400) / 40;
+  if (/^bar in /.test(name)) score -= 40;
+  if (/\b(dining hall|cafeteria|food court)\b/.test(name)) score -= 160;
+  return score;
+}
+function rankRows(rows, parsed) {
+  return rows.slice().sort((a, b) => {
+    const delta = detailScore(b, parsed) - detailScore(a, parsed);
+    if (delta) return delta;
+    const photo = (row) => (row.has_real_photo === true || row.cover_image_url || row.image_url) ? 1 : 0;
+    const photos = photo(b) - photo(a);
+    if (photos) return photos;
+    const reviews = (Number(b.review_count) || 0) - (Number(a.review_count) || 0);
+    if (reviews) return reviews;
+    return String(a.name || '').localeCompare(String(b.name || '')) || String(a.id || '').localeCompare(String(b.id || ''));
+  });
+}
+function planKey(parsed) {
+  return JSON.stringify({
+    n: parsed.neighborhoods, c: parsed.cuisines, t: parsed.venueType, k: parsed.keywords,
+    f: parsed.featureTerms, i: parsed.intentGroups, p: parsed.priceMax, o: parsed.open,
+    w: parsed.when, b: parsed.browse, boost: parsed.boostTokens
+  });
+}
+function relaxations(parsed) {
+  const steps = [];
+  let current = parsed;
+  const keywords = (current.keywords || []).filter(word => !SOFT_KEYWORDS.has(word));
+  if (keywords.length !== (current.keywords || []).length) {
+    current = { ...current, keywords };
+    steps.push(current);
+  }
+  if ((current.featureGroups || []).length) {
+    current = { ...current, featureGroups: [], featureTerms: [] };
+    steps.push(current);
+  }
+  if ((current.intentGroups || []).length) {
+    current = { ...current, intentGroups: [] };
+    steps.push(current);
+  }
+  if (current.venueType && ((current.cuisines || []).length || (current.neighborhoods || []).length)) {
+    current = { ...current, venueType: null };
+    steps.push(current);
+  }
+  if ((current.cuisines || []).length && (current.neighborhoods || []).length) {
+    current = { ...current, cuisines: [] };
+    steps.push(current);
+  }
+  return steps;
+}
+
 async function queryVenues(pool, parsed, { limit, trgm, schema, vector }) {
-  const fetchLimit = Math.min(limit * 3, 48);
+  const fetchLimit = Math.min(Math.max(limit * 8, 48), 80);
   if (parsed && parsed.browse) {
     const values = [];
     const add = value => { values.push(value); return '$' + values.length; };
@@ -706,15 +841,31 @@ async function queryVenues(pool, parsed, { limit, trgm, schema, vector }) {
         (CASE WHEN v.has_real_photo IS TRUE OR COALESCE(v.cover_image_url, v.image_url) IS NOT NULL THEN 1 ELSE 0 END) DESC,
         COALESCE(v.review_count, 0) DESC, lower(v.name) ASC, v.id ASC
       LIMIT ${add(fetchLimit)}`, values);
-    return collapseVenueRows(result.rows.map(presentVenue)).slice(0, limit);
+    return { rows: collapseVenueRows(result.rows.map(presentVenue)).slice(0, limit), relaxed: false };
   }
-  const primary = await selectVenues(pool, parsed, { limit: fetchLimit, trgm, schema, vector, peers: false });
-  let rows = collapseVenueRows(primary.map(presentVenue));
-  if (parsed && parsed.neighborhoods && parsed.neighborhoods.length && rows.length < limit) {
-    const extra = await selectVenues(pool, parsed, { limit: limit - rows.length, trgm, schema, vector, peers: true });
-    rows = collapseVenueRows(rows.concat(extra.map(presentVenue)));
+  const gather = async parsedNow => {
+    const primaryResult = await selectVenues(pool, parsedNow, { limit: fetchLimit, trgm, schema, vector, peers: false });
+    const primary = primaryResult.phrases ? primaryResult.rows : rankRows(primaryResult.rows, parsedNow);
+    const present = (row, nearby) => {
+      const venue = presentVenue(row);
+      if (parsedNow.neighborhoods && parsedNow.neighborhoods.length) venue.proximity = nearby ? 'nearby' : 'neighborhood';
+      return venue;
+    };
+    let rows = collapseVenueRows(primary.map(row => present(row, false)));
+    if (parsedNow.neighborhoods && parsedNow.neighborhoods.length && rows.length < limit) {
+      const extraResult = await selectVenues(pool, parsedNow, { limit: limit - rows.length, trgm, schema, vector, peers: true });
+      const extra = rankRows(extraResult.rows, parsedNow);
+      rows = collapseVenueRows(rows.concat(extra.map(row => present(row, true))));
+    }
+    return rows.slice(0, limit);
+  };
+  let rows = await gather(parsed);
+  if (rows.length) return { rows, relaxed: false };
+  for (const step of relaxations(parsed)) {
+    rows = await gather(step);
+    if (rows.length) return { rows, relaxed: true };
   }
-  return rows.slice(0, limit);
+  return { rows: [], relaxed: false };
 }
 
 async function queryEvents(pool, parsed, limit, eventVector) {
@@ -758,27 +909,49 @@ async function queryNeighborhoods(pool, parsed, limit) {
   return cards.slice(0, limit);
 }
 
+async function collect(pool, parsed, limit, trgm, schema, vector, eventVector) {
+  const [venueResult, events, neighborhoods] = await Promise.all([
+    queryVenues(pool, parsed, { limit, trgm, schema, vector }),
+    queryEvents(pool, parsed, Math.min(limit, 6), eventVector).catch(() => []),
+    queryNeighborhoods(pool, parsed, Math.min(limit, 6))
+  ]);
+  return { venues: venueResult.rows, relaxed: venueResult.relaxed === true, events, neighborhoods };
+}
 async function search(pool, opts = {}) {
   const q = String(opts.q || '').replace(/\s+/g, ' ').trim().slice(0, 160);
   const limit = clamp(opts.limit, 8, 1, 24);
-  const parsed = opts.parsed || (opts.allowLlm ? await understandQuery(q, opts) : parseQuery(q));
-  const trgm = opts.trgm != null ? Boolean(opts.trgm) : await trgmReady(pool);
-  const indexed = opts.indexed || await searchIndexed(pool);
-  opts = { ...opts, vector: indexed.venue || opts.vector, eventVector: indexed.event };
+  const rules = opts.parsed || parseQuery(q);
+  const llmPromise = !opts.parsed && opts.allowLlm ? understandQuery(q, opts) : null;
+  const schemaPromise = opts.schema && typeof opts.schema.then === 'function' ? opts.schema : Promise.resolve(opts.schema || null);
+  const prep = Promise.all([
+    opts.trgm != null ? Promise.resolve(Boolean(opts.trgm)) : trgmReady(pool),
+    opts.indexed ? Promise.resolve(opts.indexed) : searchIndexed(pool),
+    schemaPromise
+  ]);
+  // The model call and the rules query share the wait. A changed parse re-queries.
+  const rulesRun = prep.then(([trgm, indexed, schema]) => collect(pool, rules, limit, trgm, schema, indexed && indexed.venue || opts.vector, indexed && indexed.event));
+  const parsed = llmPromise ? await llmPromise : rules;
+  const prepared = await prep;
   const bucket = resultCache.get(pool) || new Map();
   if (!resultCache.has(pool)) resultCache.set(pool, bucket);
-  const key = JSON.stringify({ q: q.toLowerCase(), limit, trgm, source: parsed.source, llm: Boolean(parsed.llmParseUsed), neighborhoods: parsed.neighborhoods, keywords: parsed.keywords, venueType: parsed.venueType, cuisines: parsed.cuisines, priceMax: parsed.priceMax });
+  const key = JSON.stringify({ q: q.toLowerCase(), limit, trgm: prepared[0], source: parsed.source, llm: Boolean(parsed.llmParseUsed), neighborhoods: parsed.neighborhoods, keywords: parsed.keywords, venueType: parsed.venueType, cuisines: parsed.cuisines, priceMax: parsed.priceMax });
   const hit = bucket.get(key);
   if (hit && hit.exp > Date.now()) return hit.value;
-  const [venues, events, neighborhoods] = await Promise.all([
-    queryVenues(pool, parsed, { limit, trgm, schema: opts.schema || null, vector: opts.vector }),
-    queryEvents(pool, parsed, Math.min(limit, 6), opts.eventVector).catch(() => []),
-    queryNeighborhoods(pool, parsed, Math.min(limit, 6))
-  ]);
-  const value = { query: q, parsed: publicParsed(parsed), llm_parse_used: parsed.llmParseUsed === true, llm_outcome: parsed.llmOutcome || null, venues, events, neighborhoods };
+  const found = llmPromise && planKey(parsed) !== planKey(rules)
+    ? await collect(pool, parsed, limit, prepared[0], prepared[2], prepared[1] && prepared[1].venue || opts.vector, prepared[1] && prepared[1].event)
+    : await rulesRun;
+  const value = { query: q, parsed: publicParsed(parsed), llm_parse_used: parsed.llmParseUsed === true, llm_outcome: parsed.llmOutcome || null, relaxed: found.relaxed, venues: found.venues, events: found.events, neighborhoods: found.neighborhoods };
   bucket.set(key, { exp: Date.now() + 15000, value });
   if (bucket.size > 200) bucket.delete(bucket.keys().next().value);
   return value;
+}
+function warmSearch(pool) {
+  if (!pool || typeof pool.query !== 'function') return Promise.resolve(false);
+  const { discoverySchema } = require('./venue-duplicate-discovery');
+  return discoverySchema(pool)
+    .then(schema => search(pool, { q: 'cheap late night food near fenway', allowLlm: false, limit: 8, schema }))
+    .then(() => true)
+    .catch(() => false);
 }
 
 function listText(value) {
@@ -852,6 +1025,6 @@ function scoreVenue(row, plan) {
 }
 
 module.exports = {
-  parseQuery, publicParsed, understandQuery, warmParse, textFilters, textScore, textClause, eventRecall, eventWindowSQL, eventMusicSQL, search, trgmReady, searchIndexed, scoreVenue, wantsEvents, correctTypos, searchModel, PARSE_MODEL,
+  parseQuery, publicParsed, understandQuery, warmParse, warmSearch, textFilters, textScore, textClause, eventRecall, eventWindowSQL, eventMusicSQL, search, trgmReady, searchIndexed, scoreVenue, wantsEvents, correctTypos, searchModel, PARSE_MODEL,
   SEARCH_MODEL, llmConfigured
 };
