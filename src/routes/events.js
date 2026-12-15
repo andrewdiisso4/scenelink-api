@@ -1,6 +1,7 @@
 const express = require('express');
 const pool = require('../config/database');
 const { optionalAuth } = require('../middleware/auth');
+const { parseQuery, eventRecall } = require('../services/ai-search');
 
 const router = express.Router();
 
@@ -42,9 +43,13 @@ router.get('/', optionalAuth, async (req, res) => {
       conditions.push(`e.is_featured = true`);
     }
     if (req.query.q) {
-      conditions.push(`(e.title ILIKE $${idx} OR e.description ILIKE $${idx} OR e.venue_name ILIKE $${idx})`);
-      values.push(`%${req.query.q}%`);
-      idx++;
+      const parsed = parseQuery(String(req.query.q).slice(0, 160));
+      const add = value => { values.push(value); return '$' + values.length; };
+      const recall = eventRecall(parsed, add);
+      if (recall.sql) conditions.push(recall.sql);
+      else if (recall.neighborhoodSql) conditions.push(recall.neighborhoodSql);
+      else conditions.push('FALSE');
+      idx = values.length + 1;
     }
 
     const where = conditions.length ? 'WHERE ' + conditions.join(' AND ') : '';

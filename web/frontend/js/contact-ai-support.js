@@ -126,7 +126,7 @@
       venues.slice(0, 4).forEach(function (v) {
         var card = document.createElement('a');
         card.className = 'sl-cai-venue-card';
-        card.href = 'explore.html';
+        card.href = v.url || (v.slug ? '/venues/' + encodeURIComponent(v.slug) : '/explore');
         var rating = v.rating ? ' · ⭐ ' + parseFloat(v.rating).toFixed(1) : '';
         var nameDiv = document.createElement('div');
         nameDiv.className = 'sl-cai-venue-name';
@@ -162,23 +162,22 @@
     document.querySelectorAll('.sl-cai-quick-chips').forEach(function (c) { c.style.display = 'none'; });
 
     var token = localStorage.getItem('sl_jwt_token') || localStorage.getItem('sl_biz_token') || '';
-    var headers = { 'Content-Type': 'application/json' };
+    var headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
     if (token) headers['Authorization'] = 'Bearer ' + token;
 
-    fetch(API_BASE + '/api/concierge', {
+    fetch(API_BASE + '/api/concierge/chat', {
       method: 'POST',
       headers: headers,
       body: JSON.stringify({
         message: text,
         session_id: sessionId,
-        context: 'contact-support',
         history: messageHistory.slice(-6)
       })
     })
     .then(function (r) { return r.json(); })
     .then(function (data) {
       if (typingEl) typingEl.classList.remove('active');
-      var aiText = data.response || data.message || "I'm not sure about that — try emailing info@scenelink.app.";
+      var aiText = data.reply || data.response || data.message || "I'm not sure about that — try emailing info@scenelink.app.";
       var venues = data.venues || [];
       appendMessage('ai', aiText, venues);
       messageHistory.push({ role: 'assistant', content: aiText });

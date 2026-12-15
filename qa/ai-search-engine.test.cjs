@@ -1,0 +1,168 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const express = require('express');
+const { PGlite } = require('@electric-sql/pglite');
+const { parseQuery, understandQuery, publicParsed } = require('../src/services/ai-search');
+const agent = require('../src/services/concierge-agent');
+const { resolveConversation, searchContextFor, bostonDay } = require('../src/services/concierge-conversation');
+const { classifyIntent } = require('../src/services/concierge-intent');
+const { parseEventRequest } = require('../src/services/concierge-event-search');
+const { conciergeChatLimiter } = require('../src/middleware/rateLimits');
+
+const pool = { async query() { return { rows: [] }; } };
+
+test('rules parse natural queries without a model', () => {
+  const fenway = parseQuery('cheap late night food near Fenway');
+  assert.ok(fenway.neighborhoods.some(name => /fenway/i.test(name)));
+  assert.equal(fenway.priceMax, 2);
+  assert.equal(fenway.open, 'late');
+  assert.equal(fenway.features.food, true);
+  assert.equal(fenway.keywords.includes('cheap'), false);
+  assert.equal(fenway.keywords.includes('romantic'), false);
+
+  const south = parseQuery('romantic dinner in the South End');
+  assert.ok(south.neighborhoods.some(name => /south end/i.test(name)));
+  assert.equal(south.venueType, 'restaurant');
+  assert.ok(south.userVibes.includes('romantic'));
+  assert.equal(south.keywords.includes('romantic'), false);
+  assert.equal(publicParsed(south).vibes.includes('romantic'), true);
+
+  const roof = parseQuery('rooftop bar with a view');
+  assert.equal(roof.venueType, 'bar');
+  assert.equal(roof.features.rooftop, true);
+  assert.equal(roof.features.view, true);
+
+  const brunch = parseQuery('brunch with outdoor seating Cambridge');
+  assert.ok(brunch.neighborhoods.some(name => /cambridge/i.test(name)));
+  assert.equal(brunch.features.brunch, true);
+  assert.equal(brunch.features.outdoor, true);
+
+  const trendy = parseQuery('trendy cocktail bar');
+  assert.equal(trendy.venueType, 'cocktail_bar');
+  assert.ok(trendy.userVibes.includes('trendy'));
+  assert.equal(trendy.keywords.includes('trendy'), false);
+  assert.equal(trendy.simpleKeyword, false);
+  assert.equal(parseQuery('lumen').simpleKeyword, true);
+});
+
+test('parser uses a mocked model and ignores invented vibes', async () => {
+  const previous = { enabled: process.env.CONCIERGE_LLM_ENABLED, key: process.env.OPENAI_API_KEY };
+  process.env.CONCIERGE_LLM_ENABLED = 'true';
+  process.env.OPENAI_API_KEY = 'test-key-not-real';
+  let calls = 0;
+  const transport = async () => {
+    calls += 1;
+    return { output_text: JSON.stringify({
+      neighborhoods: ['South End'], cuisines: ['italian'], venue_type: 'restaurant',
+      vibes: ['romantic', 'invented'], features: ['food'], price_max: 2, open: null, keywords: ['candlelit']
+    }) };
+  };
+  try {
+    const merged = await understandQuery('somewhere quiet for a proposal tonight please', { allowLlm: true, transport, timeoutMs: 1500 });
+    assert.equal(calls, 1);
+    assert.equal(merged.neighborhoods.some(name => /south end/i.test(name)), false);
+    assert.equal(merged.userVibes.includes('invented'), false);
+    assert.equal(merged.userVibes.includes('romantic'), false, 'a vibe the user did not type is not kept');
+    assert.ok(merged.userVibes.includes('quiet'));
+    const off = await understandQuery('somewhere quiet for a proposal tonight please', { allowLlm: false, transport });
+    assert.equal(calls, 1);
+    assert.equal(off.source, 'rules');
+  } finally {
+    if (previous.enabled === undefined) delete process.env.CONCIERGE_LLM_ENABLED; else process.env.CONCIERGE_LLM_ENABLED = previous.enabled;
+    if (previous.key === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = previous.key;
+  }
+});
+
+test('parser stays on rules when the model is slow or unavailable', async () => {
+  const previous = { enabled: process.env.CONCIERGE_LLM_ENABLED, key: process.env.OPENAI_API_KEY };
+  process.env.CONCIERGE_LLM_ENABLED = 'true';
+  process.env.OPENAI_API_KEY = 'test-key-not-real';
+  try {
+    const parsed = await understandQuery('a fireplace near the water please', {
+      allowLlm: true,
+      timeoutMs: 80,
+      transport: (_body, signal) => new Promise((_, reject) => {
+        const timer = setTimeout(() => reject(new Error('should have aborted')), 500);
+        signal.addEventListener('abort', () => { clearTimeout(timer); reject(Object.assign(new Error('aborted'), { name: 'AbortError' })); });
+      })
+    });
+    assert.equal(parsed.source, 'rules');
+    assert.equal(parsed.neighborhoods.includes('Paris'), false);
+    const thrown = await understandQuery('a corner table for a proposal', {
+      allowLlm: true,
+      transport: async () => { throw Object.assign(new Error('down'), { status: 429 }); }
+    });
+    assert.equal(thrown.source, 'rules');
+    assert.equal(thrown.userVibes.includes('romantic'), false);
+  } finally {
+    if (previous.enabled === undefined) delete process.env.CONCIERGE_LLM_ENABLED; else process.env.CONCIERGE_LLM_ENABLED = previous.enabled;
+    if (previous.key === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = previous.key;
+  }
+});
+
+test('follow-ups keep cheaper, elsewhere, Fenway, and tomorrow', async () => {
+  const first = await resolveConversation({ pool, message: 'Italian dinner in the South End', parse: classifyIntent });
+  assert.equal(first.clarification, null);
+  assert.ok(first.filters.neighborhoods.some(name => /south end/i.test(name)));
+  const context = { search: searchContextFor(first.filters, [{ name: 'Example', neighborhood: 'South End', type: 'restaurant', cuisine: 'Italian' }]) };
+  const cheaper = await resolveConversation({ pool, message: 'cheaper', context, parse: classifyIntent });
+  assert.equal(cheaper.filters.priceMax, 2);
+  assert.ok(cheaper.filters.neighborhoods.some(name => /south end/i.test(name)));
+  const closer = await resolveConversation({ pool, message: 'closer to Fenway', context, parse: classifyIntent });
+  assert.ok(closer.filters.neighborhoods.some(name => /fenway/i.test(name)));
+  assert.equal(closer.filters.cuisines.includes('italian') || closer.filters.venueType === 'restaurant', true);
+  const elsewhere = await resolveConversation({ pool, message: 'somewhere else', context, parse: classifyIntent });
+  assert.deepEqual(elsewhere.filters.neighborhoods, []);
+  const tomorrow = await resolveConversation({ pool, message: 'what about tomorrow', context, parse: classifyIntent });
+  assert.equal(tomorrow.clarification, null);
+  assert.equal(tomorrow.filters.isEvent || tomorrow.filters.is_event, true);
+  assert.equal(tomorrow.filters.eventWindow.kind, 'date');
+  assert.equal(tomorrow.filters.eventWindow.date, bostonDay(1));
+  assert.equal(parseEventRequest('concerts tomorrow').clarification == null, false);
+});
+
+test('concierge health reads the last provider error from analytics, not only memory', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`CREATE TABLE analytics_events (
+      id bigserial PRIMARY KEY, event text, user_id text, anon boolean, session_id text,
+      properties jsonb, created_at timestamptz DEFAULT now())`);
+    await db.query(`INSERT INTO analytics_events (event, properties, created_at) VALUES ('concierge_chat', $1::jsonb, now() - interval '2 minutes')`,
+      [JSON.stringify({ source: 'directory', fallback: 'provider_429', input_tokens: 10, output_tokens: 4 })]);
+    agent.resetUsageForTests();
+    const persisted = await agent.readPersistedFallback(db);
+    assert.equal(persisted.fallback, 'provider_429');
+    const status = agent.fallbackStatus(agent.usageSnapshot(), persisted);
+    assert.equal(status.fallback_active, true);
+    assert.equal(status.last_fallback_reason, 'provider_429');
+    await db.query(`INSERT INTO analytics_events (event, properties, created_at) VALUES ('concierge_chat', $1::jsonb, now())`,
+      [JSON.stringify({ source: 'openai', fallback: null, input_tokens: 20, output_tokens: 8 })]);
+    const recovered = await agent.readPersistedFallback(db);
+    assert.equal(agent.fallbackStatus({ last_fallback_reason: null, last_fallback_at: null }, recovered).fallback_active, false);
+    const used = await agent.tokensToday(db);
+    assert.ok(used >= 42);
+    assert.equal(agent.overBudget(used, 40), true);
+    assert.equal(agent.overBudget(used, 0), false);
+  } finally { await db.close(); }
+});
+
+test('concierge chat rate limit rejects the 31st message from one visitor', async () => {
+  const app = express();
+  app.set('trust proxy', false);
+  app.post('/chat', conciergeChatLimiter, (_req, res) => res.json({ ok: true }));
+  const server = await new Promise(resolve => {
+    const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+  });
+  try {
+    const port = server.address().port;
+    async function post() {
+      const response = await fetch('http://127.0.0.1:' + port + '/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      return response.status;
+    }
+    const codes = [];
+    for (let i = 0; i < 31; i++) codes.push(await post());
+    assert.equal(codes[0], 200);
+    assert.equal(codes[30], 429);
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});

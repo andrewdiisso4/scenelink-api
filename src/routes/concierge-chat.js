@@ -33,13 +33,29 @@ function shownIds(state) {
 }
 
 // Deterministic, model-free path: used when the model is off, over budget, or failing.
-async function deterministicTurn({ message, history, state, page, tools, applyPageContext, hasLocation }) {
+function cleanIntent(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const list = (value, max = 4) => Array.isArray(value) ? value.filter(item => typeof item === 'string' && item.trim() && item.length <= 40).map(item => item.trim()).slice(0, max) : [];
+    const price = Number.isInteger(raw.price_max) && raw.price_max >= 1 && raw.price_max <= 4 ? raw.price_max : null;
+    const open = ['now', 'tonight', 'late'].includes(raw.open) ? raw.open : null;
+    const venueType = typeof raw.venue_type === 'string' && raw.venue_type.length <= 40 ? raw.venue_type : null;
+    const intent = { neighborhoods: list(raw.neighborhoods), cuisines: list(raw.cuisines), vibes: list(raw.vibes), features: list(raw.features), price_max: price, open, venue_type: venueType };
+    return Object.values(intent).some(value => (Array.isArray(value) ? value.length : value)) ? intent : null;
+}
+async function deterministicTurn({ message, history, state, page, tools, applyPageContext, hasLocation, hint = null }) {
     const context = state && state.search && typeof state.search === 'object' ? { search: state.search } : {};
     const request = await resolveConversation({ pool, message, history: Array.isArray(history) ? history.slice(-6) : [], context, parse: classifyIntent });
     if (request.clarification) {
         return { reply: request.clarification, venues: [], events: [], suggestions: agent.defaultSuggestions({ venues: [], events: [], hasLocation }), search: null };
     }
     const f = request.filters;
+    if (hint && !request.filters.isEvent) {
+        if (!f.neighborhoods.length && hint.neighborhoods.length) f.neighborhoods = hint.neighborhoods;
+        if (!f.cuisines.length && hint.cuisines.length) f.cuisines = hint.cuisines;
+        if (!f.vibes.length && hint.vibes.length) f.vibes = hint.vibes;
+        if (!f.venueType && hint.venue_type) f.venueType = hint.venue_type;
+        if (!f.priceMax && hint.price_max) f.priceMax = hint.price_max;
+    }
     if (applyPageContext) applyPageContext(f, page, message);
     if (f.is_greeting || f.is_help) {
         return { reply: 'Hi! Tell me what you’re in the mood for — a cuisine, a neighborhood, a vibe or a night out — and I’ll pull real SceneLink picks.', venues: [], events: [], suggestions: agent.defaultSuggestions({ venues: [], events: [], hasLocation }), search: null };
@@ -49,7 +65,9 @@ async function deterministicTurn({ message, history, state, page, tools, applyPa
         const r = await tools.searchEvents({ window: w ? w.kind : null, date: w && w.date || null, kinds: f.eventKinds || [], neighborhoods: f.neighborhoods || [], venue_name: null, query_text: null });
         return { reply: agent.safeReply([], r.cards), venues: [], events: r.cards, suggestions: agent.defaultSuggestions({ venues: [], events: r.cards, hasLocation }), search: searchContextFor(f, r.cards.map(e => ({ name: e.venue_name, neighborhood: e.neighborhood }))) };
     }
-    const r = await tools.searchVenues(directorySearchArgs({ message, filters: f, hasLocation, page }));
+    const args = directorySearchArgs({ message, filters: f, hasLocation, page });
+    if (/\b(?:something else|somewhere else|another one|different place|other options?)\b/i.test(message)) args.exclude_ids = shownIds(state);
+    const r = await tools.searchVenues(args);
     return { reply: agent.safeReply(r.cards, [], { note: r.note, relaxed: r.relaxed }), venues: r.cards, events: [], needs_location: Boolean(r.needs_location),
         suggestions: agent.defaultSuggestions({ venues: r.cards, events: [], hasLocation }), search: searchContextFor(f, r.cards) };
 }
@@ -105,7 +123,8 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
             const cfg = agent.modelConfig();
             const key = user ? 'u:' + user.id : 'ip:' + clientIp(req);
             const turns = agent.takeTurn(key);
-            const overBudget = cfg.dailyTokenBudget > 0 && agent.usageSnapshot().today_tokens >= cfg.dailyTokenBudget;
+            const hint = cleanIntent(body.intent);
+            const overBudget = agent.overBudget(await agent.tokensToday(pool), cfg.dailyTokenBudget);
             let result = null, fallbackReason = null;
             if (!agent.llmEnabled()) fallbackReason = 'llm_off';
             else if (turns > cfg.perKeyDailyTurns) fallbackReason = 'daily_turns';
@@ -114,7 +133,7 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
                 try {
                     const shown = await tools.venuesByIds(shownIds(body.state));
                     result = await agent.runConciergeAgent({
-                        message, history, page, tools, shown, signedIn: Boolean(user), personalize, hasLocation: Boolean(location),
+                        message, history, page, tools, shown, signedIn: Boolean(user), personalize, hasLocation: Boolean(location), searchIntent: hint,
                         signal: controller.signal, safetyKey: agent.safetyIdentifier(key),
                         onDelta: text => send('delta', { text }),
                         onStatus: tool => send('status', { tool, label: STATUS_LABELS[tool] || 'Working…' }),
@@ -141,7 +160,7 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
                     state: { search: null, shown: result.venues.map(v => v.id) }, session_id: sessionId };
             } else {
                 send('status', { tool: 'directory', label: 'Searching the SceneLink directory…' });
-                const d = await deterministicTurn({ message, history, state: body.state, page, tools, applyPageContext, hasLocation: Boolean(location) });
+                const d = await deterministicTurn({ message, history, state: body.state, page, tools, applyPageContext, hasLocation: Boolean(location), hint });
                 agent.usage.fallback_turns++;
                 if (typeof agent.noteFallback === 'function') agent.noteFallback(fallbackReason);
                 const showMap = /\bmap\b/i.test(message);
@@ -162,6 +181,12 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
                     fallback: fallbackReason, input_tokens: result ? result.usage.input_tokens : 0, output_tokens: result ? result.usage.output_tokens : 0,
                     est_cost_usd: result ? result.usage.est_cost_usd : 0, ms, streamed: stream
                 })], user ? user.id : null).catch(() => {});
+            if (payload.state && !payload.state.search) {
+                try {
+                    const conv = await resolveConversation({ pool, message, history, context: { search: body.state && body.state.search }, parse: classifyIntent });
+                    payload.state.search = searchContextFor(conv.filters, payload.venues) || null;
+                } catch (_) {}
+            }
             return finish(payload);
         } catch (err) {
             agent.usage.errors++;
@@ -175,11 +200,16 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
     });
 
     // Non-secret readiness. Model names, booleans and counts only — never the API key or message text.
-    router.get('/health', (req, res) => {
+    let healthCache = { at: 0, value: null };
+    router.get('/health', async (req, res) => {
         res.setHeader('Cache-Control', 'private, no-store');
         const cfg = agent.modelConfig();
         const snap = agent.usageSnapshot();
         const provider = agent.diagnosticsSnapshot();
+        if (Date.now() - healthCache.at > 15000) {
+            healthCache = { at: Date.now(), value: await agent.readPersistedFallback(pool) };
+        }
+        const fallback = agent.fallbackStatus(snap, healthCache.value);
         res.json({
             ok: true,
             llm_enabled: agent.llmEnabled(),
@@ -199,9 +229,9 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
             requests: snap.requests,
             llm_turns: snap.llm_turns,
             fallback_turns: snap.fallback_turns,
-            fallback_active: Boolean(snap.last_fallback_reason),
-            last_fallback_reason: snap.last_fallback_reason || null,
-            last_fallback_at: snap.last_fallback_at || null,
+            fallback_active: fallback.fallback_active,
+            last_fallback_reason: fallback.last_fallback_reason,
+            last_fallback_at: fallback.last_fallback_at,
             errors: snap.errors
         });
     });

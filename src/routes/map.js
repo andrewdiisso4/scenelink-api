@@ -17,6 +17,7 @@ const { PUBLIC_EVENT, publicEvent } = require('../launch/events');
 const { EVENT_TODAY_SQL } = require('../services/event-calendar');
 const { groupEventSlots } = require('../services/event-grouping');
 const { expand, venuePredicateSQL, bySlug } = require('../services/neighborhoods');
+const { parseQuery, textClause, eventRecall, trgmReady } = require('../services/ai-search');
 
 const router = express.Router();
 
@@ -69,10 +70,6 @@ function inBox(lat, lng, box) {
 
 function text(value, max) {
   return typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max) : '';
-}
-
-function like(value) {
-  return '%' + value.replace(/[\\%_]/g, ch => '\\' + ch).toLowerCase() + '%';
 }
 
 router.get('/points', optionalAuth, async (req, res) => {
@@ -128,13 +125,18 @@ router.get('/points', optionalAuth, async (req, res) => {
       if (category && category !== 'all') where.push(`lower(COALESCE(NULLIF(v.type,''), v.category, '')) = ANY(${bind(CATEGORY_TYPES[category])}::text[])`);
       if (neighborhood) where.push(expanded.recognized ? venuePredicateSQL('v', expanded, bind) : 'FALSE');
       if (box) where.push(`v.lat BETWEEN ${bind(box[0])} AND ${bind(box[2])}`, `v.lng BETWEEN ${bind(box[1])} AND ${bind(box[3])}`);
+      let order = 'v.buzz_score DESC NULLS LAST, v.name, v.id';
       if (q) {
-        const p = bind(like(q));
-        where.push(`(lower(v.name) LIKE ${p} OR lower(COALESCE(v.cuisine,'')) LIKE ${p} OR lower(COALESCE(v.neighborhood,'')) LIKE ${p} OR lower(COALESCE(v.type,'')) LIKE ${p} OR lower(COALESCE(v.category,'')) LIKE ${p})`);
+        const parsed = parseQuery(q);
+        const text = textClause(parsed, bind, { trgm: await trgmReady(pool) });
+        if (text.where) where.push(text.where);
+        for (const filter of text.filters) where.push(filter);
+        if (!text.where && !text.filters.length) where.push('FALSE');
+        order = '(' + text.score.join(' + ') + ') DESC, v.name, v.id';
       }
       const r = await pool.query(`SELECT v.id, v.slug, v.name, v.type, v.category, v.cuisine, v.neighborhood, v.neighborhood_slug, v.lat, v.lng,
           v.hours_json, v.hours_display, v.image_url
-        FROM venues v WHERE ${where.join(' AND ')} ORDER BY v.buzz_score DESC NULLS LAST, v.name, v.id LIMIT ${VENUE_POINT_LIMIT + 1}`, values);
+        FROM venues v WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ${VENUE_POINT_LIMIT + 1}`, values);
       // 5-15k venues: the full city returns the top VENUE_POINT_LIMIT; viewport (bbox) queries
       // are filtered in SQL so zoomed-in views stay complete. Clients cluster pins.
       out.venues_truncated = r.rows.length > VENUE_POINT_LIMIT;
@@ -177,7 +179,12 @@ router.get('/points', optionalAuth, async (req, res) => {
           where.push(`(COALESCE(e.neighborhood_slug, v.neighborhood_slug) = ANY(${slugs}::text[]) OR (e.neighborhood_slug IS NULL AND v.neighborhood_slug IS NULL AND lower(btrim(COALESCE(CASE WHEN e.venue_id IS NOT NULL THEN v.neighborhood ELSE e.venue_neighborhood END,''))) = ANY(${names}::text[])))`);
         }
       }
-      if (q) where.push(`lower(concat_ws(' ', e.title, e.category, CASE WHEN e.venue_id IS NOT NULL THEN v.name ELSE e.venue_name END)) LIKE ${bind(like(q))}`);
+      if (q) {
+        const recall = eventRecall(parseQuery(q), bind);
+        if (recall.sql) where.push(recall.sql);
+        else if (recall.neighborhoodSql) where.push(recall.neighborhoodSql);
+        else if (!recall.tonight) where.push('FALSE');
+      }
       const r = await pool.query(`SELECT ${MAP_EVENT_COLUMNS} FROM events e LEFT JOIN venues v ON v.id=e.venue_id
         WHERE ${where.join(' AND ')} ORDER BY e.date, e.start_time NULLS LAST, e.id LIMIT 3000`, values);
       const cards = groupEventSlots(r.rows.map(publicEvent));

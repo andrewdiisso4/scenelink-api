@@ -39,29 +39,57 @@ function overlap(a, b) {
   return iw > 1 && ih > 1;
 }
 
-test('header stays one row without overlap or overflow across pages and widths', {timeout: 180000}, async t => {
+// Chrome reports net::ERR_ABORTED when a service-worker claim reloads the
+// previous document while the next goto is in flight. That is not a layout miss.
+function transientNavigation(err) {
+  return /ERR_ABORTED|ERR_CONNECTION_RESET|ERR_CONNECTION_REFUSED|ERR_NETWORK_CHANGED|ERR_EMPTY_RESPONSE|ERR_TIMED_OUT|ERR_FAILED|destroyed|detached|interrupted|navigation|Timeout/i.test(String(err && err.message));
+}
+
+test('header stays one row without overlap or overflow across pages and widths', {timeout: 300000}, async t => {
   if (!chromium || !chrome) {
     t.skip('Chrome and playwright-core are required for the header layout pass');
     return;
   }
   const {server, origin} = await startServer();
   const browser = await chromium.launch({executablePath: chrome, args: ['--no-sandbox', '--disable-dev-shm-usage']});
-  t.after(async () => { await browser.close(); server.close(); });
-  const page = await browser.newPage();
-  await page.route('**/*', route => {
+  const context = await browser.newContext();
+  t.after(async () => { await context.close(); await browser.close(); server.close(); });
+  // The header layout does not depend on the service worker. Its claim calls
+  // location.reload(), which aborts an in-flight goto with net::ERR_ABORTED.
+  // Search does not navigate on load; it only leaves the page after Enter or Ask.
+  await context.addInitScript(() => {
+    try {
+      if (!navigator.serviceWorker) return;
+      const fake = { scope: '/', unregister() { return Promise.resolve(true); }, addEventListener() {}, waiting: null };
+      navigator.serviceWorker.register = () => Promise.resolve(fake);
+    } catch (_) {}
+  });
+  await context.route('**/*', route => {
     const url = route.request().url();
     if (url.startsWith(origin)) return route.continue();
     return route.abort();
   });
   const failures = [];
-  for (const width of WIDTHS) {
-    await page.setViewportSize({width, height: 900});
-    for (const pathname of PAGES) {
-      await page.goto(origin + pathname, {waitUntil: 'domcontentloaded', timeout: 20000});
-      await page.waitForSelector('header, .sl-explore-header, .header-enhanced', {timeout: 8000}).catch(() => {});
-      await page.addStyleTag({content: '*,*::before,*::after{animation:none !important;transition:none !important;}'});
-      await page.waitForTimeout(200);
-      const report = await page.evaluate(() => {
+  async function openPage(target, width) {
+    let last;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const page = await context.newPage();
+      try {
+        await page.setViewportSize({width, height: 900});
+        await page.goto(target, {waitUntil: 'load', timeout: 20000});
+        await page.waitForLoadState('networkidle', {timeout: 1500}).catch(() => {});
+        await page.waitForSelector('header, .sl-explore-header, .header-enhanced', {timeout: 8000}).catch(() => {});
+        if (!page.url().startsWith(target)) throw new Error('navigation left ' + target + ' for ' + page.url());
+        return page;
+      } catch (err) {
+        last = err;
+        await page.close().catch(() => {});
+        if (!transientNavigation(err) || attempt === 2) throw err;
+      }
+    }
+    throw last;
+  }
+  const layout = () => {
         const header = document.querySelector('.header-enhanced, .sl-phase8-nav, .sl-explore-header, .slm-header, .slv-header');
         if (!header) return {missing: true};
         const shown = el => {
@@ -110,7 +138,25 @@ test('header stays one row without overlap or overflow across pages and widths',
           links: linkBoxes,
           search, brand, actions, underline,
         };
-      });
+      };
+  for (const width of WIDTHS) {
+    for (const pathname of PAGES) {
+      const target = origin + pathname;
+      let page = await openPage(target, width);
+      let report;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          await page.addStyleTag({content: '*,*::before,*::after{animation:none !important;transition:none !important;}'});
+          await page.waitForTimeout(200);
+          report = await page.evaluate(layout);
+          break;
+        } catch (err) {
+          if (!transientNavigation(err) || attempt === 2) throw err;
+          await page.close().catch(() => {});
+          page = await openPage(target, width);
+        }
+      }
+      await page.close().catch(() => {});
       const where = width + ' ' + pathname;
       if (report.missing) { failures.push(where + ' has no header'); continue; }
       if (report.overflow > 1) failures.push(where + ' overflows by ' + report.overflow + 'px');

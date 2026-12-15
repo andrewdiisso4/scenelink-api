@@ -12,7 +12,8 @@ const TYPES = new Set(['restaurant', 'cocktail_bar', 'bar', 'nightlife', 'cafe']
 const BARE_AREA_ALIASES = new Set(['southie','eastie','kendall square','harvard square','central square','davis square','union square','theater district','theatre district','financial district']);
 const CLEAR_LOCATION = /\b(?:anywhere|any neighborhood|any area|no (?:location|neighborhood|area) preference)\b/i;
 const RESET = /\b(?:start over|reset(?: the search)?|forget (?:that|everything)|new search|new topic)\b/i;
-const FOLLOW_UP = /^(?:what about|how about|and\b|but\b|instead\b|same\b|another\b|more\b|less\b|something cheaper|anything cheaper|cheaper\b|closer\b|else\b|try\b|change\b|switch\b|make (?:it|them|that)\b|show (?:me )?(?:something )?(?:cheaper|more|other|another|different)\b|any (?:other|more)\b|(?:in|near|for|under|below)\b)|\b(?:instead|those|these|same ones|same place|same venue|keep (?:the|it))\b/i;
+const FOLLOW_UP = /^(?:what about|how about|and\b|but\b|instead\b|same\b|another\b|more\b|less\b|something cheaper|anything cheaper|something else|somewhere else|cheaper\b|closer\b|else\b|try\b|change\b|switch\b|make (?:it|them|that)\b|show (?:me )?(?:something )?(?:cheaper|more|other|another|different)\b|any (?:other|more)\b|(?:in|near|for|under|below)\b)|\b(?:instead|those|these|same ones|same place|same venue|keep (?:the|it)|somewhere else|something else)\b/i;
+const ELSEWHERE = /\b(?:somewhere else|someplace else|another (?:neighborhood|area)|different (?:neighborhood|area))\b/i;
 
 function cleanList(value, limit = 12, maxLength = 100) {
     if (!Array.isArray(value)) return [];
@@ -135,8 +136,18 @@ function mergeTurn(current, previous, message) {
         // This selects a reviewed price tier; it never promises a dollar total.
         merged.priceMax = previous.priceMax ? Math.max(1, previous.priceMax - 1) : 2;
     }
-    if (CLEAR_LOCATION.test(message)) merged.neighborhoods = [];
+    if (CLEAR_LOCATION.test(message) || ELSEWHERE.test(message)) merged.neighborhoods = CLEAR_LOCATION.test(message) ? [] : current.neighborhoods.slice();
     return merged;
+}
+function bostonDay(offset, now = new Date()) {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+    const noon = new Date(today + 'T12:00:00Z');
+    noon.setUTCDate(noon.getUTCDate() + offset);
+    return noon.toISOString().slice(0, 10);
+}
+function isTomorrowRefinement(message) {
+    const text = String(message || '').trim();
+    return /^(?:what|how) about tomorrow\b/i.test(text) || (isFollowUp(text) && /^tomorrow[.!?]*$/i.test(text));
 }
 
 function applyCanonical(parsed, canonical) {
@@ -194,6 +205,19 @@ async function resolveConversation({ pool, message, history = [], context = {}, 
         }
     }
     const merged = mergeTurn(current.filters, previous, message);
+    if (isTomorrowRefinement(message)) {
+        merged.isEvent = true;
+        merged.eventWindow = { kind: 'date', date: bostonDay(1) };
+        merged.invalidEventSearch = false;
+        merged.cuisines = [];
+        merged.priceMax = null;
+        merged.venueType = null;
+        merged.vibes = [];
+        merged.excludedCuisines = [];
+        merged.excludedVenueTypes = [];
+        current.eventClarification = null;
+        current.clarification = null;
+    }
     if (!current.reset && !CLEAR_LOCATION.test(message) && !merged.neighborhoods.length && context && typeof context.neighborhood === 'string') {
         merged.neighborhoods = parseNeighborhoods(context.neighborhood.slice(0, 100))
             .filter(v => !merged.excludedNeighborhoods.some(x => comparable(v) === comparable(x)));
@@ -232,4 +256,4 @@ function searchContextFor(filters, venues) {
     return canonical;
 }
 
-module.exports = { resolveConversation, searchContextFor, canonicalFilters, isFollowUp };
+module.exports = { resolveConversation, searchContextFor, canonicalFilters, isFollowUp, isTomorrowRefinement, bostonDay };

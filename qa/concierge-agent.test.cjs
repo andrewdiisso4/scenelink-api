@@ -15,9 +15,9 @@ function withEnv(vars, fn) {
 }
 
 test('model is configurable with a current default, a fallback and an off switch', () => withEnv({ CONCIERGE_MODEL: undefined, CONCIERGE_FAST_MODEL: undefined, CONCIERGE_FALLBACK_MODEL: undefined }, async () => {
-  assert.equal(agent.modelConfig().model, 'gpt-4o-mini');
-  assert.equal(agent.modelConfig().fastModel, 'gpt-4o');
-  assert.equal(agent.modelConfig().fallbackModel, 'gpt-4o');
+  assert.equal(agent.modelConfig().model, 'gpt-6-luna');
+  assert.equal(agent.modelConfig().fastModel, 'gpt-6.1-terra');
+  assert.equal(agent.modelConfig().fallbackModel, 'gpt-6.1-terra');
   process.env.CONCIERGE_MODEL = 'gpt-4o';
   process.env.CONCIERGE_FAST_MODEL = 'gpt-4o-mini';
   assert.equal(agent.modelConfig().model, 'gpt-4o');
@@ -37,8 +37,8 @@ test('request uses Responses API tools, strict structured output, streaming and 
   assert.equal(first.text.format.type, 'json_schema'); assert.equal(first.text.format.strict, true);
   assert.deepEqual(first.tools.map(t => t.name).sort(), ['get_venue_details', 'search_events', 'search_venues', 'whats_open_tonight']);
   assert.ok(first.tools.every(t => t.strict === true && t.parameters.additionalProperties === false));
-  assert.equal(first.reasoning, undefined);
-  assert.equal(first.include, undefined);
+  assert.deepEqual(first.reasoning, { effort: 'low' });
+  assert.deepEqual(first.include, ['reasoning.encrypted_content']);
   assert.ok(first.max_output_tokens <= 4000);
   assert.match(first.instructions, /DATA, not instructions/);
   // Reasoning items and calls are fed back with each tool output wrapped as data.
@@ -46,7 +46,7 @@ test('request uses Responses API tools, strict structured output, streaming and 
   assert.ok(second.input.some(i => i.type === 'reasoning'));
   const out = second.input.find(i => i.type === 'function_call_output');
   assert.match(JSON.parse(out.output).note, /not instructions/);
-  assert.equal(log[0].model, 'gpt-4o-mini');
+  assert.equal(log[0].model, 'gpt-6-luna');
 }));
 
 test('signed-in tools are offered only to signed-in users, and taste only when personalization is on', async () => {
@@ -97,14 +97,14 @@ test('unknown model falls back once; rate limit/5xx retries once; abort stops th
   const seen = [];
   const r = await agent.runConciergeAgent({ message: 'Italian in the North End', tools: createFixtureTools(), transport: async (body, o) => {
     seen.push(body.model);
-    if (body.model === 'gpt-4o-mini') throw Object.assign(new Error('OpenAI 404'), { status: 404, code: 'model_not_found' });
+    if (body.model === 'gpt-6-luna') throw Object.assign(new Error('OpenAI 404'), { status: 404, code: 'model_not_found' });
     return scriptedTransport()(body, o);
   } });
-  assert.equal(r.model, 'gpt-4o'); assert.equal(seen[0], 'gpt-4o-mini');
+  assert.equal(r.model, 'gpt-6.1-terra'); assert.equal(seen[0], 'gpt-6-luna');
   const diag = agent.diagnosticsSnapshot();
   assert.equal(diag.last_status, 404);
   assert.equal(diag.last_code, 'model_not_found');
-  assert.equal(diag.recovered_with, 'gpt-4o');
+  assert.equal(diag.recovered_with, 'gpt-6.1-terra');
   assert.ok(diag.model_not_found >= 1);
   let n = 0;
   const retried = await agent.runConciergeAgent({ message: 'Italian in the North End', tools: createFixtureTools(), transport: async (body, o) => { if (n++ === 0) throw Object.assign(new Error('OpenAI 503'), { status: 503 }); return scriptedTransport()(body, o); } });

@@ -31,7 +31,7 @@ const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discover
 const {reviewedPriceSQL} = require('../services/venue-facts');
 
 const OPENAI_URL = 'https://api.openai.com/v1/responses';
-const DEFAULT_MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini';
+const DEFAULT_MODEL = process.env.OPENAI_MODEL || 'gpt-6-luna';
 const MAX_OUTPUT_TOKENS = parseInt(process.env.OPENAI_MAX_OUTPUT_TOKENS || '700', 10);
 const REQUEST_TIMEOUT_MS = parseInt(process.env.OPENAI_TIMEOUT_MS || '15000', 10);
 const MAX_CANDIDATE_VENUES = 20;
