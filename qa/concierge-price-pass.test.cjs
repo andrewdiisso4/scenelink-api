@@ -54,7 +54,8 @@ test('a schema without duplicate columns skips an empty reviewed-price pass and 
   const tools = createConciergeTools({ pool: db, now: () => new Date('2026-12-15T18:00:00Z') });
   seen.length = 0;
   const found = await tools.searchVenues({ query_text: 'wine bar in the South End', neighborhoods: ['South End'], venue_type: 'wine_bar', price_max: 2 });
-  assert.match(found.note, /unverified/i);
+  assert.match(found.note, /confirmed/i);
+  assert.doesNotMatch(found.note, /price_level|neighborhood_slug/);
   assert.equal(found.cards[0].name, 'Cheap Wine Bar');
   assert.equal(found.cards[0].price_level, 1);
   assert.ok(found.cards.some(card => card.name === 'Pricey Wine Bar'));

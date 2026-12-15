@@ -17,6 +17,7 @@ const { parseQuery } = require('../services/ai-search');
 const { resolveConversation, searchContextFor, isOffTopic, mentionedOrdinal } = require('../services/concierge-conversation');
 const { createConciergeTools, cleanLocation, dedupeVenueRows, venueCard } = require('../services/concierge-tools');
 const agent = require('../services/concierge-agent');
+const guest = require('../services/concierge-guest-copy');
 
 const STATUS_LABELS = {
     search_venues: 'Searching Boston spots…',
@@ -163,17 +164,21 @@ async function deterministicTurn({ message, history, state, page, tools, applyPa
     if (cheaperAsk(message) && args.strict_type) {
         args.broaden_if_empty = true;
         const typeLabel = String(f.venueType || parsed.venueType || 'place').replace(/_/g, ' ');
-        const area = (f.neighborhoods && f.neighborhoods[0]) || 'area';
-        args.broaden_note = 'No cheaper ' + typeLabel + 's listed in the ' + area + '; here\'s a cheaper nearby option. Listed price_level is unverified.';
+        const area = (f.neighborhoods && f.neighborhoods[0]) || '';
+        args.broaden_note = guest.cheaperBroadenNote({ typeLabel, area });
     }
     if (cheaperAsk(message) || /\b(?:something else|somewhere else|another one|different place|other options?)\b/i.test(message)) args.exclude_ids = shown;
     const r = await tools.searchVenues({ ...args, signal, fallback: true });
     if (signal && signal.aborted) return null;
     r.cards = dedupeVenueRows(r.cards).filter(card => !shown.includes(String(card.id)) || !cheaperAsk(message));
     if (cheaperAsk(message) && !r.cards.length) {
-        return { reply: 'Nothing listed is a lower price_level than what’s already on screen. Those listed prices are unverified.', venues: [], events: [], keep_empty: true, suggestions: agent.defaultSuggestions({ venues: [], events: [], hasLocation }), search: searchContextFor(f, []) };
+        const typeLabel = String(f.venueType || parsed.venueType || 'place').replace(/_/g, ' ');
+        const area = (f.neighborhoods && f.neighborhoods[0]) || '';
+        return { reply: guest.cheaperMissReply({ typeLabel, area }), venues: [], events: [], keep_empty: true, suggestions: agent.defaultSuggestions({ venues: [], events: [], hasLocation }), search: searchContextFor(f, []) };
     }
-    const note = [r.note, cheaperAsk(message) ? 'These are a lower listed price_level than what was on screen. That price_level is unverified.' : ''].filter(Boolean).join(' ');
+    const broadened = /couldn.t find a cheaper/i.test(r.note || '');
+    const genericPrice = /listed price|confirmed/i.test(r.note || '');
+    const note = [r.note && !(cheaperAsk(message) && !broadened && genericPrice) ? r.note : '', cheaperAsk(message) && !broadened ? guest.cheaperFoundNote() : ''].filter(Boolean).join(' ');
     return { reply: agent.safeReply(r.cards, [], { note, relaxed: r.relaxed }), venues: r.cards, events: [], needs_location: Boolean(r.needs_location),
         suggestions: agent.defaultSuggestions({ venues: r.cards, events: [], hasLocation }), search: searchContextFor(f, r.cards) };
 }
@@ -371,7 +376,7 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
                 const pricedFollowUp = cheaperAsk(message);
                 if (pricedFollowUp && (!d || (!d.venues.length && !d.events.length)) && !(d && d.keep_empty)) {
                     console.info('[concierge-v2] fallback step=shown_price ms=%d rows=%d', Date.now() - started, pricedShown.length);
-                    d = { reply: pricedShown.length ? agent.safeReply(pricedShown, [], { note: 'These are the places already on screen, lowest listed price_level first. Those prices are unverified.' }) : 'Tell me a neighborhood or a cuisine and I’ll pull SceneLink picks.', venues: pricedShown, events: [], suggestions: agent.defaultSuggestions({ venues: [], events: [], hasLocation: Boolean(location) }), search: body.state && body.state.search || null };
+                    d = { reply: pricedShown.length ? agent.safeReply(pricedShown, [], { note: guest.shownPriceNote() }) : 'Tell me a neighborhood or a cuisine and I’ll pull SceneLink picks.', venues: pricedShown, events: [], suggestions: agent.defaultSuggestions({ venues: [], events: [], hasLocation: Boolean(location) }), search: body.state && body.state.search || null };
                 } else if (!d || (!d.venues.length && !d.events.length)) {
                     const honest = intentTimeoutReply(message);
                     if (honest) d = { reply: honest, venues: [], events: [], suggestions: agent.defaultSuggestions({ venues: [], events: [], hasLocation: Boolean(location) }), search: body.state && body.state.search || null };
