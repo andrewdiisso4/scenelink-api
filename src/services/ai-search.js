@@ -13,7 +13,7 @@ const { availableVenueSQL, publicVenue } = require('./venue-helpers');
 const { visibleDiscoveryHotSQL } = require('./venue-duplicate-discovery');
 const { openNowStatus } = require('./opening-hours');
 const { EVENT_TODAY_SQL, EVENT_WEEKEND_SQL } = require('./event-calendar');
-const { groupEventSlots } = require('./event-grouping');
+const { groupEventSlots, collapseRecurring } = require('./event-grouping');
 
 const HAY = DISCOVERY_HAY;
 const SEARCH = searchVector('v');
@@ -53,6 +53,9 @@ const TYPE_WORDS = {
 };
 const VOCAB = uniqueVocab();
 const SEARCH_MODEL = 'gpt-6-luna';
+// A directory parse is a small JSON task. gpt-6-luna does not finish inside the
+// 1.5s budget, so the parse uses the fast model unless AI_SEARCH_MODEL overrides it.
+const PARSE_MODEL = 'gpt-6.1-terra';
 const PARSE_SCHEMA = {
   type: 'object', additionalProperties: false,
   required: ['neighborhoods', 'cuisines', 'venue_type', 'vibes', 'features', 'price_max', 'open', 'keywords'],
@@ -205,24 +208,38 @@ function parseQuery(text) {
   if (features.view) featureGroups.push(['view', 'skyline']);
   if (features.brunch) featureGroups.push(['brunch']);
   if (features.live_music) featureGroups.push(['live music', 'concert', 'concerts', 'band', 'bands', 'jazz', 'gig', 'gigs', 'performance', 'performances']);
+  const dateNight = /\b(?:date\s+night|first\s+date|anniversary|romantic)\b/.test(lower);
+  const intentGroups = [];
+  if (dateNight) {
+    features.date_night = true;
+    // A filter, not a rank term: "date" was matching theatres. Date night means
+    // cocktail bars, wine bars, and upscale or romantic restaurants.
+    intentGroups.push(['cocktail', 'speakeasy', 'mixology', 'wine', 'romantic', 'upscale', 'date night', 'date-night', 'fine dining']);
+    for (let i = keywords.length - 1; i >= 0; i--) {
+      if (['date', 'night', 'first', 'anniversary', 'romantic'].includes(keywords[i])) keywords.splice(i, 1);
+    }
+  }
   const featureTerms = featureGroups.flat();
   if (/\blive\s+music\b/.test(lower)) {
     for (let i = keywords.length - 1; i >= 0; i--) if (keywords[i] === 'live' || keywords[i] === 'music') keywords.splice(i, 1);
   }
   const userVibes = [];
   for (const word of ADJECTIVE_WORDS) if (new RegExp('\\b' + word + '\\b', 'i').test(lower)) userVibes.push(word);
-  if (/\bdate\s+night\b|\banniversary\b/.test(lower) && !userVibes.includes('romantic')) userVibes.push('romantic');
+  if (dateNight && !userVibes.includes('romantic')) userVibes.push('romantic');
   const boostTokens = unique(understood.rankTokens.filter(token => !ADJECTIVE_WORDS.has(token)));
+  if (/\bfirst\s+date\b/.test(lower)) {
+    for (const term of ['date-night', 'date night']) if (!boostTokens.includes(term)) boostTokens.push(term);
+  }
   if (understood.open === 'late') boostTokens.push('late-night', 'late night');
   const natural = tokens.length >= 3 || /\b(with|near|looking|somewhere|tonight)\b/i.test(lower);
   const when = /\b(this\s+weekend|weekend)\b/.test(lower) ? 'weekend' : (/\bthings to do\b|\bwhat to do\b|\bsomething to do\b/.test(lower) ? 'upcoming' : null);
-  const structured = Boolean(understood.venueType || understood.cuisines.length || understood.neighborhoods.length || understood.priceMax || understood.open || featureTerms.length);
+  const structured = Boolean(understood.venueType || understood.cuisines.length || understood.neighborhoods.length || understood.priceMax || understood.open || featureTerms.length || intentGroups.length);
   const browse = !structured && keywords.length === 0 && Boolean(when);
   const resolved = structured || browse;
   return {
     raw, neighborhoods: understood.neighborhoods.slice(0, 4), cuisines: understood.cuisines.slice(),
     venueType: understood.venueType, userVibes: unique(userVibes), boostTokens: unique(boostTokens),
-    features, featureTerms: unique(featureTerms), featureGroups, keywords: keywords.slice(0, 8), focusWords: focusWords.slice(0, 8),
+    features, featureTerms: unique(featureTerms), featureGroups, intentGroups, keywords: keywords.slice(0, 8), focusWords: focusWords.slice(0, 8),
     corrected: corrected !== original.toLowerCase(), original, when, browse,
     priceMax: understood.priceMax, open: understood.open, nearMe: understood.nearMe,
     tokenCount: counted.length, natural, simpleKeyword: tokens.length > 0 && tokens.length <= 2 && !natural && !resolved,
@@ -326,7 +343,7 @@ function textFilters(parsed, add, opts = {}) {
   const freeKeywords = literalName ? parsed.keywords : parsed.keywords.filter(word => !cuisineTokens.has(word) && !featureTokens.has(word));
   if (literalName) clauses.push(matchAll(parsed.keywords, add, vector));
   else if (freeKeywords.length) clauses.push(matchAny(freeKeywords, add, vector));
-  const groups = parsed.featureGroups || [];
+  const groups = [...(parsed.featureGroups || []), ...(parsed.intentGroups || [])];
   if (!literalName) {
     for (const group of groups) {
       if (group && group.length) clauses.push(matchAny(group, add, vector));
@@ -425,8 +442,18 @@ function llmConfigured() {
   return process.env.CONCIERGE_LLM_ENABLED === 'true' && Boolean(process.env.OPENAI_API_KEY && process.env.OPENAI_API_KEY.trim());
 }
 function searchModel() {
-  const named = String(process.env.AI_SEARCH_MODEL || process.env.CONCIERGE_MODEL || SEARCH_MODEL).trim();
-  return /^[A-Za-z0-9._:-]{1,80}$/.test(named) ? named : SEARCH_MODEL;
+  const named = String(process.env.AI_SEARCH_MODEL || PARSE_MODEL).trim();
+  return /^[A-Za-z0-9._:-]{1,80}$/.test(named) ? named : PARSE_MODEL;
+}
+function eventMusicSQL(parsed) {
+  if (!parsed || !parsed.features || !parsed.features.live_music) return null;
+  // "jazz" and "band" are music words. A team-vs-team title or a sports category is not a concert.
+  return `NOT (lower(COALESCE(e.category,'')) ~ '\\m(sport|sports|basketball|hockey|baseball|football|soccer|nba|nhl|mlb|nfl)\\M' OR lower(COALESCE(e.title,'')) ~ '\\m(vs\\.?|versus)\\M')`;
+}
+function logParse(outcome, model, started, status) {
+  const ms = Date.now() - started;
+  const code = status == null ? '' : ' status=' + String(status).slice(0, 8);
+  console.info('[ai-search] parse ' + outcome + ' model=' + model + ' ms=' + ms + code);
 }
 function parseLlmText(payload) {
   const text = payload && (payload.output_text || '');
@@ -501,16 +528,20 @@ async function defaultTransport(body, signal) {
 }
 async function understandQuery(text, { allowLlm = false, transport = defaultTransport, timeoutMs = 1500 } = {}) {
   const rules = parseQuery(text);
+  // A persisted concierge fallback does not skip this call. The chat health row
+  // can stay stale across a restart while search still asks the fast model.
   if (!allowLlm || !llmConfigured() || rules.simpleKeyword || (rules.resolved && !rules.keywords.length) || !rules.natural) return rules;
   const key = rules.raw.toLowerCase();
   const cached = parseCache.get(key);
   if (cached && cached.exp > Date.now()) return cached.value;
   if (!llmAllowed()) return rules;
+  const model = searchModel();
+  const started = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const payload = await transport({
-      model: searchModel(),
+      model,
       store: false,
       stream: false,
       max_output_tokens: 300,
@@ -522,9 +553,12 @@ async function understandQuery(text, { allowLlm = false, transport = defaultTran
     const merged = mergeLlm(rules, parseLlmText(payload), rules.raw);
     merged.llmParseUsed = true;
     merged.source = 'llm';
+    logParse('ok', model, started);
     parseCache.set(key, { exp: Date.now() + 10 * 60 * 1000, value: merged });
     return merged;
-  } catch (_) {
+  } catch (err) {
+    const aborted = err && (err.name === 'AbortError' || err.code === 'ABORT_ERR');
+    logParse(aborted ? 'timeout' : 'error', model, started, err && err.status);
     parseCache.set(key, { exp: Date.now() + 60 * 1000, value: rules });
     return rules;
   } finally {
@@ -589,8 +623,10 @@ async function queryEvents(pool, parsed, limit, eventVector) {
   else if (recall.neighborhoodSql) extra = ' AND ' + recall.neighborhoodSql;
   else if (!windowSql && parsed.raw) extra = ' AND FALSE';
   if (windowSql) extra += ' AND ' + windowSql;
+  const musicSql = eventMusicSQL(parsed);
+  if (musicSql) extra += ' AND ' + musicSql;
   const result = await pool.query(`SELECT ${EVENT_COLUMNS} FROM events e LEFT JOIN venues v ON v.id = e.venue_id WHERE ${PUBLIC_EVENT()} AND e.date >= ${EVENT_TODAY_SQL}${extra} ORDER BY e.date, e.start_time NULLS LAST, e.id LIMIT 300`, values);
-  return groupEventSlots(result.rows.map(publicEvent)).slice(0, limit).map(event => ({
+  return collapseRecurring(groupEventSlots(result.rows.map(publicEvent))).slice(0, limit).map(event => ({
     id: event.id, title: event.title, category: event.category, date: event.date, start_time: event.start_time,
     venue_name: event.venue_name, venue_neighborhood: event.venue_neighborhood, grouped: event.grouped, slot_count: event.slot_count,
     lat: event.lat == null ? null : Number(event.lat), lng: event.lng == null ? null : Number(event.lng),
@@ -710,6 +746,6 @@ function scoreVenue(row, plan) {
 }
 
 module.exports = {
-  parseQuery, publicParsed, understandQuery, textFilters, textScore, textClause, eventRecall, eventWindowSQL, search, trgmReady, searchIndexed, scoreVenue, wantsEvents, correctTypos,
+  parseQuery, publicParsed, understandQuery, textFilters, textScore, textClause, eventRecall, eventWindowSQL, eventMusicSQL, search, trgmReady, searchIndexed, scoreVenue, wantsEvents, correctTypos, searchModel, PARSE_MODEL,
   SEARCH_MODEL, llmConfigured
 };
