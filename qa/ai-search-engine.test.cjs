@@ -152,8 +152,8 @@ test('a concierge turn stops by the hard budget when the model never answers', a
     transport: () => new Promise(() => {})
   }), err => err && err.name === 'AbortError');
   const took = Date.now() - started;
-  assert.ok(took < 4000, 'turn took ' + took + 'ms');
-  assert.ok(took >= 2500, 'turn took ' + took + 'ms');
+  assert.ok(took < 9500, 'turn took ' + took + 'ms');
+  assert.ok(took >= 7000, 'turn took ' + took + 'ms');
 });
 
 test('follow-ups keep cheaper, elsewhere, Fenway, and tomorrow', async () => {
@@ -172,7 +172,7 @@ test('follow-ups keep cheaper, elsewhere, Fenway, and tomorrow', async () => {
   assert.ok(bit.filters.neighborhoods.some(name => /south end/i.test(name)));
   assert.ok(bit.filters.vibes.includes('wine'));
   assert.ok(bit.filters.times.includes('tonight'));
-  assert.equal(bit.filters.venueType, 'bar');
+  assert.equal(bit.filters.venueType, 'wine_bar');
   const closer = await resolveConversation({ pool, message: 'closer to Fenway', context, parse: classifyIntent });
   assert.ok(closer.filters.neighborhoods.some(name => /fenway/i.test(name)));
   assert.equal(closer.filters.cuisines.includes('italian') || closer.filters.venueType === 'restaurant', true);

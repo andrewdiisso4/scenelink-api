@@ -8,7 +8,7 @@ const { parseEventRequest, EVENT_KINDS } = require('./concierge-event-search');
 // Keep them bounded and copy only supported fields; session_id is analytics only.
 const LISTS = ['cuisines', 'neighborhoods', 'vibes', 'times', 'excludedCuisines',
     'excludedNeighborhoods', 'excludedVenueTypes', 'excludedVenueNames'];
-const TYPES = new Set(['restaurant', 'cocktail_bar', 'bar', 'nightlife', 'cafe']);
+const TYPES = new Set(['restaurant', 'cocktail_bar', 'bar', 'nightlife', 'cafe', 'wine_bar']);
 const BARE_AREA_ALIASES = new Set(['southie','eastie','kendall square','harvard square','central square','davis square','union square','theater district','theatre district','financial district']);
 const CLEAR_LOCATION = /\b(?:anywhere|any neighborhood|any area|no (?:location|neighborhood|area) preference)\b/i;
 const RESET = /\b(?:start over|reset(?: the search)?|forget (?:that|everything)|new search|new topic)\b/i;

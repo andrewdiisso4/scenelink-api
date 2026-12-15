@@ -178,7 +178,8 @@ function inferVenueType(message){
   const positive=constraints.positiveText;if(NAMED_COMMAND.test(positive)||isEventRequest(positive))return null;
   const text=mask(positive,quotes(positive)).normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase(),classes=[];
   if(/\b(?:restaurants?|dining|dinner|lunch|brunch|food|eat)\b/.test(text))classes.push('restaurant');
-  if(/\b(?:bars?|pubs?|cocktails?|drinks?)\b/.test(text))classes.push('bar');
+  if(/\bwine\s+bars?\b/.test(text))classes.push('wine_bar');
+  else if(/\b(?:bars?|pubs?|cocktails?|drinks?)\b/.test(text))classes.push('bar');
   if(/\b(?:caf[eé]s?|coffee|espresso)\b/.test(text))classes.push('cafe');
   if(/\b(?:clubs?|nightclubs?|dance|dancing|nightlife|dj)\b/.test(text))classes.push('nightlife');
   if(classes.length>1)return null;

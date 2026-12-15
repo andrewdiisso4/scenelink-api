@@ -475,7 +475,7 @@ function eventRecall(parsed, add, opts = {}) {
     return { sql: matchAll(parsed.keywords.slice(0, 8), add, vector), neighborhoodSql: null, tonight: false };
   }
   if (parsed.features && parsed.features.live_music && !(parsed.neighborhoods || []).length && !(parsed.keywords || []).some(word => !['live', 'music', 'jazz'].includes(word))) {
-    return { sql: `e.date <= (${EVENT_TODAY_SQL} + 21) AND (lower(COALESCE(e.category,'')) ~ '\\m(concert|music|jazz|dj)\\M' OR lower(COALESCE(e.title,'')) ~ '\\m(jazz|concert|live)\\M')`, neighborhoodSql: null, tonight: false };
+    return { sql: `e.date <= (${EVENT_TODAY_SQL} + 21) AND lower(COALESCE(e.category,'')) ~ '\\m(concert|music|jazz|dj)\\M' AND NOT (lower(COALESCE(e.category,'')) ~ '\\m(sport|sports|basketball|hockey|baseball|football|soccer|comedy|theater|theatre|lecture|talk|food)\\M')`, neighborhoodSql: null, tonight: false };
   }
   if (words.length) {
     return { sql: matchAny(words.slice(0, 16), add, vector), neighborhoodSql: null, tonight: parsed.open === 'tonight' || parsed.open === 'now' };
@@ -505,7 +505,7 @@ function searchModel() {
 function eventMusicSQL(parsed) {
   if (!parsed || !parsed.features || !parsed.features.live_music) return null;
   // "jazz" and "band" are music words. A team-vs-team title or a sports category is not a concert.
-  return `NOT (lower(COALESCE(e.category,'')) ~ '\\m(sport|sports|basketball|hockey|baseball|football|soccer|nba|nhl|mlb|nfl)\\M' OR lower(COALESCE(e.title,'')) ~ '\\m(vs\\.?|versus)\\M')`;
+  return `NOT (lower(COALESCE(e.category,'')) ~ '\\m(sport|sports|basketball|hockey|baseball|football|soccer|nba|nhl|mlb|nfl|comedy|theater|theatre|lecture)\\M' OR lower(COALESCE(e.title,'')) ~ '\\m(vs\\.?|versus)\\M')`;
 }
 function logParse(outcome, model, started, status, timings) {
   const ms = Date.now() - started;

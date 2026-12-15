@@ -203,11 +203,18 @@ function normAddress(value) {
     return String(value || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim()
         .replace(/\bstreet\b/g, 'st').replace(/\bavenue\b/g, 'ave').replace(/\bboulevard\b/g, 'blvd').replace(/\s+/g, ' ').trim();
 }
+function addressCore(value) {
+    const text = normAddress(value).replace(/\b(boston|cambridge|somerville|brookline|massachusetts|usa)\b/g, ' ').replace(/\bma\b/g, ' ').replace(/\s+/g, ' ').trim();
+    const number = (text.match(/\d+/) || [])[0] || '';
+    const street = text.replace(/\d+/g, ' ').replace(/\b(st|ave|blvd|rd|road|dr|drive|ln|lane|way|pl|place|ct|court)\b/g, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(word => word.length > 2)[0] || '';
+    if (number && street) return number + ' ' + street;
+    return text;
+}
 function venueDedupeKey(row) {
     const name = String(row && row.name || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
-    const address = normAddress(row && row.address);
+    const address = addressCore(row && row.address);
     if (!name) return '';
-    return address ? name + '\n' + address : name + '\n' + String(row.neighborhood_slug || '').toLowerCase();
+    return address ? name + '\n' + address : name + '\n' + String((row && (row.neighborhood_slug || row.neighborhood)) || '').toLowerCase();
 }
 function dedupeVenueRows(rows) {
     const seen = new Map();
@@ -299,6 +306,7 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
         if (!plan.areas.length && sharedParsed.neighborhoods.length) plan.areas = sharedParsed.neighborhoods.slice(0, 6);
         if (!plan.foodCuisines.length && sharedParsed.cuisines.length) plan.foodCuisines = sharedParsed.cuisines.slice();
         if (sharedParsed.venueType === 'sports_bar') { plan.venueType = 'bar'; plan.sportsBar = true; }
+        else if (sharedParsed.venueType === 'wine_bar') plan.venueType = 'wine_bar';
         if (!plan.venueType && sharedParsed.venueType && VENUE_TYPES.includes(sharedParsed.venueType)) plan.venueType = sharedParsed.venueType;
         if (!VENUE_TYPES.includes(plan.venueType)) plan.venueType = VENUE_TYPES.includes(args.venue_type) ? args.venue_type : plan.venueType;
         if (plan.venueType && !VENUE_TYPES.includes(plan.venueType)) plan.venueType = null;
@@ -322,6 +330,7 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
                 note: plan.nonsense ? 'I did not catch a specific place or cuisine, so these are well-listed Boston spots. Tell me a neighborhood, cuisine, or vibe to narrow it.' : ''
             });
             if (typeName) list.push({ type: 'family', areas: plan.areas, soft: false, price: usePrice, relax: ['venue_type'] });
+            if (typeName && plan.areas.length && !plan.sportsBar) list.push({ type: 'none', areas: plan.areas, soft: false, price: usePrice, relax: ['venue_type'], note: 'Nothing matched that exact place type in ' + plan.areas.join(', ') + ', so these are other spots there.' });
             if (plan.areas.length) {
                 const peers = regionPeers(plan.areas);
                 const peerNames = peers.recognized ? peers.matches.map(item => item.name).filter(name => name && name !== 'Boston') : [];
