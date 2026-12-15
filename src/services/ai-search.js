@@ -95,6 +95,12 @@ function blobSQL() {
 function safeWord(word) {
   return /^[a-z0-9][a-z0-9 -]{0,40}$/.test(word);
 }
+// A bare multi-word name ("Harbor & Pine", "Fictional Staging Only Fixture")
+// must match every word. Structured queries stay any-term.
+function literalNameQuery(parsed) {
+  return Boolean(parsed) && !parsed.neighborhoods.length && !parsed.cuisines.length && !parsed.venueType && !parsed.priceMax && !parsed.open
+    && !(parsed.featureTerms || []).length && !(parsed.userVibes || []).length && (parsed.keywords || []).length > 1;
+}
 
 function parseQuery(text) {
   const raw = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 160);
@@ -194,8 +200,7 @@ function textFilters(parsed, add, opts = {}) {
   const filters = [];
   const recall = [];
   if (!parsed) return { where: null, filters };
-  const literalName = !parsed.neighborhoods.length && !parsed.cuisines.length && !parsed.venueType && !parsed.priceMax && !parsed.open
-    && !(parsed.featureTerms || []).length && !(parsed.userVibes || []).length && parsed.keywords.length > 1;
+  const literalName = literalNameQuery(parsed);
   if (parsed.neighborhoods.length) {
     const expanded = expand(parsed.neighborhoods);
     if (expanded.recognized) {
@@ -283,8 +288,12 @@ function textClause(parsed, add, opts = {}) {
 function eventRecall(parsed, add) {
   const words = unique([...(parsed.keywords || []), ...(parsed.featureTerms || []), ...(parsed.cuisines || [])]);
   const blob = `lower(concat_ws(' ', e.title, COALESCE(e.description,''), COALESCE(e.category,''), CASE WHEN e.venue_id IS NOT NULL THEN v.name ELSE e.venue_name END, CASE WHEN e.venue_id IS NOT NULL THEN v.neighborhood ELSE e.venue_neighborhood END))`;
+  const likeWord = word => `${blob} LIKE ${add('%' + escapeLike(word) + '%')}`;
+  if (literalNameQuery(parsed)) {
+    return { sql: parsed.keywords.slice(0, 8).map(likeWord).join(' AND '), neighborhoodSql: null, tonight: false };
+  }
   if (words.length) {
-    return { sql: '(' + words.slice(0, 8).map(word => `${blob} LIKE ${add('%' + escapeLike(word) + '%')}`).join(' OR ') + ')', neighborhoodSql: null, tonight: parsed.open === 'tonight' || parsed.open === 'now' };
+    return { sql: '(' + words.slice(0, 8).map(likeWord).join(' OR ') + ')', neighborhoodSql: null, tonight: parsed.open === 'tonight' || parsed.open === 'now' };
   }
   if (parsed.neighborhoods.length) {
     const expanded = expand(parsed.neighborhoods);

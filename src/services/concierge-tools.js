@@ -12,6 +12,8 @@ const { aliasedTypeSQL, venueTypeFamilySQL } = require('./concierge-query-constr
 const { isOpenAt, bostonWallTime } = require('./opening-hours');
 const { parseNeighborhoods } = require('./concierge-constraints');
 const { queryConciergeEvents, EVENT_KINDS } = require('./concierge-event-search');
+const { PUBLIC_EVENT } = require('../launch/events');
+const { EVENT_TODAY_SQL } = require('./event-calendar');
 const { expand, venuePredicateSQL, regionPeers } = require('./neighborhoods');
 const { groupEventSlots } = require('./event-grouping');
 const { fts, hay, profileText } = require('./venue-search-sql');
@@ -386,7 +388,7 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
         const card = venueCard(rows[0], { now: now(), origin });
         let events = [];
         try {
-            const r = await pool.query(`SELECT e.id FROM events e WHERE e.venue_id = $1 AND e.is_active IS TRUE AND e.date >= CURRENT_DATE ORDER BY e.date, e.start_time NULLS LAST LIMIT 20`, [id]);
+            const r = await pool.query(`SELECT e.id FROM events e LEFT JOIN venues v ON v.id = e.venue_id WHERE e.venue_id = $1 AND ${PUBLIC_EVENT()} AND e.date >= ${EVENT_TODAY_SQL} ORDER BY e.date, e.start_time NULLS LAST LIMIT 20`, [id]);
             if (r.rows.length) events = groupEventSlots((await queryConciergeEvents(pool, { venueName: rows[0].name }, 20)).filter(e => String(e.venue_id) === id)).slice(0, 3).map(eventCard);
         } catch (_) { events = []; }
         return {
