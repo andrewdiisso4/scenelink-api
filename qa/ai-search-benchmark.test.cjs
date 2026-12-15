@@ -7,11 +7,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Client, Pool } = require('pg');
 const discovery = require('../src/launch/discovery');
-const { search, searchIndexed, parseQuery, eventRecall } = require('../src/services/ai-search');
+const { search, searchIndexed, parseQuery, eventRecall, textClause } = require('../src/services/ai-search');
 const { visibleDiscoveryVenueSQL } = require('../src/services/venue-duplicate-discovery');
 const { availableVenueSQL } = require('../src/services/venue-helpers');
 
-const QUERIES = ['sushi', 'coctail bar', 'romantic dinner in the South End', 'live music', 'live music tonight', 'trendy cocktail bar', 'cheap late night food near Fenway', 'rooftop bar in seaport', 'things to do this weekend'];
+const QUERIES = ['sushi', 'coctail', 'trendy cocktail bar', 'rooftop bar in seaport', 'date night in the south end', 'cheap late night food near fenway', 'cheap food near the south end', 'sushi near the north end', 'rooftop near back bay', 'live music', 'things to do this weekend', 'Celtics'];
 
 function connectionString() {
   const fromEnv = process.env.TEST_DATABASE_URL;
@@ -83,6 +83,7 @@ test('directory search p95 stays under a second on 7000 Postgres rows', async t 
         ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','Alive Juice Class','Wellness','wellness','Life Alive','Cambridge', CURRENT_DATE + 3, true, 'official_venue','https://example.com/b','reviewed', now(), 'https://example.com/b')`);
     await bench.query(`ALTER TABLE venues ADD COLUMN IF NOT EXISTS duplicate_review jsonb`);
     await bench.query(`UPDATE venues SET description = description || $1, duplicate_review = '{"status":"clean"}'::jsonb`, [' ' + 'wide '.repeat(80)]);
+    await bench.query('CREATE INDEX idx_venues_neighborhood_slug ON venues (neighborhood_slug)');
     await bench.query('ANALYZE venues');
     const legacy = `SELECT count(*)::int AS n FROM venues v WHERE ${availableVenueSQL('v')} AND ${visibleDiscoveryVenueSQL('v')}`;
     const legacyPlan = await bench.query('EXPLAIN (ANALYZE, FORMAT TEXT) ' + legacy);
@@ -101,6 +102,9 @@ test('directory search p95 stays under a second on 7000 Postgres rows', async t 
       const took = Date.now() - started;
       searchSamples.push(took);
       console.log('[ai-search] ' + q + ' ' + took + 'ms venues=' + found.venues.length + ' events=' + found.events.length);
+      // Unloaded, these stay under 250ms. The ceiling is above that so a busy
+      // suite does not fail a fast query, and far below the 9s core-wide backfill.
+      assert.ok(took <= 800, q + ' cold llm=0 took ' + took + 'ms');
       if (q === 'things to do this weekend') assert.ok(found.venues.length > 0);
       if (q === 'live music') {
         assert.equal(found.venues.some(row => row.name === 'Life Alive'), false);
@@ -110,6 +114,19 @@ test('directory search p95 stays under a second on 7000 Postgres rows', async t 
     }
     searchSamples.sort((a, b) => a - b);
     const searchP95 = searchSamples[Math.ceil(searchSamples.length * 0.95) - 1];
+    const fenway = parseQuery('cheap late night food near fenway');
+    const fenwayValues = [];
+    const addFenway = value => { fenwayValues.push(value); return '$' + fenwayValues.length; };
+    const fenwayText = textClause(fenway, addFenway, { vector: 'v.search_tsv' });
+    const fenwayWhere = [availableVenueSQL('v'), ...fenwayText.filters];
+    const fenwayOrder = '(' + fenwayText.score.join(' + ') + ') DESC';
+    const fenwayPlan = await bench.query('EXPLAIN (ANALYZE, FORMAT TEXT) SELECT v.id FROM venues v WHERE ' + fenwayWhere.join(' AND ') + ' ORDER BY ' + fenwayOrder + ' LIMIT 24', fenwayValues);
+    const fenwaySqlPlan = fenwayPlan.rows.map(row => row['QUERY PLAN']).join('\n');
+    const fenwayTime = /Execution Time: ([0-9.]+)/.exec(fenwaySqlPlan);
+    console.log('[ai-search] fenway ranked ' + (fenwayTime && fenwayTime[1]) + 'ms slug=' + (fenwaySqlPlan.includes("'{fenway}'") ? 'fenway-only' : 'broad'));
+    assert.ok(fenwayTime && Number(fenwayTime[1]) < 800, 'fenway ranked query ' + (fenwayTime && fenwayTime[1]) + 'ms');
+    assert.match(fenwaySqlPlan, /'\{fenway\}'/);
+    assert.doesNotMatch(fenwaySqlPlan, /back-bay|beacon-hill|south-end/);
     console.log('[ai-search] cold search() llm off p95=' + searchP95 + 'ms max=' + searchSamples[searchSamples.length - 1] + 'ms');
     assert.ok(searchP95 < 1000, 'cold search p95 ' + searchP95 + 'ms');
     const live = parseQuery('live music');
@@ -167,7 +184,7 @@ test('directory search p95 stays under a second on 7000 Postgres rows', async t 
       const built = discovery.build({ q, limit: '8' }, 'all', schema, { trgm: true, vector: indexed.venue });
       const explain = await bench.query(`EXPLAIN (ANALYZE, FORMAT TEXT) SELECT COUNT(*)::int AS total FROM venues v WHERE ${built.where}`, built.countValues);
       const plan = explain.rows.map(row => row['QUERY PLAN']).join('\n');
-      if (!/South End|Fenway|weekend/.test(q)) assert.match(plan, /search_tsv/, q + ' did not read the stored search vector\n' + plan);
+      if (!/south end|fenway|north end|back bay|seaport|weekend/i.test(q)) assert.match(plan, /search_tsv/, q + ' did not read the stored search vector\n' + plan);
       const executed = /Execution Time: ([0-9.]+)/.exec(plan);
       assert.ok(executed && Number(executed[1]) < 200, q + ' count ' + (executed && executed[1]) + 'ms');
       for (let n = 0; n < 3; n++) {

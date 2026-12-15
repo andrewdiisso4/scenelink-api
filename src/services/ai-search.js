@@ -14,8 +14,7 @@ const { visibleDiscoveryHotSQL } = require('./venue-duplicate-discovery');
 const { openNowStatus } = require('./opening-hours');
 const { EVENT_TODAY_SQL, EVENT_WEEKEND_SQL } = require('./event-calendar');
 const { groupEventSlots, collapseRecurring } = require('./event-grouping');
-const https = require('https');
-const http = require('http');
+const { postOpenAI, formatTimings } = require('./openai-http');
 
 const HAY = DISCOVERY_HAY;
 const SEARCH = searchVector('v');
@@ -59,10 +58,7 @@ const SEARCH_MODEL = 'gpt-6-luna';
 // gpt-6.1-terra takes about 1.7s, past the wait. AI_SEARCH_MODEL overrides this.
 const PARSE_MODEL = 'gpt-6-luna';
 const PARSE_WAIT_MS = 1100;
-const keepAliveAgents = {
-  'https:': new https.Agent({ keepAlive: true, maxSockets: 4, keepAliveMsecs: 30000 }),
-  'http:': new http.Agent({ keepAlive: true, maxSockets: 4, keepAliveMsecs: 30000 })
-};
+const PARSE_HARD_MS = 6000;
 const PARSE_SCHEMA = {
   type: 'object', additionalProperties: false,
   required: ['neighborhoods', 'cuisines', 'venue_type', 'vibes', 'features', 'price_max', 'open', 'keywords'],
@@ -323,19 +319,14 @@ function textFilters(parsed, add, opts = {}) {
   const filters = [];
   if (!parsed) return { where: null, filters };
   const literalName = literalNameQuery(parsed);
-  if (parsed.neighborhoods.length) {
+  if (parsed.neighborhoods.length && !opts.skipArea) {
     const expanded = expand(parsed.neighborhoods);
     if (expanded.recognized) {
       // Exact city equality stays indexable. "Quincy" still matches a row
       // whose neighborhood is South Boston and whose city is Quincy.
       const area = venuePredicateSQL('v', expanded, add);
       const names = add(expanded.names.map(name => String(name).toLowerCase()));
-      let clause = `(${area} OR lower(btrim(COALESCE(v.city,''))) = ANY(${names}::text[]))`;
-      if (opts && opts.nearby) {
-        const peers = regionPeers(parsed.neighborhoods);
-        if (peers.recognized) clause = `(${clause} OR ${venuePredicateSQL('v', peers, add)})`;
-      }
-      filters.push(clause);
+      filters.push(`(${area} OR lower(btrim(COALESCE(v.city,''))) = ANY(${names}::text[]))`);
     }
   }
   if (parsed.features && parsed.features.date_night) {
@@ -476,10 +467,10 @@ function eventMusicSQL(parsed) {
   // "jazz" and "band" are music words. A team-vs-team title or a sports category is not a concert.
   return `NOT (lower(COALESCE(e.category,'')) ~ '\\m(sport|sports|basketball|hockey|baseball|football|soccer|nba|nhl|mlb|nfl)\\M' OR lower(COALESCE(e.title,'')) ~ '\\m(vs\\.?|versus)\\M')`;
 }
-function logParse(outcome, model, started, status) {
+function logParse(outcome, model, started, status, timings) {
   const ms = Date.now() - started;
   const code = status == null ? '' : ' status=' + String(status).slice(0, 8);
-  console.info('[ai-search] parse ' + outcome + ' model=' + model + ' ms=' + ms + code);
+  console.info('[ai-search] parse ' + outcome + ' model=' + model + ' ms=' + ms + code + ' ' + formatTimings(timings));
 }
 function parseLlmText(payload) {
   const text = payload && (payload.output_text || '');
@@ -535,67 +526,26 @@ function llmAllowed() {
   llmBudget.count += 1;
   return true;
 }
-function requestOpenAI(urlString, { method, headers, body, signal }) {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const finish = (err, value) => {
-      if (settled) return;
-      settled = true;
-      if (err) reject(err);
-      else resolve(value);
-    };
-    const url = new URL(urlString);
-    const lib = url.protocol === 'http:' ? http : https;
-    const req = lib.request({
-      protocol: url.protocol,
-      hostname: url.hostname,
-      port: url.port || undefined,
-      path: url.pathname + url.search,
-      method: method || 'POST',
-      headers,
-      agent: keepAliveAgents[url.protocol] || keepAliveAgents['https:']
-    }, res => {
-      const chunks = [];
-      res.on('data', chunk => chunks.push(chunk));
-      res.on('end', () => {
-        const text = Buffer.concat(chunks).toString('utf8');
-        const status = res.statusCode || 0;
-        if (status < 200 || status >= 300) {
-          const error = new Error('search model ' + status);
-          error.status = status;
-          finish(error);
-          return;
-        }
-        try { finish(null, JSON.parse(text)); }
-        catch (err) { finish(err); }
-      });
-    });
-    const abort = () => {
-      req.destroy();
-      finish(Object.assign(new Error('aborted'), { name: 'AbortError' }));
-    };
-    if (signal) {
-      if (signal.aborted) return abort();
-      signal.addEventListener('abort', abort, { once: true });
-    }
-    req.on('error', err => {
-      if (signal && signal.aborted) abort();
-      else finish(err);
-    });
-    if (body) req.write(body);
-    req.end();
-  });
-}
 async function defaultTransport(body, signal) {
   const key = process.env.OPENAI_API_KEY && process.env.OPENAI_API_KEY.trim();
   if (!key) throw Object.assign(new Error('search model unavailable'), { code: 'no_key' });
   const base = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').trim().replace(/\/$/, '');
-  return requestOpenAI(base + '/responses', {
-    method: 'POST',
-    headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify(body),
+  const encoded = JSON.stringify(body);
+  const response = await postOpenAI(base + '/responses', {
+    headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Accept: 'application/json', 'Content-Length': Buffer.byteLength(encoded) },
+    body: encoded,
     signal
   });
+  if (response.status < 200 || response.status >= 300) {
+    const error = new Error('search model ' + response.status);
+    error.status = response.status;
+    error.timings = response.timings;
+    if (error.timings) error.timings.error = 'http_' + response.status;
+    throw error;
+  }
+  const payload = response.json();
+  payload.timings = response.timings;
+  return payload;
 }
 function cacheKey(rules) {
   return String(rules && rules.raw || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -627,7 +577,7 @@ async function understandQuery(text, { allowLlm = false, transport = defaultTran
   if (!llmAllowed()) return rules;
   const model = searchModel();
   const started = Date.now();
-  const hardMs = timeoutMs < PARSE_WAIT_MS ? timeoutMs : Math.max(timeoutMs, 2000);
+  const hardMs = timeoutMs < PARSE_WAIT_MS ? timeoutMs : PARSE_HARD_MS;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), hardMs);
   const job = (async () => {
@@ -645,12 +595,12 @@ async function understandQuery(text, { allowLlm = false, transport = defaultTran
       const merged = mergeLlm(rules, parseLlmText(payload), rules.raw);
       merged.llmParseUsed = true;
       merged.source = 'llm';
-      logParse('ok', model, started);
+      logParse('ok', model, started, null, payload && payload.timings);
       parseCache.set(key, { exp: Date.now() + 10 * 60 * 1000, value: merged });
       return merged;
     } catch (err) {
       const reason = parseFailureReason(err);
-      logParse(reason === 'timeout' ? 'timeout' : 'error', model, started, err && err.status);
+      logParse(reason === 'timeout' ? 'timeout' : 'error', model, started, err && err.status, err && err.timings);
       const failed = { ...rules, llmOutcome: reason };
       parseCache.set(key, { exp: Date.now() + 60 * 1000, value: failed });
       return failed;
@@ -701,11 +651,14 @@ function presentVenue(row) {
   return venue;
 }
 
+function venueNameKey(name) {
+  return String(name || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
 function collapseVenueRows(rows) {
   const seen = new Set();
   const out = [];
   for (const row of rows) {
-    const name = String(row && row.name || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const name = venueNameKey(row && row.name);
     const area = String(row && (row.neighborhood_slug || row.neighborhood) || '').toLowerCase();
     if (!name) { out.push(row); continue; }
     const key = name + '\n' + area;
@@ -716,11 +669,37 @@ function collapseVenueRows(rows) {
   return out;
 }
 
-async function queryVenues(pool, parsed, { limit, trgm, schema, vector }) {
+function peerSlugSQL(parsed, add) {
+  const exact = expand(parsed.neighborhoods || []);
+  const peers = regionPeers(parsed.neighborhoods || []);
+  if (!peers.recognized) return null;
+  const only = peers.slugs.filter(slug => !exact.slugs.includes(slug));
+  if (!only.length) return null;
+  return `v.neighborhood_slug = ANY(${add(only)}::text[])`;
+}
+async function selectVenues(pool, parsed, { limit, trgm, schema, vector, peers }) {
   const values = [];
   const add = value => { values.push(value); return '$' + values.length; };
+  const text = peers ? textFilters(parsed, add, { trgm, vector, skipArea: true }) : textClause(parsed, add, { trgm, vector });
+  const where = [availableVenueSQL('v'), visibleDiscoveryHotSQL('v', schema || null)];
+  if (peers) {
+    const peerSql = peerSlugSQL(parsed, add);
+    if (!peerSql) return [];
+    where.push(peerSql);
+  }
+  if (text.where) where.push(text.where);
+  for (const filter of text.filters) where.push(filter);
+  const order = peers
+    ? '(CASE WHEN v.has_real_photo IS TRUE OR COALESCE(v.cover_image_url, v.image_url) IS NOT NULL THEN 1 ELSE 0 END) DESC, COALESCE(v.review_count, 0) DESC, lower(v.name) ASC, v.id ASC'
+    : '(' + text.score.join(' + ') + ') DESC, (CASE WHEN v.has_real_photo IS TRUE OR COALESCE(v.cover_image_url, v.image_url) IS NOT NULL THEN 1 ELSE 0 END) DESC, COALESCE(v.review_count, 0) DESC, lower(v.name) ASC, v.id ASC';
+  const result = await pool.query(`SELECT ${VENUE_COLUMNS} FROM venues v WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ${add(limit)}`, values);
+  return result.rows;
+}
+async function queryVenues(pool, parsed, { limit, trgm, schema, vector }) {
   const fetchLimit = Math.min(limit * 3, 48);
   if (parsed && parsed.browse) {
+    const values = [];
+    const add = value => { values.push(value); return '$' + values.length; };
     const where = [availableVenueSQL('v'), visibleDiscoveryHotSQL('v', schema || null)];
     const result = await pool.query(`SELECT ${VENUE_COLUMNS} FROM venues v WHERE ${where.join(' AND ')}
       ORDER BY (CASE WHEN lower(COALESCE(v.name, '')) ~ '\\m(dining hall|cafeteria|food court)\\M' THEN 1 ELSE 0 END),
@@ -729,13 +708,13 @@ async function queryVenues(pool, parsed, { limit, trgm, schema, vector }) {
       LIMIT ${add(fetchLimit)}`, values);
     return collapseVenueRows(result.rows.map(presentVenue)).slice(0, limit);
   }
-  const text = textClause(parsed, add, { trgm, vector, nearby: Boolean(parsed && parsed.neighborhoods && parsed.neighborhoods.length) });
-  const where = [availableVenueSQL('v'), visibleDiscoveryHotSQL('v', schema || null)];
-  if (text.where) where.push(text.where);
-  for (const filter of text.filters) where.push(filter);
-  const order = '(' + text.score.join(' + ') + ') DESC, (CASE WHEN v.has_real_photo IS TRUE OR COALESCE(v.cover_image_url, v.image_url) IS NOT NULL THEN 1 ELSE 0 END) DESC, COALESCE(v.review_count, 0) DESC, lower(v.name) ASC, v.id ASC';
-  const result = await pool.query(`SELECT ${VENUE_COLUMNS} FROM venues v WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ${add(fetchLimit)}`, values);
-  return collapseVenueRows(result.rows.map(presentVenue)).slice(0, limit);
+  const primary = await selectVenues(pool, parsed, { limit: fetchLimit, trgm, schema, vector, peers: false });
+  let rows = collapseVenueRows(primary.map(presentVenue));
+  if (parsed && parsed.neighborhoods && parsed.neighborhoods.length && rows.length < limit) {
+    const extra = await selectVenues(pool, parsed, { limit: limit - rows.length, trgm, schema, vector, peers: true });
+    rows = collapseVenueRows(rows.concat(extra.map(presentVenue)));
+  }
+  return rows.slice(0, limit);
 }
 
 async function queryEvents(pool, parsed, limit, eventVector) {

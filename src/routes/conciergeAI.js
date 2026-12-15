@@ -401,17 +401,29 @@ async function callOpenAI({ message, filters, candidates, groups }) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
+    const encoded = JSON.stringify(body);
+    const headers = { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json', Accept: 'application/json' };
+    const started = Date.now();
+    const base = (process.env.OPENAI_BASE_URL || '').trim().replace(/\/$/, '');
+    const url = base ? base + '/responses' : OPENAI_URL;
+    let fetchOverridden = false;
+    try { fetchOverridden = typeof fetch === 'function' && !/\[native code\]/.test(Function.prototype.toString.call(fetch)); } catch (_) { fetchOverridden = false; }
     let resp;
     try {
-        resp = await fetch(OPENAI_URL, {
-            method: 'POST',
-            headers: {
-                'Authorization': `Bearer ${apiKey}`,
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(body),
-            signal: controller.signal
-        });
+        if (fetchOverridden) {
+            resp = await fetch(url, { method: 'POST', headers, body: encoded, signal: controller.signal });
+        } else {
+            const { postOpenAI, formatTimings } = require('../services/openai-http');
+            const response = await postOpenAI(url, { headers: { ...headers, 'Content-Length': Buffer.byteLength(encoded) }, body: encoded, signal: controller.signal });
+            console.info('[concierge] llm status=%s ms=%s %s', response.status, Date.now() - started, formatTimings(response.timings));
+            resp = { ok: response.status >= 200 && response.status < 300, status: response.status, json: () => Promise.resolve(response.json()), timings: response.timings };
+        }
+    } catch (err) {
+        if (!fetchOverridden) {
+            const { formatTimings } = require('../services/openai-http');
+            console.info('[concierge] llm error ms=%s %s', Date.now() - started, formatTimings(err && err.timings));
+        }
+        throw err;
     } finally {
         clearTimeout(timer);
     }
