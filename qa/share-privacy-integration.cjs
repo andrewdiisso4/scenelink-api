@@ -14,7 +14,7 @@ module.exports = async function sharePrivacy({ api, pool, check, crypto, req }) 
   const owner = await person('owner'), friend = await person('friend'), stranger = await person('stranger');
   await pool.query("INSERT INTO friendships(user_a_id,user_b_id,requester_id,status) VALUES(LEAST($1::uuid,$2::uuid),GREATEST($1::uuid,$2::uuid),$1,'accepted')", [owner.user.id, friend.user.id]);
   const venue = crypto.randomUUID();
-  await pool.query("INSERT INTO venues(id,name,slug,is_active) VALUES($1,'Share fixture cafe','share-fixture-'+ $2,true)", [venue, suffix]);
+  await pool.query('INSERT INTO venues(id,name,slug,is_active) VALUES($1,$2,$3,true)', [venue, 'Share fixture cafe', 'share-fixture-' + suffix]);
   await check('a plan link invites a friend and stays closed to everyone else', async () => {
     const secret = 'SECRET plan note ' + suffix;
     const room = (await api('POST', '/rooms', { name: 'Friday table', description: secret, client_id: crypto.randomUUID() }, owner.token, 201)).room;
