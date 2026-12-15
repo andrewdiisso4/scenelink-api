@@ -30,7 +30,7 @@ function socialLinks(value){
 }
 const SETTINGS=['is_private','allow_messages','discoverable','show_achievements','show_ranks','share_read_receipts','saved_visibility','visits_visibility'];
 const AUDIENCE_SETTINGS=['saved_visibility','visits_visibility'];
-const EDITABLE=['display_name','bio','neighborhood','city','username','avatar_url','social_links'];
+const EDITABLE=['display_name','bio','neighborhood','city','username','avatar_url','social_links','favorite_neighborhoods'];
 function favoriteNeighborhood(value, previous){
  const s=H.text(value,'neighborhood',80);
  if(!s)return '';
@@ -54,17 +54,21 @@ async function update(pool,me,b,settings=false){
   if(!Array.isArray(b.favorite_neighborhoods)||b.favorite_neighborhoods.length>5)throw new H.HttpError(400,'Choose up to five favorite neighborhoods');
   const names=[];
   for(const item of b.favorite_neighborhoods){const name=favoriteNeighborhood(item,'');if(name&&!names.includes(name))names.push(name);}
-  changes.favorite_neighborhoods=names;
+  // A blank field means "leave the saved list alone". The editor does not
+  // receive the stored list on accounts whose profile read omits the column.
+  if(names.length)changes.favorite_neighborhoods=names;
  }
  for(const key of SETTINGS)if(b[key]!==undefined){if(key==='allow_messages'){if(!['everyone','friends','none'].includes(b[key]))throw new H.HttpError(400,'Invalid message permission');}else if(AUDIENCE_SETTINGS.includes(key)){if(!['public','friends','private'].includes(b[key]))throw new H.HttpError(400,'Choose public, friends, or private');}else if(typeof b[key]!=='boolean')throw new H.HttpError(400,key+' must be true or false');changes[key]=b[key];}
  if(!Object.keys(changes).length&&b.neighborhood===undefined)throw new H.HttpError(400,'No profile changes provided');
  return H.transaction(pool,async db=>{
-  const old=(await db.query('SELECT '+require('./identity').SELF+' FROM users WHERE id=$1 FOR UPDATE',[me])).rows[0];
+  const old=(await db.query('SELECT '+require('./identity').SELF+", to_jsonb(users)->'favorite_neighborhoods' AS stored_favorites FROM users WHERE id=$1 FOR UPDATE",[me])).rows[0];
   if(!old)throw new H.HttpError(401,'Account unavailable');
+  const storedFavorites=old.stored_favorites;
+  delete old.stored_favorites;
   if(b.neighborhood!==undefined)changes.neighborhood=favoriteNeighborhood(b.neighborhood,old.neighborhood||'');
   if(!Object.keys(changes).length)throw new H.HttpError(400,'No profile changes provided');
   if(changes.avatar_url){const owned=await db.query("SELECT id FROM media_assets WHERE owner_id=$1 AND url=$2 AND kind='avatar' LIMIT 1",[me,changes.avatar_url]);if(!owned.rows.length)throw new H.HttpError(400,'Upload an avatar to your account first');}
-  const same=Object.entries(changes).every(([k,v])=>isDeepStrictEqual(old[k]??null,v));
+  const same=Object.entries(changes).every(([k,v])=>isDeepStrictEqual(k==='favorite_neighborhoods'?(storedFavorites??[]):(old[k]??null),v));
   if(same)return{user:old,replayed:true};
   if(revision!==null&&revision!==old.profile_revision)throw new H.HttpError(409,'Your profile changed elsewhere. Refresh before saving.','STALE_PROFILE');
   const values=[me],sets=Object.entries(changes).map(([k,v])=>{values.push(k==='social_links'||k==='favorite_neighborhoods'?JSON.stringify(v):v);return k+'=$'+values.length+(k==='social_links'||k==='favorite_neighborhoods'?'::jsonb':'');});
