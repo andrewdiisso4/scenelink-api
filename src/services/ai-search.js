@@ -186,12 +186,14 @@ function phraseScore(term, add, weight) {
   return `(CASE WHEN ${blobSQL()} LIKE ${add('%' + escapeLike(term) + '%')} THEN ${weight} ELSE 0 END)`;
 }
 
-function textClause(parsed, add, opts = {}) {
+// Filter placeholders stay a dense $1..$n prefix. Ranking placeholders are
+// bound only after every filter, so a count query can pass the prefix alone.
+// Postgres rejects a bound parameter the statement never references (42P18).
+function textFilters(parsed, add, opts = {}) {
   const trgm = Boolean(opts && opts.trgm);
   const filters = [];
-  const score = ['0'];
   const recall = [];
-  if (!parsed) return { where: null, filters, score };
+  if (!parsed) return { where: null, filters };
   if (parsed.neighborhoods.length) {
     const expanded = expand(parsed.neighborhoods);
     if (expanded.recognized) filters.push(venuePredicateSQL('v', expanded, add));
@@ -207,26 +209,37 @@ function textClause(parsed, add, opts = {}) {
   }
   for (const word of parsed.keywords) {
     if (!parsed.neighborhoods.length) recall.push(wordMatch(word, add, trgm));
-    score.push(fieldScore(word, add, trgm));
   }
+  if (parsed.venueType && !parsed.neighborhoods.length) {
+    const sql = aliasedTypeSQL(parsed.venueType, 'v');
+    if (sql) recall.push(sql);
+    for (const word of TYPE_WORDS[parsed.venueType] || []) recall.push(wordMatch(word, add, trgm));
+  }
+  for (const term of parsed.featureTerms) {
+    if (!parsed.neighborhoods.length) recall.push(wordMatch(term, add, false));
+  }
+  let where = null;
+  if (parsed.neighborhoods.length && parsed.keywords.length) where = '(' + parsed.keywords.map(word => wordMatch(word, add, trgm)).join(' OR ') + ')';
+  else if (!parsed.neighborhoods.length && recall.length) where = '(' + [...new Set(recall)].join(' OR ') + ')';
+  return { where, filters };
+}
+
+function textScore(parsed, add, opts = {}) {
+  const trgm = Boolean(opts && opts.trgm);
+  const score = ['0'];
+  if (!parsed) return score;
+  for (const word of parsed.keywords) score.push(fieldScore(word, add, trgm));
   for (const word of parsed.focusWords || []) score.push(fieldScore(word, add, trgm));
   if (parsed.venueType) {
     const sql = aliasedTypeSQL(parsed.venueType, 'v');
-    if (sql) {
-      score.push(`(CASE WHEN ${sql} THEN 180 ELSE 0 END)`);
-      if (!parsed.neighborhoods.length) recall.push(sql);
-    }
+    if (sql) score.push(`(CASE WHEN ${sql} THEN 180 ELSE 0 END)`);
     const exactType = add(parsed.venueType.replace(/_/g, ' '));
     score.push(`(CASE WHEN regexp_replace(lower(COALESCE(v.type,'')), '[_-]+', ' ', 'g') = ${exactType} OR regexp_replace(lower(COALESCE(v.category,'')), '[_-]+', ' ', 'g') = ${exactType} THEN 70 ELSE 0 END)`);
     for (const word of TYPE_WORDS[parsed.venueType] || []) {
-      if (!parsed.neighborhoods.length) recall.push(wordMatch(word, add, trgm));
       if (parsed.raw.toLowerCase().includes(word)) score.push(fieldScore(word, add, trgm));
     }
   }
-  for (const term of parsed.featureTerms) {
-    score.push(phraseScore(term, add, 70));
-    if (!parsed.neighborhoods.length) recall.push(wordMatch(term, add, false));
-  }
+  for (const term of parsed.featureTerms) score.push(phraseScore(term, add, 70));
   for (const term of parsed.boostTokens) {
     if (!/^[a-z0-9][a-z0-9 -]{0,32}$/.test(term)) continue;
     score.push(phraseScore(term, add, 28));
@@ -246,10 +259,12 @@ function textClause(parsed, add, opts = {}) {
   score.push(`(CASE WHEN v.has_real_photo IS TRUE OR COALESCE(v.cover_image_url, v.image_url) IS NOT NULL OR (jsonb_typeof(v.google_photo_names)='array' AND jsonb_array_length(v.google_photo_names)>0) THEN 24 ELSE 0 END)`);
   score.push(`(CASE WHEN COALESCE(v.rating, 0) > 0 THEN LEAST(COALESCE(v.rating, 0), 5) * 4 + LEAST(COALESCE(v.review_count, 0), 400) / 40.0 ELSE 0 END)`);
   score.push(`(CASE WHEN lower(COALESCE(v.name, '')) ~ '^bar in ' THEN -40 ELSE 0 END)`);
-  let where = null;
-  if (parsed.neighborhoods.length && parsed.keywords.length) where = '(' + parsed.keywords.map(word => wordMatch(word, add, trgm)).join(' OR ') + ')';
-  else if (!parsed.neighborhoods.length && recall.length) where = '(' + [...new Set(recall)].join(' OR ') + ')';
-  return { where, filters, score };
+  return score;
+}
+
+function textClause(parsed, add, opts = {}) {
+  const filters = textFilters(parsed, add, opts);
+  return { ...filters, score: textScore(parsed, add, opts) };
 }
 
 function eventRecall(parsed, add) {
@@ -543,6 +558,6 @@ function scoreVenue(row, plan) {
 }
 
 module.exports = {
-  parseQuery, publicParsed, understandQuery, textClause, eventRecall, search, trgmReady, scoreVenue,
+  parseQuery, publicParsed, understandQuery, textFilters, textScore, textClause, eventRecall, search, trgmReady, scoreVenue,
   SEARCH_MODEL, llmConfigured
 };

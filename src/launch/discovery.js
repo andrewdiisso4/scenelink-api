@@ -5,7 +5,7 @@ const {visibleDiscoveryVenueSQL, visibleDiscoveryHotSQL, discoverySchema} = requ
 const {reviewedPriceSQL} = require('../services/venue-facts');
 const {isOpenAt, openNowStatus} = require('../services/opening-hours');
 const {expand, venuePredicateSQL, suggest} = require('../services/neighborhoods');
-const {parseQuery, textClause, eventRecall, trgmReady} = require('../services/ai-search');
+const {parseQuery, textFilters, textScore, eventRecall, trgmReady} = require('../services/ai-search');
 const NIGHTLIFE = ['bar','nightclub','lounge','cocktail_bar','brewery','beer_hall','dive_bar','rooftop_bar','pub','wine_bar','club','music'];
 const PROVENANCE_SQL = "to_jsonb(v)->'field_provenance'";
 const CARD = `v.id,v.slug,v.name,v.type,v.category,v.cuisine,v.neighborhood,v.neighborhood_slug,v.city,v.state,v.address,v.price_level,v.price_label,${PROVENANCE_SQL} AS field_provenance,
@@ -55,7 +55,7 @@ function build(query = {}, mode = 'all', schema = null, opts = {}) {
   const q = H.text(query.q ?? query.search, 'search', 160).toLowerCase();
   const parsed = q ? parseQuery(q) : null;
   if (parsed && parsed.tokenCount > 12) throw new H.HttpError(400, 'Use at most 12 search words');
-  const text = parsed ? textClause(parsed, add, { trgm: Boolean(opts.trgm) }) : null;
+  const text = parsed ? textFilters(parsed, add, { trgm: Boolean(opts.trgm) }) : null;
   // Any remaining word may match. A vibe or "cheap" never has to appear on the row.
   if (text && text.where) conditions.push(text.where);
   if (text) for (const filter of text.filters) if (!conditions.includes(filter)) conditions.push(filter);
@@ -92,17 +92,15 @@ function build(query = {}, mode = 'all', schema = null, opts = {}) {
   }
   if (mode==='map') conditions.push('v.lat BETWEEN -90 AND 90 AND v.lng BETWEEN -180 AND 180');
   const whereSql = conditions.join(' AND ');
-  // Ranking placeholders are interleaved with filters. The count query only
-  // needs parameters up to the highest $n the WHERE actually references.
-  let highestFilter = 0;
-  for (const match of whereSql.matchAll(/\$(\d+)/g)) highestFilter = Math.max(highestFilter, Number(match[1]));
-  const countValues = values.slice(0, highestFilter);
+  // Ranking binds only after this copy, so the count query's parameters are
+  // exactly the ones the WHERE clause references.
+  const countValues = values.slice();
   const sort = query.sort || (q ? 'relevance' : 'name');
   if (!['relevance','name','rating'].includes(sort)) throw new H.HttpError(400,'Invalid sort');
   // Unqualified name order stays the default. A text query ranks by how many
   // real terms match, then by photo and listed rating. Seed flags stay out.
   let order = 'lower(v.name) ASC, v.id ASC';
-  if (q && sort === 'relevance' && text) order = '(' + text.score.join(' + ') + ') DESC, ' + order;
+  if (q && sort === 'relevance' && parsed) order = '(' + textScore(parsed, add, { trgm: Boolean(opts.trgm) }).join(' + ') + ') DESC, ' + order;
   const sortApplied = sort === 'rating' ? 'name' : sort;
   const understood = parsed ? { venueType: parsed.venueType, nonsense: !parsed.venueType && !parsed.cuisines.length && !parsed.neighborhoods.length && !parsed.keywords.length && !parsed.userVibes.length && !parsed.featureTerms.length } : null;
   return {q,where:whereSql,values,countValues,order,sortApplied,neighborhoodResolved,neighborhoodUnrecognized,understood,parsed: parsed ? {neighborhoods: parsed.neighborhoods, cuisines: parsed.cuisines, venue_type: parsed.venueType, vibes: parsed.userVibes, features: Object.keys(parsed.features).filter(key => parsed.features[key]), price_max: parsed.priceMax, open: parsed.open, keywords: parsed.keywords, source: 'rules'} : null};

@@ -54,14 +54,7 @@ test('header stays one row without overlap or overflow across pages and widths',
     return route.abort();
   });
   const failures = [];
-  for (const width of WIDTHS) {
-    await page.setViewportSize({width, height: 900});
-    for (const pathname of PAGES) {
-      await page.goto(origin + pathname, {waitUntil: 'domcontentloaded', timeout: 20000});
-      await page.waitForSelector('header, .sl-explore-header, .header-enhanced', {timeout: 8000}).catch(() => {});
-      await page.addStyleTag({content: '*,*::before,*::after{animation:none !important;transition:none !important;}'});
-      await page.waitForTimeout(200);
-      const report = await page.evaluate(() => {
+  const layout = () => {
         const header = document.querySelector('.header-enhanced, .sl-phase8-nav, .sl-explore-header, .slm-header, .slv-header');
         if (!header) return {missing: true};
         const shown = el => {
@@ -110,7 +103,36 @@ test('header stays one row without overlap or overflow across pages and widths',
           links: linkBoxes,
           search, brand, actions, underline,
         };
-      });
+      };
+  for (const width of WIDTHS) {
+    await page.setViewportSize({width, height: 900});
+    for (const pathname of PAGES) {
+      const target = origin + pathname;
+      // A page script can replace the document just after first paint. Wait that
+      // navigation out, then measure. A destroyed context is retried; the checks below stay the same.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          await page.goto(target, {waitUntil: 'domcontentloaded', timeout: 20000});
+          await page.waitForSelector('header, .sl-explore-header, .header-enhanced', {timeout: 8000}).catch(() => {});
+          break;
+        } catch (err) {
+          if (!/destroyed|interrupted|navigation/i.test(String(err && err.message)) || attempt === 2) throw err;
+          await page.waitForLoadState('domcontentloaded', {timeout: 20000}).catch(() => {});
+        }
+      }
+      let report;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          await page.addStyleTag({content: '*,*::before,*::after{animation:none !important;transition:none !important;}'});
+          await page.waitForTimeout(200);
+          report = await page.evaluate(layout);
+          break;
+        } catch (err) {
+          if (!/Execution context was destroyed|most likely because of a navigation/i.test(String(err && err.message)) || attempt === 2) throw err;
+          await page.waitForLoadState('load', {timeout: 20000}).catch(() => {});
+          if (!page.url().startsWith(target)) await page.goto(target, {waitUntil: 'load', timeout: 20000}).catch(() => {});
+        }
+      }
       const where = width + ' ' + pathname;
       if (report.missing) { failures.push(where + ' has no header'); continue; }
       if (report.overflow > 1) failures.push(where + ' overflows by ' + report.overflow + 'px');
