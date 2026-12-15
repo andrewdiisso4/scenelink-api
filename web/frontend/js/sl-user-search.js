@@ -246,8 +246,9 @@
     else if (relation && relation.status === 'pending' && relation.direction === 'outgoing') actions += actionButton('cancel', 'Cancel Request');
     else actions += actionButton('request', 'Add Friend');
     if (profile.can_message === true) actions += actionButton('message', 'Message');
+    else if (profile.message_request === true) actions += actionButton('message', 'Message request');
     actions += actionButton('block', 'Block');
-    return '<div class="sl-pp-actions">' + actions + '</div>' + (profile.can_message === true ? '' : '<p>Messaging is unavailable under the current privacy settings.</p>');
+    return '<div class="sl-pp-actions">' + actions + '</div>' + (profile.can_message === true || profile.message_request === true ? '' : '<p>Messaging is unavailable under the current privacy settings.</p>');
   }
   function confirmationFor(action, result, context) {
     var user = context.user, relation = context.profile.friendship_status;
@@ -274,7 +275,7 @@
     if (token() !== session) { refreshSession(); return; }
     if (!profileCurrent(context) || !context.session || context.busy) return;
     if (action === 'message') {
-      if (context.profile.can_message === true) { closePublicProfile(); window.location.href = '/messages?to=' + encodeURIComponent(context.user.id); }
+      if (context.profile.can_message === true || context.profile.message_request === true) { closePublicProfile(); window.location.href = '/messages?to=' + encodeURIComponent(context.user.id); }
       return;
     }
     if (['remove', 'cancel', 'block'].includes(action) && !window.confirm(action === 'block' ? 'Block this member? This ends any friendship and prevents contact.' : action === 'cancel' ? 'Cancel this pending friend request?' : 'Remove this friendship?')) return;

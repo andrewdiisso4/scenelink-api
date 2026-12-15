@@ -116,6 +116,14 @@ try{
  assert.deepEqual(perfIndexes,['idx_venues_discovery_name','idx_venues_map_points']);
  assert.equal((await pool.query("SELECT count(*)::int n FROM launch_schema_versions WHERE version='map-venue-perf-2026-12-12'")).rows[0].n,1);
  pass('perf035 repeats on a populated legacy schema and does not rewrite venues');
+ const beforeMessages=(await pool.query('SELECT id,allow_messages FROM users ORDER BY id')).rows;
+ const messages041=await fs.readFile(path.join(backend,'migrations/041_direct_group_messages.sql'),'utf8');
+ await pool.query(messages041);await pool.query(messages041);
+ assert.deepEqual((await pool.query('SELECT id,allow_messages FROM users ORDER BY id')).rows,beforeMessages);
+ assert.equal((await pool.query("SELECT count(*)::int n FROM launch_schema_versions WHERE version='direct-group-messages-2026-12-15'")).rows[0].n,1);
+ const freshDefault=(await pool.query("INSERT INTO users(email,username,display_name) VALUES('fresh-default@example.invalid','fresh_default','Fresh Default') RETURNING allow_messages")).rows[0];
+ assert.equal(freshDefault.allow_messages,'friends');
+ pass('messages041 repeats on a populated legacy schema and does not rewrite existing message settings');
  // Exercise actual new HTTP handlers against upgraded old-main database.
  process.env.DATABASE_URL=url;process.env.NODE_ENV='test';process.env.JWT_SECRET=crypto.randomBytes(48).toString('hex');process.env.EMAIL_PROVIDER='disabled';
  for(const n of ['SMTP_HOST','SMTP_USER','SMTP_PASS','CLOUDINARY_URL','CLOUDINARY_UPLOAD_PRESET','SENTRY_DSN','OPENAI_API_KEY','ADMIN_SECRET'])delete process.env[n];

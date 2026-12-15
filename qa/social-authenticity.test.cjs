@@ -43,7 +43,7 @@ test('fixture accounts stay out of other people\'s social surfaces, and a visit 
     CREATE TABLE plans(id uuid PRIMARY KEY, user_id uuid);
     CREATE TABLE plan_invites(plan_id uuid, invitee_id uuid, status text);
     CREATE TABLE conversations(id uuid PRIMARY KEY, is_group boolean DEFAULT false);
-    CREATE TABLE conversation_participants(conversation_id uuid, user_id uuid, last_read_at timestamptz, last_read_message_id uuid);
+    CREATE TABLE conversation_participants(conversation_id uuid, user_id uuid, last_read_at timestamptz, last_read_message_id uuid, left_at timestamptz);
     CREATE TABLE messages(id uuid PRIMARY KEY, conversation_id uuid, sender_id uuid, deleted_at timestamptz, created_at timestamptz DEFAULT NOW());
     CREATE TABLE launch_rooms(id uuid PRIMARY KEY, owner_id uuid, name text, selected_venue_id uuid, state text, created_at timestamptz DEFAULT NOW());
     CREATE TABLE launch_room_members(room_id uuid, user_id uuid, status text, created_at timestamptz DEFAULT NOW());

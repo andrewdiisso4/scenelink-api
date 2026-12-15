@@ -93,7 +93,7 @@ test('a group membership snapshot evicts deleted-author cache without closing th
   assert(!q(c,'[data-message-id="'+MID+'"]'));assert(q(c,'[data-message-id="'+MID2+'"]'));
   assert(!q(c,'[data-thread]').textContent.includes('Departed group message'));assert(!q(c,'[data-thread]').textContent.includes('Peer'));
   assert(!q(c,'[data-conversations]').textContent.includes('Peer'));assert(!q(c,'[data-conversations]').textContent.includes('Departed group preview'));
-  assert.match(q(c,'[data-thread]').textContent,/Existing group conversation/);assert.equal(q(c,'[data-compose]').disabled,false);
+  assert.match(q(c,'[data-thread]').textContent,/Group conversation/);assert.equal(q(c,'[data-compose]').disabled,false);
   resolveOlder(reply({messages:[msg(MID,1,'Late departed group message')],participants:[user,peer,survivor],conversation:{id:CID,is_group:true},sync_seq:'2',has_more:false}));await tick();
   assert(!q(c,'[data-message-id="'+MID+'"]'));assert(q(c,'[data-message-id="'+MID2+'"]'));assert(!q(c,'[data-thread]').textContent.includes('Peer'));
  }finally{c.close();}
@@ -127,7 +127,7 @@ for(const code of ['MESSAGE_UNAVAILABLE',undefined])test('a delayed '+(code?'mis
   const before=c.calls.filter(call=>call.url.includes('/changes?')).length;c.poll.forEach(fn=>fn());await tick();
   assert(c.calls.filter(call=>call.url.includes('/changes?')).length>before,'A missing read target must not stop group polling');
   assert(q(c,'[data-message-id="'+MID+'"]'));assert(!q(c,'[data-message-id="'+MID2+'"]'));
-  assert(!q(c,'[data-thread]').textContent.includes('Peer'));assert.match(q(c,'[data-thread]').textContent,/Existing group conversation/);
+  assert(!q(c,'[data-thread]').textContent.includes('Peer'));assert.match(q(c,'[data-thread]').textContent,/Group conversation/);
  }finally{c.close();}
 });
 
@@ -140,7 +140,7 @@ for(const method of ['PATCH','DELETE'])test('a missing '+method+' message target
   if(method==='PATCH'){q(c,'[data-edit-body]').value='Keep my unsaved edit';q(c,'[data-edit-body]').dispatchEvent(new c.w.Event('input',{bubbles:true}));}
   q(c,'[data-edit-form]').dispatchEvent(new c.w.Event('submit',{bubbles:true,cancelable:true}));await tick();
   assert.equal(q(c,'[data-compose]').disabled,false);assert(q(c,'[data-message-id="'+MID+'"]'));
-  assert.match(q(c,'[data-message-editor]').textContent,/Message unavailable/);assert.match(q(c,'[data-thread]').textContent,/Existing group conversation/);
+  assert.match(q(c,'[data-message-editor]').textContent,/Message unavailable/);assert.match(q(c,'[data-thread]').textContent,/Group conversation/);
   if(method==='PATCH')assert.equal(q(c,'[data-edit-body]').value,'Keep my unsaved edit');
   assert(!q(c,'[data-message-list]').textContent.includes('Message deleted'));
  }finally{c.close();}
