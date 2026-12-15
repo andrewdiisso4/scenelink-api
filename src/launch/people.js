@@ -15,9 +15,10 @@ function install({router,pool,auth,write}) {
     else {const c=await pool.query(`SELECT (SELECT count(*)::int FROM posts p JOIN users u ON u.id=p.user_id WHERE p.user_id=$2 AND ${H.postSQL('p','u','$1')}) AS post_count,
       (SELECT count(*)::int FROM friendships f JOIN users friend ON friend.id=CASE WHEN f.user_a_id=$2 THEN f.user_b_id ELSE f.user_a_id END WHERE f.status='accepted' AND (f.user_a_id=$2 OR f.user_b_id=$2) AND ${H.actorSQL('friend','$1')}) AS friend_count`,[me,user.id]);Object.assign(user,c.rows[0]);}
     const canMessage=!!me&&!isMe&&(user.allow_messages==='everyone'||user.allow_messages==='friends'&&relationship?.status==='accepted');
+    const messageRequest=!!me&&!isMe&&!canMessage&&user.allow_messages==='friends';
     const achievements=user.can_view&&(isMe||user.show_achievements)?Achievements.publicView(await Achievements.summary(pool,user.id)):null;
     delete user.allow_messages;delete user.show_achievements;
-    res.json({user,is_me:isMe,can_view:user.can_view,can_message:canMessage,friendship_status:relationship,achievements});
+    res.json({user,is_me:isMe,can_view:user.can_view,can_message:canMessage,message_request:messageRequest,friendship_status:relationship,achievements});
   });
   router.get('/users/me',...secured,H.wrap(async(req,res)=>{
     const r=await pool.query('SELECT '+require('./identity').SELF+' FROM users WHERE id=$1',[req.user.id]);
@@ -150,6 +151,7 @@ async function searchPeople(pool,me,q,limit,offset=0){
   q=String(q).replace(/^@/,'');if(q.length<2)return[];
   const r=await pool.query(`SELECT u.id,u.username,u.display_name,u.avatar_url,u.is_private,
     COALESCE(u.allow_messages='everyone' OR (u.allow_messages='friends' AND f.status='accepted'),false) AS can_message,
+    COALESCE(u.allow_messages='friends' AND f.status IS DISTINCT FROM 'accepted',false) AS message_request,
     CASE WHEN f.id IS NULL THEN NULL ELSE jsonb_build_object('id',f.id,'status',f.status,'direction',CASE WHEN f.status='pending' THEN CASE WHEN f.requester_id=$1 THEN 'outgoing' ELSE 'incoming' END ELSE NULL END) END AS friendship_status
     FROM users u LEFT JOIN friendships f ON f.user_a_id=LEAST(u.id,$1::uuid) AND f.user_b_id=GREATEST(u.id,$1::uuid) AND f.status IN ('pending','accepted')
     WHERE ${H.actorSQL()} AND u.id<>$1 AND (u.discoverable IS TRUE OR f.status='accepted')

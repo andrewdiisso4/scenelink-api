@@ -61,9 +61,10 @@ test('profile, friends, messages, and block rules stay atomic and bidirectional'
     CREATE TABLE plan_invites (plan_id uuid, invitee_id uuid, status text);
     CREATE TABLE conversations (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(), created_by uuid, is_group boolean DEFAULT false, title text,
-      last_message_at timestamptz, message_version bigint NOT NULL DEFAULT 0, created_at timestamptz DEFAULT NOW()
+      last_message_at timestamptz, message_version bigint NOT NULL DEFAULT 0, created_at timestamptz DEFAULT NOW(),
+      request_status text, request_for uuid
     );
-    CREATE TABLE conversation_participants (conversation_id uuid, user_id uuid, last_read_at timestamptz, last_read_message_id uuid);
+    CREATE TABLE conversation_participants (conversation_id uuid, user_id uuid, last_read_at timestamptz, last_read_message_id uuid, member_role text NOT NULL DEFAULT 'member', left_at timestamptz, joined_at timestamptz DEFAULT NOW(), UNIQUE(conversation_id, user_id));
     CREATE TABLE messages (
       id uuid PRIMARY KEY, conversation_id uuid, sender_id uuid, body text, send_body_hash text, change_seq bigint,
       revision int DEFAULT 1, edited_at timestamptz, deleted_at timestamptz, created_at timestamptz DEFAULT NOW()

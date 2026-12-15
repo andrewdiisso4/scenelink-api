@@ -7,7 +7,7 @@
   const E = v => C().esc(v);
   const api = (path, options) => C().request(path, options);
   const enc = encodeURIComponent;
-  let session = '', epoch = 0, me, active = null, conversationOffset = 0, moreConversations = false;
+  let session = '', epoch = 0, me, active = null, conversationOffset = 0, moreConversations = false, box = 'inbox';
   let conversations = new Map(), threads = new Map(), listBusy = false, listVersion = 0, searchSeq = 0, searchTimer, listStamp = 0, startBusy = false;
   let pollTimer, started = false, selection = 0;
   const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -62,12 +62,17 @@
   function status(text, isError) { const el=$('[data-inbox-status]'); if(el){el.textContent=text;el.classList.toggle('slm-error',!!isError);} }
   function renderShell() {
     host.innerHTML = '<div class="slm-heading"><div><p class="slm-eyebrow">YOUR PEOPLE, YOUR PLANS</p><h1>Messages</h1><p class="slm-muted">Keep the conversation with your plans, right here.</p></div><a class="slm-button slm-secondary" href="/profile#privacy">Privacy settings</a></div>'+
-      '<p data-inbox-status class="slm-status" role="status" aria-live="polite"></p><div class="slm-layout" data-view="inbox"><aside class="slm-inbox" aria-label="Conversations"><div class="slm-inbox-head"><h2>Inbox</h2><button type="button" data-new-message class="slm-button" aria-expanded="false" aria-controls="slmFindPerson">New message</button></div>'+
+      '<p data-inbox-status class="slm-status" role="status" aria-live="polite"></p><div class="slm-layout" data-view="inbox"><aside class="slm-inbox" aria-label="Conversations"><div class="slm-inbox-head"><h2 data-box-title>Inbox</h2><div class="slm-row"><button type="button" data-box="inbox" class="slm-button slm-secondary" aria-pressed="true">Inbox</button><button type="button" data-box="requests" class="slm-button slm-secondary" aria-pressed="false">Requests</button><button type="button" data-new-group class="slm-button slm-secondary">New group</button><button type="button" data-new-message class="slm-button" aria-expanded="false" aria-controls="slmFindPerson">New message</button></div></div>'+
+      '<form id="slmNewGroup" data-group-form hidden class="slm-search"><label for="slGroupTitle">Group name</label><input id="slGroupTitle" name="title" maxlength="80" placeholder="Optional name"><div data-group-friends></div><div class="slm-row"><button class="slm-button" type="submit">Create group</button><button class="slm-button slm-secondary" type="button" data-cancel-group>Cancel</button></div><p data-group-status class="slm-status" role="status"></p></form>'+
       '<form id="slmFindPerson" data-search-form hidden class="slm-search"><label for="slMessageSearch">Find someone</label><div class="slm-row"><input id="slMessageSearch" name="query" type="search" maxlength="80" placeholder="Name or @username" autocomplete="off"><button class="slm-button slm-secondary" type="submit">Search</button></div><p class="slm-muted">Private accounts may require an exact @username. Their messaging preferences still apply.</p><div data-search-results aria-live="polite"></div></form>'+
       '<div data-conversations><p class="slm-empty">Loading conversations…</p></div><button type="button" data-more-conversations class="slm-button slm-secondary slm-wide" hidden>Load more conversations</button><button type="button" data-refresh-inbox class="slm-text-button slm-wide">Refresh inbox</button></aside>'+
       '<section class="slm-thread" data-thread aria-label="Message thread"><div class="slm-empty"><h2>A conversation starts here</h2><p>Choose a conversation, or find someone to message.</p><a href="/profile#friends">Find and manage friends</a></div></section></div>'+
-      '<details class="slm-capabilities"><summary>About messages and privacy</summary><p>SceneLink stores direct text messages and checks for updates while this tab is visible. Read receipts respect each person’s settings. “Sent” means SceneLink saved the message, not that a device received it. Messages are not end-to-end encrypted. New group chats, media messages and calls are not available.</p></details>';
+      '<details class="slm-capabilities"><summary>About messages and privacy</summary><p>SceneLink stores direct and group text messages and checks for updates while this tab is visible. New accounts hear from friends directly; other people land in Requests until you accept. Read receipts respect each person’s settings. “Sent” means SceneLink saved the message, not that a device received it. Messages are not end-to-end encrypted. Media messages and calls are not available.</p></details>';
     $('[data-new-message]').onclick = () => showSearch($('[data-search-form]').hidden,true);
+    host.querySelectorAll('[data-box]').forEach(button => button.onclick = () => { box = button.dataset.box; host.querySelectorAll('[data-box]').forEach(item => item.setAttribute('aria-pressed', String(item === button))); const title = $('[data-box-title]'); if (title) title.textContent = box === 'requests' ? 'Requests' : 'Inbox'; conversationOffset = 0; moreConversations = false; loadConversations(false); });
+    $('[data-new-group]').onclick = () => openGroupForm();
+    $('[data-cancel-group]').onclick = () => { $('[data-group-form]').hidden = true; };
+    $('[data-group-form]').onsubmit = event => { event.preventDefault(); createGroup(); };
     $('[data-search-form]').onsubmit = e => {e.preventDefault();clearTimeout(searchTimer);search();};
     $('#slMessageSearch').oninput = () => {++searchSeq;clearTimeout(searchTimer);if($('#slMessageSearch').value.trim().length<2){$('[data-search-results]').textContent='Enter at least two characters.';return;}searchTimer=setTimeout(search,300);};
     $('[data-more-conversations]').onclick=()=>loadConversations(true);
@@ -99,7 +104,7 @@
       const wanted=more?30:Math.max(30,conversationOffset),collected=[];
       let offset=more?conversationOffset:0,remaining=wanted,hasMore=false;
       do {
-        const limit=Math.min(100,remaining),data=await api('/conversations?limit='+limit+'&offset='+offset);
+        const limit=Math.min(100,remaining),data=await api('/conversations?box='+enc(box)+'&limit='+limit+'&offset='+offset);
         if(!current(gen)||version!==listVersion)return;if(!Array.isArray(data.conversations))throw new Error('The service returned an invalid inbox.');
         collected.push(...data.conversations);offset+=data.conversations.length;remaining-=data.conversations.length;hasMore=data.has_more===true;
         if(!data.conversations.length)break;
@@ -116,7 +121,7 @@
     target.textContent='Searching…';
     try{const data=await api('/users/search?q='+enc(q)+'&limit=20');if(!current(gen)||seq!==searchSeq)return;
       const results=data.results||data.users;if(!Array.isArray(results))throw new Error('The service returned an invalid search.');
-      const users=results.filter(u=>u.id!==me.id);target.innerHTML=users.length?users.map(u=>'<div class="slm-search-result"><a href="/profile?u='+enc(u.id)+'"><strong>'+E(name(u))+'</strong><span>@'+E(u.username||'')+'</span></a>'+(u.can_message===true?'<button type="button" class="slm-button slm-secondary" data-message-user="'+E(u.id)+'">Message</button>':'<span class="slm-muted">Messaging unavailable</span>')+'</div>').join(''):'<p>No matching discoverable users. Try their exact @username.</p>';
+      const users=results.filter(u=>u.id!==me.id);target.innerHTML=users.length?users.map(u=>{const direct=u.can_message===true,request=u.message_request===true;return '<div class="slm-search-result"><a href="/profile?u='+enc(u.id)+'"><strong>'+E(name(u))+'</strong><span>@'+E(u.username||'')+'</span></a>'+(direct||request?'<button type="button" class="slm-button slm-secondary" data-message-user="'+E(u.id)+'">'+(direct?'Message':'Request')+'</button>':'<span class="slm-muted">Messaging unavailable</span>')+'</div>';}).join(''):'<p>No matching discoverable users. Try their exact @username.</p>';
       target.querySelectorAll('[data-message-user]').forEach(b=>b.onclick=()=>startConversation(b.dataset.messageUser,b));
     }catch(e){if(current(gen)&&seq===searchSeq)target.textContent=errorText(e);}
   }
@@ -131,6 +136,28 @@
     }catch(e){if(current(gen)&&selected===selection)status(errorText(e),true);}
     finally{if(current(gen)){startBusy=false;if(button?.isConnected)button.disabled=false;}}
   }
+  async function openGroupForm() {
+    const form = $('[data-group-form]'), status = $('[data-group-status]'), list = $('[data-group-friends]');
+    form.hidden = false; status.textContent = 'Loading friends…'; list.innerHTML = '';
+    try {
+      const data = await api('/friends?limit=100');
+      const friends = (data.friends || []).filter(friend => friend && uuidPattern.test(friend.id));
+      if (!friends.length) { status.textContent = 'Add a friend before starting a group.'; return; }
+      list.innerHTML = friends.map(friend => '<label class="slm-search-result"><input type="checkbox" data-group-user="' + E(friend.id) + '"> <span><strong>' + E(name(friend)) + '</strong></span></label>').join('');
+      status.textContent = 'Choose 1 to 7 friends. Groups are for people who already accept your messages.';
+    } catch (e) { status.textContent = errorText(e); }
+  }
+  async function createGroup() {
+    const form = $('[data-group-form]'), status = $('[data-group-status]');
+    const user_ids = [...form.querySelectorAll('[data-group-user]:checked')].map(input => input.dataset.groupUser);
+    if (!user_ids.length || user_ids.length > 7) { status.textContent = 'Choose 1 to 7 friends.'; return; }
+    status.textContent = 'Creating group…';
+    try {
+      const data = await api('/conversations', { method: 'POST', body: { user_ids, title: $('#slGroupTitle').value.trim() } });
+      if (!data.conversation || !uuidPattern.test(data.conversation.id)) throw new Error('The service did not confirm the group.');
+      form.hidden = true; box = 'inbox'; await loadConversations(false, true); open(data.conversation.id);
+    } catch (e) { status.textContent = errorText(e); }
+  }
   async function reviewRecipient(identifier, fromHistory) {
     const selected=++selection, gen=epoch;
     preserveDraft();active=null;renderList();setView('review');
@@ -144,8 +171,9 @@
       const result=await api('/users/'+enc(value));
       if(!current(gen)||selected!==selection)return;
       const member=result.user;
-      if(!member||!uuidPattern.test(member.id)||member.id===me.id||result.can_message!==true)throw new Error('Member unavailable');
-      pane.innerHTML=reviewMarkup('<div class="slm-recipient-person">'+avatar(member,name(member))+'<div><a href="/profile?u='+enc(member.id)+'">'+E(name(member))+'</a><p class="slm-muted">'+E(member.username?'@'+member.username:'SceneLink member')+'</p></div></div><p>Open this conversation to write your message. Nothing will be sent yet.</p><button class="slm-button" type="button" data-confirm-recipient>Continue to conversation</button>');
+      if(!member||!uuidPattern.test(member.id)||member.id===me.id||result.can_message!==true&&result.message_request!==true)throw new Error('Member unavailable');
+      const asRequest=result.can_message!==true;
+      pane.innerHTML=reviewMarkup('<div class="slm-recipient-person">'+avatar(member,name(member))+'<div><a href="/profile?u='+enc(member.id)+'">'+E(name(member))+'</a><p class="slm-muted">'+E(member.username?'@'+member.username:'SceneLink member')+'</p></div></div><p>'+(asRequest?'This opens a message request. They choose whether to accept it.':'Open this conversation to write your message. Nothing will be sent yet.')+'</p><button class="slm-button" type="button" data-confirm-recipient>Continue to conversation</button>');
       bindCancel();const button=$('[data-confirm-recipient]');
       button.onclick=()=>startConversation(member.id,button);
     }catch(_){
@@ -190,14 +218,22 @@
     if(active!==t.id)return;
     const box=$('[data-thread]');if(!box)return;
     const c=t.conversation||conversations.get(t.id)||{},people=(t.participants||c.participants||[]).filter(p=>p.id!==me.id),title=c.title||people.map(name).join(', ')||'Conversation';
-    const peer=people.length===1?people[0]:null;
-    box.innerHTML='<div class="slm-thread-head"><div><h2>'+E(title)+'</h2><p class="slm-muted">'+(c.is_group?'Existing group conversation':'Direct conversation')+'</p></div><div class="slm-row">'+(peer?'<a class="slm-text-button" href="/profile?u='+enc(peer.id)+'">View profile</a><button type="button" class="slm-text-button" data-mute-person="'+E(peer.id)+'">Mute</button><button type="button" class="slm-text-button" data-block-person="'+E(peer.id)+'">Block</button>':'')+'<button type="button" class="slm-text-button" data-close-thread>‹ Inbox</button></div></div>'+
+    const peer=people.length===1&&!c.is_group?people[0]:null;
+    const incomingRequest=c.request_status==='pending'&&c.request_for===me.id;
+    const groupControls=c.is_group?'<button type="button" class="slm-text-button" data-leave-group>Leave</button>'+(c.member_role==='owner'?'<button type="button" class="slm-text-button" data-rename-group>Rename</button><button type="button" class="slm-text-button" data-add-member>Add</button>'+people.map(person=>'<button type="button" class="slm-text-button" data-remove-member="'+E(person.id)+'">Remove '+E(name(person))+'</button>').join(''):''):'';
+    const requestBar=incomingRequest?'<div class="slm-editor" data-request-bar><p>This is a message request. Accept it to reply, or decline it.</p><div class="slm-row"><button type="button" class="slm-button" data-accept-request>Accept</button><button type="button" class="slm-button slm-secondary" data-decline-request>Decline</button></div></div>':(c.request_status==='pending'?'<p class="slm-muted" data-request-waiting>Waiting for them to accept this request.</p>':'');
+    box.innerHTML='<div class="slm-thread-head"><div><h2>'+E(title)+'</h2><p class="slm-muted">'+(c.is_group?'Group conversation':'Direct conversation')+'</p></div><div class="slm-row">'+groupControls+(peer?'<a class="slm-text-button" href="/profile?u='+enc(peer.id)+'">View profile</a><button type="button" class="slm-text-button" data-mute-person="'+E(peer.id)+'">Mute</button><button type="button" class="slm-text-button" data-block-person="'+E(peer.id)+'">Block</button>':'')+'<button type="button" class="slm-text-button" data-close-thread>‹ Inbox</button></div></div>'+requestBar+
       '<div data-thread-status class="slm-status '+(t.error?'slm-error':'')+'" role="status" aria-live="polite">'+E(t.error)+'</div><div data-thread-tools></div>'+
       '<div class="slm-history" data-history tabindex="0" aria-label="Messages"><button type="button" class="slm-text-button slm-wide" data-older '+(!t.more?'hidden':'')+' '+(t.olderBusy?'disabled':'')+'>Load older messages</button><div data-message-list></div></div>'+
       '<div data-outbox></div><div data-message-editor></div><form data-compose-form class="slm-composer"><label for="slMessageCompose">Message</label><textarea id="slMessageCompose" data-compose rows="2" maxlength="5000" placeholder="Write a message…" '+(!t.loaded||!t.allowed?'disabled':'')+'>'+E(t.draft)+'</textarea><div class="slm-row slm-compose-bottom"><span class="slm-muted">Enter for a new line · Ctrl/⌘ + Enter to send</span><button type="submit" class="slm-button" data-send '+(!t.loaded||!t.allowed?'disabled':'')+'>Send</button></div><p class="slm-muted slm-draft-note">Unsent text stays in this tab only. Closing or signing out clears it.</p></form>';
     $('[data-close-thread]').onclick=()=>closeThread(false,true);
     $('[data-older]').onclick=()=>loadThread(t,true);
     if(peer){$('[data-block-person]').onclick=()=>blockPrompt(t,peer);$('[data-mute-person]').onclick=()=>mutePrompt(t,peer);}
+    if($('[data-accept-request]')){$('[data-accept-request]').onclick=()=>respondRequest(t,'accept');$('[data-decline-request]').onclick=()=>respondRequest(t,'decline');}
+    if($('[data-leave-group]'))$('[data-leave-group]').onclick=()=>leaveGroup(t);
+    if($('[data-rename-group]'))$('[data-rename-group]').onclick=()=>renameGroup(t);
+    if($('[data-add-member]'))$('[data-add-member]').onclick=()=>addMember(t);
+    host.querySelectorAll('[data-remove-member]').forEach(button=>button.onclick=()=>removeMember(t,button.dataset.removeMember));
     $('[data-compose-form]').onsubmit=e=>{e.preventDefault();send(t);};
     $('[data-compose]').oninput=e=>{t.draft=e.target.value;};
     $('[data-compose]').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.isComposing){e.preventDefault();send(t);}};
@@ -231,7 +267,9 @@
       if(!Array.isArray(data.messages))throw new Error('The service returned an invalid message history.');
       merge(t,data.messages);t.conversation=data.conversation;t.participants=data.participants||[];t.cursor=data.next_cursor||null;t.more=data.has_more===true;t.receipts=data.read_receipts||[];t.loaded=true;t.allowed=data.can_send!==false;
       // Older pages cannot advance the change feed past unseen changes.
-      if(!older){t.syncSeq=String(data.sync_seq||'0');t.failedReadId=null;}t.error=t.allowed?'':'This person is not currently accepting new messages from you.';
+      if(!older){t.syncSeq=String(data.sync_seq||'0');t.failedReadId=null;}
+      const incoming=t.conversation&&t.conversation.request_status==='pending'&&t.conversation.request_for===me.id;
+      t.error=t.allowed||incoming?'':'This person is not currently accepting new messages from you.';
       if(active===t.id){if(!older)renderThread(t);else{renderMessages(t,false);$('[data-older]').hidden=!t.more;}}markRead(t);
     }catch(e){if(currentThread(t,gen,version)&&membersVersion===t.membersVersion){t.error=errorText(e);if(e.status===403||e.status===404)unavailable(t);setThreadStatus(t);if(active===t.id&&!older){renderThread(t);const tools=$('[data-thread-tools]');tools.innerHTML='<button type="button" class="slm-button slm-secondary" data-retry-thread>Retry loading</button>';tools.querySelector('button').onclick=()=>loadThread(t);}}}
     finally{if(currentThread(t,gen,version)){t.loading=false;t.olderBusy=false;if(active===t.id&&$('[data-older]'))$('[data-older]').disabled=false;}}
@@ -258,7 +296,8 @@
         }
         hasMore=data.has_more===true;if(++rounds>=10)break; // Continue next poll; never spin indefinitely on a broken cursor.
       }
-      t.error=t.allowed?'':'This person is not currently accepting new messages from you.';if(active===t.id){if(participantsChanged)renderThread(t);else{renderMessages(t);renderOutbox(t);setThreadStatus(t);$('[data-compose]').disabled=!t.allowed;$('[data-send]').disabled=!t.allowed;}}if(participantsChanged)loadConversations(false,true);markRead(t);
+      const incoming=t.conversation&&t.conversation.request_status==='pending'&&t.conversation.request_for===me.id;
+      t.error=t.allowed||incoming?'':'This person is not currently accepting new messages from you.';if(active===t.id){if(participantsChanged)renderThread(t);else{renderMessages(t);renderOutbox(t);setThreadStatus(t);$('[data-compose]').disabled=!t.allowed;$('[data-send]').disabled=!t.allowed;}}if(participantsChanged)loadConversations(false,true);markRead(t);
     }catch(e){if(currentThread(t,gen,version)){t.error=errorText(e);if(e.status===403||e.status===404)unavailable(t);else setThreadStatus(t);}}
     finally{if(currentThread(t,gen,version))t.syncing=false;}
   }
@@ -307,6 +346,46 @@
     try{const data=await api('/conversations/'+enc(t.id)+'/messages/'+enc(edit.id),{method:edit.kind==='delete'?'DELETE':'PATCH',body:payload});if(!currentThread(t,gen,version))return;if(!data.message||data.message.id!==edit.id)throw new Error('This change was not confirmed.');merge(t,[data.message]);t.edit=null;renderMessages(t);renderEditor(t);loadConversations(false,true);}
     catch(e){if(currentThread(t,gen,version)){edit.error=errorText(e);if(e.status===404&&e.code==='CONVERSATION_UNAVAILABLE'){t.error=errorText(e);unavailable(t);}else if(e.status===409){await sync(t);const fresh=t.messages.get(edit.id);if(fresh){edit.revision=fresh.revision;edit.error+=' Current server message: '+(fresh.deleted_at?'Deleted':fresh.body||'');}}}}
     finally{if(currentThread(t,gen,version)&&t.edit===edit){edit.busy=false;renderEditor(t);}}
+  }
+  async function respondRequest(t, action) {
+    try {
+      const result = await api('/conversations/' + enc(t.id) + '/request', { method: 'POST', body: { action } });
+      if (result.request_status !== (action === 'accept' ? 'accepted' : 'declined')) throw new Error('The request was not confirmed.');
+      if (action === 'decline') { conversations.delete(t.id); closeThread(false, true); await loadConversations(false, true); status('Request declined.'); return; }
+      await loadThread(t); status('Request accepted. You can reply.');
+    } catch (e) { t.error = errorText(e); setThreadStatus(t); }
+  }
+  async function leaveGroup(t) {
+    try { await api('/conversations/' + enc(t.id) + '/leave', { method: 'POST', body: {} }); conversations.delete(t.id); threads.delete(t.id); closeThread(false, true); await loadConversations(false, true); status('You left the group.'); }
+    catch (e) { t.error = errorText(e); setThreadStatus(t); }
+  }
+  async function renameGroup(t) {
+    const title = window.prompt('Group name');
+    if (title == null) return;
+    const trimmed = title.trim();
+    if (!trimmed || trimmed.length > 80) { t.error = 'Use a group name of 1 to 80 characters.'; setThreadStatus(t); return; }
+    try { const data = await api('/conversations/' + enc(t.id), { method: 'PATCH', body: { title: trimmed } }); t.conversation = Object.assign({}, t.conversation, data.conversation); renderThread(t); }
+    catch (e) { t.error = errorText(e); setThreadStatus(t); }
+  }
+  async function addMember(t) {
+    try {
+      const data = await api('/friends?limit=100');
+      const present = new Set((t.participants || []).map(person => person.id));
+      const friends = (data.friends || []).filter(friend => friend && !present.has(friend.id));
+      if (!friends.length) { t.error = 'No more friends are available to add.'; setThreadStatus(t); return; }
+      const tools = $('[data-thread-tools]');
+      tools.innerHTML = '<form class="slm-editor" data-add-form><h3>Add a friend</h3><select data-add-user>' + friends.map(friend => '<option value="' + E(friend.id) + '">' + E(name(friend)) + '</option>').join('') + '</select><div class="slm-row"><button class="slm-button" type="submit">Add</button><button class="slm-button slm-secondary" type="button" data-cancel-add>Cancel</button></div><p role="status"></p></form>';
+      $('[data-cancel-add]').onclick = () => { tools.innerHTML = ''; };
+      $('[data-add-form]').onsubmit = async event => {
+        event.preventDefault();
+        try { await api('/conversations/' + enc(t.id) + '/members', { method: 'POST', body: { user_id: $('[data-add-user]').value } }); tools.innerHTML = ''; await loadThread(t); }
+        catch (e) { tools.querySelector('[role=status]').textContent = errorText(e); }
+      };
+    } catch (e) { t.error = errorText(e); setThreadStatus(t); }
+  }
+  async function removeMember(t, userId) {
+    try { await api('/conversations/' + enc(t.id) + '/members/' + enc(userId), { method: 'DELETE' }); await loadThread(t); }
+    catch (e) { t.error = errorText(e); setThreadStatus(t); }
   }
   function mutePrompt(t,peer) {
     const tools=$('[data-thread-tools]');tools.innerHTML='<div class="slm-editor"><h3>Mute '+E(name(peer))+'?</h3><p>Their posts and notifications are hidden from you. This conversation stays available, and they are not told.</p><div class="slm-row"><button type="button" data-confirm-mute class="slm-button">Mute</button><button type="button" data-cancel-mute class="slm-button slm-secondary">Cancel</button></div><p role="status"></p></div>';

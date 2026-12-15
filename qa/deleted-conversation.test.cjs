@@ -22,6 +22,7 @@ test('account deletion revokes orphan direct threads and refreshes surviving gro
     .filter(file=>/^(002_|003_|004_|005_|006_|007_|008_|009_|010_|011_|012_|013_|014_|016_|018_).*\.sql$/.test(file))
     .map(file=>path.join(root,dir,file))).sort((a,b)=>path.basename(a).localeCompare(path.basename(b))||a.localeCompare(b));
   for(const file of migrations)await db.exec(fs.readFileSync(file,'utf8'));
+  await db.exec(fs.readFileSync(path.join(root,'migrations/041_direct_group_messages.sql'),'utf8'));
   const query=(sql,values)=>db.query(sql,values),pool={query,connect:async()=>({query,release(){}})};
   const auth=makeAuth({jwt,pool,secret:randomBytes(48).toString('hex')});
   const next=(_req,_res,pass)=>pass(),router=express.Router();
