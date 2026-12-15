@@ -1,6 +1,6 @@
 'use strict';
 const express=require('express'),crypto=require('node:crypto'),rateLimit=require('express-rate-limit');
-const pool=require('../config/database'),H=require('../launch/shared'),L=require('../services/list-membership');
+const pool=require('../config/database'),H=require('../launch/shared'),L=require('../services/list-membership'),Messages=require('../launch/messages');
 const {savedVenue,availableVenueSQL}=require('../services/venue-helpers');
 const {requireAuth,optionalAuth}=require('../middleware/auth');
 const router=express.Router();
@@ -145,6 +145,33 @@ router.delete('/:listId/members/:userId',requireAuth,write,H.wrap(async(req,res)
   const changed=await db.query("UPDATE list_members SET status=$3,responded_at=clock_timestamp() WHERE list_id=$1 AND user_id=$2 AND status IN ('pending','accepted') RETURNING user_id",[id,target,target===me?'left':'removed']);
   await db.query("DELETE FROM notifications WHERE user_id=$1 AND ref_type='list' AND ref_id=$2",[target,id]);return{ok:true,revision:changed.rows.length?await L.touch(db,id):head.revision};
  },{extra:[target]});res.json(result);
+}));
+router.post('/:listId/message',requireAuth,write,H.wrap(async(req,res)=>{
+ const b=body(req);keys(b,['user_id']);const id=req.params.listId,me=req.user.id,target=H.id(b.user_id,'friend');
+ if(target===me)throw new H.HttpError(400,'You already have this list');
+ const result=await locked(me,id,async db=>{
+  const head=await L.head(db,me,id,{ownerOnly:true});
+  const rel=await H.relation(db,me,target);if(!rel.is_friend)throw new H.HttpError(403,'Share a list with an accepted friend');
+  let invited=false;
+  if(head.is_public!==true){
+   const old=(await db.query("SELECT status,created_at>NOW()-INTERVAL '7 days' AS unexpired FROM list_members WHERE list_id=$1 AND user_id=$2",[id,target])).rows[0];
+   const open=old&&(old.status==='accepted'||old.status==='pending'&&old.unexpired);
+   if(!open){
+    const count=(await db.query("SELECT count(*)::int AS n FROM list_members WHERE list_id=$1 AND (status='accepted' OR status='pending' AND created_at>NOW()-INTERVAL '7 days')",[id])).rows[0].n;
+    if(count>=19)throw new H.HttpError(409,'A list can include up to 20 people');
+    const token=crypto.randomUUID();
+    await db.query(`INSERT INTO list_members(list_id,user_id,invited_by,invitation_id) VALUES($1,$2,$3,$4)
+     ON CONFLICT(list_id,user_id) DO UPDATE SET status='pending',invited_by=EXCLUDED.invited_by,invitation_id=EXCLUDED.invitation_id,created_at=clock_timestamp(),responded_at=NULL`,[id,target,me,token]);
+    await db.query("DELETE FROM notifications WHERE user_id=$1 AND type='list_invitation' AND ref_type='list' AND ref_id=$2",[target,id]);
+    await H.notify(db,target,me,'list_invitation','list',id,{message:'You have a private list invitation.',invitation_id:token});
+    await L.touch(db,id);invited=true;
+   }
+  }
+  const link='/my-lists?list='+id;
+  const sent=await Messages.deliverDirect(db,me,target,(head.is_public===true?'A public list: ':'You are invited to a private list: ')+head.name+'\n'+link+'\nOpening the link does not join a private list.');
+  return{ok:true,invited,link,conversation_id:sent.conversation_id,message_id:sent.message.id};
+ },{extra:[target]});
+ res.status(result.invited?201:200).json(result);
 }));
 // Legacy explicit public-share action is separate from private invitations.
 router.post('/:listId/share',requireAuth,write,H.wrap(async(req,res)=>{
