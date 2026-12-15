@@ -198,7 +198,14 @@ function textFilters(parsed, add, opts = {}) {
     && !(parsed.featureTerms || []).length && !(parsed.userVibes || []).length && parsed.keywords.length > 1;
   if (parsed.neighborhoods.length) {
     const expanded = expand(parsed.neighborhoods);
-    if (expanded.recognized) filters.push(venuePredicateSQL('v', expanded, add));
+    if (expanded.recognized) {
+      // A place name also matches the stored city or street. "Quincy" is both
+      // a neighborhood and a city, and a South Boston row can still live there.
+      const area = venuePredicateSQL('v', expanded, add);
+      const patterns = expanded.names.map(name => '%' + escapeLike(String(name).toLowerCase()) + '%');
+      const list = add(patterns);
+      filters.push(`(${area} OR lower(COALESCE(v.city,'')) ILIKE ANY(${list}) OR lower(COALESCE(v.address,'')) ILIKE ANY(${list}))`);
+    }
   }
   if (parsed.cuisines.length) {
     const patterns = [];

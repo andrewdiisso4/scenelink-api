@@ -103,5 +103,16 @@ test('venue count parameters are exactly the WHERE placeholders, including & and
     await routes.get('/venues')({ query: { q: 'Closed QA' }, params: {} }, res, error => { throw error; });
     assert.equal(status, 200, body && body.error);
     assert.equal(body.total, 0);
+    await db.query(`INSERT INTO venues (id, slug, name, type, neighborhood, city, address, is_active, description, tags, vibe_tags, features)
+      VALUES ('00000000-0000-4000-8000-0000000000a4', 'quincy-row', 'Harbor Annex', 'restaurant', 'South Boston', 'Quincy', '120 Fictional Wharf Road', true, 'Fictional QA venue only', '[]'::jsonb, '[]'::jsonb, '[]'::jsonb)`);
+    status = 200; body = null;
+    await routes.get('/venues')({ query: { q: 'Quincy' }, params: {} }, res, error => { throw error; });
+    assert.equal(status, 200, body && body.error);
+    assert.equal(body.total, 1);
+    assert.equal(body.venues[0].city, 'Quincy');
+    status = 200; body = null;
+    await routes.get('/venues')({ query: { q: 'Fictional Wharf' }, params: {} }, res, error => { throw error; });
+    assert.equal(status, 200, body && body.error);
+    assert.equal(body.venues.some(row => row.id === '00000000-0000-4000-8000-0000000000a4'), true);
   } finally { await db.close(); }
 });
