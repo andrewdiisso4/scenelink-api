@@ -5,7 +5,7 @@ const CONFIG = {
     // GOOGLE_MAPS_API_KEY removed — SceneLink uses Leaflet/OSM for all live maps.
     // If Google Maps JS is ever needed again, inject via env.js as window.__SL_GMAPS_KEY
     // (scoped to HTTPS referrer scenelink.app in the GCP console).
-    GOOGLE_CLIENT_ID: '476937141773-733s6hkeapqs1b12kfelpn2c05m2kdt2.apps.googleusercontent.com',
+    GOOGLE_CLIENT_ID: '859842891755-stnppfgindfeomkur2ouvru6bff4tuvd.apps.googleusercontent.com',
     MAP_SETTINGS: {
         defaultCenter: { lat: 42.3601, lng: -71.0589 },
         defaultZoom: 13,
