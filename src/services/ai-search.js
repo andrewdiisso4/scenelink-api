@@ -180,6 +180,29 @@ function applyLandmarks(text) {
   if (/\bnorth\s+station\b/i.test(next)) { areas.push('West End'); next = next.replace(/\bnorth\s+station\b/ig, ' '); }
   return { text: next.replace(/\s+/g, ' ').trim(), areas };
 }
+function filterToken(token) {
+  if (STOP.has(token) || ADJECTIVE_WORDS.has(token)) return true;
+  for (const words of Object.values(CUISINE_WORDS)) if (words.includes(token)) return true;
+  for (const words of Object.values(TYPE_WORDS)) if (words.includes(token)) return true;
+  return false;
+}
+// "Quincy Market" starts with a town and continues as a place name. "Quincy
+// restaurants" and "near Fenway" stay town or place filters.
+function leadingLandmarkTokens(lower) {
+  const text = String(lower || '').replace(/\s+/g, ' ').trim();
+  if (!text || /^(?:near|around|nearby|in|at)\b/.test(text)) return [];
+  const tokens = tokensOf(text);
+  if (tokens.length < 2) return [];
+  let placeLen = 0;
+  const max = Math.min(tokens.length - 1, 4);
+  for (let n = max; n >= 1; n--) {
+    if (expand([tokens.slice(0, n).join(' ')]).recognized) { placeLen = n; break; }
+  }
+  if (!placeLen) return [];
+  const rest = tokens.slice(placeLen).filter(token => !STOP.has(token));
+  if (!rest.length || rest.every(filterToken)) return [];
+  return tokens.slice(0, placeLen);
+}
 function sportsBarSQL() {
   const text = `lower(replace(replace(COALESCE(v.type,'') || ' ' || COALESCE(v.category,'') || ' ' || COALESCE(v.name,'') || ' ' || COALESCE(v.tags::text,''), '_', ' '), '-', ' '))`;
   // A sports bar is a bar whose name, category, or tags say sports. "Garden" is not sports.
@@ -196,8 +219,14 @@ function parseQuery(text) {
   const counted = tokens.filter(token => !STOP.has(token) || VOCAB.includes(token));
   const drop = new Set(STOP);
   const areaTokens = new Set();
-  for (const name of understood.neighborhoods) name.toLowerCase().split(/[^a-z0-9]+/).forEach(part => { drop.add(part); areaTokens.add(part); });
+  const keepName = new Set(leadingLandmarkTokens(lower));
+  for (const name of understood.neighborhoods) {
+    const parts = name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    if (parts.length && parts.every(part => keepName.has(part))) continue;
+    parts.forEach(part => { drop.add(part); areaTokens.add(part); });
+  }
   for (const token of tokens) {
+    if (keepName.has(token)) continue;
     if (token.length > 2 && token.length < 40 && !token.includes('%')) {
       const expanded = expand([token]);
       if (expanded.recognized) { drop.add(token); areaTokens.add(token); }
@@ -261,8 +290,13 @@ function parseQuery(text) {
   const structured = Boolean(understood.venueType || understood.cuisines.length || understood.neighborhoods.length || understood.priceMax || understood.open || featureTerms.length || intentGroups.length);
   const browse = !structured && keywords.length === 0 && Boolean(when);
   const resolved = structured || browse;
+  let neighborhoods = unique([...understood.neighborhoods, ...landmarked.areas]);
+  if (keepName.size) neighborhoods = neighborhoods.filter(name => {
+    const parts = name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    return !(parts.length && parts.every(part => keepName.has(part)));
+  });
   return {
-    raw, neighborhoods: unique([...understood.neighborhoods, ...landmarked.areas]).slice(0, 4), cuisines: understood.cuisines.slice(),
+    raw, neighborhoods: neighborhoods.slice(0, 4), cuisines: understood.cuisines.slice(),
     venueType: (/\bsports?\s+bars?\b/i.test(lower) || /\bwatch(?:ing)?\s+(?:the\s+|a\s+)?game\b/i.test(lower)) ? 'sports_bar' : understood.venueType, userVibes: unique(userVibes), boostTokens: unique(boostTokens),
     features, featureTerms: unique(featureTerms), featureGroups, intentGroups, keywords: keywords.slice(0, 8), focusWords: focusWords.slice(0, 8),
     corrected: corrected !== original.toLowerCase(), original, when, browse,
@@ -347,7 +381,10 @@ function textFilters(parsed, add, opts = {}) {
       // whose neighborhood is South Boston and whose city is Quincy.
       const area = venuePredicateSQL('v', expanded, add);
       const names = add(expanded.names.map(name => String(name).toLowerCase()));
-      filters.push(`(${area} OR lower(btrim(COALESCE(v.city,''))) = ANY(${names}::text[]))`);
+      let areaSql = `(${area} OR lower(btrim(COALESCE(v.city,''))) = ANY(${names}::text[]))`;
+      const token = townWord(parsed);
+      if (token) areaSql = `(${areaSql} OR lower(v.name) ~ ${add('\\m' + token + '\\M')})`;
+      filters.push(areaSql);
     }
   }
   if (parsed.features && parsed.features.date_night) {
@@ -395,6 +432,20 @@ function textFilters(parsed, add, opts = {}) {
   }
   return { where, filters };
 }
+function townWord(parsed) {
+  const phrase = String((parsed && (parsed.original || parsed.raw)) || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (!phrase || /\s/.test(phrase) || !/^[a-z0-9]+$/.test(phrase)) return '';
+  if (!(parsed.neighborhoods || []).length) return '';
+  if (parsed.venueType || parsed.priceMax || parsed.open || (parsed.cuisines || []).length || (parsed.featureTerms || []).length || (parsed.userVibes || []).length) return '';
+  return phrase;
+}
+function landmarkPhrase(parsed) {
+  const phrase = String((parsed && (parsed.original || parsed.raw)) || '').replace(/\s+/g, ' ').trim();
+  if (!phrase || phrase.split(/\s+/).length < 2) return '';
+  if ((parsed.neighborhoods || []).length || parsed.venueType || parsed.priceMax || parsed.open || (parsed.cuisines || []).length) return '';
+  if (!leadingLandmarkTokens(String(parsed.raw || phrase).toLowerCase()).length) return '';
+  return phrase;
+}
 function venueNamePhrase(parsed) {
   const phrase = String((parsed && (parsed.original || parsed.raw)) || '').replace(/\s+/g, ' ').trim();
   if (!phrase || !/\s/.test(phrase) || !(parsed.neighborhoods || []).length) return '';
@@ -412,6 +463,10 @@ function textScore(parsed, add, opts = {}) {
     for (const word of parsed.focusWords || []) score.push(fieldScore(word, add, trgm));
     const phrase = venueNamePhrase(parsed);
     if (phrase) score.push('(CASE WHEN lower(v.name) ILIKE ' + add('%' + escapeLike(phrase.toLowerCase()) + '%') + ' THEN 500 ELSE 0 END)');
+    const landmark = landmarkPhrase(parsed);
+    if (landmark) score.push('(CASE WHEN lower(v.name) ILIKE ' + add('%' + escapeLike(landmark.toLowerCase()) + '%') + ' THEN 1000 ELSE 0 END)');
+    const town = townWord(parsed);
+    if (town) score.push('(CASE WHEN lower(v.name) ~ ' + add('\\m' + town + '\\M') + ' THEN 900 ELSE 0 END)');
   }
   if (parsed.venueType) {
     const sql = aliasedTypeSQL(parsed.venueType, 'v');
@@ -742,7 +797,7 @@ async function selectVenues(pool, parsed, { limit, trgm, schema, vector, peers }
   const text = textFilters(parsed, add, { trgm, vector, skipArea: Boolean(peers) });
   // Phrase and whole-row price scoring are fine on a text match. On a
   // neighborhood-only scan they read every description and were the cold cost.
-  const textBound = Boolean(text.where) || (text.filters || []).some(sql => sql.includes('@@') || sql.includes('ILIKE'));
+  const textBound = Boolean(text.where) || (text.filters || []).some(sql => sql.includes('@@') || sql.includes('ILIKE') || sql.includes('lower(v.name) ~'));
   const phrases = !peers && textBound;
   const score = phrases ? textScore(parsed, add, { trgm, phrases: true }) : null;
   const where = [availableVenueSQL('v'), visibleDiscoveryHotSQL('v', schema || null)];
@@ -794,6 +849,10 @@ function detailScore(row, parsed) {
   let score = 0;
   if (raw && name === raw) score += 400;
   else if (raw && name.startsWith(raw)) score += 220;
+  const landmark = landmarkPhrase(parsed).toLowerCase();
+  if (landmark && name.includes(landmark)) score += 1000;
+  const town = townWord(parsed);
+  if (town && new RegExp('\\b' + town + '\\b', 'i').test(name)) score += 900;
   for (const word of parsed.keywords || []) score += fieldPoints(row, word);
   for (const word of parsed.focusWords || []) score += fieldPoints(row, word);
   let cuisinePoints = 0;
