@@ -261,7 +261,6 @@
     if (document.body && document.body.hasAttribute('data-sl-discover-page')) return;
     loadScript('/js/sl-discover-rail.js?v=' + TAG).catch(function () {});
   }
-  var FORM_PAGE = /\/(?:signup|login|reset-password|verify-email|business-reset-password|contact)(?:\.html)?\/?$/i;
   function editorOpen() {
     return ['#slspEdit', '#slspSettings'].some(function (sel) {
       var el = $(sel);
@@ -271,15 +270,16 @@
   function fieldFocused() {
     var el = document.activeElement;
     if (!el || !el.matches) return false;
-    if (el.closest && el.closest('.sl-concierge-panel, .sl-concierge-panel-v5, #slConciergePanel')) return false;
-    return el.matches('input, textarea, select') && !/^(hidden|button|checkbox|radio|file|submit|reset)$/.test(el.type || '');
+    if (el.closest && el.closest('.sl-concierge-panel, .sl-concierge-panel-v5, #slConciergePanel, .sl-universal-search, header, .sl-phase8-nav, .header-enhanced, .sl-explore-header, .slm-header')) return false;
+    if (el.matches('input[type="search"], .slus-input')) return false;
+    return el.matches('textarea, select, input') && !/^(hidden|button|checkbox|radio|file|submit|reset|search)$/.test(el.type || '');
   }
   function syncChrome() {
     var narrow = !!(window.matchMedia && window.matchMedia('(max-width: 860px)').matches);
-    var formPage = FORM_PAGE.test(location.pathname || '') || editorOpen();
+    var formPage = editorOpen();
     var keyboard = false;
-    if (narrow && window.visualViewport) {
-      keyboard = (window.innerHeight - window.visualViewport.height) > 140;
+    if (narrow && fieldFocused() && window.visualViewport) {
+      keyboard = (window.innerHeight - window.visualViewport.height) > 80;
     }
     if (narrow && fieldFocused()) keyboard = true;
     document.body.classList.toggle('sl-form-page', formPage);
