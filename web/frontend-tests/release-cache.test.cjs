@@ -36,7 +36,7 @@ test('release marker, service-worker shell and every published asset hash agree'
   assert(read('js/sl-version-marker.js').includes("sw_version: '" + version + "'"));
   assert(read('js/sl-version-marker.js').includes("deploy: '" + tag + "'"));
   assert(read('js/sl-version-marker.js').includes("built: '" + metadata.timestamp + "'"));
-  const priorTag = 'connected-20261209-staging-combined-v1';
+  const priorTag = 'connected-20261214-google-client-v1';
   for (const file of ['index.html', 'explore.html', 'tonight.html', 'events.html', 'plan-with-friends.html']) {
     assert(!read(file).includes(priorTag), file);
     assert(read(file).includes('js/sl-phase8d-recovery.js?v=' + tag), file);
