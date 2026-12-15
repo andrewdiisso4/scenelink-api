@@ -195,7 +195,10 @@ const { startHarness, readSSE } = require('./helpers/concierge-v2-harness.cjs');
       assert.equal(missing.venues.length, 0);
       assert.match(missing.reply, /one place|earlier pick/i);
       const fromHistory = await ask({ message: 'tell me about #2', state: { shown: [wineId], search: wine.state.search, shown_history: [[wineId, tacosId]] } }, { ip: ip() });
-      assert.equal(fromHistory.venues[0] && fromHistory.venues[0].id, tacosId);
+      assert.equal(fromHistory.venues.length, 0);
+      assert.match(fromHistory.reply, /QA Wine Cellar/);
+      assert.match(fromHistory.reply, /QA South End Tacos/);
+      assert.match(fromHistory.reply, /earlier list/i);
       h.mock.mode = 'ok';
     });
     await check('a 30s fallback query still returns the shown cards by 10s', async () => {

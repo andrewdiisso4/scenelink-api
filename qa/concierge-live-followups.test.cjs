@@ -1,8 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { groundingCheck } = require('../src/services/concierge-agent');
-const { venueCard, dedupeVenueRows, neighborhoodLabel } = require('../src/services/concierge-tools');
+const { groundingCheck, preferStoredName } = require('../src/services/concierge-agent');
+const { venueCard, dedupeVenueRows, neighborhoodLabel, keepNearGarden } = require('../src/services/concierge-tools');
 
 test('tool cards use the stored neighborhood, and the slug only when that text is empty', () => {
   assert.equal(neighborhoodLabel({ neighborhood: 'North End', neighborhood_slug: 'west-end' }), 'North End');
@@ -39,4 +39,32 @@ test('event titles and a previously shown venue stay grounded', () => {
     userText: 'what is happening this weekend'
   });
   assert.equal(dated.ok, true, dated.reason + ' ' + dated.phrase);
+  const invented = groundingCheck('Rooftop at Revere is the one for cocktails.', {
+    knownText: ['QA South End Cocktail Bar', 'South End', 'cocktail bar'],
+    directoryNames: new Set(),
+    userText: 'cocktail bar South End'
+  });
+  assert.equal(invented.ok, false);
+  assert.match(invented.phrase || '', /Rooftop at Revere/);
+  const stored = preferStoredName('Try Rooftop at the Revere tonight.', [{ name: 'Rooftop at the Revere Hotel' }]);
+  assert.match(stored, /Rooftop at the Revere Hotel/);
+  assert.doesNotMatch(stored, /Rooftop at the Revere tonight/);
+  for (const phrase of ['PM. All', 'PM. Other Friday', 'AM. Price']) {
+    const clock = groundingCheck('Tip: ' + phrase + ' stays on the card.', { knownText: [], directoryNames: new Set() });
+    assert.equal(clock.ok, true, phrase + ' ' + clock.phrase);
+  }
+});
+
+test('near TD Garden keeps places within about 0.6 miles and prefers the West End', () => {
+  const rows = keepNearGarden([
+    { name: 'Warehouse Kitchen', neighborhood: 'Financial District', lat: 42.3573, lng: -71.0548 },
+    { name: 'The Alley Bar', neighborhood: 'Downtown', lat: 42.3582, lng: -71.0565 },
+    { name: 'Causeway Tap', neighborhood: 'West End', lat: 42.3665, lng: -71.0618 },
+    { name: 'North Station Pub', neighborhood: 'North End', lat: 42.3669, lng: -71.0612 }
+  ]);
+  assert.equal(rows.some(row => row.name === 'Warehouse Kitchen'), false);
+  assert.equal(rows.some(row => row.name === 'The Alley Bar'), false);
+  assert.equal(rows.some(row => row.name === 'Causeway Tap'), true);
+  assert.equal(rows[0].neighborhood, 'West End');
+  assert.ok(rows.every(row => row.distance_mi == null || Number(row.distance_mi) <= 0.6));
 });

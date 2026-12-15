@@ -118,6 +118,26 @@ function venueCard(row, { now = new Date(), origin = null } = {}) {
     return card;
 }
 
+const GARDEN = { lat: 42.366303, lng: -71.062228 };
+function keepNearGarden(rows) {
+    const local = row => /west end|north end/i.test(String(row && row.neighborhood || '')) || /^(?:west-end|north-end)$/i.test(String(row && row.neighborhood_slug || ''));
+    const kept = [];
+    for (const row of rows || []) {
+        const lat = row && row.lat != null && row.lat !== '' ? Number(row.lat) : NaN;
+        const lng = row && row.lng != null && row.lng !== '' ? Number(row.lng) : NaN;
+        const dist = Number.isFinite(lat) && Number.isFinite(lng) ? miles(GARDEN, { lat, lng }) : null;
+        if (dist != null && dist > 0.6) continue;
+        if (dist == null && !local(row)) continue;
+        if (dist != null) row.distance_mi = Math.round(dist * 10) / 10;
+        kept.push(row);
+    }
+    kept.sort((a, b) => {
+        const rank = row => local(row) ? 0 : 1;
+        if (rank(a) !== rank(b)) return rank(a) - rank(b);
+        return (a.distance_mi == null ? 9 : Number(a.distance_mi)) - (b.distance_mi == null ? 9 : Number(b.distance_mi));
+    });
+    return kept;
+}
 function miles(a, b) {
     const R = 3958.8, rad = x => x * Math.PI / 180;
     const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
@@ -571,6 +591,7 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
             } catch (_) {}
         }
         if (missingLocation) note = ['Share your location or name a neighborhood and I’ll sort these closer to you. Here are strong picks in the meantime.', note].filter(Boolean).join(' ');
+        if (args.near_garden || /\btd\s+garden\b/i.test(String(args.query_text || ''))) rows = keepNearGarden(rows);
         rows = dedupeVenueRows(rows).slice(0, limit);
         const cards = rows.map(r => {
             const card = venueCard(r, { now: at, origin });
@@ -583,6 +604,14 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
             }
             return card;
         });
+        if (!cards.length && args.strict_type && args.broaden_if_empty && !args._broadened) {
+            const broad = await searchVenuesBody({ ...args, strict_type: false, broaden_if_empty: false, _broadened: true }, { relaxable });
+            if (broad.cards.length) {
+                broad.note = args.broaden_note || broad.note;
+                broad.relaxed = [...new Set([...(broad.relaxed || []), 'venue_type'])];
+                return broad;
+            }
+        }
         return { cards, venues: cards.map(venueFacts), relaxed: found.relaxed, unrecognized: ignored, note, needs_location: missingLocation, origin: from ? from.from : null };
     }
 
@@ -722,4 +751,4 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
     return { searchVenues, fastListedVenues, getVenueDetails, searchEvents, whatsOpenTonight, getMySaved, getMyTaste, venuesByIds, knownVenueNames, signedIn: Boolean(user), hasLocation: Boolean(origin) };
 }
 
-module.exports = { createConciergeTools, cleanLocation, venueCard, eventCard, venueFacts, eventFacts, COMMUNITY_MIN_RANKINGS, VENUE_TYPES, SEARCH_FTS, SEARCH_HAY, dedupeVenueRows, neighborhoodLabel };
+module.exports = { createConciergeTools, cleanLocation, venueCard, eventCard, venueFacts, eventFacts, COMMUNITY_MIN_RANKINGS, VENUE_TYPES, SEARCH_FTS, SEARCH_HAY, dedupeVenueRows, neighborhoodLabel, keepNearGarden };

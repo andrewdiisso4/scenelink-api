@@ -57,11 +57,18 @@ function pickOrdinal(message, state) {
     const current = shownIds(state);
     if (current.length >= n) return { id: current[n - 1] };
     const history = Array.isArray(state && state.shown_history) ? state.shown_history : [];
+    if (current.length === 1 && n > 1) {
+        for (let i = history.length - 1; i >= 0; i--) {
+            const list = Array.isArray(history[i]) ? history[i].filter(id => typeof id === 'string') : [];
+            if (list.length >= 2 && list.length >= n) return { ask: true, n, lastId: current[0], earlierId: list[n - 1] };
+        }
+        return { ask: true, n, lastId: current[0] };
+    }
     for (let i = history.length - 1; i >= 0; i--) {
         const list = Array.isArray(history[i]) ? history[i].filter(id => typeof id === 'string') : [];
         if (list.length >= 2 && list.length >= n) return { id: list[n - 1] };
     }
-    return { ask: true };
+    return { ask: true, n };
 }
 function cleanIntent(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -143,6 +150,13 @@ async function deterministicTurn({ message, history, state, page, tools, applyPa
     args.strict_type = Boolean(f.venueType || f.sports || parsed.venueType);
     args.local_only = Boolean((args.neighborhoods || []).length);
     args.price_required = priceRequired;
+    args.near_garden = /\btd\s+garden\b/i.test(message);
+    if (cheaperAsk(message) && args.strict_type) {
+        args.broaden_if_empty = true;
+        const typeLabel = String(f.venueType || parsed.venueType || 'place').replace(/_/g, ' ');
+        const area = (f.neighborhoods && f.neighborhoods[0]) || 'area';
+        args.broaden_note = 'No cheaper ' + typeLabel + 's listed in the ' + area + '; here\'s a cheaper nearby option. Listed price_level is unverified.';
+    }
     if (cheaperAsk(message) || /\b(?:something else|somewhere else|another one|different place|other options?)\b/i.test(message)) args.exclude_ids = shown;
     const r = await tools.searchVenues({ ...args, signal });
     if (signal && signal.aborted) return null;
@@ -231,7 +245,16 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
             const overBudget = agent.overBudget(await agent.tokensToday(pool), cfg.dailyTokenBudget);
             const ordinalPick = pickOrdinal(message, body.state);
             if (ordinalPick && ordinalPick.ask) {
-                const payload = { ok: true, source: 'directory', grounded: true, reply: 'I only have one place on screen from the last answer. Which earlier pick did you mean?', venues: [], events: [],
+                let reply = 'I only have one place on screen from the last answer. Which earlier pick did you mean?';
+                if (ordinalPick.lastId && typeof tools.venuesByIds === 'function') {
+                    const named = await tools.venuesByIds([ordinalPick.lastId, ordinalPick.earlierId].filter(Boolean));
+                    const byId = new Map(named.map(card => [String(card.id), card.name]));
+                    const lastName = byId.get(String(ordinalPick.lastId));
+                    const earlierName = ordinalPick.earlierId ? byId.get(String(ordinalPick.earlierId)) : '';
+                    if (lastName && earlierName) reply = 'I only showed ' + lastName + ' last; did you mean #' + ordinalPick.n + ' from the earlier list, ' + earlierName + '?';
+                    else if (lastName) reply = 'I only showed ' + lastName + ' last. Which earlier pick did you mean?';
+                }
+                const payload = { ok: true, source: 'directory', grounded: true, reply, venues: [], events: [],
                     suggestions: ['Show the list again'], needs_location: false, show_on_map: false, action: null, notes: [],
                     retrieval_mode: 'directory', fallback_active: false, fallback_reason: null,
                     state: carryState(body.state, body.state && body.state.search, shownIds(body.state)), session_id: sessionId };
