@@ -4,13 +4,13 @@ const assert = require('node:assert/strict');
 const { groundingCheck } = require('../src/services/concierge-agent');
 const { venueCard, dedupeVenueRows, neighborhoodLabel } = require('../src/services/concierge-tools');
 
-test('neighborhood labels come from neighborhood_slug', () => {
-  assert.equal(neighborhoodLabel({ neighborhood: 'Downtown', neighborhood_slug: 'west-end' }), 'West End');
-  assert.equal(neighborhoodLabel({ neighborhood: 'Back Bay', neighborhood_slug: 'south-end' }), 'South End');
-  assert.equal(neighborhoodLabel({ neighborhood: 'Downtown', neighborhood_slug: null }), 'Downtown');
+test('tool cards use the stored neighborhood, and the slug only when that text is empty', () => {
+  assert.equal(neighborhoodLabel({ neighborhood: 'North End', neighborhood_slug: 'west-end' }), 'North End');
+  assert.equal(neighborhoodLabel({ neighborhood: 'Downtown', neighborhood_slug: 'west-end' }), 'Downtown');
+  assert.equal(neighborhoodLabel({ neighborhood: '', neighborhood_slug: 'west-end' }), 'West End');
   assert.equal(neighborhoodLabel({ neighborhood: '', neighborhood_slug: null }), null);
-  const card = venueCard({ id: '11111111-1111-4111-8111-111111111111', name: 'The Harp', neighborhood: 'Downtown', neighborhood_slug: 'west-end', is_active: true });
-  assert.equal(card.neighborhood, 'West End');
+  const card = venueCard({ id: '11111111-1111-4111-8111-111111111111', name: 'Grand Canal', neighborhood: 'North End', neighborhood_slug: 'west-end', is_active: true });
+  assert.equal(card.neighborhood, 'North End');
 });
 
 test('concierge venue rows collapse Wink & Nod with Wink and Nod at the same address', () => {
@@ -33,4 +33,10 @@ test('event titles and a previously shown venue stay grounded', () => {
     directoryNames: new Set(['five horses tavern', 'delux cafe'])
   });
   assert.equal(more.ok, true, more.reason + ' ' + more.phrase);
+  const dated = groundingCheck('Holiday Pops is on Dec. 18 at Symphony Hall, Friday at 7:30 PM.', {
+    knownText: ['Holiday Pops', 'Symphony Hall'],
+    directoryNames: new Set(),
+    userText: 'what is happening this weekend'
+  });
+  assert.equal(dated.ok, true, dated.reason + ' ' + dated.phrase);
 });

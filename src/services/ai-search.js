@@ -176,7 +176,7 @@ function applyLandmarks(text) {
   // arena, not an outdoor-seating request and not a beer garden.
   const areas = [];
   let next = String(text || '');
-  if (/\btd\s+garden\b/i.test(next)) { areas.push('West End'); next = next.replace(/\btd\s+garden\b/ig, ' '); }
+  if (/\btd\s+garden\b/i.test(next)) { areas.push('West End', 'North End'); next = next.replace(/\btd\s+garden\b/ig, ' '); }
   if (/\bnorth\s+station\b/i.test(next)) { areas.push('West End'); next = next.replace(/\bnorth\s+station\b/ig, ' '); }
   return { text: next.replace(/\s+/g, ' ').trim(), areas };
 }

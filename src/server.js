@@ -313,8 +313,18 @@ if (require.main === module) {
     .then(() => require('./services/welcome').start())
     .then(() => {
       const search = require('./services/ai-search');
+      const areas = require('./services/concierge-areas');
+      const concierge = require('./services/concierge-agent');
+      // After listen, so /api/health is already serving. The model call uses
+      // the keep-alive OpenAI agent. Failures are logged and do not exit.
       search.warmParse();
-      search.warmSearch(pool);
+      return Promise.allSettled([
+        pool.query('SELECT 1'),
+        pool.query('SELECT id FROM venues WHERE is_active IS TRUE LIMIT 1'),
+        areas.refresh(pool),
+        search.warmSearch(pool),
+        concierge.warmModel()
+      ]);
     })
     .then(() => require('./services/event-import-scheduler').start(pool))
     .catch(async () => { console.error('[launch] Startup failed; no application traffic accepted'); process.exitCode=1; await pool.end(); });

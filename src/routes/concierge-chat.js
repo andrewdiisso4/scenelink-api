@@ -13,6 +13,7 @@ const { conciergeChatLimiter, conciergeUserLimiter, clientIp } = require('../mid
 const areas = require('../services/concierge-areas');
 const { classifyIntent } = require('../services/concierge-intent');
 const { directorySearchArgs } = require('../services/concierge-query-understanding');
+const { parseQuery } = require('../services/ai-search');
 const { resolveConversation, searchContextFor, isOffTopic, mentionedOrdinal } = require('../services/concierge-conversation');
 const { createConciergeTools, cleanLocation, dedupeVenueRows, venueCard } = require('../services/concierge-tools');
 const agent = require('../services/concierge-agent');
@@ -33,6 +34,35 @@ function shownIds(state) {
 }
 
 // Deterministic, model-free path: used when the model is off, over budget, or failing.
+function teamNames(message) {
+    const text = String(message || '').toLowerCase();
+    const names = ['celtics', 'bruins', 'patriots'].filter(name => new RegExp('\\b' + name + '\\b').test(text));
+    if (/\bred sox\b/.test(text)) names.push('red sox');
+    return names;
+}
+function cheaperAsk(message) {
+    return /\b(?:cheaper|less expensive|more affordable|a bit cheaper|something a bit cheaper)\b/i.test(String(message || ''));
+}
+function carryState(previous, search, ids) {
+    const prior = shownIds(previous);
+    const history = (Array.isArray(previous && previous.shown_history) ? previous.shown_history : [])
+        .filter(list => Array.isArray(list) && list.length >= 2)
+        .slice(-5);
+    if (prior.length >= 2) history.push(prior);
+    return { search: search || null, shown: ids, shown_history: history.slice(-5) };
+}
+function pickOrdinal(message, state) {
+    const n = mentionedOrdinal(message);
+    if (!n) return null;
+    const current = shownIds(state);
+    if (current.length >= n) return { id: current[n - 1] };
+    const history = Array.isArray(state && state.shown_history) ? state.shown_history : [];
+    for (let i = history.length - 1; i >= 0; i--) {
+        const list = Array.isArray(history[i]) ? history[i].filter(id => typeof id === 'string') : [];
+        if (list.length >= 2 && list.length >= n) return { id: list[n - 1] };
+    }
+    return { ask: true };
+}
 function cleanIntent(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     const list = (value, max = 4) => Array.isArray(value) ? value.filter(item => typeof item === 'string' && item.trim() && item.length <= 40).map(item => item.trim()).slice(0, max) : [];
@@ -84,30 +114,44 @@ async function deterministicTurn({ message, history, state, page, tools, applyPa
     if (f.is_greeting || f.is_help) {
         return { reply: 'Hi! Tell me what you’re in the mood for — a cuisine, a neighborhood, a vibe or a night out — and I’ll pull real SceneLink picks.', venues: [], events: [], suggestions: agent.defaultSuggestions({ venues: [], events: [], hasLocation }), search: null };
     }
-    if (f.primary === 'event' || f.is_event) {
-        const w = f.eventWindow || null;
-        const r = await tools.searchEvents({ window: w ? w.kind : null, date: w && w.date || null, kinds: f.eventKinds || [], neighborhoods: f.neighborhoods || [], venue_name: null, query_text: message });
+    const parsed = parseQuery(message);
+    const teams = teamNames(message);
+    if (teams.length || f.primary === 'event' || f.is_event) {
+        const week = /\bthis\s+week\b/i.test(message);
+        const w = week ? { kind: 'week' } : (f.eventWindow || null);
+        const r = await tools.searchEvents({ window: w ? w.kind : null, date: w && w.date || null, kinds: teams.length ? [] : (f.eventKinds || []), neighborhoods: teams.length ? [] : (f.neighborhoods || []), venue_name: null, query_text: teams.length ? teams.join(' ') : message, user_message: message });
+        console.info('[concierge-v2] fallback step=events ms=%d rows=%d team=%s', 0, r.cards.length, teams.join(',') || '-');
         return { reply: agent.safeReply([], r.cards), venues: [], events: r.cards, suggestions: agent.defaultSuggestions({ venues: [], events: r.cards, hasLocation }), search: searchContextFor(f, r.cards.map(e => ({ name: e.venue_name, neighborhood: e.neighborhood }))) };
     }
-    if (typeof tools.fastListedVenues === 'function') {
-        const wine = f.venueType === 'wine_bar' || (f.vibes || []).includes('wine') || /\bwine\s+bars?\b/i.test(message);
-        const sports = /\b(?:watch the game|sports bars?)\b/i.test(message);
-        const fastStarted = Date.now();
-        const rows = await tools.fastListedVenues({ neighborhoods: f.neighborhoods, priceMax: f.priceMax, wine, sports, signal });
-        console.info('[concierge-v2] fallback step=fast_list ms=%d rows=%d', Date.now() - fastStarted, rows.length);
-        if (signal && signal.aborted) return null;
-        if (rows.length) {
-            const listed = dedupeVenueRows(rows).map(row => venueCard({ ...row, is_active: true }));
-            const note = f.priceMax ? 'Listed price_level values are unverified, so these are ordered by that level and are not a confirmed price.' : '';
-            return { reply: agent.safeReply(listed, [], { note }), venues: listed, events: [], needs_location: false,
-                suggestions: agent.defaultSuggestions({ venues: listed, events: [], hasLocation }), search: searchContextFor(f, listed) };
+    if (parsed.venueType === 'sports_bar' || /\b(?:watch the game|sports bars?)\b/i.test(message)) f.sports = true;
+    if (parsed.venueType && parsed.venueType !== 'sports_bar' && !f.venueType) f.venueType = parsed.venueType;
+    if (parsed.neighborhoods.length && (/\btd\s+garden\b/i.test(message) || !f.neighborhoods.length)) f.neighborhoods = parsed.neighborhoods.slice(0, 4);
+    let priceRequired = false;
+    if (cheaperAsk(message) && shown.length && typeof tools.venuesByIds === 'function') {
+        const previous = await tools.venuesByIds(shown);
+        const levels = previous.map(card => Number(card.listed_price_level != null ? card.listed_price_level : card.price_level)).filter(level => level >= 1 && level <= 4);
+        if (levels.length) {
+            const floor = Math.min(...levels);
+            f.priceMax = Math.max(1, floor - 1);
+            priceRequired = true;
         }
     }
     const args = directorySearchArgs({ message, filters: f, hasLocation, page });
-    if (/\b(?:something else|somewhere else|another one|different place|other options?)\b/i.test(message)) args.exclude_ids = shownIds(state);
+    if (f.sports) args.venue_type = 'bar';
+    if (parsed.neighborhoods.length && /\btd\s+garden\b/i.test(message)) args.neighborhoods = parsed.neighborhoods.slice(0, 4);
+    if (f.venueType) args.venue_type = f.venueType === 'sports_bar' ? 'bar' : f.venueType;
+    args.strict_type = Boolean(f.venueType || f.sports || parsed.venueType);
+    args.local_only = Boolean((args.neighborhoods || []).length);
+    args.price_required = priceRequired;
+    if (cheaperAsk(message) || /\b(?:something else|somewhere else|another one|different place|other options?)\b/i.test(message)) args.exclude_ids = shown;
     const r = await tools.searchVenues({ ...args, signal });
-    r.cards = dedupeVenueRows(r.cards);
-    return { reply: agent.safeReply(r.cards, [], { note: r.note, relaxed: r.relaxed }), venues: r.cards, events: [], needs_location: Boolean(r.needs_location),
+    if (signal && signal.aborted) return null;
+    r.cards = dedupeVenueRows(r.cards).filter(card => !shown.includes(String(card.id)) || !cheaperAsk(message));
+    if (cheaperAsk(message) && !r.cards.length) {
+        return { reply: 'Nothing listed is a lower price_level than what’s already on screen. Those listed prices are unverified.', venues: [], events: [], keep_empty: true, suggestions: agent.defaultSuggestions({ venues: [], events: [], hasLocation }), search: searchContextFor(f, []) };
+    }
+    const note = [r.note, cheaperAsk(message) ? 'These are a lower listed price_level than what was on screen. That price_level is unverified.' : ''].filter(Boolean).join(' ');
+    return { reply: agent.safeReply(r.cards, [], { note, relaxed: r.relaxed }), venues: r.cards, events: [], needs_location: Boolean(r.needs_location),
         suggestions: agent.defaultSuggestions({ venues: r.cards, events: [], hasLocation }), search: searchContextFor(f, r.cards) };
 }
 
@@ -185,15 +229,23 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
             const turns = agent.takeTurn(key);
             const hint = cleanIntent(body.intent);
             const overBudget = agent.overBudget(await agent.tokensToday(pool), cfg.dailyTokenBudget);
-            const ordinal = mentionedOrdinal(message);
-            if (ordinal && shownIds(body.state)[ordinal - 1]) {
-                const details = await tools.getVenueDetails({ venue_id: shownIds(body.state)[ordinal - 1] });
+            const ordinalPick = pickOrdinal(message, body.state);
+            if (ordinalPick && ordinalPick.ask) {
+                const payload = { ok: true, source: 'directory', grounded: true, reply: 'I only have one place on screen from the last answer. Which earlier pick did you mean?', venues: [], events: [],
+                    suggestions: ['Show the list again'], needs_location: false, show_on_map: false, action: null, notes: [],
+                    retrieval_mode: 'directory', fallback_active: false, fallback_reason: null,
+                    state: carryState(body.state, body.state && body.state.search, shownIds(body.state)), session_id: sessionId };
+                console.log('[concierge-v2] source=directory model=- rounds=0 tools=ordinal venues=0 events=0 grounded=true fallback=- ms=%d tokens_in=0 tokens_out=0', Date.now() - started);
+                return finish(payload);
+            }
+            if (ordinalPick && ordinalPick.id) {
+                const details = await tools.getVenueDetails({ venue_id: ordinalPick.id });
                 if (details && details.found) {
                     const cards = details.cards || [];
                     const payload = { ok: true, source: 'directory', grounded: true, reply: agent.safeReply(cards, details.event_cards || [], {}), venues: cards, events: details.event_cards || [],
                         suggestions: ['Cheaper options', 'Show on map'], needs_location: false, show_on_map: false, action: null, notes: [],
                         retrieval_mode: 'directory', fallback_active: false, fallback_reason: null,
-                        state: { search: body.state && body.state.search || null, shown: cards.map(v => v.id) }, session_id: sessionId };
+                        state: carryState(body.state, body.state && body.state.search, cards.map(v => v.id)), session_id: sessionId };
                     console.log('[concierge-v2] source=directory model=- rounds=0 tools=ordinal venues=%d events=%d grounded=true fallback=- ms=%d tokens_in=0 tokens_out=0', payload.venues.length, payload.events.length, Date.now() - started);
                     return finish(payload);
                 }
@@ -262,7 +314,7 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
                 payload = { ok: true, source: 'openai', grounded: result.grounded, reply: result.reply, venues: result.venues, events: result.events,
                     suggestions: result.suggestions, needs_location: result.needs_location, show_on_map: result.show_on_map, action: result.action, notes: result.notes,
                     retrieval_mode: 'llm', fallback_active: false, fallback_reason: null,
-                    state: { search: null, shown: result.venues.map(v => v.id) }, session_id: sessionId };
+                    state: carryState(body.state, null, result.venues.map(v => v.id)), session_id: sessionId };
             } else {
                 send('status', { tool: 'directory', label: 'Searching the SceneLink directory…' });
                 const remain = Math.max(200, 9500 - (Date.now() - started));
@@ -282,7 +334,7 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
                     }
                 }
                 let d = raced.expired || !raced.value ? null : raced.value;
-                if (!d || (!d.venues.length && !d.events.length)) {
+                if ((!d || (!d.venues.length && !d.events.length)) && !(d && d.keep_empty)) {
                     console.info('[concierge-v2] fallback step=shown_price ms=%d rows=%d', Date.now() - started, pricedShown.length);
                     d = { reply: pricedShown.length ? agent.safeReply(pricedShown, [], { note: 'These are the places already on screen, lowest listed price_level first. Those prices are unverified.' }) : 'Tell me a neighborhood or a cuisine and I’ll pull SceneLink picks.', venues: pricedShown, events: [], suggestions: agent.defaultSuggestions({ venues: [], events: [], hasLocation: Boolean(location) }), search: body.state && body.state.search || null };
                 }
@@ -294,7 +346,7 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
                     needs_location: Boolean(d.needs_location) && !location, show_on_map: showMap, action: null, notes: [],
                     retrieval_mode: 'directory', fallback_active: true, fallback_reason: fallbackReason || 'directory',
                     notice: fallbackReason && fallbackReason !== 'llm_off' ? 'The AI assistant is busy right now, so these are straight SceneLink directory results.' : null,
-                    state: { search: d.search || null, shown: d.venues.map(v => v.id) }, session_id: sessionId };
+                    state: carryState(body.state, d.search || null, d.venues.map(v => v.id)), session_id: sessionId };
             }
             const ms = Date.now() - started;
             console.log('[concierge-v2] source=%s model=%s rounds=%d tools=%s venues=%d events=%d grounded=%s fallback=%s ms=%d tokens_in=%d tokens_out=%d',

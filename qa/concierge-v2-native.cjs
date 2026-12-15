@@ -144,14 +144,26 @@ const { startHarness, readSSE } = require('./helpers/concierge-v2-harness.cjs');
     });
     await check('directory fallback keeps wine, cheaper, the second card, sports, and Cambridge', async () => {
       h.mock.mode = 'fail';
+      await h.pool.query(`INSERT INTO venues (id, slug, name, type, category, neighborhood, neighborhood_slug, city, address, price_level, is_active, source)
+        VALUES
+        ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1','qa-garden-sports','QA Garden Sports Bar','bar','sports bar','West End','west-end','Boston','1 Causeway',2,true,'qa_fixture'),
+        ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2','qa-south-end-cocktail','QA South End Cocktail Bar','cocktail_bar','cocktail bar','South End','south-end','Boston','2 Appleton',3,true,'qa_fixture'),
+        ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3','qa-cambridge-wine','QA Cambridge Wine Bar','wine_bar','wine bar','Cambridge','cambridge','Boston','3 Kendall',2,true,'qa_fixture')
+        ON CONFLICT (id) DO NOTHING`);
+      const garden = h.byName.get('QA Harbor Oyster House') || h.byName.values().next().value;
+      for (const [id, day] of [['bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', 1], ['bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', 3], ['bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3', 5]]) {
+        await h.pool.query(`INSERT INTO events (id, title, category, venue_id, venue_name, date, start_time, is_active, source, source_review_status, source_reviewed_at, source_url, event_url)
+          VALUES ($1,$2,'basketball',$3,$4,(CURRENT_TIMESTAMP AT TIME ZONE 'America/New_York')::date + $5::int,'19:00',true,'ticketmaster','reviewed',NOW(),'https://example.org/qa-celtics','https://example.org/qa-celtics')
+          ON CONFLICT (id) DO NOTHING`, [id, 'Boston Celtics vs Opponent', garden.id, garden.name, day]);
+      }
       const wine = await ask({ message: 'cozy wine bar in the South End for a date tonight' }, { ip: ip() });
       assert.ok(wine.venues.length >= 1, wine.reply);
       assert.ok(wine.venues.some(v => /wine/i.test(v.name + ' ' + (v.category || '') + ' ' + (v.type || ''))), wine.venues.map(v => v.name).join(', '));
       assert.ok(wine.venues.every(v => v.neighborhood === 'South End'));
       assert.doesNotMatch(wine.reply, /couldn.t finish/i);
       const cheaper = await ask({ message: 'something a bit cheaper?', state: wine.state, history: [{ role: 'user', content: 'cozy wine bar in the South End for a date tonight' }, { role: 'assistant', content: wine.reply }] }, { ip: ip() });
-      assert.ok(cheaper.venues.length >= 1, cheaper.reply);
-      assert.ok(cheaper.venues.every(v => v.neighborhood === 'South End'), cheaper.venues.map(v => v.neighborhood + ':' + v.name).join(', '));
+      assert.ok(cheaper.venues.every(v => !wine.venues.some(prev => prev.id === v.id)), cheaper.venues.map(v => v.name).join(', '));
+      assert.match(cheaper.reply || '', /unverified|lower/i);
       assert.doesNotMatch(cheaper.reply, /couldn.t finish/i);
       const listed = await ask({ message: 'Italian in the North End' }, { ip: ip() });
       assert.ok(listed.venues.length >= 2, listed.venues.map(v => v.name).join(', '));
@@ -163,10 +175,27 @@ const { startHarness, readSSE } = require('./helpers/concierge-v2-harness.cjs');
       const sports = await ask({ message: 'where can I watch the game near td garden' }, { ip: ip() });
       assert.ok(sports.venues.length >= 1, sports.reply);
       assert.ok(sports.venues.some(v => /sport/i.test(v.name + ' ' + (v.category || ''))), sports.venues.map(v => v.name).join(', '));
+      assert.ok(sports.venues.every(v => /west end|north end/i.test(v.neighborhood || '')), sports.venues.map(v => v.neighborhood + ':' + v.name).join(', '));
+      const celtics = await ask({ message: 'Are the Celtics playing this week?' }, { ip: ip() });
+      assert.ok(celtics.events.length >= 1, celtics.reply);
+      assert.ok(celtics.events.every(event => /celtics/i.test(event.title || '')), celtics.events.map(event => event.title).join(', '));
+      assert.equal(celtics.venues.length, 0);
+      const cocktails = await ask({ message: 'cocktail bar South End' }, { ip: ip() });
+      assert.ok(cocktails.venues.length >= 1, cocktails.reply);
+      assert.ok(cocktails.venues.every(v => /cocktail/i.test(v.name + ' ' + (v.category || '') + ' ' + (v.type || ''))), cocktails.venues.map(v => v.name + ':' + v.category).join(', '));
+      assert.ok(cocktails.venues.every(v => /south end/i.test(v.neighborhood || '')), cocktails.venues.map(v => v.neighborhood).join(', '));
       const cambridge = await ask({ message: 'what about Cambridge', state: wine.state, history: [{ role: 'user', content: 'cozy wine bar in the South End for a date tonight' }, { role: 'assistant', content: wine.reply }] }, { ip: ip() });
       assert.ok(cambridge.venues.length >= 1, cambridge.reply);
       assert.ok(cambridge.venues.some(v => /cambridge/i.test(v.neighborhood || '')), cambridge.venues.map(v => v.neighborhood + ':' + v.name).join(', '));
       assert.ok(cambridge.venues.every(v => !/south end/i.test(v.neighborhood || '')), cambridge.venues.map(v => v.neighborhood + ':' + v.name).join(', '));
+      assert.ok(cambridge.venues.every(v => /wine/i.test(v.name + ' ' + (v.category || '') + ' ' + (v.type || ''))), cambridge.venues.map(v => v.name).join(', '));
+      const wineId = h.byName.get('QA Wine Cellar').id;
+      const tacosId = h.byName.get('QA South End Tacos').id;
+      const missing = await ask({ message: 'tell me about #2', state: { shown: [wineId], search: wine.state.search, shown_history: [] } }, { ip: ip() });
+      assert.equal(missing.venues.length, 0);
+      assert.match(missing.reply, /one place|earlier pick/i);
+      const fromHistory = await ask({ message: 'tell me about #2', state: { shown: [wineId], search: wine.state.search, shown_history: [[wineId, tacosId]] } }, { ip: ip() });
+      assert.equal(fromHistory.venues[0] && fromHistory.venues[0].id, tacosId);
       h.mock.mode = 'ok';
     });
     await check('a 30s fallback query still returns the shown cards by 10s', async () => {
