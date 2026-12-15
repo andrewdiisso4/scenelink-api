@@ -7,7 +7,7 @@ const TIERS = Object.freeze([
   Object.freeze({ key: 'newcomer', rank: 1, display_name: 'Newcomer', min_lifetime: 0 }),
   Object.freeze({ key: 'regular', rank: 2, display_name: 'Regular', min_lifetime: 250 }),
   Object.freeze({ key: 'insider', rank: 3, display_name: 'Insider', min_lifetime: 1000 }),
-  Object.freeze({ key: 'explorer', rank: 4, display_name: 'Explorer', min_lifetime: 3000 }),
+  Object.freeze({ key: 'scout', rank: 4, display_name: 'Scout', min_lifetime: 3000 }),
   Object.freeze({ key: 'icon', rank: 5, display_name: 'Icon', min_lifetime: 10000 }),
 ]);
 

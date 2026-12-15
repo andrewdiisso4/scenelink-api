@@ -218,6 +218,9 @@ async function readSnapshot(db, userId, at) {
   return {
     source: 'loyalty_account',
     rules_version: Rules.VERSION,
+    status_only: true,
+    redeemable: false,
+    monetary_value: null,
     balance: Number(row.balance) || 0,
     lifetime_points: lifetime,
     frozen: row.frozen === true,

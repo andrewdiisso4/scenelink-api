@@ -4,6 +4,7 @@
    the profile summary that ties them together. Every read is permission-filtered
    with the same SQL privacy policy as posts, check-ins and profiles. */
 const H=require('./shared');
+const Ranks=require('./ranks');
 const TIERS={loved:[10,6.7],fine:[6.6,3.4],disliked:[3.3,0]};
 const TIER_ORDER=`CASE r.tier WHEN 'loved' THEN 0 WHEN 'fine' THEN 1 ELSE 2 END`;
 const MIN_COMMON=3;
@@ -227,7 +228,10 @@ function install({router,pool,auth,write}){
       (SELECT status FROM user_follows WHERE follower_id=$1::uuid AND followee_id=$2) AS follow_status,
       EXISTS(SELECT 1 FROM user_follows WHERE follower_id=$2 AND followee_id=$1::uuid AND status='accepted') AS follows_me,
       CASE WHEN $1::uuid=$2 THEN (SELECT count(*)::int FROM user_follows f JOIN users u ON u.id=f.follower_id WHERE f.followee_id=$2 AND f.status='pending' AND ${H.actorSQL('u','$1')}) END AS pending_requests`,[me,t.id])).rows[0];
+    if(!t.can_view){c.follower_count=null;c.following_count=null;}
     const out={user:{id:t.id,username:t.username,display_name:t.display_name,avatar_url:t.avatar_url,is_private:t.is_private},is_me:isMe,can_view:t.can_view,...c};
+    const rankFlag=await pool.query(`SELECT COALESCE((to_jsonb(u)->>'show_ranks')::boolean, true) AS show_ranks FROM users u WHERE id=$1`,[t.id]);
+    if(isMe||t.can_view&&rankFlag.rows[0].show_ranks!==false)out.ranks=await Ranks.forUser(pool,t.id);
     if(t.can_view){
       const counts=(await pool.query(`SELECT
         (SELECT count(*)::int FROM venue_rankings r JOIN venues v ON v.id=r.venue_id AND ${VENUE_OK} WHERE r.user_id=$2 AND ${visibleRanking('r')}) AS ranking_count,

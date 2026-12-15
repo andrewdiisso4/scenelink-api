@@ -24,6 +24,7 @@ function install({router,pool,auth,write}) {
     if(!r.rows.length)throw new H.HttpError(401,'Account unavailable');res.json({user:r.rows[0]});
   }));
   router.get('/users/me/achievements',...secured,H.wrap(async(req,res)=>res.json(await Achievements.summary(pool,req.user.id))));
+  router.get('/users/me/ranks',...secured,H.wrap(async(req,res)=>res.json(await require('./ranks').forUser(pool,req.user.id))));
   router.get('/users/search',...secured,H.wrap(async(req,res)=>{
     const q=H.text(req.query.q,'search',80).replace(/^@/,''),limit=H.integer(req.query.limit,20,1,50),offset=H.integer(req.query.offset,0,0,10000,'offset');
     if(q.length<2)return res.json({results:[],has_more:false,offset});

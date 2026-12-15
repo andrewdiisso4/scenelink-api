@@ -14,11 +14,46 @@ CREATE TABLE IF NOT EXISTS loyalty_tiers (
   perks jsonb NOT NULL DEFAULT '[]'::jsonb
 );
 
+-- Stored tier key explorer was renamed to scout. Repeat-safe, including when this file
+-- is applied again after accounts already point at scout.
+DO $$
+DECLARE
+  fk name;
+BEGIN
+  IF to_regclass('public.loyalty_accounts') IS NULL THEN
+    RETURN;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM loyalty_tiers WHERE key = 'explorer') THEN
+    RETURN;
+  END IF;
+  IF EXISTS (SELECT 1 FROM loyalty_tiers WHERE key = 'scout') THEN
+    UPDATE loyalty_accounts SET tier = 'scout' WHERE tier = 'explorer';
+    IF NOT EXISTS (SELECT 1 FROM loyalty_accounts WHERE tier = 'explorer') THEN
+      DELETE FROM loyalty_tiers WHERE key = 'explorer';
+    END IF;
+    RETURN;
+  END IF;
+  SELECT conname INTO fk FROM pg_constraint
+    WHERE conrelid = 'loyalty_accounts'::regclass AND contype = 'f'
+      AND pg_get_constraintdef(oid) ILIKE '%REFERENCES loyalty_tiers%';
+  IF fk IS NOT NULL THEN
+    EXECUTE format('ALTER TABLE loyalty_accounts DROP CONSTRAINT %I', fk);
+  END IF;
+  UPDATE loyalty_tiers
+    SET key = 'scout', display_name = 'Scout',
+        perks = '["Profile shows the Scout tier"]'::jsonb
+    WHERE key = 'explorer';
+  UPDATE loyalty_accounts SET tier = 'scout' WHERE tier = 'explorer';
+  IF fk IS NOT NULL THEN
+    EXECUTE format('ALTER TABLE loyalty_accounts ADD CONSTRAINT %I FOREIGN KEY (tier) REFERENCES loyalty_tiers(key)', fk);
+  END IF;
+END $$;
+
 INSERT INTO loyalty_tiers (key, rank, display_name, min_lifetime, requirements, perks) VALUES
   ('newcomer', 1, 'Newcomer', 0, '{"min_lifetime":0}'::jsonb, '[]'::jsonb),
   ('regular', 2, 'Regular', 250, '{"min_lifetime":250}'::jsonb, '["Profile shows the Regular tier"]'::jsonb),
   ('insider', 3, 'Insider', 1000, '{"min_lifetime":1000}'::jsonb, '["Profile shows the Insider tier"]'::jsonb),
-  ('explorer', 4, 'Explorer', 3000, '{"min_lifetime":3000}'::jsonb, '["Profile shows the Explorer tier"]'::jsonb),
+  ('scout', 4, 'Scout', 3000, '{"min_lifetime":3000}'::jsonb, '["Profile shows the Scout tier"]'::jsonb),
   ('icon', 5, 'Icon', 10000, '{"min_lifetime":10000}'::jsonb, '["Profile shows the Icon tier"]'::jsonb)
 ON CONFLICT (key) DO UPDATE SET
   rank = EXCLUDED.rank,

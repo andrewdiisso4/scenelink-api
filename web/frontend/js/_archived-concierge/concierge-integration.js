@@ -6,11 +6,11 @@
 // Load the new concierge modules in the correct order
 function loadConciergeModules() {
     const modules = [
-        'js/mockVenues.js?v=connected-20261215-chrome-v1',
-        'js/conciergeRecommender.js?v=connected-20261215-chrome-v1',
-        'js/conciergeState.js?v=connected-20261215-chrome-v1',
-        'js/conciergeWidget.js?v=connected-20261215-chrome-v1',
-        'js/conciergeLogic.js?v=connected-20261215-chrome-v1'
+        'js/mockVenues.js?v=connected-20261215-ranks-v2',
+        'js/conciergeRecommender.js?v=connected-20261215-ranks-v2',
+        'js/conciergeState.js?v=connected-20261215-ranks-v2',
+        'js/conciergeWidget.js?v=connected-20261215-ranks-v2',
+        'js/conciergeLogic.js?v=connected-20261215-ranks-v2'
     ];
 
     modules.forEach((src, index) => {
@@ -34,7 +34,7 @@ function loadConciergeModules() {
 function loadConciergeStyles() {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = 'css/concierge-styles.css?v=connected-20261215-chrome-v1';
+    link.href = 'css/concierge-styles.css?v=connected-20261215-ranks-v2';
     link.onload = () => {
         console.log('✅ Concierge styles loaded');
     };

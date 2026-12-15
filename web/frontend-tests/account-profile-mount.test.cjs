@@ -22,7 +22,7 @@ async function fixture(t,{accountFirst=true,url='https://scenelink.test/profile'
    const pending=waiting.get(token);if(pending){waiting.delete(token);data={user:await pending.promise};}else data={user:users.get(token)};
   }else if(url==='/api/auth/profile'||url==='/api/users/me/settings'){
    const user={...users.get(token),...body,profile_revision:users.get(token).profile_revision+1};users.set(token,user);data={user};
-  }else if(url==='/api/users/me/achievements')data={source:'persisted_scenelink_activity',counts:{},badges:[]};
+  }else if(url==='/api/users/me/achievements')data={source:'persisted_scenelink_activity',counts:{},badges:[]};else if(url==='/api/users/me/ranks')data={source:'distinct_venue_checkins',earned:[],status_only:true,redeemable:false};
   else if(url==='/api/media/capability')data={enabled:false,contract:'server-upload-v1'};
   else if(url==='/api/users/blocked')data={blocked:[]};
   else if(url.startsWith('/api/users/'))data={user:userB,is_me:false,can_view:false};
