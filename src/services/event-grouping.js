@@ -111,4 +111,27 @@ function collapseRecurring(cards) {
   return out;
 }
 
-module.exports = { groupEventSlots, collapseRecurring, normalizeTitle, groupKey, confirmedTimedEntry };
+// Same title at the same venue on the same day, with more than one start time,
+// is one card. A later day stays its own card so a week of games is not dropped.
+function collapseSameDayShowtimes(events) {
+  const cards = groupEventSlots(events);
+  const buckets = new Map();
+  const order = [];
+  for (const card of cards) {
+    const key = [normalizeTitle(card && card.title), venueKey(card || {}), String(card && card.date || '').slice(0, 10)].join('|');
+    if (!key || key.startsWith('|')) { order.push(card); continue; }
+    if (!buckets.has(key)) { buckets.set(key, []); order.push(key); }
+    buckets.get(key).push(card);
+  }
+  return order.map(item => {
+    if (typeof item !== 'string') return item;
+    const rows = buckets.get(item) || [];
+    if (rows.length < 2) return rows[0];
+    const slots = rows.flatMap(row => (Array.isArray(row.slots) && row.slots.length) ? row.slots : [slotOf(row)]);
+    const times = new Set(slots.map(slot => slot.start_time).filter(Boolean));
+    if (times.size < 2) return rows[0];
+    return { ...rows[0], grouped: true, slot_count: slots.length, slots };
+  });
+}
+
+module.exports = { groupEventSlots, collapseRecurring, collapseSameDayShowtimes, normalizeTitle, groupKey, confirmedTimedEntry };

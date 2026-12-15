@@ -65,6 +65,25 @@ test('event parser emits small date/type constraints without inferring a date fr
   assert.equal(parseEventRequest('concerts on 2028-02-29').clarification, null);
 });
 
+test('this week returns every matching game, and same-day showtimes stay one card', async t => {
+  const { collapseSameDayShowtimes } = require('../src/services/event-grouping');
+  assert.equal(parseEventRequest('Are the Celtics playing this week?').eventWindow.kind, 'week');
+  assert.equal(parseEventRequest('Are the Celtics playing this week?').clarification, null);
+  const { db, event } = await fixture(t);
+  const venue = 'TD Garden';
+  await event({ title: 'Boston Celtics vs Orlando', date: '2030-01-04', start_time: '19:30', venue_name: venue, category: 'basketball' });
+  await event({ title: 'Boston Celtics vs Miami', date: '2030-01-06', start_time: '19:30', venue_name: venue, category: 'basketball' });
+  await event({ title: 'Boston Celtics vs Chicago', date: '2030-01-08', start_time: '19:30', venue_name: venue, category: 'basketball' });
+  await event({ title: 'Holiday Pops', date: '2030-01-05', start_time: '14:00', venue_name: 'Symphony Hall', category: 'concert' });
+  await event({ title: 'Holiday Pops', date: '2030-01-05', start_time: '19:30', venue_name: 'Symphony Hall', category: 'concert' });
+  const games = await queryConciergeEvents(db, { eventWindow: { kind: 'week' } }, 20, { today: '2030-01-04' });
+  const celtics = games.filter(row => /celtics/i.test(row.title));
+  assert.deepEqual(celtics.map(row => String(row.date).slice(0, 10)).sort(), ['2030-01-04', '2030-01-06', '2030-01-08']);
+  const pops = collapseSameDayShowtimes(games).filter(row => row.title === 'Holiday Pops');
+  assert.equal(pops.length, 1);
+  assert.equal(pops[0].slot_count, 2);
+});
+
 test('unsupported, impossible, conflicting and clock-time requests ask before returning unrelated events', async () => {
   const messages = [
     'concerts on 2026-02-29', 'concerts on 2030-02-31', 'events on 0000-01-01',

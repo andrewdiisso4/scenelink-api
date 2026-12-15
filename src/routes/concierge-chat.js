@@ -13,7 +13,7 @@ const { conciergeChatLimiter, conciergeUserLimiter, clientIp } = require('../mid
 const areas = require('../services/concierge-areas');
 const { classifyIntent } = require('../services/concierge-intent');
 const { directorySearchArgs } = require('../services/concierge-query-understanding');
-const { resolveConversation, searchContextFor } = require('../services/concierge-conversation');
+const { resolveConversation, searchContextFor, isOffTopic, mentionedOrdinal } = require('../services/concierge-conversation');
 const { createConciergeTools, cleanLocation } = require('../services/concierge-tools');
 const agent = require('../services/concierge-agent');
 
@@ -43,6 +43,27 @@ function cleanIntent(raw) {
     return Object.values(intent).some(value => (Array.isArray(value) ? value.length : value)) ? intent : null;
 }
 async function deterministicTurn({ message, history, state, page, tools, applyPageContext, hasLocation, hint = null }) {
+    if (isOffTopic(message)) {
+        return { reply: 'I can help with Boston places, events, and plans. What kind of night are you thinking about?', venues: [], events: [], suggestions: agent.defaultSuggestions({ venues: [], events: [], hasLocation }), search: null };
+    }
+    const shown = shownIds(state);
+    const ordinal = mentionedOrdinal(message);
+    if (ordinal && tools && typeof tools.getVenueDetails === 'function' && shown[ordinal - 1]) {
+        const details = await tools.getVenueDetails({ venue_id: shown[ordinal - 1] });
+        if (details && details.found) {
+            return { reply: agent.safeReply(details.cards, details.event_cards || [], {}), venues: details.cards, events: details.event_cards || [], suggestions: ['Cheaper options', 'Show on map'], search: state && state.search || null };
+        }
+    }
+    if (tools && typeof tools.venuesByIds === 'function' && shown.length) {
+        const previous = await tools.venuesByIds(shown);
+        const named = previous.find(venue => venue && venue.name && message.toLowerCase().includes(String(venue.name).toLowerCase()));
+        if (named && typeof tools.getVenueDetails === 'function') {
+            const details = await tools.getVenueDetails({ venue_id: named.id });
+            if (details && details.found) {
+                return { reply: agent.safeReply(details.cards, details.event_cards || [], {}), venues: details.cards, events: details.event_cards || [], suggestions: ['Show on map'], search: state && state.search || null };
+            }
+        }
+    }
     const context = state && state.search && typeof state.search === 'object' ? { search: state.search } : {};
     const request = await resolveConversation({ pool, message, history: Array.isArray(history) ? history.slice(-6) : [], context, parse: classifyIntent });
     if (request.clarification) {
@@ -62,7 +83,7 @@ async function deterministicTurn({ message, history, state, page, tools, applyPa
     }
     if (f.primary === 'event' || f.is_event) {
         const w = f.eventWindow || null;
-        const r = await tools.searchEvents({ window: w ? w.kind : null, date: w && w.date || null, kinds: f.eventKinds || [], neighborhoods: f.neighborhoods || [], venue_name: null, query_text: null });
+        const r = await tools.searchEvents({ window: w ? w.kind : null, date: w && w.date || null, kinds: f.eventKinds || [], neighborhoods: f.neighborhoods || [], venue_name: null, query_text: message });
         return { reply: agent.safeReply([], r.cards), venues: [], events: r.cards, suggestions: agent.defaultSuggestions({ venues: [], events: r.cards, hasLocation }), search: searchContextFor(f, r.cards.map(e => ({ name: e.venue_name, neighborhood: e.neighborhood }))) };
     }
     const args = directorySearchArgs({ message, filters: f, hasLocation, page });
@@ -81,6 +102,9 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
         const body = req.body && typeof req.body === 'object' ? req.body : {};
         if (typeof body.message !== 'string') return res.status(400).json({ error: 'message must be text' });
         const message = body.message.trim();
+        if (isOffTopic(message)) {
+            return res.json({ ok: true, source: 'directory', grounded: true, reply: 'I can help with Boston places, events, and plans. What kind of night are you thinking about?', venues: [], events: [], suggestions: ['Date night in the South End', 'Live music tonight'], needs_location: false, show_on_map: false, action: null, notes: [], fallback_active: false, state: { search: null, shown: [] }, session_id: typeof body.session_id === 'string' ? body.session_id : null });
+        }
         if (!message) return res.status(400).json({ error: 'message required' });
         if (message.length > agent.MAX_MESSAGE) return res.status(400).json({ error: 'message too long' });
         const history = Array.isArray(body.history) ? body.history : [];

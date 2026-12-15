@@ -15,10 +15,10 @@ const { queryConciergeEvents, EVENT_KINDS } = require('./concierge-event-search'
 const { PUBLIC_EVENT } = require('../launch/events');
 const { EVENT_TODAY_SQL } = require('./event-calendar');
 const { expand, venuePredicateSQL, regionPeers } = require('./neighborhoods');
-const { groupEventSlots } = require('./event-grouping');
+const { groupEventSlots, collapseSameDayShowtimes } = require('./event-grouping');
 const { fts, hay, profileText } = require('./venue-search-sql');
 const { planRetrieval } = require('./concierge-query-understanding');
-const { parseQuery, search: sharedSearch, scoreVenue } = require('./ai-search');
+const { parseQuery, search: sharedSearch, scoreVenue, sportsBarSQL } = require('./ai-search');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const VENUE_TYPES = ['restaurant', 'bar', 'cocktail_bar', 'cafe', 'nightlife', 'wine_bar', 'brewery', 'pub', 'lounge'];
@@ -242,6 +242,7 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
         const sharedParsed = parseQuery(typeof args.query_text === 'string' ? args.query_text : '');
         if (!plan.areas.length && sharedParsed.neighborhoods.length) plan.areas = sharedParsed.neighborhoods.slice(0, 6);
         if (!plan.foodCuisines.length && sharedParsed.cuisines.length) plan.foodCuisines = sharedParsed.cuisines.slice();
+        if (sharedParsed.venueType === 'sports_bar') { plan.venueType = 'bar'; plan.sportsBar = true; }
         if (!plan.venueType && sharedParsed.venueType && VENUE_TYPES.includes(sharedParsed.venueType)) plan.venueType = sharedParsed.venueType;
         if (!VENUE_TYPES.includes(plan.venueType)) plan.venueType = VENUE_TYPES.includes(args.venue_type) ? args.venue_type : plan.venueType;
         if (plan.venueType && !VENUE_TYPES.includes(plan.venueType)) plan.venueType = null;
@@ -297,6 +298,7 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
             }
             if (spec.soft && plan.softTokens.length) where.push('(' + plan.softTokens.map(textMatch).join(' OR ') + ')');
             const typeSQL = spec.type === 'strict' ? aliasedTypeSQL(plan.venueType, 'v') : spec.type === 'family' ? venueTypeFamilySQL(plan.venueType, 'v') : null;
+            if (plan.sportsBar) where.push(sportsBarSQL());
             if (typeSQL) where.push(typeSQL);
             if (spec.price && plan.priceMax) where.push(`${reviewedPriceSQL('v')} <= ${bind(plan.priceMax)}`);
             if (exclude.length) where.push(`NOT (v.id::text = ANY(${bind(exclude)}::text[]))`);
@@ -364,7 +366,7 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
         } else rows = sortRows(rows);
         if (!rows.length && typeof args.query_text === 'string' && args.query_text.trim()) {
             try {
-                const recalled = await sharedSearch(pool, { q: args.query_text, limit, allowLlm: false });
+                const recalled = await sharedSearch(pool, { q: plan.sportsBar ? ('sports bar ' + (plan.areas[0] || '')).trim() : args.query_text, limit, allowLlm: false });
                 const wanted = (recalled.venues || []).map(venue => venue.id).filter(id => typeof id === 'string' && UUID.test(id) && !exclude.includes(id.toLowerCase()));
                 if (wanted.length) {
                     rows = await runVenueQuery([availableVenueSQL('v'), visibleDiscoveryVenueSQL('v'), 'v.id::text = ANY($1::text[])'], [wanted], () => 'v.id', wanted.length, 'NULL::numeric');
@@ -405,6 +407,7 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
         const date = typeof args.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(args.date) ? args.date : null;
         if (w === 'today' || w === 'tonight') intent.eventWindow = { kind: 'today' };
         else if (w === 'weekend') intent.eventWindow = { kind: 'weekend' };
+        else if (w === 'week' || /\bthis\s+week\b/.test(clip(args.query_text || '', 80).toLowerCase())) intent.eventWindow = { kind: 'week' };
         else if (w === 'date' && date) intent.eventWindow = { kind: 'date', date };
         intent.eventKinds = terms(args.kinds).filter(k => EVENT_KINDS.includes(k));
         const { areas, ignored } = areaList(args.neighborhoods);
@@ -412,9 +415,13 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
         const venue = clip(args.venue_name || '', 120);
         if (venue) intent.venueName = venue;
         const text = clip(args.query_text || '', 60).toLowerCase();
-        let rows = groupEventSlots(await queryConciergeEvents(pool, intent, 50));
-        if (text) {
-            const hit = rows.filter(e => [e.title, e.category, e.venue_name, e.description].some(f => typeof f === 'string' && f.toLowerCase().includes(text)));
+        let rows = collapseSameDayShowtimes(await queryConciergeEvents(pool, intent, 50));
+        const words = text.split(/[^a-z0-9]+/).filter(word => word.length > 3 && !['this', 'week', 'playing', 'game', 'games', 'tonight', 'today', 'there', 'what', 'when', 'where'].includes(word));
+        if (words.length) {
+            const hit = rows.filter(event => {
+                const blob = [event.title, event.category, event.venue_name].join(' ').toLowerCase();
+                return words.every(word => blob.includes(word));
+            });
             rows = hit.length ? hit : rows;
         }
         if (w === 'tonight') {

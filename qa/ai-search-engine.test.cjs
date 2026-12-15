@@ -129,6 +129,33 @@ test('parser stays on rules when the model is slow or unavailable', async () => 
   }
 });
 
+test('watch the game is a sports bar, and a real event title stays grounded', () => {
+  const parsed = parseQuery('where can I watch the game near td garden');
+  assert.equal(parsed.venueType, 'sports_bar');
+  assert.equal(parsed.keywords.includes('watch'), false);
+  assert.ok(parsed.neighborhoods.some(name => /west end/i.test(name)));
+  const { groundingCheck } = require('../src/services/concierge-agent');
+  const check = groundingCheck('The Celtics play December 16, December 18, and December 20.', {
+    knownText: ['Boston Celtics vs Orlando', 'Boston Celtics vs Miami', 'Boston Celtics vs Chicago'],
+    directoryNames: new Set()
+  });
+  assert.equal(check.ok, true);
+});
+
+test('a concierge turn stops by the hard budget when the model never answers', async () => {
+  const { runConciergeAgent } = require('../src/services/concierge-agent');
+  const started = Date.now();
+  await assert.rejects(() => runConciergeAgent({
+    message: 'something a bit cheaper?',
+    history: [{ role: 'user', content: 'cozy wine bar in the South End for a date tonight' }, { role: 'assistant', content: 'Try a wine bar in the South End.' }],
+    tools: {},
+    transport: () => new Promise(() => {})
+  }), err => err && err.name === 'AbortError');
+  const took = Date.now() - started;
+  assert.ok(took < 4000, 'turn took ' + took + 'ms');
+  assert.ok(took >= 2500, 'turn took ' + took + 'ms');
+});
+
 test('follow-ups keep cheaper, elsewhere, Fenway, and tomorrow', async () => {
   const first = await resolveConversation({ pool, message: 'Italian dinner in the South End', parse: classifyIntent });
   assert.equal(first.clarification, null);
@@ -137,6 +164,15 @@ test('follow-ups keep cheaper, elsewhere, Fenway, and tomorrow', async () => {
   const cheaper = await resolveConversation({ pool, message: 'cheaper', context, parse: classifyIntent });
   assert.equal(cheaper.filters.priceMax, 2);
   assert.ok(cheaper.filters.neighborhoods.some(name => /south end/i.test(name)));
+  const wine = await resolveConversation({ pool, message: "I'm looking for a cozy wine bar in the South End for a date tonight", parse: classifyIntent });
+  const wineContext = { search: searchContextFor(wine.filters, [{ name: 'Example', neighborhood: 'South End', type: 'bar' }]) };
+  const bit = await resolveConversation({ pool, message: 'something a bit cheaper?', context: wineContext, parse: classifyIntent });
+  assert.equal(bit.clarification, null);
+  assert.equal(bit.filters.priceMax, 2);
+  assert.ok(bit.filters.neighborhoods.some(name => /south end/i.test(name)));
+  assert.ok(bit.filters.vibes.includes('wine'));
+  assert.ok(bit.filters.times.includes('tonight'));
+  assert.equal(bit.filters.venueType, 'bar');
   const closer = await resolveConversation({ pool, message: 'closer to Fenway', context, parse: classifyIntent });
   assert.ok(closer.filters.neighborhoods.some(name => /fenway/i.test(name)));
   assert.equal(closer.filters.cuisines.includes('italian') || closer.filters.venueType === 'restaurant', true);

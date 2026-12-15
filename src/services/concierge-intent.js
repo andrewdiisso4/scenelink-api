@@ -36,6 +36,7 @@ const VIBES = {
     fine: ['fine dining','upscale','fancy','special occasion','tasting menu'],
     trendy: ['trendy','hip','stylish','chic','buzzy'],
     cozy: ['cozy','quiet'],
+    wine: ['wine bar','wine'],
     lively: ['lively','rowdy','bustling'],
     brunch: ['brunch','breakfast','mimosa','eggs benedict'],
     sports: ['sports bar','sports','game','watch the game'],

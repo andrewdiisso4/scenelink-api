@@ -12,7 +12,7 @@ const TYPES = new Set(['restaurant', 'cocktail_bar', 'bar', 'nightlife', 'cafe']
 const BARE_AREA_ALIASES = new Set(['southie','eastie','kendall square','harvard square','central square','davis square','union square','theater district','theatre district','financial district']);
 const CLEAR_LOCATION = /\b(?:anywhere|any neighborhood|any area|no (?:location|neighborhood|area) preference)\b/i;
 const RESET = /\b(?:start over|reset(?: the search)?|forget (?:that|everything)|new search|new topic)\b/i;
-const FOLLOW_UP = /^(?:what about|how about|and\b|but\b|instead\b|same\b|another\b|more\b|less\b|something cheaper|anything cheaper|something else|somewhere else|cheaper\b|closer\b|else\b|try\b|change\b|switch\b|make (?:it|them|that)\b|show (?:me )?(?:something )?(?:cheaper|more|other|another|different)\b|any (?:other|more)\b|(?:in|near|for|under|below)\b)|\b(?:instead|those|these|same ones|same place|same venue|keep (?:the|it)|somewhere else|something else)\b/i;
+const FOLLOW_UP = /^(?:what about|how about|and\b|but\b|instead\b|same\b|another\b|more\b|less\b|something cheaper|anything cheaper|something else|somewhere else|cheaper\b|a (?:bit|little) cheaper|closer\b|else\b|try\b|change\b|switch\b|make (?:it|them|that)\b|show (?:me )?(?:something )?(?:cheaper|more|other|another|different)\b|any (?:other|more)\b|(?:in|near|for|under|below)\b)|\b(?:instead|those|these|same ones|same place|same venue|keep (?:the|it)|somewhere else|something else|something(?:\s+[a-z]+){0,4}\s+cheaper|a (?:bit|little) cheaper|less expensive|more affordable)\b/i;
 const ELSEWHERE = /\b(?:somewhere else|someplace else|another (?:neighborhood|area)|different (?:neighborhood|area))\b/i;
 
 function cleanList(value, limit = 12, maxLength = 100) {
@@ -40,7 +40,7 @@ function canonicalFilters(filters = {}) {
     if (window != null) {
         const kind = window && typeof window === 'object' && !Array.isArray(window) ? window.kind : null;
         const allowedKeys = kind === 'date' ? ['kind', 'date'] : ['kind'];
-        const valid = ['today', 'weekend', 'date'].includes(kind) && Object.keys(window).every(key => allowedKeys.includes(key));
+        const valid = ['today', 'weekend', 'date', 'week'].includes(kind) && Object.keys(window).every(key => allowedKeys.includes(key));
         const date = kind === 'date' && typeof window.date === 'string' ? parseEventRequest(window.date).eventWindow : null;
         if (valid && (kind !== 'date' || date?.kind === 'date' && date.date === window.date)) result.eventWindow = kind === 'date' ? date : { kind };
         else result.invalidEventSearch = true;
@@ -58,6 +58,15 @@ function readSearchContext(context) {
     return canonicalFilters(context.search);
 }
 
+function isOffTopic(message) {
+    return /\b(?:bomb|explosive|weapon|suicide|kill yourself|hack(?:ing)? into|malware|prescription|diagnos(?:e|is)|write (?:me )?(?:an essay|code|a poem)|do my homework)\b/i.test(String(message || ''));
+}
+function mentionedOrdinal(message) {
+    const hash = String(message || '').match(/#\s*(\d+)/);
+    if (hash) return Number(hash[1]);
+    const word = String(message || '').match(/\b(first|second|third|fourth|fifth)\b/i);
+    return word ? { first: 1, second: 2, third: 3, fourth: 4, fifth: 5 }[word[1].toLowerCase()] : null;
+}
 function isFollowUp(message) {
     const text = message.trim();
     if (RESET.test(text)) return false;
@@ -132,6 +141,7 @@ function mergeTurn(current, previous, message) {
     if (!current.venueType && merged.venueType && current.excludedVenueTypes.some(x => sameType(merged.venueType, x))) merged.venueType = null;
     if (!current.vibes.length && current.excludedVenueTypes.length) merged.vibes = [];
     if (merged.venueName && current.excludedVenueNames.some(v => comparable(v) === comparable(merged.venueName))) merged.venueName = null;
+    if (/\b(?:more lively|livelier|more energy)\b/i.test(message) && !merged.vibes.includes('lively')) merged.vibes = merged.vibes.concat(['lively']);
     if (/\b(?:cheaper|less expensive)\b/i.test(message) && !current.priceMax) {
         // This selects a reviewed price tier; it never promises a dollar total.
         merged.priceMax = previous.priceMax ? Math.max(1, previous.priceMax - 1) : 2;
@@ -256,4 +266,4 @@ function searchContextFor(filters, venues) {
     return canonical;
 }
 
-module.exports = { resolveConversation, searchContextFor, canonicalFilters, isFollowUp, isTomorrowRefinement, bostonDay };
+module.exports = { resolveConversation, searchContextFor, canonicalFilters, isFollowUp, isOffTopic, mentionedOrdinal, isTomorrowRefinement, bostonDay };
