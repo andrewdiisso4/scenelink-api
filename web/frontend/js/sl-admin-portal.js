@@ -278,6 +278,7 @@
       'data-quality': ['Data Quality', 'Identify and fix data issues'],
       'users': ['Users', 'Registered users (read-only)'],
       'contacts': ['Contact Messages', 'Inbound messages from the contact form'],
+      'reports': ['Reports', 'Member reports waiting for a decision'],
       'business': ['Business Accounts', 'Claimed venue owner accounts'],
       'events': ['Events', 'Curate events shown on /events.html'],
       'api-status': ['API Status', 'Backend health']
@@ -293,6 +294,7 @@
     if (section === 'overview') loadOverviewStats();
     if (section === 'users') { loadUserStats(); loadUsers(1, ''); }
     if (section === 'contacts') loadContacts();
+    if (section === 'reports') loadReports();
     if (section === 'business') loadBusiness();
     if (section === 'events') loadEvents();
     if (section === 'api-status') loadApiStatus();
@@ -607,6 +609,42 @@
     }
   }
 
+  async function loadReports() {
+    const tbody = $('#reportsTbody');
+    if (!tbody) return;
+    const filter = $('#reportsFilter');
+    const status = filter ? filter.value : 'open';
+    tbody.innerHTML = '<tr><td colspan="6" class="loading-state"><div class="loading-spinner"></div></td></tr>';
+    try {
+      const data = await api('/admin/reports?status=' + encodeURIComponent(status || 'open'));
+      const rows = data.reports || [];
+      const badge = $('#sb-reports-count');
+      if (badge && status === 'open') {
+        badge.textContent = rows.length || '';
+        badge.style.display = rows.length ? '' : 'none';
+      }
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="loading-state">No reports in this view.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = rows.map(r => `
+        <tr>
+          <td>${fmtDate(r.created_at)}</td>
+          <td>${esc(r.reporter_display_name || r.reporter_username || 'Member')}</td>
+          <td>${esc(r.target_type)} <span class="text-muted">${esc(String(r.target_id).slice(0, 8))}</span></td>
+          <td>${esc(r.reason)}${r.details ? '<div class="text-muted">' + esc(r.details) + '</div>' : ''}</td>
+          <td>${esc(r.status)}${r.action_taken ? '<div class="text-muted">' + esc(r.action_taken) + '</div>' : ''}</td>
+          <td>${r.status === 'open' || r.status === 'reviewing' ? `
+            <button class="btn btn-ghost btn-sm" type="button" onclick="window.SLAdmin.decideReport('${r.id}','reviewing')">Review</button>
+            <button class="btn btn-ghost btn-sm" type="button" onclick="window.SLAdmin.decideReport('${r.id}','dismissed')">Dismiss</button>
+            <button class="btn btn-primary btn-sm" type="button" onclick="window.SLAdmin.decideReport('${r.id}','actioned')">Act</button>` : ''}</td>
+        </tr>`).join('');
+    } catch (err) {
+      if (err.code === 'ADMIN_SESSION_CHANGED') return;
+      tbody.innerHTML = `<tr><td colspan="6" class="loading-state">Error: ${esc(err.message)}</td></tr>`;
+    }
+  }
+
   // ── Event wiring ─────────────────────────────
   function wireEvents() {
     // Sidebar nav
@@ -628,6 +666,10 @@
     if (contactsFilter) contactsFilter.addEventListener('change', () => loadContacts(contactsFilter.value));
     const contactsRefreshBtn = $('#contactsRefreshBtn');
     if (contactsRefreshBtn) contactsRefreshBtn.addEventListener('click', () => loadContacts(contactsFilter ? contactsFilter.value : ''));
+    const reportsFilter = $('#reportsFilter');
+    if (reportsFilter) reportsFilter.addEventListener('change', loadReports);
+    const reportsRefreshBtn = $('#reportsRefreshBtn');
+    if (reportsRefreshBtn) reportsRefreshBtn.addEventListener('click', loadReports);
 
     // Business refresh
     const businessRefreshBtn = $('#businessRefreshBtn');
@@ -841,6 +883,17 @@
 
   // ── Expose global helpers (called from inline onclick) ──────────────────
   window.SLAdmin = {
+    decideReport: async function(id, status) {
+      if (status === 'actioned' && !window.confirm('Act on this report? This removes or hides the reported item.')) return;
+      try {
+        await api('/admin/reports/' + id, { method: 'PATCH', body: { status } });
+        toast(status === 'actioned' ? 'Report acted on' : 'Report updated', 'success');
+        loadReports();
+      } catch (err) {
+        if (err.code === 'ADMIN_SESSION_CHANGED') return;
+        toast('Failed: ' + err.message, 'error');
+      }
+    },
     markContact: async function(id, status) {
       try {
         await api('/admin/contacts/' + id, { method: 'PATCH', body: { status } });

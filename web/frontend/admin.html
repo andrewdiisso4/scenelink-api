@@ -340,6 +340,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
     <nav class="sidebar-nav">
       <a data-section="users"><i class="fas fa-users"></i> Users <span class="sidebar-badge" id="sb-users-count"></span></a>
       <a data-section="contacts"><i class="fas fa-envelope"></i> Contact Messages <span class="sidebar-badge" id="sb-contacts-count" style="display:none"></span></a>
+      <a data-section="reports"><i class="fas fa-flag"></i> Reports <span class="sidebar-badge" id="sb-reports-count" style="display:none"></span></a>
       <a data-section="business"><i class="fas fa-store"></i> Business Accounts</a>
     </nav>
 
@@ -544,6 +545,33 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
           </table>
         </div>
         <div class="text-muted mt-16" style="font-size:12px" id="contactsCount">—</div>
+      </div>
+    </section>
+
+    <section class="admin-section" id="section-reports">
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <div class="panel-title">Member reports</div>
+            <div class="panel-sub">Reports submitted by signed-in members. Acting removes or hides the reported item.</div>
+          </div>
+          <div class="flex gap-8">
+            <select class="form-select" id="reportsFilter">
+              <option value="open">Open</option>
+              <option value="reviewing">Reviewing</option>
+              <option value="actioned">Actioned</option>
+              <option value="dismissed">Dismissed</option>
+              <option value="all">All</option>
+            </select>
+            <button class="btn btn-primary" id="reportsRefreshBtn" type="button"><i class="fas fa-rotate"></i> Refresh</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>When</th><th>Reporter</th><th>Target</th><th>Reason</th><th>Status</th><th></th></tr></thead>
+            <tbody id="reportsTbody"><tr><td colspan="6" class="loading-state">Open Reports to load the queue.</td></tr></tbody>
+          </table>
+        </div>
       </div>
     </section>
 

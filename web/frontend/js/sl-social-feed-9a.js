@@ -540,6 +540,7 @@
         '<div style="flex:1;background:#0c0c0c;border-radius:10px;padding:8px 10px;">'+
           '<div class="sf-comment-byline">'+((c.user_id||c.username)?'<a href="/profile?u='+encodeURIComponent(c.user_id||c.username)+'">'+esc(c.display_name||c.username||'SceneLink member')+'</a>':'<strong>'+esc(c.display_name||'SceneLink member')+'</strong>')+' <span style="color:rgba(255,255,255,.4);font-weight:400;">· '+timeAgo(c.created_at)+'</span></div>'+
           '<div style="font-size:13px;color:rgba(255,255,255,.85);margin-top:2px;white-space:pre-wrap;word-wrap:break-word;">'+esc(c.body)+'</div>'+
+          (STATE.me && c.user_id && c.user_id !== STATE.me.id ? '<div class="sf-comment-actions" style="display:flex;gap:10px;margin-top:6px;"><button type="button" class="sf-comment-block" data-user="'+esc(c.user_id)+'" style="background:none;border:none;color:rgba(255,255,255,.45);cursor:pointer;font-size:12px;padding:0;">Block</button><button type="button" class="sf-comment-mute" data-user="'+esc(c.user_id)+'" style="background:none;border:none;color:rgba(255,255,255,.45);cursor:pointer;font-size:12px;padding:0;">Mute</button><button type="button" class="sf-comment-report" data-id="'+esc(c.id)+'" style="background:none;border:none;color:rgba(255,255,255,.45);cursor:pointer;font-size:12px;padding:0;">Report</button></div>' : '')+
         '</div></div>';
     }).join('') || '<div style="color:rgba(255,255,255,.4);font-size:12px;margin-bottom:8px;">Be the first to comment.</div>';
     var composer = STATE.me
@@ -580,6 +581,27 @@
     }
     btn.addEventListener('click', submit);
     inp.addEventListener('keydown', function(e){ if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); submit(); } });
+    if(!box.dataset.moderation){
+      box.dataset.moderation='1';
+      box.addEventListener('click', function(e){
+        var report=e.target.closest('.sf-comment-report');
+        var person=e.target.closest('.sf-comment-block, .sf-comment-mute');
+        if(report){ if(!STATE.me) return askSignIn(); openReport('comment', report.getAttribute('data-id')); return; }
+        if(!person) return;
+        if(!STATE.me) return askSignIn();
+        var userId=person.getAttribute('data-user'); if(!userId) return;
+        var mute=person.classList.contains('sf-comment-mute');
+        if(!window.confirm(mute?'Mute this member? Their posts and comments are hidden from you. They are not told.':'Block this member? They cannot message you, comment on your posts, or see your private content.')) return;
+        var call=mute?social().muteUser(userId):social().blockUser(userId);
+        call.then(forSession(function(r){
+          if(r.ok && r.data && r.data.success===true){
+            if(!mute){ STATE.feed=STATE.feed.filter(function(item){return item.user_id!==userId;}); renderFeed(); }
+            toast(mute?'Muted. Their comments are hidden from you.':'Blocked. They can no longer reach you.');
+          } else if(r.loggedOut) askSignIn();
+          else toast(r.error||'Could not update this person. Please retry.');
+        })).catch(forSession(function(){ toast('Could not update this person. Please retry.'); }));
+      });
+    }
   }
 
   // ── Sidebar: stats, friend requests, suggestions, trending ──────────
