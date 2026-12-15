@@ -232,20 +232,20 @@ function fn(name, description, properties) {
 }
 const TOOLS = {
     search_venues: fn('search_venues',
-        'Search SceneLink\'s Boston venue directory. The ONLY source of venues you may recommend. Vibes and adjectives rank results; they never wipe out a match. Food cuisines are hard until the directory relaxes them. If a narrow call returns few or no rows, call again with a broader venue_type or without the extra adjective before saying nothing matched.', {
+        'Search SceneLink\'s Boston venue directory. The ONLY source of venues you may recommend. Use each venue\'s exact stored name. Vibes rank results; they never wipe out a match. For "cheaper", keep the same venue type (a wine bar stays a wine bar), set price_max below the cards already shown, and pass those ids in exclude_ids. Only if that call returns nothing, search again without venue_type and say explicitly that no cheaper places of that type are listed. Near TD Garden, pass neighborhoods West End and North End.', {
             query_text: { ...nullableString, description: 'Concrete keywords such as "patio", "oysters", or "pizza". Do not put vibe adjectives like trendy or cozy here. Null if none.' },
             neighborhoods: { ...stringList, description: 'Boston neighborhoods, e.g. "North End", "Seaport", "Cambridge". Empty for anywhere.' },
             cuisines: { ...stringList, description: 'Food cuisines only: "italian", "mexican", "sushi", "seafood", "tacos". Never "cocktails", "drinks", "trendy", or other vibes.' },
             vibes: { ...stringList, description: 'Ranking vibes, not literal required words. Use trendy/hip/stylish/chic/buzzy, cozy/intimate/quiet, lively/rowdy, upscale/fancy, romantic/date-night, chill, rooftop, late-night, patio, live music, brunch, sports.' },
             venue_type: { type: ['string', 'null'], enum: ['restaurant', 'bar', 'cocktail_bar', 'cafe', 'nightlife', 'wine_bar', 'brewery', 'pub', 'lounge', null] },
-            price_max: { type: ['integer', 'null'], description: '1-4 ($ to $$$$). Only venues with a checked price are kept.' },
+            price_max: { type: ['integer', 'null'], description: '1-4 from the listed price_level. For a cheaper follow-up, set this below the lowest price_level already shown. The level may be unverified.' },
             open: { type: ['string', 'null'], enum: ['now', 'tonight', 'late', null], description: 'Keep places open then by listed hours.' },
             open_at: { ...nullableString, description: 'HH:MM 24h Boston time to be open at, or null.' },
             near_me: { type: 'boolean', description: 'Sort and filter by distance from the user\'s shared location (or the venue page they are on).' },
             near_venue_id: { ...nullableString, description: 'A venue id from an earlier result or the page, to search around it.' },
             radius_miles: { type: ['number', 'null'] },
             sort: { type: 'string', enum: ['best', 'distance', 'community_score'] },
-            exclude_ids: { ...stringList, description: 'Venue ids already shown that the user wants alternatives to.' },
+            exclude_ids: { ...stringList, description: 'Venue ids already shown. Always include them when the user asks for something cheaper or different.' },
             limit: { type: ['integer', 'null'] }
         }),
     get_venue_details: fn('get_venue_details', 'Full listed details for one venue id from a result: description, hours, address, photos count, booking provider, upcoming events there.', {
@@ -503,13 +503,15 @@ const ALLOWED_PROPER = new Set(['scenelink', 'scenelink concierge', 'concierge',
 const SENTENCE_START = /(^|[.!?]\s+|\n|[—–:;]\s*|["“(]\s*)$/;
 
 function properPhrases(text) {
+    const source = String(text || '').replace(/\b\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?\b/gi, ' ');
     const re = /[A-Z][\p{L}\p{N}'’&.-]*(?:\s+(?:of|the|and|&|de|la|le|di|del|at|on|in|by|da|y)?\s*[A-Z0-9][\p{L}\p{N}'’&.-]*)*/gu;
     const out = []; let m;
-    while ((m = re.exec(text))) {
-        const phrase = m[0].replace(/[.'’-]+$/, '').trim();
-        if (!phrase) continue;
+    while ((m = re.exec(source))) {
+        const phrase = m[0].replace(/[.'’-]+$/, '').replace(/^[.'’-]+/, '').trim();
+        // "7 PM. All" and "PM. Other Friday" are a clock, then the next sentence.
+        if (!phrase || /^(?:a|p)\.?m\.?\b/i.test(phrase)) continue;
         const words = phrase.split(/\s+/);
-        const atStart = SENTENCE_START.test(text.slice(0, m.index));
+        const atStart = SENTENCE_START.test(source.slice(0, m.index));
         out.push({ phrase, words: words.length, atStart });
     }
     return out;
@@ -522,14 +524,15 @@ function groundingCheck(reply, { knownText, directoryNames, userText = '' }) {
     const text = String(reply || '');
     if (/\b(i(?:'ve| have)? (?:booked|reserved)|your (?:table|reservation) is|reservation (?:is )?confirmed|guaranteed (?:a )?table|tickets? (?:are|is) (?:reserved|held)|i (?:saved|added) (?:it|them|this))\b/i.test(text)) return { ok: false, reason: 'claimed_action' };
     const known = knownText.map(normName).filter(Boolean);
+    const knownWords = new Set(known.flatMap(name => name.split(/\s+/).filter(word => word.length > 3)));
     const asked = normName(userText);
     const isKnown = p => {
         const v = normName(p).replace(/^the\s+/, '');
         if (!v || ALLOWED_PROPER.has(v) || areas.hasPhrase(v)) return true;
         if (asked && (asked === v || asked.includes(v))) return true;
-        if (known.some(k => k === v || k.includes(v) || (v.length > 5 && v.includes(k) && k.length > 3))) return true;
         const words = v.split(/\s+/).filter(word => word.length > 3);
-        return words.length > 0 && known.some(k => words.every(word => k.includes(word)));
+        if (words.length && words.every(word => knownWords.has(word))) return true;
+        return known.some(name => name === v || name.includes(v));
     };
     for (const { phrase, words, atStart } of properPhrases(text)) {
         let p = phrase;
@@ -562,16 +565,18 @@ function groundingCheck(reply, { knownText, directoryNames, userText = '' }) {
 
 function preferStoredName(reply, cards) {
     let text = String(reply || '');
-    for (const card of cards || []) {
-        const name = card && (card.name || card.title);
-        if (!name || text.includes(name)) continue;
-        const keys = normName(name).split(' ').filter(word => word.length > 3);
-        if (keys.length < 2) continue;
-        for (const { phrase } of properPhrases(text)) {
-            const folded = normName(phrase);
-            if (!folded || folded === normName(name)) continue;
-            if (keys.every(word => folded.includes(word))) text = text.split(phrase).join(name);
-        }
+    const spans = text.match(/[A-Z][\p{L}'’&.-]*(?:(?:\s+(?:at|the|and|of|a|an|&))+\s+[A-Z][\p{L}'’&.-]*)+/gu) || [];
+    for (const phrase of spans) {
+        const words = normName(phrase).split(' ').filter(word => word.length > 3);
+        if (words.length < 2) continue;
+        const match = (cards || []).find(card => {
+            const name = card && (card.name || card.title);
+            if (!name || name === phrase) return false;
+            const keys = normName(name).split(' ').filter(word => word.length > 3);
+            return keys.length >= 2 && words.every(word => keys.includes(word));
+        });
+        const stored = match && (match.name || match.title);
+        if (stored) text = text.split(phrase).join(stored);
     }
     return text;
 }
@@ -681,6 +686,23 @@ async function runConciergeAgent({ message, history = [], page = null, tools, sh
         if (controller.signal.aborted) return { error: 'aborted' };
         switch (call.name) {
             case 'search_venues': {
+                const wineShown = (shown || []).some(card => /wine/i.test([card && card.category, card && card.type, card && card.name].filter(Boolean).join(' ')));
+                if (/\b(?:cheaper|less expensive|more affordable)\b/i.test(message) && (wineShown || args.venue_type === 'wine_bar')) {
+                    const shownIds = (shown || []).map(card => card && card.id).filter(id => typeof id === 'string');
+                    args.exclude_ids = [...new Set([...(args.exclude_ids || []), ...shownIds])];
+                    args.venue_type = 'wine_bar';
+                    const levels = (shown || []).map(card => Number(card && (card.listed_price_level != null ? card.listed_price_level : card.price_level))).filter(level => level >= 1 && level <= 4);
+                    if (levels.length) args.price_max = Math.max(1, Math.min(...levels) - 1);
+                    args.strict_type = true;
+                    args.price_required = true;
+                    args.broaden_if_empty = true;
+                    const area = (args.neighborhoods && args.neighborhoods[0]) || 'area';
+                    args.broaden_note = 'No cheaper wine bars listed in ' + area + '; here\'s a cheaper nearby option. Listed price_level is unverified.';
+                }
+                if (/\btd\s+garden\b/i.test(message)) {
+                    args.near_garden = true;
+                    if (!Array.isArray(args.neighborhoods) || !args.neighborhoods.length) args.neighborhoods = ['West End', 'North End'];
+                }
                 const r = await tools.searchVenues({ ...args, signal: controller.signal });
                 remember(r.cards); if (r.note) notes.push(r.note); (r.relaxed || []).forEach(x => relaxed.add(x)); if (r.needs_location) needsLocation = true;
                 return { results: r.venues, relaxed_filters: r.relaxed || [], unrecognized_neighborhoods: r.unrecognized || [], hours_note: r.note || null, needs_location: Boolean(r.needs_location), distance_from: r.origin || null };
@@ -850,7 +872,7 @@ function safetyIdentifier(key) {
 
 module.exports = {
     DEFAULT_MODEL, DEFAULT_FAST_MODEL, PRICES, TOOLS, FINAL_SCHEMA, MAX_MESSAGE, MAX_SESSION_TURNS,
-    modelConfig, llmEnabled, warmModel, runConciergeAgent, defaultTransport, parseSSE, replyExtractor, groundingCheck, properPhrases, safeReply,
+    modelConfig, llmEnabled, warmModel, runConciergeAgent, defaultTransport, parseSSE, replyExtractor, groundingCheck, properPhrases, preferStoredName, safeReply,
     cleanHistory, redact, recordUsage, takeTurn, noteFallback, usageSnapshot, resetUsageForTests, costOf, safetyIdentifier, systemPrompt, defaultSuggestions, cleanSuggestions, usage,
     noteProvider, diagnosticsSnapshot, modelMissing, overBudget, tokensToday, readPersistedFallback, fallbackStatus, noteSuccess, isReasoningModel
 };
