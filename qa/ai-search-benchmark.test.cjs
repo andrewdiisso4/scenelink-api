@@ -102,7 +102,8 @@ test('directory search p95 stays under a second on 7000 Postgres rows', async t 
       const took = Date.now() - started;
       searchSamples.push(took);
       console.log('[ai-search] ' + q + ' ' + took + 'ms venues=' + found.venues.length + ' events=' + found.events.length);
-      assert.ok(took <= (q === 'cheap late night food near fenway' ? 400 : 800), q + ' cold llm=0 took ' + took + 'ms');
+      const cap = q === 'cheap late night food near fenway' || q === 'things to do this weekend' ? 300 : 800;
+      assert.ok(took <= cap, q + ' cold llm=0 took ' + took + 'ms');
       if (q === 'things to do this weekend') assert.ok(found.venues.length > 0);
       if (q === 'live music') {
         assert.equal(found.venues.some(row => row.name === 'Life Alive'), false);
@@ -110,6 +111,14 @@ test('directory search p95 stays under a second on 7000 Postgres rows', async t 
         assert.equal(found.events.some(event => event.title === 'Alive Juice Class'), false);
       }
     }
+    const fenwayRepeats = [];
+    for (let n = 0; n < 5; n++) {
+      const started = Date.now();
+      await search(bench, { q: 'cheap late night food near fenway', allowLlm: false, schema, trgm: true, limit: 3 + n });
+      fenwayRepeats.push(Date.now() - started);
+    }
+    console.log('[ai-search] fenway fresh repeats ' + fenwayRepeats.join(',') + 'ms');
+    assert.ok(Math.max(...fenwayRepeats) <= 300, 'fenway repeats ' + fenwayRepeats.join(','));
     searchSamples.sort((a, b) => a - b);
     const searchP95 = searchSamples[Math.ceil(searchSamples.length * 0.95) - 1];
     const fenway = parseQuery('cheap late night food near fenway');

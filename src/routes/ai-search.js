@@ -8,7 +8,7 @@ const express = require('express');
 const pool = require('../config/database');
 const { optionalAuth } = require('../middleware/auth');
 const { clientIp } = require('../middleware/rateLimits');
-const { parseQuery, search, searchModel } = require('../services/ai-search');
+const { parseQuery, search, searchModel, rulesAreEnough } = require('../services/ai-search');
 const analyticsWrites = require('../services/analytics-writes');
 const agent = require('../services/concierge-agent');
 const { discoverySchema } = require('../services/venue-duplicate-discovery');
@@ -34,7 +34,7 @@ router.get('/', optionalAuth, async (req, res) => {
     if (q.length > 160) return res.status(400).json({ error: 'Use at most 160 characters' });
     const rules = parseQuery(q);
     const forcedOff = req.query.llm === '0' || req.query.llm === 'false';
-    const allowLlm = !forcedOff && !rules.simpleKeyword && rules.natural && modelAllowed(req);
+    const allowLlm = !forcedOff && rules.natural && !rulesAreEnough(rules) && modelAllowed(req);
     const result = await search(pool, { q, parsed: allowLlm ? null : rules, limit: req.query.limit, schema: discoverySchema(pool), allowLlm, timeoutMs: 1500 });
     const outcome = result.llm_outcome || null;
     delete result.llm_outcome;
