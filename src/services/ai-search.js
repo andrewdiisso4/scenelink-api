@@ -251,9 +251,9 @@ function parseQuery(text) {
     for (const term of ['date-night', 'date night']) if (!boostTokens.includes(term)) boostTokens.push(term);
   }
   if (understood.open === 'late') boostTokens.push('late-night', 'late night');
-  if (/\bsports?\s+bars?\b/i.test(lower)) {
+  if (/\bsports?\s+bars?\b/i.test(lower) || /\bwatch(?:ing)?\s+(?:the\s+|a\s+)?game\b/i.test(lower)) {
     for (let i = keywords.length - 1; i >= 0; i--) {
-      if (['sport', 'sports', 'bar', 'bars'].includes(keywords[i])) keywords.splice(i, 1);
+      if (['sport', 'sports', 'bar', 'bars', 'watch', 'watching', 'game', 'games'].includes(keywords[i])) keywords.splice(i, 1);
     }
   }
   const natural = tokens.length >= 3 || /\b(with|near|looking|somewhere|tonight)\b/i.test(lower);
@@ -263,7 +263,7 @@ function parseQuery(text) {
   const resolved = structured || browse;
   return {
     raw, neighborhoods: unique([...understood.neighborhoods, ...landmarked.areas]).slice(0, 4), cuisines: understood.cuisines.slice(),
-    venueType: /\bsports?\s+bars?\b/i.test(lower) ? 'sports_bar' : understood.venueType, userVibes: unique(userVibes), boostTokens: unique(boostTokens),
+    venueType: (/\bsports?\s+bars?\b/i.test(lower) || /\bwatch(?:ing)?\s+(?:the\s+|a\s+)?game\b/i.test(lower)) ? 'sports_bar' : understood.venueType, userVibes: unique(userVibes), boostTokens: unique(boostTokens),
     features, featureTerms: unique(featureTerms), featureGroups, intentGroups, keywords: keywords.slice(0, 8), focusWords: focusWords.slice(0, 8),
     corrected: corrected !== original.toLowerCase(), original, when, browse,
     priceMax: understood.priceMax, open: understood.open, nearMe: understood.nearMe,
@@ -1061,6 +1061,6 @@ function scoreVenue(row, plan) {
 }
 
 module.exports = {
-  parseQuery, publicParsed, understandQuery, warmParse, warmSearch, textFilters, textScore, textClause, eventRecall, eventWindowSQL, eventMusicSQL, search, trgmReady, searchIndexed, scoreVenue, wantsEvents, correctTypos, searchModel, rulesAreEnough, PARSE_MODEL,
+  parseQuery, publicParsed, understandQuery, warmParse, warmSearch, textFilters, textScore, textClause, eventRecall, eventWindowSQL, eventMusicSQL, search, trgmReady, searchIndexed, scoreVenue, wantsEvents, correctTypos, searchModel, rulesAreEnough, sportsBarSQL, PARSE_MODEL,
   SEARCH_MODEL, llmConfigured
 };

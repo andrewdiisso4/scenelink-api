@@ -49,23 +49,25 @@ function parseEventRequest(message) {
   const dates = [...text.matchAll(/\b\d{4}-\d{1,2}-\d{1,2}\b/g)].map(match => match[0]);
   const today = /\b(?:tonight|today|this\s+evening)\b/.test(text);
   const weekend = /\bweekend\b/.test(text);
+  const week = /\bthis\s+week\b/.test(text);
   const distinctDates = [...new Set(dates)];
   const withoutDates = text.replace(/\b\d{4}-\d{1,2}-\d{1,2}\b/g, ' ');
   const unsupportedDate = /\b(?:tomorrow|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekdays?|daily|weekly)\b/.test(withoutDates)
-    || /\b(?:next|last)\s+(?:weekend|week|month|year)\b|\bthis\s+(?:week|month|year)\b/.test(text)
+    || /\b(?:next|last)\s+(?:weekend|week|month|year)\b|\bthis\s+(?:month|year)\b/.test(text)
     || /\b(?:in|within|over|for)\s+(?:the\s+next\s+)?(?:\d+|a|an|one|two|three|four|few)\s+(?:days?|weeks?|months?|years?)\b/.test(text)
     || /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}(?:st|nd|rd|th)?\b/.test(text)
     || /\b(?:on|in|this|next)\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|halloween|christmas|thanksgiving|new\s+year(?:'s)?(?:\s+eve|\s+day)?|valentine(?:'s)?\s+day)\b/.test(text)
     || /\b\d{1,4}[/.]\d{1,2}(?:[/.]\d{1,4})?\b|\b\d{4}-\d{1,2}\b/.test(withoutDates)
     || /\b(?:after|before|from|until|through|between|since|by|starting)\s+(?:on\s+)?(?:\d{4}-\d{1,2}-\d{1,2}|tonight|today|this\s+weekend)\b/.test(text);
   const unsupportedClock = /\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\b(?:at|after|before|between|from)\s+\d{1,2}:\d{2}\b|\b(?:after|before|at)\s+(?:midnight|noon)\b/.test(text);
-  if (dates.some(date => !validDate(date)) || distinctDates.length > 1 || Number(today) + Number(weekend) + Number(distinctDates.length > 0) > 1 || unsupportedDate) {
+  if (dates.some(date => !validDate(date)) || distinctDates.length > 1 || Number(today) + Number(weekend) + Number(week) + Number(distinctDates.length > 0) > 1 || unsupportedDate) {
     result.clarification = DATE_CLARIFICATION;
   } else if (unsupportedClock) {
     result.clarification = 'I can search an event date, but stored start times do not support a reliable clock-time filter. Which date should I search?';
   } else if (distinctDates.length) result.eventWindow = { kind: 'date', date: distinctDates[0] };
   else if (today) result.eventWindow = { kind: 'today' };
   else if (weekend) result.eventWindow = { kind: 'weekend' };
+  else if (week) result.eventWindow = { kind: 'week' };
   return result;
 }
 
@@ -85,7 +87,7 @@ async function queryConciergeEvents(pool, intent = {}, limit = 5, { today } = {}
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw invalidSearch();
   const window = intent.eventWindow;
   if (window != null && (typeof window !== 'object' || Array.isArray(window)
-    || !['today', 'date', 'weekend'].includes(window.kind)
+    || !['today', 'date', 'weekend', 'week'].includes(window.kind)
     || Object.keys(window).some(key => !['kind', ...(window.kind === 'date' ? ['date'] : [])].includes(key))
     || (window.kind === 'date' && !validDate(window.date)))) throw invalidSearch();
   const kinds = intent.eventKinds == null ? [] : intent.eventKinds;
@@ -102,6 +104,7 @@ async function queryConciergeEvents(pool, intent = {}, limit = 5, { today } = {}
   const conditions = [PUBLIC_EVENT()];
   if (window?.kind === 'date') conditions.push(`e.date = ${bind(window.date)}::date`);
   else if (window?.kind === 'today') conditions.push(`e.date = ${day}`);
+  else if (window?.kind === 'week') conditions.push(`e.date BETWEEN ${day} AND (${day} + 6)`);
   else if (window?.kind === 'weekend') {
     const dow = `EXTRACT(ISODOW FROM ${day})::integer`;
     conditions.push(`e.date BETWEEN (${day} + GREATEST(5 - ${dow}, 0)) AND (${day} + (7 - ${dow}))`);

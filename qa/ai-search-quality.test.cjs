@@ -485,6 +485,10 @@ test('search migration 038 matches the query expression and stays additive', () 
   const sql = fs.readFileSync(path.join(__dirname, '../migrations/038_ai_search_fts.sql'), 'utf8');
   const server = fs.readFileSync(path.join(__dirname, '../src/server.js'), 'utf8');
   assert.match(server, /038_/);
+  assert.match(server, /Number\(number\[1\]\) >= 39/);
+  const index = fs.readFileSync(path.join(__dirname, '../migrations/039_venue_neighborhood_reviews_idx.sql'), 'utf8');
+  assert.match(index, /CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_venues_neighborhood_reviews/);
+  assert.doesNotMatch(index, /\bBEGIN\b|\bCOMMIT\b/);
   assert.ok(sql.includes(SEARCH_DOCUMENT));
   assert.ok(sql.includes(EVENT_DOCUMENT));
   assert.match(sql, /idx_venues_search_tsv/);
