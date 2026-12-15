@@ -49,6 +49,7 @@ function createFixtureTools({ user = null, location = null, page = null, now = (
       if (t === 'cafe') return ty === 'cafe';
       if (t === 'nightlife') return ty === 'nightlife' || /club|music/.test(c);
       if (t === 'cocktail_bar') return ty === 'cocktail_bar' || /cocktail|speakeasy/.test(c);
+      if (t === 'wine_bar') return /wine/.test(c + ' ' + ty + ' ' + low(v.name) + ' ' + (v.tags || []).join(' '));
       if (t === 'bar') return ['bar', 'cocktail_bar', 'nightlife'].includes(ty) || /bar|pub|lounge/.test(c);
       return true;
     };

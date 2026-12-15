@@ -9,7 +9,7 @@
 const { classifyIntent } = require('../../src/services/concierge-intent');
 
 const VIBE = { livemusic: 'live music', romantic: 'romantic', rooftop: 'rooftop', brunch: 'brunch', sports: 'sports', casual: 'casual', fine: 'fine dining', nightclub: 'dancing', cocktail: 'cocktails', trendy: 'trendy', cozy: 'cozy', lively: 'lively' };
-const TYPE = { bar: 'bar', pub: 'bar', lounge: 'bar', cocktail_bar: 'cocktail_bar', cafe: 'cafe', restaurant: 'restaurant', club: 'nightlife' };
+const TYPE = { bar: 'bar', pub: 'bar', lounge: 'bar', cocktail_bar: 'cocktail_bar', cafe: 'cafe', restaurant: 'restaurant', club: 'nightlife', wine_bar: 'wine_bar' };
 const FAKE_ID = 'deadbeef-0000-4000-8000-000000000000';
 
 function textOf(item) {

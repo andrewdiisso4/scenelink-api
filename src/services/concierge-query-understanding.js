@@ -120,7 +120,9 @@ function understandMessage(message) {
         if (rule.re.test(lower) && !foundTypes.includes(rule.type)) foundTypes.push(rule.type);
     }
     // "cocktail lounge" is a cocktail bar, not a generic lounge beside it.
-    const venueTypes = foundTypes[0] === 'cocktail_bar' ? foundTypes.filter(type => type !== 'lounge' && type !== 'bar') : foundTypes;
+    let venueTypes = foundTypes.slice();
+    if (venueTypes.includes('wine_bar')) venueTypes = venueTypes.filter(type => type !== 'bar' && type !== 'pub');
+    if (venueTypes[0] === 'cocktail_bar') venueTypes = venueTypes.filter(type => type !== 'lounge' && type !== 'bar');
     const venueType = venueTypes.length === 1 ? venueTypes[0] : null;
     const cuisines = [];
     for (const [cuisine, keys] of FOOD) {

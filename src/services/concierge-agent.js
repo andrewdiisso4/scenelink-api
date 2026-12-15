@@ -56,8 +56,8 @@ function modelConfig() {
         effort: ['none', 'low', 'medium', 'high'].includes(process.env.CONCIERGE_REASONING_EFFORT) ? process.env.CONCIERGE_REASONING_EFFORT : 'low',
         maxOutputTokens: int('CONCIERGE_MAX_OUTPUT_TOKENS', 1200, 200, 4000),
         maxRounds: int('CONCIERGE_MAX_TOOL_ROUNDS', 4, 1, 4),
-        timeoutMs: Math.min(int('CONCIERGE_TIMEOUT_MS', 6000, 3000, 10000), 6000),
-        hardCapMs: 10000,
+        timeoutMs: Math.min(int('CONCIERGE_TIMEOUT_MS', 8000, 3000, 10000), 8000),
+        hardCapMs: 8000,
         dailyTokenBudget: int('CONCIERGE_DAILY_TOKEN_BUDGET', 6000000, 0, 2000000000),
         perKeyDailyTurns: int('CONCIERGE_DAILY_TURNS_PER_USER', 150, 1, 10000)
     };
@@ -478,7 +478,7 @@ const ALLOWED_PROPER = new Set(['scenelink', 'scenelink concierge', 'concierge',
     'opentable', 'resy', 'ticketmaster', 'google', 'happy hour', 'date night', 'new year', "new year's eve", 'christmas', 'thanksgiving', 'valentine', "valentine's day",
     'allston', 'back bay', 'beacon hill', 'brookline', 'cambridge', 'dorchester', 'downtown', 'fenway', 'jamaica plain', 'north end', 'seaport', 'somerville', 'south end', 'fort point', 'south boston', 'chinatown', 'west end', 'east boston', 'charlestown', 'roslindale', 'brighton', 'hyde park', 'mission hill', 'roxbury', 'mattapan', 'quincy', 'kendall square', 'harvard square', 'central square', 'davis square', 'union square', 'theater district', 'financial district', 'leather district', 'south station', 'north station',
     'italian', 'japanese', 'mexican', 'chinese', 'thai', 'indian', 'french', 'mediterranean', 'greek', 'lebanese', 'korean', 'vietnamese', 'spanish', 'american', 'new american', 'southern', 'caribbean', 'ethiopian', 'middle eastern', 'latin', 'peruvian', 'brazilian', 'irish', 'british',
-    'pm', 'am', 'pst', 'est', 'i', 'ok', 'okay', 'yes', 'no', 'sure', 'great', 'perfect', 'nice', 'love', 'want', 'try', 'here', 'these', 'this', 'that', 'there', 'both', 'or', 'and', 'for', 'if', 'it', 'its', "it's", 'you', 'your', "you're", 'we', 'they', 'a', 'an', 'the', 'my', 'top', 'best', 'tonight', 'today', 'tomorrow', 'this weekend', 'open', 'closed', 'hours', 'heads', 'note', 'tip', 'also', 'plus', 'want', 'how', 'what', 'which', 'when', 'where', 'who', 'would', 'should', 'could', 'can', 'not', 'none', 'nothing', 'sorry', 'unfortunately', 'good', 'happy', 'cheers', 'enjoy', 'tap', 'save', 'map', 'view', 'add', 'plan', 'list', 'show']);
+    'pm', 'am', 'pst', 'est', 'i', 'ok', 'okay', 'yes', 'no', 'sure', 'great', 'perfect', 'nice', 'love', 'want', 'try', 'here', 'these', 'this', 'that', 'there', 'both', 'or', 'and', 'for', 'if', 'it', 'its', "it's", 'you', 'your', "you're", 'we', 'they', 'a', 'an', 'the', 'my', 'top', 'best', 'tonight', 'today', 'tomorrow', 'this weekend', 'weekend', 'friday night', 'saturday night', 'sunday night', 'live music', 'open', 'closed', 'hours', 'heads', 'note', 'tip', 'also', 'plus', 'want', 'how', 'what', 'which', 'when', 'where', 'who', 'would', 'should', 'could', 'can', 'not', 'none', 'nothing', 'sorry', 'unfortunately', 'good', 'happy', 'cheers', 'enjoy', 'tap', 'save', 'map', 'view', 'add', 'plan', 'list', 'show']);
 const SENTENCE_START = /(^|[.!?]\s+|\n|[—–:;]\s*|["“(]\s*)$/;
 
 function properPhrases(text) {
@@ -524,6 +524,9 @@ function groundingCheck(reply, { knownText, directoryNames }) {
             if (!dated || isKnown(dated) || dated.split(/\s+/).length < 2) continue;
             p = dated;
         }
+        if (p.split(/\s+/).every(word => /^\d{1,4}(?::\d{2})?(?:am|pm)?$/i.test(word))) continue;
+        const calendarWord = /^(this|next|coming|the|a|an|on|at|in|for|weekend|week|tonight|today|tomorrow|friday|saturday|sunday|monday|tuesday|wednesday|thursday|night|evening|morning|afternoon|live|music|show|shows|event|events)$/i;
+        if (p.split(/\s+/).every(word => calendarWord.test(word) || ALLOWED_PROPER.has(word.toLowerCase()))) continue;
         if (isKnown(p)) continue;
         if (directoryNames.has(p.toLowerCase())) return { ok: false, reason: 'unreturned_venue', phrase: p };
         if (p.split(/\s+/).length >= 2) return { ok: false, reason: 'unknown_name', phrase: p };
@@ -540,15 +543,8 @@ function candidateNames(reply) {
 
 function priceText(c) { return c.price_label || null; }
 function dedupeCards(cards) {
-    const seen = new Set();
-    const out = [];
-    for (const card of cards || []) {
-        const key = normName(card && card.name) + '\n' + normName(card && card.address).replace(/\bstreet\b/g, 'st').replace(/\bavenue\b/g, 'ave');
-        if (!key.trim() || seen.has(key)) continue;
-        seen.add(key);
-        out.push(card);
-    }
-    return out;
+    const { dedupeVenueRows } = require('./concierge-tools');
+    return dedupeVenueRows(cards);
 }
 function eventDayLabel(value) {
     const date = String(value || '').slice(0, 10);
@@ -609,9 +605,9 @@ async function runConciergeAgent({ message, history = [], page = null, tools, sh
     if (signal) { if (signal.aborted) abort(); else signal.addEventListener('abort', abort, { once: true }); }
     let sawText = false;
     const noteText = () => { sawText = true; };
-    const first = setTimeout(() => { if (!sawText) abort(); }, 3000);
-    const soft = setTimeout(() => { if (!sawText) abort(); }, cfg.timeoutMs);
-    const hard = setTimeout(abort, cfg.hardCapMs || 10000);
+    // One model deadline. A tool round has no reply text yet; aborting at 3s
+    // cut off real turns whose first sentence arrives after the tool returns.
+    const hard = setTimeout(abort, cfg.hardCapMs || 8000);
     const foundVenues = new Map(), foundEvents = new Map();
     const knownText = [];
     const toolsUsed = []; const notes = []; const relaxed = new Set();
@@ -753,8 +749,6 @@ async function runConciergeAgent({ message, history = [], page = null, tools, sh
         if (!final || typeof final.reply !== 'string') throw Object.assign(new Error('Model returned no answer'), { code: 'no_answer' });
         return finish(final);
     } finally {
-        clearTimeout(first);
-        clearTimeout(soft);
         clearTimeout(hard);
         if (signal) signal.removeEventListener('abort', abort);
     }
@@ -777,13 +771,17 @@ async function runConciergeAgent({ message, history = [], page = null, tools, sh
         if (!events.length && foundEvents.size && reply) events = [...foundEvents.values()].filter(e => e.title && reply.toLowerCase().includes(e.title.toLowerCase())).slice(0, 6);
         const directoryNames = await tools.knownVenueNames(candidateNames(reply).filter(n => !knownText.some(k => k.toLowerCase() === n.toLowerCase())));
         const check = groundingCheck(reply, { knownText, directoryNames });
-        let grounded = true;
+        let grounded = check.ok;
         if (!check.ok) {
-            grounded = false; usage.replaced_replies++;
+            usage.replaced_replies++;
             reply = safeReply(venues, events, { note: notes[0] || '', relaxed: [...relaxed] });
+            grounded = false;
         }
         if (!reply) reply = safeReply(venues, events, { note: notes[0] || '' });
-        if (events.length > 1 && !replyListsEveryEvent(reply, events)) reply = clip(eventSchedule(events), 700);
+        if (events.length > 1 && !replyListsEveryEvent(reply, events)) {
+            reply = clip(eventSchedule(events), 700);
+            if (groundingCheck(reply, { knownText, directoryNames: new Set() }).ok) grounded = true;
+        }
         const actionType = final.action && ['save_to_list', 'start_plan'].includes(final.action.type) ? final.action.type : 'none';
         const actionVenues = actionType === 'none' ? [] : pick(final.action.venue_ids, foundVenues);
         return {
