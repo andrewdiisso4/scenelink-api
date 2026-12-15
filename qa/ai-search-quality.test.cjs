@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { PGlite } = require('@electric-sql/pglite');
 const discovery = require('../src/launch/discovery');
-const { parseQuery, search, wantsEvents, correctTypos } = require('../src/services/ai-search');
+const { parseQuery, search, wantsEvents, correctTypos, understandQuery, publicParsed } = require('../src/services/ai-search');
 const { SEARCH_DOCUMENT, EVENT_DOCUMENT } = require('../src/services/venue-search-sql');
 const { collapseRecurring } = require('../src/services/event-grouping');
 const agent = require('../src/services/concierge-agent');
@@ -80,6 +80,66 @@ test('live does not match alive, typos find cocktail bars, and food queries skip
     const music = await search(db, { q: 'live music tonight', allowLlm: false, schema, trgm: false });
     assert.equal(music.events.some(event => event.title === 'Holiday Pops'), false);
   } finally { await db.close(); }
+});
+
+test('vague weekend plans return real events and venues, and live music is a concept', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`CREATE TABLE venues (
+      id uuid PRIMARY KEY, slug text, name text, type text, category text, cuisine text,
+      neighborhood text, neighborhood_slug text, city text, address text, description text, short_desc text,
+      vibe text, tags jsonb, vibe_tags jsonb, features jsonb, badges jsonb, is_active boolean,
+      business_status text, lat numeric, lng numeric, google_photo_names jsonb, price_level int,
+      field_provenance jsonb, source text, hours_json jsonb, hours_display text, has_real_photo boolean,
+      image_url text, cover_image_url text, rating numeric, review_count int
+    )`);
+    await db.exec(`CREATE TABLE events (
+      id uuid PRIMARY KEY, title text, description text, category text, venue_id uuid, venue_name text,
+      venue_slug text, venue_neighborhood text, date date, start_time text, end_time text, price text,
+      is_featured boolean, image_url text, is_active boolean, source text, source_url text,
+      source_review_status text, source_reviewed_at timestamptz, event_url text, external_id text,
+      attraction_key text, event_class text, lat numeric, lng numeric, created_at timestamptz, updated_at timestamptz
+    )`);
+    await db.exec('CREATE TABLE users (id uuid PRIMARY KEY, is_active boolean, is_suspended boolean, is_private boolean)');
+    await db.exec('CREATE TABLE event_rsvps (event_id uuid, user_id uuid, status text, audience text, revision int)');
+    await db.query(`INSERT INTO venues (id, slug, name, type, category, neighborhood, neighborhood_slug, city, description, tags, is_active, has_real_photo, review_count, google_photo_names, vibe_tags, features, badges)
+      VALUES
+        ('11111111-1111-4111-8111-111111111111','life','Life Alive','cafe','cafe','Cambridge','cambridge','Boston','Juice bowls','[]'::jsonb,true,true,20,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb),
+        ('22222222-2222-4222-8222-222222222222','jazz','Downtown Jazz Bar','bar','bar','Downtown','downtown','Boston','A room for live music','[]'::jsonb,true,true,40,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb),
+        ('33333333-3333-4333-8333-333333333333','photo','Photo Hall','restaurant','restaurant','Fenway','fenway','Boston','Plates','[]'::jsonb,true,true,80,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb)`);
+    const span = await db.query(`SELECT ((CURRENT_TIMESTAMP AT TIME ZONE 'America/New_York')::date + GREATEST(5 - EXTRACT(ISODOW FROM (CURRENT_TIMESTAMP AT TIME ZONE 'America/New_York')::date)::int, 0))::date AS start`);
+    const start = span.rows[0].start;
+    await db.query(`INSERT INTO events (id, title, description, category, venue_name, date, is_active, source, source_url, source_review_status, source_reviewed_at, event_url)
+      VALUES
+        ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','Weekend Symphony','','concert','Symphony Hall',$1::date,true,'official_venue','https://example.com/a','reviewed',now(),'https://example.com/a'),
+        ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','Far Away Show','','concert','Other Hall',($1::date + 30),true,'official_venue','https://example.com/b','reviewed',now(),'https://example.com/b')`, [start]);
+    const schema = { duplicate_of: false, duplicate_review: false, field_provenance: false };
+    const weekend = await search(db, { q: 'things to do this weekend', allowLlm: false, schema, trgm: false });
+    assert.equal(weekend.venues[0] && weekend.venues[0].name, 'Photo Hall');
+    assert.ok(weekend.events.some(event => event.title === 'Weekend Symphony'));
+    assert.equal(weekend.events.some(event => event.title === 'Far Away Show'), false);
+    const music = await search(db, { q: 'live music', allowLlm: false, schema, trgm: false });
+    assert.ok(music.venues.some(row => row.name === 'Downtown Jazz Bar'));
+    assert.equal(music.venues.some(row => row.name === 'Life Alive'), false);
+    assert.ok(music.events.some(event => event.title === 'Weekend Symphony'));
+  } finally { await db.close(); }
+});
+
+test('a completed model parse is labeled llm', async () => {
+  const previous = { enabled: process.env.CONCIERGE_LLM_ENABLED, key: process.env.OPENAI_API_KEY };
+  process.env.CONCIERGE_LLM_ENABLED = 'true';
+  process.env.OPENAI_API_KEY = 'test-only-not-a-key';
+  try {
+    const parsed = await understandQuery('somewhere quiet for a proposal tonight please', {
+      allowLlm: true,
+      transport: async () => ({ output_text: JSON.stringify({ neighborhoods: [], cuisines: [], venue_type: null, vibes: [], features: [], price_max: null, open: null, keywords: [] }) })
+    });
+    assert.equal(parsed.llmParseUsed, true);
+    assert.equal(publicParsed(parsed).source, 'llm');
+  } finally {
+    if (previous.enabled === undefined) delete process.env.CONCIERGE_LLM_ENABLED; else process.env.CONCIERGE_LLM_ENABLED = previous.enabled;
+    if (previous.key === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = previous.key;
+  }
 });
 
 test('recurring events collapse to the next occurrence without dropping other shows', () => {
