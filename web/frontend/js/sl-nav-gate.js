@@ -43,15 +43,24 @@
 
   function isLoggedIn() {
     try {
+      if (window.SLAuth && typeof SLAuth.isAuthed === 'function') return !!SLAuth.isAuthed();
       if (window.SLAuth && typeof SLAuth.isLoggedIn === 'function') return !!SLAuth.isLoggedIn();
-      if (window.SLAuth && typeof SLAuth.getUser === 'function') return !!SLAuth.getUser();
-      return !!(localStorage.getItem('sl_auth_token') || localStorage.getItem('sl_jwt_token'));
+      return !!(localStorage.getItem('sl_jwt_token') || localStorage.getItem('sl_auth_token'));
     } catch (_) { return false; }
   }
 
   function getUser() {
     try {
-      if (window.SLAuth && typeof SLAuth.getUser === 'function') return SLAuth.getUser();
+      if (window.SLAuth && typeof SLAuth.user === 'function') {
+        var live = SLAuth.user();
+        if (live) return live;
+      }
+      if (window.SLAuth && typeof SLAuth.getUser === 'function' && SLAuth.getUser !== (window.SLAuth.user)) {
+        var alias = SLAuth.getUser();
+        if (alias) return alias;
+      }
+      var cache = localStorage.getItem('sl_user_cache');
+      if (cache) { var parsed = JSON.parse(cache); if (parsed && (parsed.user || parsed.id)) return parsed.user || parsed; }
       var raw = localStorage.getItem('sl_user');
       if (raw) { var p = JSON.parse(raw); return p.user || p; }
     } catch (_) {}
@@ -83,12 +92,21 @@
       });
     });
 
+    if (document.body && document.body.classList) document.body.classList.toggle('sl-signed-in', loggedIn);
     var loginSelector = LOGIN_TRIGGERS.join(',');
     document.querySelectorAll(loginSelector).forEach(function (btn) {
       if (btn.closest('#sl-user-dropdown')) return;
-      var inHeader = btn.closest('header, .header-enhanced, .sl-explore-header, .nav-right, .sl-header-auth-btn-wrap');
+      var inHeader = btn.closest('header, .header-enhanced, .sl-explore-header, .nav-right, .sl-header-auth-btn-wrap, .sl-phase8-actions');
       if (!inHeader) return;
-      btn.style.display = loggedIn ? 'none' : '';
+      if (loggedIn) {
+        btn.hidden = true;
+        btn.setAttribute('aria-hidden', 'true');
+        btn.style.setProperty('display', 'none', 'important');
+      } else {
+        btn.hidden = false;
+        btn.removeAttribute('aria-hidden');
+        btn.style.removeProperty('display');
+      }
     });
 
     var existing = document.getElementById('sl-user-dropdown');
@@ -149,6 +167,7 @@
       '#sl-user-dropdown .sl-ud-menu a i{width:16px;text-align:center;color:#d4af37;opacity:.85;}',
       '#sl-user-dropdown .sl-ud-menu hr{border:0;border-top:1px solid rgba(255,255,255,0.08);margin:6px 0;}',
       '#sl-user-dropdown .sl-ud-role{display:inline-block;padding:2px 7px;font-size:10px;letter-spacing:.06em;text-transform:uppercase;background:#d4af37;color:#111;border-radius:4px;margin-left:6px;font-weight:800;}',
+      '@media (max-width:860px){#sl-user-dropdown{margin-left:0;flex:0 0 auto;}#sl-user-dropdown .sl-ud-trigger{width:40px;height:40px;min-width:40px;min-height:40px;padding:2px;gap:0;border-radius:50%;justify-content:center;}#sl-user-dropdown .sl-ud-name,#sl-user-dropdown .sl-ud-caret,#sl-user-dropdown .sl-ud-role{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;}#sl-user-dropdown .sl-ud-avatar{width:36px;height:36px;}}',
       '#sl-user-dropdown .sl-ud-badge{display:inline-block;min-width:18px;height:18px;padding:0 6px;font-size:11px;font-weight:700;line-height:18px;text-align:center;background:#e11d48;color:#fff;border-radius:9px;margin-left:auto;}',
       '#sl-user-dropdown .sl-ud-badge[hidden]{display:none;}',
       '#sl-user-dropdown .sl-ud-trigger-badge{position:absolute;top:2px;right:-2px;min-width:16px;height:16px;padding:0 4px;font-size:10px;font-weight:700;line-height:16px;text-align:center;background:#e11d48;color:#fff;border-radius:8px;border:2px solid #0a0a0a;}',
@@ -237,8 +256,9 @@
     window.addEventListener('sl:login-success', applyGate);
     window.addEventListener('sl:logout', applyGate);
     window.addEventListener('storage', function (e) {
-      if (e.key && /sl_(auth_token|jwt_token|user)/.test(e.key)) applyGate();
+      if (!e.key || /sl_(auth_token|jwt_token|user)/.test(e.key)) applyGate();
     });
+    window.addEventListener('pageshow', applyGate);
     try {
       var mo = new MutationObserver(function (records) {
         // Ignore our own dropdown text/markup updates. Auth events handle user changes.

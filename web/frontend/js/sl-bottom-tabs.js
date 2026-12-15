@@ -24,16 +24,20 @@
     s.textContent = [
       /* Only visible on mobile */
       '@media (max-width: 860px) {',
-      '  body { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }',
+      '  html, body { min-height: 100dvh; }',
+      '  body.sl-has-tabs { padding-bottom: calc(148px + env(safe-area-inset-bottom, 0px) + var(--sl-vv-lift, 0px)); }',
+      '  body.sl-has-tabs.sl-hide-concierge, body.sl-has-tabs.sl-keyboard-open, body.sl-has-tabs.sl-form-page { padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px) + var(--sl-vv-lift, 0px)); }',
       '  .sl-bottom-tabs {',
-      '    position: fixed; left: 0; right: 0; bottom: 0;',
+      '    position: fixed; left: 0; right: 0; bottom: var(--sl-vv-lift, 0px);',
+      '    box-sizing: border-box;',
       '    background: rgba(10,10,10,0.92);',
       '    backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);',
       '    border-top: 1px solid rgba(255,255,255,0.08);',
       '    display: flex; justify-content: space-around; align-items: stretch;',
       '    padding-bottom: env(safe-area-inset-bottom, 0px);',
       '    z-index: 9998;',
-      '    height: calc(64px + env(safe-area-inset-bottom, 0px));',
+      '    min-height: calc(56px + env(safe-area-inset-bottom, 0px));',
+      '    height: calc(56px + env(safe-area-inset-bottom, 0px));',
       '  }',
       '  .sl-bottom-tabs a {',
       '    flex: 1; display: flex; flex-direction: column; align-items: center;',
@@ -88,11 +92,29 @@
 
     document.body.appendChild(nav);
     document.body.classList.add('sl-has-tabs');
+    pinViewport();
+  }
+
+  function pinViewport() {
+    var vv = window.visualViewport;
+    var lift = 0;
+    if (vv) lift = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    document.documentElement.style.setProperty('--sl-vv-lift', lift + 'px');
+  }
+
+  function watchViewport() {
+    pinViewport();
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', pinViewport);
+      window.visualViewport.addEventListener('scroll', pinViewport);
+    }
+    window.addEventListener('resize', pinViewport);
   }
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', inject);
+    document.addEventListener('DOMContentLoaded', function () { inject(); watchViewport(); });
   } else {
     inject();
+    watchViewport();
   }
 })();

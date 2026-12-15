@@ -8,7 +8,7 @@
   'use strict';
   if (window.__SL_GLOBAL_DISCOVERY__) return;
   window.__SL_GLOBAL_DISCOVERY__ = true;
-  var TAG = 'connected-20261214-search-v1';
+  var TAG = 'connected-20261215-chrome-v1';
   var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   function $(s, r) { return (r || document).querySelector(s); }
   function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -261,7 +261,44 @@
     if (document.body && document.body.hasAttribute('data-sl-discover-page')) return;
     loadScript('/js/sl-discover-rail.js?v=' + TAG).catch(function () {});
   }
+  var FORM_PAGE = /\/(?:signup|login|reset-password|verify-email|business-reset-password|contact)(?:\.html)?\/?$/i;
+  function editorOpen() {
+    return ['#slspEdit', '#slspSettings'].some(function (sel) {
+      var el = $(sel);
+      return !!(el && !el.hidden && !(el.closest && el.closest('[hidden]')));
+    });
+  }
+  function fieldFocused() {
+    var el = document.activeElement;
+    if (!el || !el.matches) return false;
+    if (el.closest && el.closest('.sl-concierge-panel, .sl-concierge-panel-v5, #slConciergePanel')) return false;
+    return el.matches('input, textarea, select') && !/^(hidden|button|checkbox|radio|file|submit|reset)$/.test(el.type || '');
+  }
+  function syncChrome() {
+    var narrow = !!(window.matchMedia && window.matchMedia('(max-width: 860px)').matches);
+    var formPage = FORM_PAGE.test(location.pathname || '') || editorOpen();
+    var keyboard = false;
+    if (narrow && window.visualViewport) {
+      keyboard = (window.innerHeight - window.visualViewport.height) > 140;
+    }
+    if (narrow && fieldFocused()) keyboard = true;
+    document.body.classList.toggle('sl-form-page', formPage);
+    document.body.classList.toggle('sl-keyboard-open', keyboard);
+    document.body.classList.toggle('sl-hide-concierge', formPage || keyboard);
+    if ($('.sl-bottom-tabs, #slBottomTabs')) document.body.classList.add('sl-has-bottom-tabs');
+  }
+  function watchChrome() {
+    syncChrome();
+    document.addEventListener('focusin', syncChrome);
+    document.addEventListener('focusout', function () { setTimeout(syncChrome, 60); });
+    document.addEventListener('click', function () { setTimeout(syncChrome, 0); });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', syncChrome);
+      window.visualViewport.addEventListener('scroll', syncChrome);
+    }
+  }
   function boot() {
+    watchChrome();
     ensureMapReturn();
     ensureSearchAndConcierge();
     ensureMapLink();

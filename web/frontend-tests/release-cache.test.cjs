@@ -10,7 +10,7 @@ const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '../frontend');
-const tag = 'connected-20261214-search-v1';
+const tag = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8')).sw_version.replace(/^sl-/, '');
 const version = 'sl-' + tag;
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 
