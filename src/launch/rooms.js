@@ -5,6 +5,7 @@
  * No public link grants membership; old itinerary/plan records are left untouched.
  */
 const H = require('./shared');
+const Messages = require('./messages');
 const {availableVenueSQL}=require('../services/venue-helpers');
 const MAX_MEMBERS = 20, MAX_OPTIONS = 30;
 const AVAILABLE_VENUE=availableVenueSQL('');
@@ -138,6 +139,35 @@ function install({router,pool,auth,write}) {
       const rev=await touch(db,rid);await H.notify(db,target,me,'room_invitation','room',rid,{message:'You have a private plan invitation.'});
       return {ok:true,revision:rev};
     });res.json(result);
+  }));
+  router.post('/rooms/:roomId/share',...secured,write,H.wrap(async(req,res)=>{
+    const me=req.user.id,rid=H.id(req.params.roomId,'plan'),target=H.id(req.body?.user_id,'friend');
+    if(target===me)throw new H.HttpError(400,'You already have this plan');
+    const result=await H.transaction(pool,async db=>{
+      await serialize(db,rid);
+      const rel=await H.relation(db,me,target,{lock:true});
+      if(!rel.is_friend)throw new H.HttpError(403,'Share a plan with an accepted friend');
+      const head=await room(db,me,rid,{lock:true});
+      if(head.state==='cancelled')throw new H.HttpError(404,'Plan unavailable');
+      const membership=(await db.query('SELECT status FROM launch_room_members WHERE room_id=$1 AND user_id=$2',[rid,target])).rows[0];
+      const open=membership&&(membership.status==='accepted'||membership.status==='pending');
+      if(!head.is_owner&&!open)throw new H.HttpError(403,'Only the owner can invite someone new. The link does not grant access.');
+      let invited=false;
+      if(head.is_owner&&!open){
+        const count=await db.query(`SELECT count(*)::int AS n FROM launch_room_members WHERE room_id=$1 AND (status='accepted' OR status='pending' AND created_at>NOW()-INTERVAL '7 days')`,[rid]);
+        if(count.rows[0].n>=MAX_MEMBERS-1)throw new H.HttpError(409,'This plan has reached its 20-person limit');
+        await db.query(`INSERT INTO launch_room_members(room_id,user_id,status,invited_by) VALUES($1,$2,'pending',$3)
+          ON CONFLICT(room_id,user_id) DO UPDATE SET status='pending',invited_by=EXCLUDED.invited_by,created_at=clock_timestamp(),responded_at=NULL`,[rid,target,me]);
+        await db.query("DELETE FROM notifications WHERE user_id=$1 AND actor_id=$2 AND type='room_invitation' AND ref_type='room' AND ref_id=$3",[target,me,rid]);
+        await touch(db,rid);
+        await H.notify(db,target,me,'room_invitation','room',rid,{message:'You have a private plan invitation.'});
+        invited=true;
+      }
+      const link='/plan-with-friends?room_id='+rid;
+      const sent=await Messages.deliverDirect(db,me,target,(invited?'You are invited to a private plan: ':'A plan shared with you: ')+head.name+'\n'+link+'\nOpening the link does not join the plan.');
+      return{ok:true,invited,link,conversation_id:sent.conversation_id,message_id:sent.message.id};
+    });
+    res.status(result.invited?201:200).json(result);
   }));
   router.put('/rooms/:roomId/invitation',...secured,write,H.wrap(async(req,res)=>{
     const me=req.user.id,rid=H.id(req.params.roomId,'plan'),answer=req.body?.response;

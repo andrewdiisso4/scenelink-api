@@ -295,4 +295,30 @@ function install({router,pool,auth,write}) {
     });res.json({conversation_id:cid,left:true});
   }));
 }
-module.exports={install,access,UNREAD,VISIBLE_CONVERSATION,MESSAGE_FIELDS,bodyHash,sequence,revision};
+async function deliverDirect(db,me,target,text){
+  if(me===target)throw new H.HttpError(400,'Choose another user');
+  const body=H.text(text,'message',5000,{required:true});
+  await H.lockPair(db,me,target);
+  await db.query('SELECT id FROM users WHERE id=$1 FOR SHARE',[target]);
+  const person=await H.relation(db,me,target);
+  if(person.allow_messages==='none'||person.allow_messages==='friends'&&!person.is_friend)throw new H.HttpError(403,'This user is not accepting messages');
+  const found=await db.query(`SELECT c.id FROM conversations c WHERE c.is_group IS FALSE
+    AND EXISTS(SELECT 1 FROM conversation_participants p WHERE p.conversation_id=c.id AND p.user_id=$1)
+    AND EXISTS(SELECT 1 FROM conversation_participants p WHERE p.conversation_id=c.id AND p.user_id=$2)
+    AND (SELECT count(*) FROM conversation_participants p WHERE p.conversation_id=c.id)=2 ORDER BY c.created_at,c.id LIMIT 1`,[me,target]);
+  let cid=found.rows[0]?.id;
+  if(!cid){
+    const created=await db.query('INSERT INTO conversations(created_by,is_group) VALUES($1,false) RETURNING id',[me]);
+    cid=created.rows[0].id;
+    await db.query('INSERT INTO conversation_participants(conversation_id,user_id) VALUES($1,$2),($1,$3)',[cid,me,target]);
+  }
+  await lockConversation(db,cid);
+  const seq=await nextVersion(db,cid),mid=crypto.randomUUID();
+  await db.query(`INSERT INTO messages(id,conversation_id,sender_id,body,send_body_hash,change_seq,created_at)
+    VALUES($1,$2,$3,$4,$5,$6,GREATEST(clock_timestamp(),(SELECT MAX(created_at)+INTERVAL '1 microsecond' FROM messages WHERE conversation_id=$2)))`,[mid,cid,me,body,bodyHash(body),seq]);
+  const message=await getMessage(db,cid,mid);
+  await db.query('UPDATE conversations SET last_message_at=GREATEST(last_message_at,$2::timestamptz) WHERE id=$1',[cid,message.created_at]);
+  await H.notify(db,target,me,'message','conversation',cid,{message_id:mid});
+  return{conversation_id:cid,message};
+}
+module.exports={install,access,deliverDirect,UNREAD,VISIBLE_CONVERSATION,MESSAGE_FIELDS,bodyHash,sequence,revision};

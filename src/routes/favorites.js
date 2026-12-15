@@ -2,6 +2,7 @@ const express = require('express');
 const pool = require('../config/database');
 const { requireAuth } = require('../middleware/auth');
 const H = require('../launch/shared');
+const Messages = require('../launch/messages');
 const {savedVenue,availableVenueSQL} = require('../services/venue-helpers');
 const router = express.Router();
 router.use(H.noStore);
@@ -23,6 +24,29 @@ router.get('/',requireAuth,H.wrap(async(req,res)=>{
 }));
 // Legacy toggle remains supported, but all writes for a user/venue serialize.
 // Prefer the explicit POST/DELETE endpoints for replay-safe network retries.
+router.get('/of/:userId',requireAuth,H.wrap(async(req,res)=>{
+  const me=req.user.id,owner=H.id(req.params.userId,'user');
+  const allowed=await pool.query(`SELECT u.id FROM users u WHERE u.id=$2 AND ${H.actorSQL('u')} AND ${H.audienceCeilingSQL('u','saved_visibility','$1','private')}`,[me,owner]);
+  if(!allowed.rows.length)throw new H.HttpError(404,'Saved places are private');
+  const result=await pool.query(`SELECT f.id,f.venue_id,f.created_at,
+    v.name AS venue_name,v.slug AS venue_slug,v.type AS venue_type,v.image_url AS venue_image,
+    NULL::numeric AS venue_rating,v.neighborhood AS venue_neighborhood,v.price_label AS venue_price,
+    v.source,v.reservation_url,v.opentable_url,v.resy_url,v.website,(${availableVenueSQL('v')}) AS venue_available
+    FROM favorites f JOIN venues v ON f.venue_id=v.id WHERE f.user_id=$1 ORDER BY f.created_at DESC,f.id`,[owner]);
+  res.json({user_id:owner,favorites:result.rows.map(savedVenue)});
+}));
+router.post('/share',requireAuth,H.wrap(async(req,res)=>{
+  const me=req.user.id,target=H.id(req.body?.user_id,'friend');
+  if(target===me)throw new H.HttpError(400,'Choose another person');
+  const result=await H.transaction(pool,async db=>{
+    const allowed=await db.query(`SELECT u.id FROM users u WHERE u.id=$1 AND ${H.actorSQL('u','$2')} AND ${H.audienceCeilingSQL('u','saved_visibility','$2','private')}`,[me,target]);
+    if(!allowed.rows.length)throw new H.HttpError(403,'Your saved places are not visible to this person');
+    const link='/my-lists?saved='+me;
+    const sent=await Messages.deliverDirect(db,me,target,'Saved places on SceneLink\n'+link+'\nThe list follows the owner’s privacy setting.');
+    return{ok:true,link,conversation_id:sent.conversation_id,message_id:sent.message.id};
+  });
+  res.status(201).json(result);
+}));
 router.post('/toggle',requireAuth,H.wrap(async(req,res)=>{
   const venueId=H.id(req.body?.venue_id,'venue'),me=req.user.id;
   const favorited=await H.transaction(pool,async db=>{
