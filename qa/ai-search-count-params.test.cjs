@@ -97,5 +97,11 @@ test('venue count parameters are exactly the WHERE placeholders, including & and
     assert.equal(body.venues[0].name, 'Harbor & Pine');
     assert.equal(body.has_more, true);
     assert.equal(body.venues[0].name.includes('&'), true);
+    await db.query(`INSERT INTO venues (id, slug, name, type, description, is_active, business_status, tags, vibe_tags, features)
+      VALUES ('00000000-0000-4000-8000-0000000000a3', 'closed-qa', 'Closed QA', 'restaurant', 'Fictional QA venue only', true, 'CLOSED_TEMPORARILY', '[]'::jsonb, '[]'::jsonb, '[]'::jsonb)`);
+    status = 200; body = null;
+    await routes.get('/venues')({ query: { q: 'Closed QA' }, params: {} }, res, error => { throw error; });
+    assert.equal(status, 200, body && body.error);
+    assert.equal(body.total, 0);
   } finally { await db.close(); }
 });

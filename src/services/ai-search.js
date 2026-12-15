@@ -194,6 +194,8 @@ function textFilters(parsed, add, opts = {}) {
   const filters = [];
   const recall = [];
   if (!parsed) return { where: null, filters };
+  const literalName = !parsed.neighborhoods.length && !parsed.cuisines.length && !parsed.venueType && !parsed.priceMax && !parsed.open
+    && !(parsed.featureTerms || []).length && !(parsed.userVibes || []).length && parsed.keywords.length > 1;
   if (parsed.neighborhoods.length) {
     const expanded = expand(parsed.neighborhoods);
     if (expanded.recognized) filters.push(venuePredicateSQL('v', expanded, add));
@@ -208,7 +210,7 @@ function textFilters(parsed, add, opts = {}) {
     filters.push(`(lower(COALESCE(v.cuisine,'')) ILIKE ANY(${list}) OR lower(COALESCE(v.name,'')) ILIKE ANY(${list}) OR lower(COALESCE(v.tags::text,'')) ILIKE ANY(${list}) OR lower(COALESCE(v.category,'')) ILIKE ANY(${list}))`);
   }
   for (const word of parsed.keywords) {
-    if (!parsed.neighborhoods.length) recall.push(wordMatch(word, add, trgm));
+    if (!parsed.neighborhoods.length && !literalName) recall.push(wordMatch(word, add, trgm));
   }
   if (parsed.venueType && !parsed.neighborhoods.length) {
     const sql = aliasedTypeSQL(parsed.venueType, 'v');
@@ -219,7 +221,11 @@ function textFilters(parsed, add, opts = {}) {
     if (!parsed.neighborhoods.length) recall.push(wordMatch(term, add, false));
   }
   let where = null;
-  if (parsed.neighborhoods.length && parsed.keywords.length) where = '(' + parsed.keywords.map(word => wordMatch(word, add, trgm)).join(' OR ') + ')';
+  // A bare multi-word name ("Harbor & Pine", "Closed QA") must match every
+  // word. Structured queries stay any-term so "cheap" or "romantic" cannot
+  // wipe out the neighborhood.
+  if (literalName) where = parsed.keywords.map(word => wordMatch(word, add, trgm)).join(' AND ');
+  else if (parsed.neighborhoods.length && parsed.keywords.length) where = '(' + parsed.keywords.map(word => wordMatch(word, add, trgm)).join(' OR ') + ')';
   else if (!parsed.neighborhoods.length && recall.length) where = '(' + [...new Set(recall)].join(' OR ') + ')';
   return { where, filters };
 }
