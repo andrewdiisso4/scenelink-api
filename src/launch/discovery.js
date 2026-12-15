@@ -1,6 +1,6 @@
 'use strict';
 const H = require('./shared');
-const {publicVenue,availableVenueSQL} = require('../services/venue-helpers');
+const {publicVenue,availableVenueSQL,photoCreditSQL} = require('../services/venue-helpers');
 const {visibleDiscoveryVenueSQL, visibleDiscoveryHotSQL, discoverySchema} = require('../services/venue-duplicate-discovery');
 const {reviewedPriceSQL} = require('../services/venue-facts');
 const {isOpenAt, openNowStatus} = require('../services/opening-hours');
@@ -27,7 +27,9 @@ const LIST = `${CARD}, v.hours_json, v.hours_display`;
 function listSQL(detail, schema) {
   const provenance = schema && schema.field_provenance ? 'v.field_provenance' : PROVENANCE_SQL;
   const card = CARD.split(PROVENANCE_SQL).join(provenance);
-  return detail ? card + DETAIL_EXTRA : `${card}, v.hours_json, v.hours_display`;
+  // Credited photos (venue website, Wikimedia Commons, Mapillary) travel with their credit.
+  const credit = `, ${photoCreditSQL('v', schema)}, v.photo_source`;
+  return (detail ? card + DETAIL_EXTRA : `${card}, v.hours_json, v.hours_display`) + credit;
 }
 function present(row, detail, at) {
   const venue = publicVenue(row);
@@ -150,7 +152,9 @@ function install({router,pool,auth}) {
   async function detail(req,res) {
     const value=H.text(req.params.slug || req.params.identifier,'venue',180,{required:true});
     const where=H.UUID.test(value)?'v.id=$1':'v.slug=$1';
-    const r=await pool.query(`SELECT ${DETAIL} FROM venues v WHERE ${where} AND ${availableVenueSQL('v')} LIMIT 1`,[value]);
+    const schema=await discoverySchema(pool);
+    // A hidden venue answers 404 here, the same as its server-rendered page.
+    const r=await pool.query(`SELECT ${listSQL(true, schema)} FROM venues v WHERE ${where} AND ${availableVenueSQL('v')} AND ${visibleDiscoveryHotSQL('v', schema)} LIMIT 1`,[value]);
     if(!r.rows.length) throw new H.HttpError(404,'Venue not found'); cached(res);res.json(present(r.rows[0], true, openInstant(req.query)));
   }
   router.get('/venues/slug/:slug',H.wrap(detail));
