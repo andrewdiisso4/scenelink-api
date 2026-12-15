@@ -1,7 +1,7 @@
 {
   "phase": "release-acceptance",
-  "sw_version": "sl-connected-20261214-search-v1",
-  "timestamp": "2026-12-13T02:08:40.256624+00:00",
+  "sw_version": "sl-connected-20261215-chrome-v1",
+  "timestamp": "2025-12-15T09:13:20+00:00",
   "status": "versioned_build",
   "requires_paired_backend": true,
   "required_migration": "027_plan_itinerary.sql",
@@ -15,6 +15,6 @@
     "pull_request": 40,
     "scope": "administrator authentication and session handling"
   },
-  "admin_controller_cache_key": "connected-20261214-search-v1",
-  "business_controller_cache_key": "connected-20261214-search-v1"
+  "admin_controller_cache_key": "connected-20261215-chrome-v1",
+  "business_controller_cache_key": "connected-20261215-chrome-v1"
 }

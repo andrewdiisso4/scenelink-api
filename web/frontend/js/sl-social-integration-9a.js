@@ -102,7 +102,13 @@
     els.avatar=document.getElementById('slHdrAvatar');
 
     // hide the "log in/sign up" button when authed (it's redundant)
-    if(loginBtn){ loginTrigger={element:loginBtn,display:loginBtn.style.display}; loginBtn.style.display='none'; }
+    if(loginBtn){
+      loginTrigger={element:loginBtn};
+      loginBtn.hidden=true;
+      loginBtn.setAttribute('aria-hidden','true');
+      loginBtn.style.setProperty('display','none','important');
+      if(document.body&&document.body.classList) document.body.classList.add('sl-signed-in');
+    }
 
     // load avatar + initial badges
     var captured=epoch;
@@ -270,7 +276,12 @@
     var s=social(); if(s && s.realtime && s.realtime.stop) s.realtime.stop();
     var w=document.getElementById('slHdrSocial'); if(w) w.remove();
     if(drawer) drawer.remove(); if(backdrop) backdrop.remove(); drawer=null; backdrop=null; els={}; priorFocus=null;
-    if(loginTrigger && loginTrigger.element.isConnected) loginTrigger.element.style.display=loginTrigger.display;
+    if(loginTrigger && loginTrigger.element.isConnected && !(social() && social().isLoggedIn())){
+      loginTrigger.element.hidden=false;
+      loginTrigger.element.removeAttribute('aria-hidden');
+      loginTrigger.element.style.removeProperty('display');
+      if(document.body&&document.body.classList) document.body.classList.remove('sl-signed-in');
+    }
     loginTrigger=null;
   }
 

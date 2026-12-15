@@ -560,7 +560,7 @@ html[data-sl-design] body :is(.sl-phase8-links > a, .nav-link, .sl-header-nav-li
 html[data-sl-design] body .sl-concierge-launcher {
   position: fixed;
   right: max(18px, env(safe-area-inset-right, 0px));
-  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px) + var(--sl-vv-lift, 0px));
   z-index: 3100;
   background: #e9c76a !important;
   color: #20190c !important;
@@ -573,7 +573,7 @@ html[data-sl-design] body.sl-has-concierge-launcher .sl-concierge-fab-v5 { displ
 @media (max-width: 860px) {
   html[data-sl-design] body .sl-concierge-launcher { right: max(12px, env(safe-area-inset-right, 0px)); width: 48px; padding: 0; }
   .sl-concierge-launcher span { display: none; }
-  body.sl-has-tabs .sl-concierge-launcher { bottom: calc(78px + env(safe-area-inset-bottom, 0px)) !important; }
+  body.sl-has-tabs .sl-concierge-launcher { bottom: calc(72px + env(safe-area-inset-bottom, 0px) + var(--sl-vv-lift, 0px)) !important; }
 }
 @media (max-width: 420px) {
   html[data-sl-design] body .sl-search-ready .slus-ai { padding: 0 9px; }
@@ -823,7 +823,7 @@ html[data-sl-design] body .sl-phase8-chip-row {
 @media (max-width: 860px) {
   html[data-sl-design] body .sl-search-ready .slus-ai span { font-size: 13px !important; }
   html[data-sl-design] body .sl-search-ready .slus-ai span::after { content: none !important; }
-  html[data-sl-design] body .sl-phase8-actions .sl-phase8-btn.dark.sl-auth-trigger {
+  html[data-sl-design] body:not(.sl-signed-in) .sl-phase8-actions .sl-phase8-btn.dark.sl-auth-trigger:not([hidden]) {
     display: inline-flex !important;
     min-height: 40px !important;
     padding: 0 12px !important;
@@ -1266,4 +1266,67 @@ html[data-sl-design] body .sl-universal-search .slus-input {
   html[data-sl-design] body .slm-nav a {
     white-space: nowrap !important;
   }
+}
+
+/* Signed-in header fits a 390px phone: bell, avatar, menu. The Admin label stays in the account menu. */
+html[data-sl-design] body.sl-signed-in :is(header, .header-enhanced, .sl-explore-header, .nav-right, .sl-phase8-actions, .sl-header-auth-btn-wrap) > .sl-auth-trigger,
+html[data-sl-design] body.sl-signed-in .sl-phase8-actions .sl-phase8-btn.dark.sl-auth-trigger,
+html[data-sl-design] body .sl-auth-trigger[hidden] {
+  display: none !important;
+}
+@media (max-width: 860px) {
+  html[data-sl-design] body .sl-phase8-nav,
+  html[data-sl-design] body .header-enhanced,
+  html[data-sl-design] body .sl-explore-header {
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+  html[data-sl-design] body .sl-phase8-nav-inner {
+    width: min(1180px, calc(100% - 12px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))) !important;
+    box-sizing: border-box;
+  }
+  html[data-sl-design] body .sl-phase8-actions,
+  html[data-sl-design] body .header-enhanced .nav-right {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    gap: 6px !important;
+    min-width: 0 !important;
+    max-width: calc(100vw - 120px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  }
+  html[data-sl-design] body #sl-user-dropdown { margin-left: 0 !important; flex: 0 0 40px; position: relative; z-index: 2; }
+  html[data-sl-design] body #sl-user-dropdown .sl-ud-trigger {
+    width: 40px !important; height: 40px !important; min-width: 40px !important; min-height: 40px !important;
+    padding: 2px !important; gap: 0 !important; border-radius: 50% !important; justify-content: center;
+  }
+  html[data-sl-design] body #sl-user-dropdown .sl-ud-name,
+  html[data-sl-design] body #sl-user-dropdown .sl-ud-caret,
+  html[data-sl-design] body #sl-user-dropdown .sl-ud-role {
+    position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important;
+    overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important;
+  }
+  html[data-sl-design] body #sl-user-dropdown .sl-ud-avatar { width: 36px !important; height: 36px !important; }
+  html[data-sl-design] body .sl-phase8-mobile-menu,
+  html[data-sl-design] body .header-enhanced .mobile-menu-btn {
+    flex: 0 0 40px !important; width: 40px !important; height: 40px !important; position: relative !important; z-index: 3;
+  }
+  html[data-sl-design] body .sl-bell-wrap { margin: 0 !important; flex: 0 0 40px; }
+  html[data-sl-design] body #slHdrSocial { display: inline-flex !important; align-items: center; gap: 4px; flex: 0 0 auto; }
+  html[data-sl-design] body #slHdrSocial a[aria-label="Profile"] { display: none !important; }
+  html[data-sl-design] body .sl-bell-btn { width: 40px; height: 40px; }
+  html[data-sl-design] body.sl-signed-in .sl-phase8-actions .sl-phase8-btn.dark.sl-auth-trigger { display: none !important; }
+}
+
+/* Concierge sparkle sits above the tab bar and steps aside for forms and the keyboard. */
+html[data-sl-design] body.sl-has-tabs :is(.sl-concierge-launcher, .sl-concierge-fab.sl-concierge-fab-v5),
+html[data-sl-design] body.sl-has-bottom-tabs :is(.sl-concierge-launcher, .slc-dock-btn) {
+  bottom: calc(72px + env(safe-area-inset-bottom, 0px) + var(--sl-vv-lift, 0px)) !important;
+  right: max(12px, env(safe-area-inset-right, 0px)) !important;
+}
+html[data-sl-design] body.sl-hide-concierge :is(.sl-concierge-launcher, .slc-dock-btn, .sl-concierge-fab, .sl-concierge-fab-v5),
+html[data-sl-design] body.sl-keyboard-open :is(.sl-concierge-launcher, .slc-dock-btn, .sl-concierge-fab, .sl-concierge-fab-v5),
+html[data-sl-design] body.sl-form-page :is(.sl-concierge-launcher, .slc-dock-btn, .sl-concierge-fab, .sl-concierge-fab-v5),
+html[data-sl-design] body:has(#slspEdit:not([hidden])) :is(.sl-concierge-launcher, .slc-dock-btn, .sl-concierge-fab, .sl-concierge-fab-v5) {
+  display: none !important;
 }

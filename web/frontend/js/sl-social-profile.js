@@ -47,7 +47,7 @@
   }
   function editForm() {
     const u = state.user, links = Object.fromEntries((u.social_links || []).map(l => [l.provider,l.url]));
-    return '<section class="slsp-card" id="slspEdit" aria-labelledby="slspEditTitle" hidden><div class="slsp-row slsp-end"><h2 id="slspEditTitle">Edit your profile</h2>' + action('cancel-edit','Cancel') + '</div><form id="slspEditForm" data-revision="' + E(u.profile_revision) + '"><div class="slsp-form-grid"><label>Display name<input name="display_name" maxlength="80" required value="' + E(u.display_name || '') + '"></label><label>Username<input name="username" minlength="3" maxlength="24" pattern="[a-z0-9_]{3,24}" required autocapitalize="none" value="' + E(u.username || '') + '"><small>3–24 lowercase letters, numbers or underscores.</small></label><label class="slsp-full">Bio<textarea name="bio" maxlength="500" rows="3">' + E(u.bio || '') + '</textarea></label><label>Favorite neighborhood<input name="neighborhood" maxlength="80" list="slspNeighborhoods" autocomplete="off" value="' + E(u.neighborhood || '') + '"><datalist id="slspNeighborhoods"></datalist><small>Choose a Boston neighborhood, or leave this blank.</small></label><label>City<input name="city" maxlength="80" value="' + E(u.city || '') + '"></label><div class="slsp-full"><h3>Profile photo</h3><div id="slspAvatarPreview" class="slsp-row">' + photoPreview(u) + '</div><div id="slspAvatarCapability" aria-live="polite"><p class="slsp-muted slsp-small">Checking upload availability…</p></div><label id="slspRemoveAvatar"' + (u.avatar_url ? '' : ' hidden') + '><input type="checkbox" name="remove_avatar">Remove my current photo when saving</label></div></div><h3>Link your social profiles</h3><p class="slsp-notice">These are external profile links, not OAuth connections or verified accounts. Never enter passwords. Clear a URL to remove a link.</p><div class="slsp-form-grid">' + Object.entries(providers).map(([key,label]) => '<label>' + E(label) + ' URL<input name="social_' + key + '" type="url" maxlength="400" placeholder="https://…" value="' + E(links[key] || '') + '"></label>').join('') + '</div><p id="slspEditStatus" class="slsp-status" role="status"></p><div class="slsp-row"><button class="slsp-primary" type="submit">Save changes</button>' + action('reload-edit','Reload saved profile') + '</div></form></section>';
+    return '<section class="slsp-card" id="slspEdit" aria-labelledby="slspEditTitle" hidden><div class="slsp-row slsp-end"><h2 id="slspEditTitle">Edit your profile</h2>' + action('cancel-edit','Cancel') + '</div><form id="slspEditForm" data-revision="' + E(u.profile_revision) + '"><div class="slsp-form-grid"><label>Display name<input name="display_name" maxlength="80" required value="' + E(u.display_name || '') + '"></label><label>Username<input name="username" minlength="3" maxlength="24" pattern="[a-z0-9_]{3,24}" required autocapitalize="none" value="' + E(u.username || '') + '"><small>3–24 lowercase letters, numbers or underscores.</small></label><label class="slsp-full">Bio<textarea name="bio" maxlength="500" rows="3">' + E(u.bio || '') + '</textarea></label><label>Favorite neighborhood<input name="neighborhood" maxlength="80" list="slspNeighborhoods" autocomplete="off" value="' + E(u.neighborhood || '') + '"><datalist id="slspNeighborhoods"></datalist><small>Choose a Boston neighborhood, or leave this blank.</small></label><label>City<input name="city" maxlength="80" value="' + E(u.city || '') + '"></label><div class="slsp-full slsp-photo"><h3>Profile photo</h3><button type="button" class="slsp-photo-hit" data-action="change-photo" aria-label="Change photo"><span id="slspAvatarPreview" class="slsp-row">' + photoPreview(u) + '</span></button><div id="slspAvatarCapability" aria-live="polite"><p class="slsp-muted slsp-small">Checking upload availability…</p></div><label id="slspRemoveAvatar" class="slsp-remove-photo"' + (u.avatar_url ? '' : ' hidden') + '><input type="checkbox" name="remove_avatar">Remove photo</label></div></div><h3>Link your social profiles</h3><p class="slsp-notice">These are external profile links, not OAuth connections or verified accounts. Never enter passwords. Clear a URL to remove a link.</p><div class="slsp-form-grid">' + Object.entries(providers).map(([key,label]) => '<label>' + E(label) + ' URL<input name="social_' + key + '" type="url" maxlength="400" placeholder="https://…" value="' + E(links[key] || '') + '"></label>').join('') + '</div><p id="slspEditStatus" class="slsp-status" role="status"></p><div class="slsp-row"><button class="slsp-primary" type="submit">Save changes</button>' + action('reload-edit','Reload saved profile') + '</div></form></section>';
   }
   function setting(name, title, description, checked) { return '<label class="slsp-checkbox"><input type="checkbox" name="' + name + '"' + (checked ? ' checked' : '') + '>' + title + '<span>' + description + '</span></label>'; }
   function settingsPanel() {
@@ -221,23 +221,59 @@
     const restoreFocus=target.contains(document.activeElement);
     target.dataset.loading='true';target.setAttribute('aria-busy','true');target.innerHTML='<p class="slsp-muted slsp-small">Checking upload availability…</p>';
     try { const d=await C().request('/media/capability'); if(!valid(epoch,session)||!target.isConnected)return;
-      if(d.enabled===true && d.contract==='server-upload-v1'){state.media=d;target.innerHTML='<label>Choose a photo<input id="slspAvatarFile" type="file" accept="image/png,image/jpeg,image/webp"><small>PNG, JPEG or WebP, up to 4 MB. Upload saves the photo immediately, separately from your profile draft.</small></label>'+action('upload-avatar','Upload photo')+'<p id="slspAvatarStatus" class="slsp-status" role="status"></p>';}
+      if(d.enabled===true && d.contract==='server-upload-v1'){state.media=d;target.innerHTML='<input id="slspAvatarFile" class="slsp-file" type="file" accept="image/png,image/jpeg,image/webp" tabindex="-1">'+action('change-photo','Change photo')+action('upload-avatar','Use photo','',null,' class="slsp-file"')+'<progress id="slspAvatarProgress" hidden></progress><p id="slspAvatarStatus" class="slsp-status" role="status"></p>';const file=$('slspAvatarFile');if(file&&!file.dataset.bound){file.dataset.bound='1';file.addEventListener('change',()=>{const picked=file.files&&file.files[0];if(!picked)return;openCrop(picked);});}}
       else target.innerHTML='<p class="slsp-muted slsp-small">Photo uploads are not connected. No photo will be uploaded. Existing photos can be removed when saving.</p>'+action('retry-avatar','Check upload availability again');
     }catch(e){if(valid(epoch,session)&&target.isConnected)target.innerHTML='<p class="slsp-muted slsp-small">Photo upload availability could not be checked. You can still edit the rest of your profile.</p>'+action('retry-avatar','Retry upload availability');}
     finally { delete target.dataset.loading;target.removeAttribute('aria-busy');if(valid(epoch,session)&&target.isConnected){lockPendingControls(target.closest('form'));if(restoreFocus&&document.activeElement===document.body)target.querySelector('input,button')?.focus();} }
   }
+  function closeCrop(){const ov=$('slspCrop');if(ov){if(ov._url)URL.revokeObjectURL(ov._url);ov.remove();}}
+  function openCrop(file){
+    closeCrop();
+    const url=URL.createObjectURL(file),ov=document.createElement('div');
+    ov.id='slspCrop';ov.className='slsp-crop';ov._url=url;ov.setAttribute('role','dialog');ov.setAttribute('aria-modal','true');ov.setAttribute('aria-label','Crop profile photo');
+    ov.innerHTML='<div class="slsp-crop-card"><h3>Crop photo</h3><div class="slsp-crop-frame"><img src="'+E(url)+'" alt="Selected photo preview"></div><label>Zoom<input id="slspCropZoom" type="range" min="1" max="2.4" step="0.01" value="1"></label><div class="slsp-row"><button type="button" class="slsp-primary" data-action="confirm-photo">Use photo</button><button type="button" data-action="cancel-photo">Cancel</button></div><p id="slspCropStatus" class="slsp-status" role="status"></p></div>';
+    document.body.appendChild(ov);
+    ov.querySelector('[data-action=cancel-photo]').addEventListener('click',()=>{const input=$('slspAvatarFile');if(input)input.value='';closeCrop();status('slspAvatarStatus','');});
+    ov.querySelector('[data-action=confirm-photo]').addEventListener('click',function(){uploadAvatar(this);});
+    const frame=ov.querySelector('.slsp-crop-frame img'),zoom=ov.querySelector('#slspCropZoom');
+    zoom.addEventListener('input',()=>{frame.style.transform='scale('+zoom.value+')';});
+  }
+  function readDataURL(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reader.onabort=()=>reject(new Error('The image could not be read.'));reader.readAsDataURL(file);});}
+  function cropSquare(file){
+    if(typeof OffscreenCanvas!=='function')return Promise.resolve(null);
+    return new Promise(resolve=>{
+      const url=URL.createObjectURL(file),img=new Image();
+      const finish=data=>{try{URL.revokeObjectURL(url);}catch(_){}resolve(data);};
+      img.onload=()=>{
+        try{
+          const w=img.naturalWidth||0,h=img.naturalHeight||0;
+          if(!(w>0&&h>0)){finish(null);return;}
+          const zoom=Number(($('slspCropZoom')||{}).value||1)||1;
+          const side=Math.min(w,h);
+          const src=Math.max(1,Math.round(side/zoom));
+          const canvas=document.createElement('canvas');canvas.width=512;canvas.height=512;
+          const ctx=canvas.getContext('2d');if(!ctx){finish(null);return;}
+          ctx.drawImage(img,Math.max(0,Math.round((w-src)/2)),Math.max(0,Math.round((h-src)/2)),src,src,0,0,512,512);
+          const data=canvas.toDataURL('image/jpeg',0.9);
+          finish(data&&data.startsWith('data:image/')&&data.length>64?data:null);
+        }catch(_){finish(null);}
+      };
+      img.onerror=()=>finish(null);
+      img.src=url;
+    });
+  }
   async function uploadAvatar(button) {
-    if(state.busy.has('avatar')||state.busy.has('profile-mutation'))return;const input=$('slspAvatarFile'),file=input&&input.files[0];
-    if(!file){status('slspAvatarStatus','Choose an image first.','error');return;}
-    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||!file.size||file.size>Math.min(state.media.max_bytes||4194304,4194304)){status('slspAvatarStatus','Use a PNG, JPEG or WebP image up to 4 MB.','error');return;}
-    const epoch=state.epoch,session=C().token(),beforeRevision=state.user.profile_revision;state.busy.add('avatar');state.busy.add('profile-mutation');button.disabled=true;input.disabled=true;status('slspAvatarStatus','Uploading photo…');
-    try {const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reader.onabort=()=>reject(new Error('The image could not be read.'));reader.readAsDataURL(file);});
+    if(state.busy.has('avatar')||state.busy.has('profile-mutation'))return;const input=$('slspAvatarFile'),file=input&&input.files&&input.files[0];
+    if(!file){if(input&&!input.disabled)input.click();return;}
+    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||!file.size||file.size>Math.min(state.media.max_bytes||4194304,4194304)){status('slspAvatarStatus','Use a PNG, JPEG or WebP image up to 4 MB.','error');closeCrop();return;}
+    const epoch=state.epoch,session=C().token(),beforeRevision=state.user.profile_revision,progress=$('slspAvatarProgress');state.busy.add('avatar');state.busy.add('profile-mutation');if(button)button.disabled=true;input.disabled=true;if(progress)progress.hidden=false;status('slspAvatarStatus','Uploading photo…');
+    try {let data=await cropSquare(file);if(!data)data=await readDataURL(file);
       if(!valid(epoch,session))return;const result=await C().request('/media/upload',{method:'POST',body:{kind:'avatar',data,revision:beforeRevision}});if(!valid(epoch,session))return;
       if(result.pending_review){status('slspAvatarStatus','The provider is reviewing this photo. It has not been attached to your profile.');return;}
       if(!result.asset||result.asset.kind!=='avatar'||!C().safeUrl(result.asset.url,true))throw new Error('Upload did not return a verified profile photo. Reload your profile before retrying.');
       const read=await C().request('/users/me');if(!valid(epoch,session))return;if(!read.user||read.user.id!==state.user.id||read.user.avatar_url!==result.asset.url||!Number.isSafeInteger(read.user.profile_revision)||read.user.profile_revision<=beforeRevision)throw new Error('The uploaded photo could not be confirmed on your account.');input.value='';state.user=read.user;publishProfile(read.user);const onlyUpload=read.user.profile_revision===beforeRevision+1;if(onlyUpload)host.querySelectorAll('#slspEditForm,#slspSettingsForm').forEach(f=>{if(Number(f.dataset.revision)===beforeRevision)f.dataset.revision=read.user.profile_revision;});status('slspAvatarStatus',onlyUpload?'Photo saved and read back. Other profile edits are still unsaved.':'Photo saved and read back. Your account also changed elsewhere. Reload saved profile before applying other edits; your draft is unchanged.','success');const hero=host.querySelector('.slsp-hero');if(hero)hero.outerHTML=renderHero();if($('slspAvatarPreview'))$('slspAvatarPreview').innerHTML=photoPreview(read.user);if($('slspRemoveAvatar'))$('slspRemoveAvatar').hidden=false;
     }catch(e){if(valid(epoch,session))status('slspAvatarStatus',errorText(e)+' Check the saved profile before retrying an upload.','error');}
-    finally{state.busy.delete('avatar');state.busy.delete('profile-mutation');if(button.isConnected)button.disabled=false;if(input.isConnected)input.disabled=false;}
+    finally{state.busy.delete('avatar');state.busy.delete('profile-mutation');closeCrop();if(progress&&progress.isConnected)progress.hidden=true;if(button&&button.isConnected)button.disabled=false;if(input.isConnected)input.disabled=false;}
   }
   function hasUnsavedDraft(form) {
     return form && [...form.elements].some(el => {
@@ -388,7 +424,8 @@
     else if(kind==='cancel-edit'){$('slspEdit').hidden=true;const b=host.querySelector('[data-action=edit]');if(b)b.focus();}
     else if(kind==='reload-edit'||kind==='reload-settings'){if(window.confirm('Discard any unsaved draft and reload your saved profile?')){await boot(true);if(kind==='reload-settings')selectTab('settings',false);else if($('slspEdit')){$('slspEdit').hidden=false;$('slspEdit').querySelector('input').focus();loadAvatarCapability();}}}
     else if(kind==='retry-avatar')loadAvatarCapability();
-    else if(kind==='upload-avatar')uploadAvatar(btn);
+    else if(kind==='change-photo'){const input=$('slspAvatarFile');if(input&&!input.disabled)input.click();}
+    else if(kind==='upload-avatar'||kind==='confirm-photo')uploadAvatar(btn);
     else if(kind==='reload')boot(true);
     else if(kind==='achievements')loadAchievements();
     else if(kind==='loyalty')loadLoyalty();
