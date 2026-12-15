@@ -127,6 +127,32 @@ const { startHarness, readSSE } = require('./helpers/concierge-v2-harness.cjs');
       assert.ok(offEvents.events.length >= 0);
       process.env.CONCIERGE_LLM_ENABLED = 'true';
     });
+    await check('a hanging model still finishes the streaming turn within 10 seconds', async () => {
+      h.mock.mode = 'hang';
+      const started = Date.now();
+      const res = await post({ message: 'cozy wine bar in the South End for a date tonight' }, { sse: true, ip: ip() });
+      const events = await readSSE(res);
+      const took = Date.now() - started;
+      h.mock.mode = 'ok';
+      assert.ok(took < 10000, 'stream took ' + took + 'ms');
+      const done = events.at(-1);
+      assert.equal(done && done.event, 'done');
+      assert.equal(typeof done.data.reply, 'string');
+      assert.ok(done.data.reply.length > 10, done.data.reply);
+      assert.equal(done.data.source, 'directory');
+    });
+    await check('tell me more about #2 is the second card, over the streaming endpoint', async () => {
+      const first = await ask({ message: 'Italian in the North End' }, { ip: ip() });
+      assert.ok(first.venues.length >= 2, 'need two cards');
+      const second = first.venues[1];
+      const res = await post({ message: 'tell me more about #2', state: first.state, history: [{ role: 'user', content: 'Italian in the North End' }, { role: 'assistant', content: first.reply }] }, { sse: true, ip: ip() });
+      const events = await readSSE(res);
+      const done = events.at(-1).data;
+      assert.equal(done.venues[0] && done.venues[0].id, second.id);
+      assert.match(done.reply, new RegExp(second.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+      assert.equal(done.grounded, true);
+      assert.notEqual(done.venues[0].id, first.venues[0].id);
+    });
     await check('stop: a client abort mid-stream ends the turn cleanly', async () => {
       h.mock.delayMs = 40;
       const controller = new AbortController();

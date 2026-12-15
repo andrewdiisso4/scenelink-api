@@ -133,6 +133,8 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
             if (stream) { send('done', payload); res.end(); } else res.json(payload);
         };
         agent.usage.requests++;
+        let hardStop = null;
+        let stopTurn = () => {};
         try {
             await areas.refresh(pool);
             const userTurns = history.filter(t => t && t.role === 'user').length;
@@ -149,7 +151,24 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
             const turns = agent.takeTurn(key);
             const hint = cleanIntent(body.intent);
             const overBudget = agent.overBudget(await agent.tokensToday(pool), cfg.dailyTokenBudget);
+            const ordinal = mentionedOrdinal(message);
+            if (ordinal && shownIds(body.state)[ordinal - 1]) {
+                const details = await tools.getVenueDetails({ venue_id: shownIds(body.state)[ordinal - 1] });
+                if (details && details.found) {
+                    const cards = details.cards || [];
+                    const payload = { ok: true, source: 'directory', grounded: true, reply: agent.safeReply(cards, details.event_cards || [], {}), venues: cards, events: details.event_cards || [],
+                        suggestions: ['Cheaper options', 'Show on map'], needs_location: false, show_on_map: false, action: null, notes: [],
+                        retrieval_mode: 'directory', fallback_active: false, fallback_reason: null,
+                        state: { search: body.state && body.state.search || null, shown: cards.map(v => v.id) }, session_id: sessionId };
+                    console.log('[concierge-v2] source=directory model=- rounds=0 tools=ordinal venues=%d events=%d grounded=true fallback=- ms=%d tokens_in=0 tokens_out=0', payload.venues.length, payload.events.length, Date.now() - started);
+                    return finish(payload);
+                }
+            }
             let result = null, fallbackReason = null;
+            const turnClock = new AbortController();
+            stopTurn = () => turnClock.abort();
+            if (controller.signal.aborted) stopTurn(); else controller.signal.addEventListener('abort', stopTurn, { once: true });
+            hardStop = setTimeout(stopTurn, 10000);
             if (!agent.llmEnabled()) fallbackReason = 'llm_off';
             else if (turns > cfg.perKeyDailyTurns) fallbackReason = 'daily_turns';
             else if (overBudget) fallbackReason = 'budget';
@@ -158,7 +177,7 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
                     const shown = await tools.venuesByIds(shownIds(body.state));
                     result = await agent.runConciergeAgent({
                         message, history, page, tools, shown, signedIn: Boolean(user), personalize, hasLocation: Boolean(location), searchIntent: hint,
-                        signal: controller.signal, safetyKey: agent.safetyIdentifier(key),
+                        signal: turnClock.signal, safetyKey: agent.safetyIdentifier(key),
                         onDelta: text => send('delta', { text }),
                         onStatus: tool => send('status', { tool, label: STATUS_LABELS[tool] || 'Working…' }),
                         onReset: () => send('reset', {})
@@ -166,10 +185,11 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
                     agent.recordUsage(result.model, result.usage);
                     agent.usage.llm_turns++; agent.usage.rounds += result.rounds; agent.usage.tool_calls += result.tools_used.length;
                 } catch (err) {
-                    if (closed) { clearInterval(heartbeat); return; }
+                    if (closed) { clearInterval(heartbeat); clearTimeout(hardStop); return; }
                     const status = Number.isInteger(err && err.status) ? err.status : null;
                     const code = err && typeof err.code === 'string' && /^[A-Za-z0-9._:-]{1,64}$/.test(err.code) ? err.code : null;
-                    fallbackReason = err && err.name === 'AbortError' ? 'timeout' : (status === 404 || code === 'model_not_found') ? 'model_not_found' : status ? 'provider_' + status : (code || 'model_error');
+                    const aborted = Boolean(err && (err.name === 'AbortError' || err.code === 'ABORT_ERR' || /abort/i.test(String(err.message || ''))));
+                    fallbackReason = aborted ? 'timeout' : (status === 404 || code === 'model_not_found') ? 'model_not_found' : status ? 'provider_' + status : (code || 'model_error');
                     agent.usage.errors++;
                     console.warn('[concierge-v2] model unavailable reason=%s status=%s code=%s', fallbackReason, status == null ? '-' : String(status), code || '-');
                     send('reset', {});
@@ -185,7 +205,13 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
                     state: { search: null, shown: result.venues.map(v => v.id) }, session_id: sessionId };
             } else {
                 send('status', { tool: 'directory', label: 'Searching the SceneLink directory…' });
-                const d = await deterministicTurn({ message, history, state: body.state, page, tools, applyPageContext, hasLocation: Boolean(location), hint });
+                const directory = deterministicTurn({ message, history, state: body.state, page, tools, applyPageContext, hasLocation: Boolean(location), hint })
+                    .then(value => ({ ok: true, value }), err => ({ ok: false, err }));
+                const capped = await Promise.race([
+                    directory,
+                    new Promise(resolve => setTimeout(() => resolve({ ok: false, err: Object.assign(new Error('aborted'), { name: 'AbortError' }) }), 1000))
+                ]);
+                const d = capped.ok ? capped.value : { reply: 'I couldn’t finish that search in time. Try a neighborhood or a cuisine and I’ll pull SceneLink picks.', venues: [], events: [], suggestions: agent.defaultSuggestions({ venues: [], events: [], hasLocation: Boolean(location) }), search: body.state && body.state.search || null };
                 agent.usage.fallback_turns++;
                 if (typeof agent.noteFallback === 'function') agent.noteFallback(fallbackReason);
                 const showMap = /\bmap\b/i.test(message);
@@ -212,8 +238,11 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
                     payload.state.search = searchContextFor(conv.filters, payload.venues) || null;
                 } catch (_) {}
             }
+            clearTimeout(hardStop);
+            controller.signal.removeEventListener('abort', stopTurn);
             return finish(payload);
         } catch (err) {
+            clearTimeout(hardStop);
             agent.usage.errors++;
             console.error('[concierge-v2] request failed code=%s', err && (err.code || err.name) || 'unknown');
             clearInterval(heartbeat);

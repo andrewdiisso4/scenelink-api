@@ -141,6 +141,8 @@ async function queryConciergeEvents(pool, intent = {}, limit = 5, { today } = {}
   }
   if (intent.venueName) conditions.push(`${venueName} = ${bind(intent.venueName.trim().toLowerCase())}`);
   if (excludedNames.length) conditions.push(`${venueName} <> ALL(${bind(excludedNames)}::text[])`);
+  const titleWords = Array.isArray(intent.titleWords) ? intent.titleWords.filter(word => typeof word === 'string' && /^[a-z0-9]+(?: [a-z0-9]+)?$/.test(word) && word.length >= 4 && word.length <= 40).slice(0, 4) : [];
+  for (const word of titleWords) conditions.push(`lower(COALESCE(e.title,'')) LIKE ${bind('%' + word + '%')}`);
   if (kinds.length) {
     const categories = [...new Set(kinds.flatMap(kind => CATEGORY_ALIASES[kind]))];
     conditions.push(`regexp_replace(lower(btrim(COALESCE(e.category, ''))), '[ _-]+', ' ', 'g') = ANY(${bind(categories)}::text[])`);

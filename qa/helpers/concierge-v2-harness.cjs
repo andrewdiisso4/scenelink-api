@@ -22,6 +22,7 @@ async function startMockOpenAI() {
       mock.keys.add(req.headers.authorization || '');
       let parsed = {}; try { parsed = JSON.parse(body); } catch (_) {}
       mock.requests.push(parsed);
+      if (mock.mode === 'hang') return;
       if (mock.mode === 'fail') { res.writeHead(500, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: { message: 'mock outage' } })); }
       if (mock.mode === 'unknown-model' && parsed.model !== 'gpt-6.1-terra') { res.writeHead(404, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: { code: 'model_not_found' } })); }
       const response = scriptedModel(parsed);
@@ -43,9 +44,10 @@ async function startMockOpenAI() {
 
 async function seed(pool) {
   for (const v of fixtures.venues) {
-    await pool.query(`INSERT INTO venues (id, slug, name, type, category, cuisine, neighborhood, city, address, lat, lng, price_level, tags, short_desc, hours_json, hours_display, image_url, is_active, source, field_provenance)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15::jsonb,$16,$17,true,'qa_fixture',$18::jsonb)`,
-      [v.id, v.slug, v.name, v.type, v.category, v.cuisine, v.neighborhood, v.city, v.address, v.lat, v.lng, v.price_level, JSON.stringify(v.tags), v.short_desc,
+    const slug = String(v.neighborhood || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    await pool.query(`INSERT INTO venues (id, slug, name, type, category, cuisine, neighborhood, neighborhood_slug, city, address, lat, lng, price_level, tags, short_desc, hours_json, hours_display, image_url, is_active, source, field_provenance)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15,$16::jsonb,$17,$18,true,'qa_fixture',$19::jsonb)`,
+      [v.id, v.slug, v.name, v.type, v.category, v.cuisine, v.neighborhood, slug, v.city, v.address, v.lat, v.lng, v.price_level, JSON.stringify(v.tags), v.short_desc,
         v.hours_json ? JSON.stringify(v.hours_json) : null, v.hours_display, v.image_url, JSON.stringify(v.field_provenance || {})]);
   }
   const byName = new Map(fixtures.venues.map(v => [v.name, v]));

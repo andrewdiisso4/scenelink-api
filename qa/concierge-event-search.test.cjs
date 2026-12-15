@@ -84,6 +84,21 @@ test('this week returns every matching game, and same-day showtimes stay one car
   assert.equal(pops[0].slot_count, 2);
 });
 
+test('December 15 2026 week lists every Celtics game, not only the first day', async t => {
+  const { createConciergeTools } = require('../src/services/concierge-tools');
+  const { db, event } = await fixture(t);
+  await event({ title: 'Boston Celtics vs. Utah Jazz', date: '2026-12-16', start_time: '19:30', venue_name: 'TD Garden', category: 'basketball' });
+  await event({ title: 'Boston Celtics vs. Detroit Pistons', date: '2026-12-18', start_time: '19:30', venue_name: 'TD Garden', category: 'basketball' });
+  await event({ title: 'Boston Celtics vs. Indiana Pacers', date: '2026-12-20', start_time: '19:00', venue_name: 'TD Garden', category: 'basketball' });
+  for (let n = 0; n < 55; n++) await event({ title: 'Other Boston show ' + n, date: '2026-12-16', start_time: '12:00', venue_name: 'A hall', category: 'concert' });
+  const clipped = await queryConciergeEvents(db, { eventWindow: { kind: 'week' } }, 50, { today: '2026-12-15' });
+  assert.equal(clipped.some(row => String(row.date).slice(0, 10) === '2026-12-20'), false);
+  const tools = createConciergeTools({ pool: db, now: () => new Date('2026-12-15T17:00:00Z') });
+  const found = await tools.searchEvents({ window: 'today', query_text: 'celtics', user_message: 'Are the Celtics playing this week?' });
+  const dates = found.events.map(row => String(row.date).slice(0, 10)).sort();
+  assert.deepEqual(dates, ['2026-12-16', '2026-12-18', '2026-12-20']);
+});
+
 test('unsupported, impossible, conflicting and clock-time requests ask before returning unrelated events', async () => {
   const messages = [
     'concerts on 2026-02-29', 'concerts on 2030-02-31', 'events on 0000-01-01',
