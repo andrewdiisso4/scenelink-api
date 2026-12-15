@@ -35,8 +35,7 @@ router.get('/', optionalAuth, async (req, res) => {
     const rules = parseQuery(q);
     const forcedOff = req.query.llm === '0' || req.query.llm === 'false';
     const allowLlm = !forcedOff && !rules.simpleKeyword && rules.natural && modelAllowed(req);
-    const schema = await discoverySchema(pool);
-    const result = await search(pool, { q, parsed: allowLlm ? null : rules, limit: req.query.limit, schema, allowLlm, timeoutMs: 1500 });
+    const result = await search(pool, { q, parsed: allowLlm ? null : rules, limit: req.query.limit, schema: discoverySchema(pool), allowLlm, timeoutMs: 1500 });
     const outcome = result.llm_outcome || null;
     delete result.llm_outcome;
     if (result.llm_parse_used) agent.noteSuccess();

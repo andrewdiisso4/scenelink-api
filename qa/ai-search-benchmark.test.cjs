@@ -102,9 +102,7 @@ test('directory search p95 stays under a second on 7000 Postgres rows', async t 
       const took = Date.now() - started;
       searchSamples.push(took);
       console.log('[ai-search] ' + q + ' ' + took + 'ms venues=' + found.venues.length + ' events=' + found.events.length);
-      // Unloaded, these stay under 250ms. The ceiling is above that so a busy
-      // suite does not fail a fast query, and far below the 9s core-wide backfill.
-      assert.ok(took <= 800, q + ' cold llm=0 took ' + took + 'ms');
+      assert.ok(took <= (q === 'cheap late night food near fenway' ? 400 : 800), q + ' cold llm=0 took ' + took + 'ms');
       if (q === 'things to do this weekend') assert.ok(found.venues.length > 0);
       if (q === 'live music') {
         assert.equal(found.venues.some(row => row.name === 'Life Alive'), false);
@@ -117,14 +115,15 @@ test('directory search p95 stays under a second on 7000 Postgres rows', async t 
     const fenway = parseQuery('cheap late night food near fenway');
     const fenwayValues = [];
     const addFenway = value => { fenwayValues.push(value); return '$' + fenwayValues.length; };
-    const fenwayText = textClause(fenway, addFenway, { vector: 'v.search_tsv' });
+    const fenwayText = textClause(fenway, addFenway, { vector: 'v.search_tsv', phrases: false });
     const fenwayWhere = [availableVenueSQL('v'), ...fenwayText.filters];
     const fenwayOrder = '(' + fenwayText.score.join(' + ') + ') DESC';
     const fenwayPlan = await bench.query('EXPLAIN (ANALYZE, FORMAT TEXT) SELECT v.id FROM venues v WHERE ' + fenwayWhere.join(' AND ') + ' ORDER BY ' + fenwayOrder + ' LIMIT 24', fenwayValues);
     const fenwaySqlPlan = fenwayPlan.rows.map(row => row['QUERY PLAN']).join('\n');
     const fenwayTime = /Execution Time: ([0-9.]+)/.exec(fenwaySqlPlan);
     console.log('[ai-search] fenway ranked ' + (fenwayTime && fenwayTime[1]) + 'ms slug=' + (fenwaySqlPlan.includes("'{fenway}'") ? 'fenway-only' : 'broad'));
-    assert.ok(fenwayTime && Number(fenwayTime[1]) < 800, 'fenway ranked query ' + (fenwayTime && fenwayTime[1]) + 'ms');
+    assert.ok(fenwayTime && Number(fenwayTime[1]) < 400, 'fenway ranked query ' + (fenwayTime && fenwayTime[1]) + 'ms');
+    assert.doesNotMatch(fenwaySqlPlan, /to_jsonb\(v\)/);
     assert.match(fenwaySqlPlan, /'\{fenway\}'/);
     assert.doesNotMatch(fenwaySqlPlan, /back-bay|beacon-hill|south-end/);
     console.log('[ai-search] cold search() llm off p95=' + searchP95 + 'ms max=' + searchSamples[searchSamples.length - 1] + 'ms');

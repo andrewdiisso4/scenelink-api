@@ -300,7 +300,11 @@ app.use((err, req, res, next) => {
 if (require.main === module) {
   require('./launch/bootstrap').start({app,pool,initialize:initDatabase,port:PORT})
     .then(() => require('./services/welcome').start())
-    .then(() => { require('./services/ai-search').warmParse(); })
+    .then(() => {
+      const search = require('./services/ai-search');
+      search.warmParse();
+      search.warmSearch(pool);
+    })
     .then(() => require('./services/event-import-scheduler').start(pool))
     .catch(async () => { console.error('[launch] Startup failed; no application traffic accepted'); process.exitCode=1; await pool.end(); });
 }
