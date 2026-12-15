@@ -280,6 +280,72 @@ test('thin attributes relax, and nearby venues stay behind the named neighborhoo
   } finally { await db.close(); }
 });
 
+test('a settled request does not wait for the model, and sports bars are not beer gardens', async () => {
+  const previous = { enabled: process.env.CONCIERGE_LLM_ENABLED, key: process.env.OPENAI_API_KEY };
+  process.env.CONCIERGE_LLM_ENABLED = 'true';
+  process.env.OPENAI_API_KEY = 'test-key-not-real';
+  let calls = 0;
+  const started = Date.now();
+  try {
+    const weekend = await understandQuery('things to do this weekend', {
+      allowLlm: true,
+      timeoutMs: 1500,
+      transport: () => { calls += 1; return new Promise(() => {}); }
+    });
+    assert.equal(calls, 0);
+    assert.equal(weekend.source, 'rules');
+    assert.equal(weekend.browse, true);
+    assert.ok(Date.now() - started < 200);
+    const garden = parseQuery('lively sports bar near td garden tonight');
+    assert.equal(garden.venueType, 'sports_bar');
+    assert.equal(garden.features.outdoor, false);
+    assert.equal(garden.keywords.includes('garden'), false);
+    assert.equal(garden.keywords.includes('sports'), false);
+    assert.ok(garden.neighborhoods.some(name => /west end/i.test(name)));
+    const db = new PGlite();
+    await db.exec(`CREATE TABLE venues (
+      id uuid PRIMARY KEY, slug text, name text, type text, category text, cuisine text,
+      neighborhood text, neighborhood_slug text, city text, address text, description text, short_desc text,
+      vibe text, tags jsonb, vibe_tags jsonb, features jsonb, badges jsonb, is_active boolean,
+      business_status text, lat numeric, lng numeric, source text,
+      google_photo_names jsonb, price_level int, field_provenance jsonb, has_real_photo boolean,
+      image_url text, cover_image_url text, rating numeric, review_count int, hours_json jsonb, hours_display text
+    )`);
+    await db.exec(`CREATE TABLE events (
+      id uuid PRIMARY KEY, title text, description text, category text, venue_id uuid, venue_name text,
+      venue_slug text, venue_neighborhood text, date date, start_time text, end_time text, price text,
+      is_featured boolean, image_url text, is_active boolean, source text, source_url text,
+      source_review_status text, source_reviewed_at timestamptz, event_url text, external_id text,
+      attraction_key text, event_class text, lat numeric, lng numeric, created_at timestamptz, updated_at timestamptz
+    )`);
+    await db.exec('CREATE TABLE users (id uuid PRIMARY KEY, is_active boolean, is_suspended boolean, is_private boolean)');
+    await db.exec('CREATE TABLE event_rsvps (event_id uuid, user_id uuid, status text, audience text, revision int)');
+    await db.query(`INSERT INTO venues (id, slug, name, type, category, neighborhood, neighborhood_slug, city, description, tags, is_active, vibe_tags, features, badges, google_photo_names)
+      VALUES
+        ('11111111-1111-4111-8111-111111111111','causeway','Causeway Sports Bar','bar','sports bar','West End','west-end','Boston','Screens for the game','["sports bar"]'::jsonb,true,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb),
+        ('22222222-2222-4222-8222-222222222222','seaport-garden','Seaport Beer Garden','bar','bar','Seaport','seaport','Boston','An outdoor beer garden','["garden"]'::jsonb,true,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb),
+        ('33333333-3333-4333-8333-333333333333','downtown-garden','Downtown Beer Garden','bar','beer garden','Downtown','downtown','Boston','Picnic tables','["garden"]'::jsonb,true,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb),
+        ('44444444-4444-4444-8444-444444444444','cambridge','Cambridge Beer Garden','bar','bar','Cambridge','cambridge','Boston','A garden bar','[]'::jsonb,true,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb)`);
+    const found = await search(db, { q: 'lively sports bar near td garden tonight', allowLlm: false, schema: { duplicate_of: false, duplicate_review: false, field_provenance: true }, trgm: false });
+    const names = found.venues.map(row => row.name);
+    assert.equal(names[0], 'Causeway Sports Bar');
+    assert.equal(names.includes('Seaport Beer Garden'), false);
+    assert.equal(names.includes('Downtown Beer Garden'), false);
+    assert.equal(names.includes('Cambridge Beer Garden'), false);
+    assert.equal(found.venues[0].neighborhood, 'West End');
+    assert.equal(found.venues[0].proximity, 'neighborhood');
+    const sql = [];
+    await search({ async query(text) { sql.push(String(text)); return { rows: [] }; } }, { q: 'things to do this weekend', allowLlm: false, schema: { duplicate_of: false, duplicate_review: false }, trgm: false, indexed: { venue: null, event: null } });
+    const events = sql.find(text => text.includes('FROM events'));
+    assert.ok(events);
+    assert.equal(events.includes('event_rsvps'), false);
+    assert.equal(sql.some(text => text.includes('dining hall')), false);
+  } finally {
+    if (previous.enabled === undefined) delete process.env.CONCIERGE_LLM_ENABLED; else process.env.CONCIERGE_LLM_ENABLED = previous.enabled;
+    if (previous.key === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = previous.key;
+  }
+});
+
 test('the directory query starts before a slow model returns', async () => {
   let venueAt = 0;
   const pool = { async query(sql) {
