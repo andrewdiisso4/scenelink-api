@@ -188,6 +188,8 @@ jobs:
         run: SCENELINK_BROWSER_MODULE_ROOT="$RUNNER_TEMP/scenelink-browser/node_modules" node --unhandled-rejections=strict qa/profile-ranks-chrome.cjs
       - name: Moderation controls at phone, tablet and desktop widths
         run: SCENELINK_BROWSER_MODULE_ROOT="$RUNNER_TEMP/scenelink-browser/node_modules" node --unhandled-rejections=strict qa/moderation-chrome.cjs
+      - name: Feed layout at phone, tablet and desktop widths
+        run: SCENELINK_BROWSER_MODULE_ROOT="$RUNNER_TEMP/scenelink-browser/node_modules" node --unhandled-rejections=strict qa/feed-chrome.cjs
       - name: Mobile-width owner sign-in and cross-location persistence in Chromium
         run: SCENELINK_BROWSER_MODULE_ROOT="$RUNNER_TEMP/scenelink-browser/node_modules" node --test qa/business-owner-portal.test.cjs
       - name: Preserve screenshots and acceptance receipt

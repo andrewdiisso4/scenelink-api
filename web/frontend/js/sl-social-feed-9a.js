@@ -390,7 +390,7 @@
       clearTimeout(guard);if(!current())return;
       if(r.loggedOut){ showLanding(); return; }
       var d=r.data||{};
-      if(!r.ok || !Array.isArray(d.items) || d.items.some(function(x){return !x || typeof x.id!=='string' || !x.id || !['post','checkin','review','ranking','list_share'].includes(x.kind);}) ||
+      if(!r.ok || !Array.isArray(d.items) || d.items.some(function(x){return !x || typeof x.id!=='string' || !x.id || !['post','checkin','review','ranking','list_share','save','plan'].includes(x.kind);}) ||
         (d.has_more && (typeof d.next_cursor!=='string' || !d.next_cursor || d.next_cursor===cursor))){
         showError('Could not load this activity.');return;
       }
@@ -422,6 +422,8 @@
 
   function kindLabel(x){
     if(x.kind==='checkin') return 'logged a visit';
+    if(x.kind==='save') return 'saved';
+    if(x.kind==='plan') return 'planned';
     if(x.kind==='ranking') return 'ranked';
     if(x.kind==='review') return 'reviewed';
     if(x.kind==='list_share' || (x.ref_type==='list_share')) return 'shared a list';
@@ -533,15 +535,39 @@
     if(rep) rep.addEventListener('click', function(){ openReport('post', x.id); });
   }
 
+  function commentCard(c, nested){
+    var mine=STATE.me && c.user_id===STATE.me.id;
+    var other=STATE.me && c.user_id && c.user_id!==STATE.me.id;
+    var actions='<div class="sf-comment-actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px;">';
+    if(STATE.me){
+      actions+='<button type="button" class="sf-comment-like" data-id="'+esc(c.id)+'" style="background:none;border:none;color:'+(c.liked_by_me?'#D4AF37':'rgba(255,255,255,.45)')+';cursor:pointer;font-size:12px;padding:0;">'+(c.liked_by_me?'Liked':'Like')+' '+(c.like_count||0)+'</button>';
+      if(!nested) actions+='<button type="button" class="sf-comment-reply" data-id="'+esc(c.id)+'" data-name="'+esc(c.display_name||c.username||'member')+'" style="background:none;border:none;color:rgba(255,255,255,.45);cursor:pointer;font-size:12px;padding:0;">Reply</button>';
+    }
+    if(mine){
+      actions+='<button type="button" class="sf-comment-edit" data-id="'+esc(c.id)+'" data-revision="'+(Number(c.revision)||1)+'" style="background:none;border:none;color:rgba(255,255,255,.45);cursor:pointer;font-size:12px;padding:0;">Edit</button>';
+      actions+='<button type="button" class="sf-comment-delete" data-id="'+esc(c.id)+'" style="background:none;border:none;color:rgba(255,255,255,.45);cursor:pointer;font-size:12px;padding:0;">Delete</button>';
+    }
+    if(other){
+      actions+='<button type="button" class="sf-comment-block" data-user="'+esc(c.user_id)+'" style="background:none;border:none;color:rgba(255,255,255,.45);cursor:pointer;font-size:12px;padding:0;">Block</button>';
+      actions+='<button type="button" class="sf-comment-mute" data-user="'+esc(c.user_id)+'" style="background:none;border:none;color:rgba(255,255,255,.45);cursor:pointer;font-size:12px;padding:0;">Mute</button>';
+      actions+='<button type="button" class="sf-comment-report" data-id="'+esc(c.id)+'" style="background:none;border:none;color:rgba(255,255,255,.45);cursor:pointer;font-size:12px;padding:0;">Report</button>';
+    }
+    actions+='</div>';
+    return '<div class="sf-comment" data-comment="'+esc(c.id)+'" style="display:flex;gap:8px;margin-bottom:8px;'+(nested?'margin-left:28px;':'')+'">'+
+      avatarHtml(c.avatar_url, c.display_name||c.username, 28)+
+      '<div style="flex:1;background:#0c0c0c;border-radius:10px;padding:8px 10px;">'+
+        '<div class="sf-comment-byline">'+((c.user_id||c.username)?'<a href="/profile?u='+encodeURIComponent(c.user_id||c.username)+'">'+esc(c.display_name||c.username||'SceneLink member')+'</a>':'<strong>'+esc(c.display_name||'SceneLink member')+'</strong>')+' <span style="color:rgba(255,255,255,.4);font-weight:400;">· '+timeAgo(c.created_at)+(c.edited_at?' · edited':'')+'</span></div>'+
+        '<div class="sf-comment-body" style="font-size:13px;color:rgba(255,255,255,.85);margin-top:2px;white-space:pre-wrap;word-wrap:break-word;">'+esc(c.body)+'</div>'+
+        actions+
+      '</div></div>';
+  }
   function commentsHtml(comments){
-    var list=comments.map(function(c){
-      return '<div style="display:flex;gap:8px;margin-bottom:8px;">'+
-        avatarHtml(c.avatar_url, c.display_name||c.username, 28)+
-        '<div style="flex:1;background:#0c0c0c;border-radius:10px;padding:8px 10px;">'+
-          '<div class="sf-comment-byline">'+((c.user_id||c.username)?'<a href="/profile?u='+encodeURIComponent(c.user_id||c.username)+'">'+esc(c.display_name||c.username||'SceneLink member')+'</a>':'<strong>'+esc(c.display_name||'SceneLink member')+'</strong>')+' <span style="color:rgba(255,255,255,.4);font-weight:400;">· '+timeAgo(c.created_at)+'</span></div>'+
-          '<div style="font-size:13px;color:rgba(255,255,255,.85);margin-top:2px;white-space:pre-wrap;word-wrap:break-word;">'+esc(c.body)+'</div>'+
-          (STATE.me && c.user_id && c.user_id !== STATE.me.id ? '<div class="sf-comment-actions" style="display:flex;gap:10px;margin-top:6px;"><button type="button" class="sf-comment-block" data-user="'+esc(c.user_id)+'" style="background:none;border:none;color:rgba(255,255,255,.45);cursor:pointer;font-size:12px;padding:0;">Block</button><button type="button" class="sf-comment-mute" data-user="'+esc(c.user_id)+'" style="background:none;border:none;color:rgba(255,255,255,.45);cursor:pointer;font-size:12px;padding:0;">Mute</button><button type="button" class="sf-comment-report" data-id="'+esc(c.id)+'" style="background:none;border:none;color:rgba(255,255,255,.45);cursor:pointer;font-size:12px;padding:0;">Report</button></div>' : '')+
-        '</div></div>';
+    var known={};comments.forEach(function(c){if(c&&c.id)known[c.id]=true;});
+    var replies={};
+    comments.forEach(function(c){if(c.parent_id&&known[c.parent_id]){(replies[c.parent_id]=replies[c.parent_id]||[]).push(c);}});
+    var tops=comments.filter(function(c){return !c.parent_id||!known[c.parent_id];});
+    var list=tops.map(function(c){
+      return commentCard(c,false)+(replies[c.id]||[]).map(function(r){return commentCard(r,true);}).join('');
     }).join('') || '<div style="color:rgba(255,255,255,.4);font-size:12px;margin-bottom:8px;">Be the first to comment.</div>';
     var composer = STATE.me
       ? '<div style="display:flex;gap:8px;margin-top:6px;"><input class="sf-comment-input" placeholder="Write a comment…" maxlength="1000" style="flex:1;background:#0c0c0c;border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:8px;color:#fff;font-size:13px;"><button class="sf-comment-submit" style="background:#D4AF37;color:#000;border:none;padding:6px 14px;border-radius:8px;font-weight:600;cursor:pointer;">Send</button></div>'
@@ -560,11 +586,15 @@
       if(STATE.commentAttempts[x.id]||!STATE.me||STATE.session!==sessionToken())return;
       var submitted=inp.value||'',body=submitted.trim(); if(!body) return;
       attempt={};STATE.commentAttempts[x.id]=attempt;btn.disabled=true;commentStatus('Saving comment…');
-      social().commentPost(x.id, body).then(forSession(function(r){
+      var editing=STATE.editComment&&STATE.editComment.postId===x.id?STATE.editComment:null;
+      var parent=STATE.replyTo&&STATE.replyTo.postId===x.id?STATE.replyTo.id:null;
+      var save=editing?social().editComment(x.id, editing.id, body, editing.revision):social().commentPost(x.id, body, parent);
+      save.then(forSession(function(r){
         var target=box.isConnected?box:document.querySelector('.sf-comments[data-id="'+cssEsc(x.id)+'"]');
         if(!target||!target.querySelector('.sf-comment-input')){unlock();return;}
         if(r.ok){
-          if(inp.isConnected&&inp.value===submitted)inp.value='';
+          if(inp.isConnected&&inp.value===submitted){inp.value='';inp.placeholder='Write a comment…';}
+          if(editing)STATE.editComment=null; if(parent)STATE.replyTo=null;
           commentStatus('Comment saved. Refreshing comments…',target);
           social().getComments(x.id).then(forSession(function(rr){
             unlock();if(!target.isConnected)return;
@@ -586,7 +616,22 @@
       box.addEventListener('click', function(e){
         var report=e.target.closest('.sf-comment-report');
         var person=e.target.closest('.sf-comment-block, .sf-comment-mute');
+        var reply=e.target.closest('.sf-comment-reply');
+        var edit=e.target.closest('.sf-comment-edit');
+        var remove=e.target.closest('.sf-comment-delete');
+        var like=e.target.closest('.sf-comment-like');
         if(report){ if(!STATE.me) return askSignIn(); openReport('comment', report.getAttribute('data-id')); return; }
+        if(reply){ STATE.replyTo={id:reply.getAttribute('data-id'),postId:x.id}; STATE.editComment=null; inp.placeholder='Reply to '+reply.getAttribute('data-name'); inp.focus(); return; }
+        if(edit){ STATE.editComment={id:edit.getAttribute('data-id'),postId:x.id,revision:Number(edit.getAttribute('data-revision'))||1}; STATE.replyTo=null; var bodyEl=edit.closest('.sf-comment').querySelector('.sf-comment-body'); inp.value=bodyEl?bodyEl.textContent:''; inp.placeholder='Edit your comment…'; inp.focus(); return; }
+        if(remove){
+          if(!window.confirm('Delete this comment?')) return;
+          social().deleteComment(x.id, remove.getAttribute('data-id')).then(forSession(function(r){ if(r.ok){ social().getComments(x.id).then(forSession(function(rr){ var comments=rr.ok&&rr.data&&rr.data.comments; if(Array.isArray(comments)){ var replacement=document.createElement('div'); replacement.innerHTML=commentsHtml(comments); var list=box.querySelector('.sf-comment-list'); if(list) list.innerHTML=replacement.querySelector('.sf-comment-list').innerHTML; } })); } else toast(r.error||'Could not delete that comment.'); }));
+          return;
+        }
+        if(like){
+          social().likeComment(x.id, like.getAttribute('data-id')).then(forSession(function(r){ if(r.ok&&r.data){ like.textContent=(r.data.liked?'Liked':'Like')+' '+(r.data.like_count||0); like.style.color=r.data.liked?'#D4AF37':'rgba(255,255,255,.45)'; } else toast(r.error||'Could not update this like.'); }));
+          return;
+        }
         if(!person) return;
         if(!STATE.me) return askSignIn();
         var userId=person.getAttribute('data-user'); if(!userId) return;
@@ -821,6 +866,13 @@
     window.addEventListener('pageshow',boot);
     window.addEventListener('sl-checkins-changed',function(){if(STATE.me && STATE.session===sessionToken()){loadFeed(true);loadStats();}});
     document.addEventListener('visibilitychange',function(){if(!document.hidden)boot();});
+    setInterval(function(){
+      if(document.hidden||!STATE.me||STATE.loadingFeed) return;
+      var draft=document.querySelector('.sf-comment-input');
+      if(draft&&draft.value) return;
+      if(STATE.commentAttempts&&Object.keys(STATE.commentAttempts).length) return;
+      loadFeed(true);
+    }, 45000);
     // realtime: refresh message preview when unread changes
     var s=social();
     if(s && s.realtime && s.realtime.on){

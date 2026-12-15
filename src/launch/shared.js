@@ -108,7 +108,7 @@ function cursor(value, scope) {
     if (typeof value !== 'string' || value.length > 1000 || !/^[A-Za-z0-9_-]+$/.test(value)) throw Error();
     const c = JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
     if (c.v !== 1 || c.s !== scope || typeof c.t !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/.test(c.t) || !Number.isFinite(Date.parse(c.t))) throw Error();
-    id(c.i); if (!['post','checkin','review','ranking','comment','message'].includes(c.k)) throw Error();
+    id(c.i); if (!['post','checkin','review','ranking','comment','message','save','plan'].includes(c.k)) throw Error();
     return c;
   } catch (_) { throw new HttpError(400, 'Invalid or expired pagination cursor', 'INVALID_CURSOR'); }
 }
