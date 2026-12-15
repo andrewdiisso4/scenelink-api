@@ -32,6 +32,7 @@ test('saving a profile updates the header name from the confirmed account', asyn
     } else if (pathName.startsWith('/api/profiles/')) payload = { saved_venues: [], recent_visits: [], can_view: true };
     else if (pathName === '/api/neighborhoods') payload = { neighborhoods: [{ name: 'Back Bay' }] };
     else if (pathName === '/api/users/me/achievements') payload = { source: 'persisted_scenelink_activity', counts: { saved_venues: 0, friends: 0, shared_posts: 0, collaborative_plans: 0 }, badges: [], points: null, real_world_attendance_verified: false };
+    else if (pathName === '/api/users/me/ranks') payload = { source: 'distinct_venue_checkins', earned: [], status_only: true, redeemable: false };
     else if (pathName === '/api/media/capability') payload = { enabled: false };
     return new Response(JSON.stringify(payload), { status: 200, headers: { 'Content-Type': 'application/json' } });
   };

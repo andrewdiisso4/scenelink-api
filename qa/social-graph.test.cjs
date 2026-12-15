@@ -153,7 +153,7 @@ test('follow graph, rankings, taste match and statuses respect privacy over real
   await t.test('summary and suggestions stay permission-filtered; block ends follows', async () => {
     const s = await api(b, 'GET', '/profiles/' + a.username + '/summary');
     assert.equal(s.following_count, 2); assert.equal(s.ranking_count, 3); assert.equal(s.taste_match.score, 100);
-    const hidden = await api(b, 'GET', '/profiles/' + c.id + '/summary'); assert.equal(hidden.can_view, false); assert.equal(hidden.top_rankings, undefined);
+    const hidden = await api(b, 'GET', '/profiles/' + c.id + '/summary'); assert.equal(hidden.can_view, false); assert.equal(hidden.top_rankings, undefined); assert.equal(hidden.follower_count, null); assert.equal(hidden.following_count, null);
     const d = await account('d');
     const sug = (await api(d, 'GET', '/follows/suggestions')).suggestions;
     assert(!sug.some(x => x.id === c.id), 'private accounts are not suggested');

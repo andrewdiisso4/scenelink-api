@@ -29,7 +29,7 @@ function install({router,pool,auth,write,fetchImpl=globalThis.fetch,env=process.
   router.get('/media/capability', H.noStore, (req,res)=>{const p=provider(env);res.json({enabled:!!p,provider:p?'cloudinary':null,max_bytes:MAX_BYTES,formats:['image/png','image/jpeg','image/webp'],contract:'server-upload-v1'});});
   router.post('/media/upload',auth.requireAuth,H.noStore,write,H.wrap(async(req,res)=>{
     const p=provider(env);if(!p)throw new H.HttpError(503,'Media storage is not configured');
-    const kind=req.body?.kind;if(!['avatar','post'].includes(kind))throw new H.HttpError(400,'Invalid upload kind');
+    const kind=req.body?.kind;if(!['avatar','post','cover'].includes(kind))throw new H.HttpError(400,'Invalid upload kind');
     const revision=kind==='avatar'?expectedRevision(req.body?.revision):null;
     const source=image(req.body?.data);const publicId=`scenelink/${req.user.id}/${kind}/${crypto.randomUUID()}`;
     const form=new URLSearchParams({file:source.data,public_id:publicId,upload_preset:p.preset,overwrite:'false',format:'webp'});
@@ -51,6 +51,7 @@ function install({router,pool,auth,write,fetchImpl=globalThis.fetch,env=process.
       if(revision!==null&&account.profile_revision!==revision)throw new H.HttpError(409,'Your profile changed while uploading. Reload the saved profile before retrying.','STALE_PROFILE');
       const r=await db.query(`INSERT INTO media_assets(owner_id,url,thumb_url,mime_type,width,height,bytes,kind) VALUES($1,$2,$2,'image/webp',$3,$4,$5,$6) RETURNING id,url,thumb_url,width,height,kind`,[req.user.id,url,Number(payload.width)||null,Number(payload.height)||null,Number(payload.bytes)||null,kind]);
       if(kind==='avatar')await db.query('UPDATE users SET avatar_url=$1,profile_revision=profile_revision+1,updated_at=NOW() WHERE id=$2',[url,req.user.id]);
+      if(kind==='cover')await db.query('UPDATE users SET cover_url=$1,profile_revision=profile_revision+1,updated_at=NOW() WHERE id=$2',[url,req.user.id]);
       return r.rows[0];
     });res.status(201).json({asset});
   }));

@@ -28,7 +28,7 @@ function socialLinks(value){
   return{provider:link.provider,url:u.href,kind:'external_profile',verified:false};
  }).sort((a,b)=>a.provider.localeCompare(b.provider));
 }
-const SETTINGS=['is_private','allow_messages','discoverable','show_achievements','share_read_receipts','saved_visibility','visits_visibility'];
+const SETTINGS=['is_private','allow_messages','discoverable','show_achievements','show_ranks','share_read_receipts','saved_visibility','visits_visibility'];
 const AUDIENCE_SETTINGS=['saved_visibility','visits_visibility'];
 const EDITABLE=['display_name','bio','neighborhood','city','username','avatar_url','social_links'];
 function favoriteNeighborhood(value, previous){
@@ -50,6 +50,12 @@ async function update(pool,me,b,settings=false){
  if(b.username!==undefined)changes.username=require('./identity').username(b.username);
  if(b.avatar_url!==undefined)changes.avatar_url=H.https(b.avatar_url);
  if(b.social_links!==undefined)changes.social_links=socialLinks(b.social_links);
+ if(b.favorite_neighborhoods!==undefined){
+  if(!Array.isArray(b.favorite_neighborhoods)||b.favorite_neighborhoods.length>5)throw new H.HttpError(400,'Choose up to five favorite neighborhoods');
+  const names=[];
+  for(const item of b.favorite_neighborhoods){const name=favoriteNeighborhood(item,'');if(name&&!names.includes(name))names.push(name);}
+  changes.favorite_neighborhoods=names;
+ }
  for(const key of SETTINGS)if(b[key]!==undefined){if(key==='allow_messages'){if(!['everyone','friends','none'].includes(b[key]))throw new H.HttpError(400,'Invalid message permission');}else if(AUDIENCE_SETTINGS.includes(key)){if(!['public','friends','private'].includes(b[key]))throw new H.HttpError(400,'Choose public, friends, or private');}else if(typeof b[key]!=='boolean')throw new H.HttpError(400,key+' must be true or false');changes[key]=b[key];}
  if(!Object.keys(changes).length&&b.neighborhood===undefined)throw new H.HttpError(400,'No profile changes provided');
  return H.transaction(pool,async db=>{
@@ -61,7 +67,7 @@ async function update(pool,me,b,settings=false){
   const same=Object.entries(changes).every(([k,v])=>isDeepStrictEqual(old[k]??null,v));
   if(same)return{user:old,replayed:true};
   if(revision!==null&&revision!==old.profile_revision)throw new H.HttpError(409,'Your profile changed elsewhere. Refresh before saving.','STALE_PROFILE');
-  const values=[me],sets=Object.entries(changes).map(([k,v])=>{values.push(k==='social_links'?JSON.stringify(v):v);return k+'=$'+values.length+(k==='social_links'?'::jsonb':'');});
+  const values=[me],sets=Object.entries(changes).map(([k,v])=>{values.push(k==='social_links'||k==='favorite_neighborhoods'?JSON.stringify(v):v);return k+'=$'+values.length+(k==='social_links'||k==='favorite_neighborhoods'?'::jsonb':'');});
   try{
    const row=(await db.query('UPDATE users SET '+sets.join(',')+',profile_revision=profile_revision+1,updated_at=NOW() WHERE id=$1 RETURNING '+require('./identity').SELF,values)).rows[0];
    return{user:row,replayed:false};

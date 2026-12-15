@@ -11,6 +11,7 @@ for (const permission of [false, true, undefined]) test('friends and people resu
     const route = String(url); let body;
     if (route === '/api/users/me') body = { user: { id: ID, username: 'fictional_self', display_name: 'Fictional self', profile_revision: 1, social_links: [], allow_messages: 'friends' } };
     else if (route === '/api/users/me/achievements') body = { source: 'persisted_scenelink_activity', counts: {}, badges: [], points: null };
+    else if (route === '/api/users/me/ranks') body = { source: 'distinct_venue_checkins', earned: [], status_only: true, redeemable: false };
     else if (route.startsWith('/api/friends?')) body = { friends: [peer], has_more: false };
     else if (route === '/api/friends/pending') body = { incoming: [], outgoing: [] };
     else if (route.startsWith('/api/users/search')) body = { results: [peer], has_more: false };

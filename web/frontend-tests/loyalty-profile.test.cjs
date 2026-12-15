@@ -36,6 +36,7 @@ async function mount(t, loyalty) {
     let body = { error: 'missing' }, status = 404;
     if (url === '/api/users/me') body = { user: { id: '00000000-0000-4000-8000-000000000001', username: 'test_member', display_name: 'TEST member', profile_revision: 1, social_links: [], allow_messages: 'friends' } }, status = 200;
     else if (url === '/api/users/me/achievements') body = { source: 'persisted_scenelink_activity', counts: { saved_venues: 0, friends: 0, shared_posts: 0, collaborative_plans: 0 }, badges: [], points: null }, status = 200;
+    else if (url === '/api/users/me/ranks') body = { source: 'distinct_venue_checkins', earned: [], status_only: true, redeemable: false }, status = 200;
     else if (url === '/api/media/capability') body = { enabled: false }, status = 200;
     else if (url === '/api/loyalty/me') body = loyalty === undefined ? { error: 'Loyalty is down' } : loyalty, status = loyalty === undefined ? 503 : 200;
     return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
