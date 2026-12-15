@@ -35,16 +35,17 @@ test('fixture accounts stay out of other people\'s social surfaces, and a visit 
     CREATE TABLE posts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, body text, venue_id uuid, image_url text, thumb_url text, audience text, is_public boolean,
       ref_type text, ref_id uuid, like_count int DEFAULT 0, comment_count int DEFAULT 0, created_at timestamptz DEFAULT NOW());
     CREATE TABLE post_likes (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), post_id uuid, user_id uuid, UNIQUE(post_id,user_id));
-    CREATE TABLE post_comments (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), post_id uuid, user_id uuid, body text, created_at timestamptz DEFAULT NOW());
+    CREATE TABLE post_comments (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), post_id uuid, user_id uuid, body text, parent_id uuid, revision integer NOT NULL DEFAULT 1, edited_at timestamptz, created_at timestamptz DEFAULT NOW());
+    CREATE TABLE comment_likes (comment_id uuid, user_id uuid, created_at timestamptz DEFAULT NOW(), PRIMARY KEY (comment_id, user_id));
     CREATE TABLE lists(id uuid PRIMARY KEY, user_id uuid, is_public boolean DEFAULT false);
     CREATE TABLE list_members(list_id uuid, user_id uuid, status text, responded_at timestamptz, created_at timestamptz DEFAULT NOW(), invitation_id uuid);
-    CREATE TABLE favorites(user_id uuid, venue_id uuid);
+    CREATE TABLE favorites(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, venue_id uuid, created_at timestamptz DEFAULT NOW());
     CREATE TABLE plans(id uuid PRIMARY KEY, user_id uuid);
     CREATE TABLE plan_invites(plan_id uuid, invitee_id uuid, status text);
     CREATE TABLE conversations(id uuid PRIMARY KEY, is_group boolean DEFAULT false);
     CREATE TABLE conversation_participants(conversation_id uuid, user_id uuid, last_read_at timestamptz, last_read_message_id uuid);
     CREATE TABLE messages(id uuid PRIMARY KEY, conversation_id uuid, sender_id uuid, deleted_at timestamptz, created_at timestamptz DEFAULT NOW());
-    CREATE TABLE launch_rooms(id uuid PRIMARY KEY, owner_id uuid, state text);
+    CREATE TABLE launch_rooms(id uuid PRIMARY KEY, owner_id uuid, name text, selected_venue_id uuid, state text, created_at timestamptz DEFAULT NOW());
     CREATE TABLE launch_room_members(room_id uuid, user_id uuid, status text, created_at timestamptz DEFAULT NOW());
     CREATE FUNCTION uuid_generate_v4() RETURNS uuid LANGUAGE sql AS 'SELECT gen_random_uuid()';
     CREATE TABLE launch_schema_versions(version text PRIMARY KEY, applied_at timestamptz DEFAULT now());

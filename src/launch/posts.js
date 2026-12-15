@@ -22,9 +22,9 @@ function feedSQL() {
       FROM venue_rankings vr JOIN users u ON u.id=vr.user_id JOIN venues v ON v.id=vr.venue_id AND v.is_active
       WHERE NOT $4::boolean AND ${H.profileSQL()} AND ${H.notMutedSQL()} AND ${H.audienceSQL('vr.user_id','vr.audience')} AND ${ownerFilter('vr')}
     UNION ALL
-    SELECT f.id,f.user_id,NULL::text,f.venue_id,NULL::text,NULL::text,f.created_at,'save'::text,NULL::text,NULL::uuid,COALESCE(u.saved_visibility,'private'),0,0,false,NULL::numeric
-      FROM favorites f JOIN users u ON u.id=f.user_id JOIN venues v ON v.id=f.venue_id AND v.is_active
-      WHERE NOT $4::boolean AND ${H.profileSQL()} AND ${H.notMutedSQL()} AND ${H.audienceCeilingSQL('u','saved_visibility','$1','private')} AND ${ownerFilter('f')}
+    SELECT fav.id,fav.user_id,NULL::text,fav.venue_id,NULL::text,NULL::text,fav.created_at,'save'::text,NULL::text,NULL::uuid,COALESCE(u.saved_visibility,'private'),0,0,false,NULL::numeric
+      FROM favorites fav JOIN users u ON u.id=fav.user_id JOIN venues v ON v.id=fav.venue_id AND v.is_active
+      WHERE NOT $4::boolean AND ${H.profileSQL()} AND ${H.notMutedSQL()} AND ${H.audienceCeilingSQL('u','saved_visibility','$1','private')} AND ${ownerFilter('fav')}
     UNION ALL
     SELECT r.id,r.owner_id,r.name::text,r.selected_venue_id,NULL::text,NULL::text,r.created_at,'plan'::text,NULL::text,NULL::uuid,'friends',0,0,false,NULL::numeric
       FROM launch_rooms r JOIN users u ON u.id=r.owner_id

@@ -28,7 +28,11 @@ test('photo posts and avatars work end to end once Cloudinary env vars are set',
     CREATE TABLE venues (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text, slug text, neighborhood text, is_active boolean DEFAULT true, business_status text);
     CREATE TABLE posts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, body text, venue_id uuid, image_url text, thumb_url text, audience text, is_public boolean,
       ref_type text, ref_id uuid, like_count int DEFAULT 0, comment_count int DEFAULT 0, created_at timestamptz DEFAULT NOW());
-    CREATE TABLE post_likes (post_id uuid, user_id uuid); CREATE TABLE post_comments (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), post_id uuid, user_id uuid, body text, created_at timestamptz DEFAULT NOW());
+    CREATE TABLE post_likes (post_id uuid, user_id uuid); CREATE TABLE post_comments (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), post_id uuid, user_id uuid, body text, parent_id uuid, revision integer NOT NULL DEFAULT 1, edited_at timestamptz, created_at timestamptz DEFAULT NOW());
+    CREATE TABLE comment_likes (comment_id uuid, user_id uuid, created_at timestamptz DEFAULT NOW(), PRIMARY KEY (comment_id, user_id));
+    CREATE TABLE favorites (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, venue_id uuid, created_at timestamptz DEFAULT NOW());
+    CREATE TABLE launch_rooms (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), owner_id uuid, name text, selected_venue_id uuid, state text, created_at timestamptz DEFAULT NOW());
+    CREATE TABLE launch_room_members (room_id uuid, user_id uuid, status text, created_at timestamptz DEFAULT NOW());
     CREATE TABLE checkins (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, venue_id uuid, note text, audience text, created_at timestamptz DEFAULT NOW());
     CREATE TABLE reviews (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, venue_id uuid, content text, rating numeric, created_at timestamptz DEFAULT NOW());
     CREATE TABLE lists(id uuid PRIMARY KEY, user_id uuid, is_public boolean DEFAULT false); CREATE TABLE list_members(list_id uuid, user_id uuid, status text);

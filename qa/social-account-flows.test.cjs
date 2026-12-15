@@ -38,7 +38,7 @@ test('profile, friends, messages, and block rules stay atomic and bidirectional'
     CREATE TABLE notifications (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, actor_id uuid, type text, ref_type text, ref_id uuid, data jsonb, read_at timestamptz, created_at timestamptz DEFAULT NOW());
     CREATE TABLE auth_revocations (token_hash text PRIMARY KEY, expires_at timestamptz);
     CREATE TABLE venues (id uuid PRIMARY KEY, name text, slug text, neighborhood text, is_active boolean DEFAULT true, business_status text);
-    CREATE TABLE favorites (user_id uuid, venue_id uuid, created_at timestamptz DEFAULT NOW());
+    CREATE TABLE favorites (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, venue_id uuid, created_at timestamptz DEFAULT NOW());
     CREATE TABLE checkins (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, venue_id uuid, note text, audience text, created_at timestamptz DEFAULT NOW());
     CREATE TABLE venue_rankings (
       user_id uuid, venue_id uuid, tier text, position int, score numeric, note text, audience text,
@@ -51,10 +51,11 @@ test('profile, friends, messages, and block rules stay atomic and bidirectional'
       created_at timestamptz DEFAULT NOW()
     );
     CREATE TABLE post_likes (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), post_id uuid, user_id uuid, UNIQUE(post_id, user_id));
-    CREATE TABLE post_comments (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), post_id uuid, user_id uuid, body text, created_at timestamptz DEFAULT NOW());
+    CREATE TABLE post_comments (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), post_id uuid, user_id uuid, body text, parent_id uuid, revision integer NOT NULL DEFAULT 1, edited_at timestamptz, created_at timestamptz DEFAULT NOW());
+    CREATE TABLE comment_likes (comment_id uuid, user_id uuid, created_at timestamptz DEFAULT NOW(), PRIMARY KEY (comment_id, user_id));
     CREATE TABLE lists (id uuid PRIMARY KEY, user_id uuid, is_public boolean DEFAULT false);
     CREATE TABLE list_members (list_id uuid, user_id uuid, status text, responded_at timestamptz, created_at timestamptz DEFAULT NOW(), invitation_id uuid);
-    CREATE TABLE launch_rooms (id uuid PRIMARY KEY, owner_id uuid, state text);
+    CREATE TABLE launch_rooms (id uuid PRIMARY KEY, owner_id uuid, name text, selected_venue_id uuid, state text, created_at timestamptz DEFAULT NOW());
     CREATE TABLE launch_room_members (room_id uuid, user_id uuid, status text, created_at timestamptz DEFAULT NOW());
     CREATE TABLE plans (id uuid PRIMARY KEY, user_id uuid);
     CREATE TABLE plan_invites (plan_id uuid, invitee_id uuid, status text);
