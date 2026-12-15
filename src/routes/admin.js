@@ -649,4 +649,108 @@ router.patch('/business-users/:id', requireAdmin, async (req, res) => {
     }
 });
 
+// GET /api/admin/reports — member reports that previously had no reviewer.
+router.get('/reports', requireAdmin, async (req, res) => {
+    try {
+        const status = req.query.status || 'open';
+        if (!['open', 'reviewing', 'actioned', 'dismissed', 'all'].includes(status)) {
+            return res.status(400).json({ error: 'invalid status' });
+        }
+        const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50));
+        const params = [];
+        let where = '';
+        if (status !== 'all') {
+            params.push(status);
+            where = `WHERE r.status = $${params.length}`;
+        }
+        params.push(limit);
+        const result = await pool.query(
+            `SELECT r.id, r.target_type, r.target_id, r.reason, r.details, r.status, r.action_taken, r.created_at, r.reviewed_at,
+                    reporter.username AS reporter_username, reporter.display_name AS reporter_display_name
+             FROM content_reports r
+             JOIN users reporter ON reporter.id = r.reporter_id
+             ${where}
+             ORDER BY r.created_at DESC, r.id DESC
+             LIMIT $${params.length}`,
+            params
+        );
+        res.json({ reports: result.rows, total: result.rows.length });
+    } catch (err) {
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// PATCH /api/admin/reports/:id — dismiss, mark in review, or act on the reported item.
+router.patch('/reports/:id', requireAdmin, async (req, res) => {
+    const { status } = req.body || {};
+    if (!['reviewing', 'dismissed', 'actioned'].includes(status)) {
+        return res.status(400).json({ error: 'status must be reviewing, dismissed, or actioned' });
+    }
+    const id = req.params.id;
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const current = await client.query('SELECT * FROM content_reports WHERE id = $1 FOR UPDATE', [id]);
+        if (!current.rows.length) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ error: 'Report not found' });
+        }
+        const report = current.rows[0];
+        let actionTaken = null;
+        if (status === 'actioned' && report.status !== 'actioned') {
+            actionTaken = await applyReportAction(client, report);
+        }
+        const reviewer = req.user && req.user.id || null;
+        const updated = await client.query(
+            `UPDATE content_reports
+             SET status = $2, reviewed_by = $3, reviewed_at = NOW(),
+                 action_taken = COALESCE($4, action_taken)
+             WHERE id = $1
+             RETURNING id, status, action_taken, reviewed_at`,
+            [id, status, reviewer, actionTaken]
+        );
+        await client.query('COMMIT');
+        res.json({ report: updated.rows[0] });
+    } catch (err) {
+        try { await client.query('ROLLBACK'); } catch (_) {}
+        const code = err.status || 500;
+        res.status(code).json({ error: code >= 500 ? 'Internal server error' : err.message });
+    } finally {
+        client.release();
+    }
+});
+
+async function applyReportAction(client, report) {
+    const target = report.target_id;
+    if (report.target_type === 'post') {
+        const removed = await client.query('DELETE FROM posts WHERE id = $1 RETURNING id', [target]);
+        return removed.rows.length ? 'post_removed' : 'post_already_gone';
+    }
+    if (report.target_type === 'comment') {
+        const removed = await client.query('DELETE FROM post_comments WHERE id = $1 RETURNING post_id', [target]);
+        if (removed.rows.length) {
+            await client.query('UPDATE posts SET comment_count = (SELECT count(*) FROM post_comments WHERE post_id = $1) WHERE id = $1', [removed.rows[0].post_id]);
+            return 'comment_removed';
+        }
+        return 'comment_already_gone';
+    }
+    if (report.target_type === 'review') {
+        await client.query('ALTER TABLE reviews ADD COLUMN IF NOT EXISTS is_hidden BOOLEAN DEFAULT false');
+        await client.query("ALTER TABLE reviews ADD COLUMN IF NOT EXISTS moderation_status TEXT DEFAULT 'visible'");
+        const hidden = await client.query("UPDATE reviews SET is_hidden = true, moderation_status = 'hidden' WHERE id = $1 RETURNING id", [target]);
+        return hidden.rows.length ? 'review_hidden' : 'review_already_gone';
+    }
+    if (report.target_type === 'message') {
+        const hidden = await client.query("UPDATE messages SET body = '', deleted_at = COALESCE(deleted_at, NOW()) WHERE id = $1 RETURNING id", [target]);
+        return hidden.rows.length ? 'message_removed' : 'message_already_gone';
+    }
+    if (report.target_type === 'user') {
+        const suspended = await client.query('UPDATE users SET is_suspended = true, suspended_reason = $2, suspended_at = COALESCE(suspended_at, NOW()) WHERE id = $1 RETURNING id', [target, 'Reported content']);
+        return suspended.rows.length ? 'user_suspended' : 'user_already_gone';
+    }
+    const error = new Error('Unsupported report target');
+    error.status = 400;
+    throw error;
+}
+
 module.exports = router;

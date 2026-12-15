@@ -717,6 +717,7 @@ async function main(){
  });
  await req('./qa/social-messaging-integration.cjs')({api,pool,check,crypto});
  await req('./qa/list-invitations-integration.cjs')({api,pool,check,crypto,req,root});
+ await req('./qa/moderation-safety-integration.cjs')({api,pool,check,crypto});
  await req('./qa/integrated-ui-integration.cjs')({api,pool,check,crypto,req,root,base});
  await req('./qa/social-profile-integration.cjs')({api,pool,check,crypto,req,root});
  await req('./qa/event-ingestion-api-integration.cjs')({api,pool,check,crypto,req,root});
