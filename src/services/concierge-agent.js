@@ -230,10 +230,10 @@ const TOOLS = {
     get_venue_details: fn('get_venue_details', 'Full listed details for one venue id from a result: description, hours, address, photos count, booking provider, upcoming events there.', {
         venue_id: { type: 'string' }
     }),
-    search_events: fn('search_events', 'Search upcoming SceneLink events (concerts, comedy, theater, DJ nights, festivals, games, tours). The ONLY source of events you may mention. Repeated time slots come back as one event with its times.', {
+    search_events: fn('search_events', 'Search upcoming SceneLink events, including concerts and sports. Team names such as Celtics go in query_text; do not drop a game because kinds has no sports value. The ONLY source of events you may mention.', {
         window: { type: ['string', 'null'], enum: ['today', 'tonight', 'weekend', 'date', 'week', null] },
         date: { ...nullableString, description: 'YYYY-MM-DD when window is "date".' },
-        kinds: { ...stringList, description: 'Any of: concert, comedy, theater, dj, festival, lecture.' },
+        kinds: { ...stringList, description: 'Optional: concert, comedy, theater, dj, festival, lecture. Leave empty for sports.' },
         neighborhoods: stringList,
         venue_name: nullableString,
         query_text: { ...nullableString, description: 'A keyword like an artist, team or show name.' }
@@ -495,15 +495,17 @@ function properPhrases(text) {
 }
 
 function normName(value) {
-    return String(value || '').toLowerCase().normalize('NFD').replace(/\p{M}+/gu, '').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return String(value || '').toLowerCase().normalize('NFD').replace(/\p{M}+/gu, '').replace(/['’]s\b/g, 's').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
-function groundingCheck(reply, { knownText, directoryNames }) {
+function groundingCheck(reply, { knownText, directoryNames, userText = '' }) {
     const text = String(reply || '');
     if (/\b(i(?:'ve| have)? (?:booked|reserved)|your (?:table|reservation) is|reservation (?:is )?confirmed|guaranteed (?:a )?table|tickets? (?:are|is) (?:reserved|held)|i (?:saved|added) (?:it|them|this))\b/i.test(text)) return { ok: false, reason: 'claimed_action' };
     const known = knownText.map(normName).filter(Boolean);
+    const asked = normName(userText);
     const isKnown = p => {
         const v = normName(p).replace(/^the\s+/, '');
         if (!v || ALLOWED_PROPER.has(v) || areas.hasPhrase(v)) return true;
+        if (asked && (asked === v || asked.includes(v))) return true;
         if (known.some(k => k === v || k.includes(v) || (v.length > 5 && v.includes(k) && k.length > 3))) return true;
         const words = v.split(/\s+/).filter(word => word.length > 3);
         return words.length > 0 && known.some(k => words.every(word => k.includes(word)));
@@ -518,8 +520,8 @@ function groundingCheck(reply, { knownText, directoryNames }) {
             if (words === 1 && !directoryNames.has(p.toLowerCase())) continue;
             p = rest.join(' ');
         }
-        if (/^(january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2}$/i.test(p)) continue;
-        const dated = p.replace(/\b(?:on|at)\s+(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2}(?:st|nd|rd|th)?\b/ig, ' ').replace(/\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2}(?:st|nd|rd|th)?\b/ig, ' ').replace(/\s+/g, ' ').trim();
+        if (/^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}$/i.test(p)) continue;
+        const dated = p.replace(/\b(?:on|at)\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}(?:st|nd|rd|th)?\b/ig, ' ').replace(/\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}(?:st|nd|rd|th)?\b/ig, ' ').replace(/\s+/g, ' ').trim();
         if (dated !== p) {
             if (!dated || isKnown(dated) || dated.split(/\s+/).length < 2) continue;
             p = dated;
@@ -638,7 +640,7 @@ async function runConciergeAgent({ message, history = [], page = null, tools, sh
         if (controller.signal.aborted) return { error: 'aborted' };
         switch (call.name) {
             case 'search_venues': {
-                const r = await tools.searchVenues(args);
+                const r = await tools.searchVenues({ ...args, signal: controller.signal });
                 remember(r.cards); if (r.note) notes.push(r.note); (r.relaxed || []).forEach(x => relaxed.add(x)); if (r.needs_location) needsLocation = true;
                 return { results: r.venues, relaxed_filters: r.relaxed || [], unrecognized_neighborhoods: r.unrecognized || [], hours_note: r.note || null, needs_location: Boolean(r.needs_location), distance_from: r.origin || null };
             }
@@ -770,7 +772,8 @@ async function runConciergeAgent({ message, history = [], page = null, tools, sh
         if (!venues.length && foundVenues.size && reply) venues = [...foundVenues.values()].filter(v => v.name && reply.toLowerCase().includes(v.name.toLowerCase())).slice(0, 6);
         if (!events.length && foundEvents.size && reply) events = [...foundEvents.values()].filter(e => e.title && reply.toLowerCase().includes(e.title.toLowerCase())).slice(0, 6);
         const directoryNames = await tools.knownVenueNames(candidateNames(reply).filter(n => !knownText.some(k => k.toLowerCase() === n.toLowerCase())));
-        const check = groundingCheck(reply, { knownText, directoryNames });
+        const check = groundingCheck(reply, { knownText, directoryNames, userText: message });
+        if (!check.ok) console.info('[concierge-v2] grounding reason=%s phrase=%s', check.reason || '-', String(check.phrase || '').slice(0, 60));
         let grounded = check.ok;
         if (!check.ok) {
             usage.replaced_replies++;

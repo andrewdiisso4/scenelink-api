@@ -97,6 +97,8 @@ test('December 15 2026 week lists every Celtics game, not only the first day', a
   const found = await tools.searchEvents({ window: 'today', query_text: 'celtics', user_message: 'Are the Celtics playing this week?' });
   const dates = found.events.map(row => String(row.date).slice(0, 10)).sort();
   assert.deepEqual(dates, ['2026-12-16', '2026-12-18', '2026-12-20']);
+  const typedAsConcert = await tools.searchEvents({ window: 'today', kinds: ['concert'], query_text: 'celtics', user_message: 'Are the Celtics playing this week?' });
+  assert.deepEqual(typedAsConcert.events.map(row => String(row.date).slice(0, 10)).sort(), ['2026-12-16', '2026-12-18', '2026-12-20']);
 });
 
 test('unsupported, impossible, conflicting and clock-time requests ask before returning unrelated events', async () => {

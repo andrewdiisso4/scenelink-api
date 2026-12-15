@@ -31,8 +31,20 @@ function fieldEvidence(row, safeUrl) {
 function reviewedPriceSQL(alias = 'v') {
   if (!/^[a-z_][a-z0-9_]*$/i.test(alias)) throw new Error('Invalid SQL alias');
   const p = `(to_jsonb(${alias})->'field_provenance'->'price_level')`;
+  return priceCase(alias, p, `${p}->'value'=to_jsonb(${alias}.price_level)`);
+}
+
+// Hot path. Reads the field_provenance column. to_jsonb(row) forces a
+// sequential scan of every wide venue and cannot use the neighborhood index.
+function reviewedPriceColumnSQL(alias = 'v') {
+  if (!/^[a-z_][a-z0-9_]*$/i.test(alias)) throw new Error('Invalid SQL alias');
+  const p = `(${alias}.field_provenance->'price_level')`;
+  return priceCase(alias, p, `${p}->>'value'=${alias}.price_level::text`);
+}
+
+function priceCase(alias, p, valueMatch) {
   return `(CASE WHEN ${alias}.price_level BETWEEN 1 AND 4 AND ${p}->>'status'='reviewed'
-    AND ${p}->'value'=to_jsonb(${alias}.price_level)
+    AND ${valueMatch}
     AND ${p}->>'source_url' ~ '^https://[A-Za-z0-9.-]+\\.[A-Za-z]{2,}(:443)?(/[^[:space:]]*)?$'
     AND CASE WHEN ${p}->>'observed_at' ~ '^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$'
       AND ${p}->>'observed_at' >= '0001-01-01'
@@ -49,4 +61,4 @@ function generatedDescription(row) {
     `${row.name} — a popular ${String(row.category || '').toLowerCase()} in ${row.neighborhood}.`;
 }
 
-module.exports = {fieldEvidence,reviewedPriceSQL,generatedDescription,validDate};
+module.exports = {fieldEvidence,reviewedPriceSQL,reviewedPriceColumnSQL,generatedDescription,validDate};
