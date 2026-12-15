@@ -199,7 +199,9 @@ async function schemaState(db){
   if(triggers.length)fail('UNSAFE_SCHEMA','Enabled custom intake-table triggers require separate review');
   if(!(await db.query('SELECT 1 FROM public.launch_schema_versions WHERE version=$1',[VERSION])).rows.length)fail('UNSAFE_SCHEMA','Migration 011 receipt is missing');
   const venueColumns=columns.filter(column=>column.table_name==='venues');
-  if(venueColumns.some(column=>column.is_generated!=='NEVER'||column.is_identity==='YES'))fail('UNSAFE_SCHEMA','Generated venue fields need separate claim review');
+  // search_tsv is a derived directory index, not a claimed venue fact. Inserts skip it.
+  const generated=venueColumns.filter(column=>column.is_generated!=='NEVER'||column.is_identity==='YES');
+  if(generated.some(column=>!(column.column_name==='search_tsv'&&column.udt_name==='tsvector'&&column.is_generated==='ALWAYS'&&column.is_identity!=='YES')))fail('UNSAFE_SCHEMA','Generated venue fields need separate claim review');
   for(const name of ['lat','lng']){
     const column=venueColumns.find(item=>item.column_name===name);
     if(column.numeric_precision!==10||column.numeric_scale!==6)fail('UNSAFE_SCHEMA','Coordinates require the reviewed NUMERIC(10,6) schema');
