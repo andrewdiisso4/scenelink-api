@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { PGlite } = require('@electric-sql/pglite');
 const discovery = require('../src/launch/discovery');
-const { parseQuery, search, wantsEvents, correctTypos, understandQuery, publicParsed } = require('../src/services/ai-search');
+const { parseQuery, search, wantsEvents, correctTypos, understandQuery, publicParsed, searchModel, PARSE_MODEL } = require('../src/services/ai-search');
 const { SEARCH_DOCUMENT, EVENT_DOCUMENT } = require('../src/services/venue-search-sql');
 const { collapseRecurring } = require('../src/services/event-grouping');
 const agent = require('../src/services/concierge-agent');
@@ -123,6 +123,94 @@ test('vague weekend plans return real events and venues, and live music is a con
     assert.equal(music.venues.some(row => row.name === 'Life Alive'), false);
     assert.ok(music.events.some(event => event.title === 'Weekend Symphony'));
   } finally { await db.close(); }
+});
+
+test('date night is an intent in the named neighborhood, and live music skips sports and repeat showtimes', async () => {
+  const south = parseQuery('date night in the south end');
+  assert.equal(south.keywords.includes('date'), false);
+  assert.ok(south.neighborhoods.some(name => /south end/i.test(name)));
+  assert.equal(south.features.date_night, true);
+  assert.equal(parseQuery('first date').keywords.includes('date'), false);
+  assert.equal(parseQuery('anniversary').features.date_night, true);
+  const db = new PGlite();
+  try {
+    await db.exec(`CREATE TABLE venues (
+      id uuid PRIMARY KEY, slug text, name text, type text, category text, cuisine text,
+      neighborhood text, neighborhood_slug text, city text, address text, description text, short_desc text,
+      vibe text, tags jsonb, vibe_tags jsonb, features jsonb, badges jsonb, is_active boolean,
+      business_status text, lat numeric, lng numeric, google_photo_names jsonb, price_level int,
+      field_provenance jsonb, source text, hours_json jsonb, hours_display text, has_real_photo boolean,
+      image_url text, cover_image_url text, rating numeric, review_count int
+    )`);
+    await db.exec(`CREATE TABLE events (
+      id uuid PRIMARY KEY, title text, description text, category text, venue_id uuid, venue_name text,
+      venue_slug text, venue_neighborhood text, date date, start_time text, end_time text, price text,
+      is_featured boolean, image_url text, is_active boolean, source text, source_url text,
+      source_review_status text, source_reviewed_at timestamptz, event_url text, external_id text,
+      attraction_key text, event_class text, lat numeric, lng numeric, created_at timestamptz, updated_at timestamptz
+    )`);
+    await db.exec('CREATE TABLE users (id uuid PRIMARY KEY, is_active boolean, is_suspended boolean, is_private boolean)');
+    await db.exec('CREATE TABLE event_rsvps (event_id uuid, user_id uuid, status text, audience text, revision int)');
+    await db.query(`INSERT INTO venues (id, slug, name, type, category, neighborhood, neighborhood_slug, city, description, vibe_tags, is_active, tags, features, badges, google_photo_names)
+      VALUES
+        ('11111111-1111-4111-8111-111111111111','date-theatre','Date Street Theatre','theater','theater','South End','south-end','Boston','A date for the show','[]'::jsonb,true,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb),
+        ('22222222-2222-4222-8222-222222222222','den','The Cocktail Den','cocktail_bar','cocktail bar','South End','south-end','Boston','Stirred drinks','["date-night"]'::jsonb,true,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb),
+        ('33333333-3333-4333-8333-333333333333','candle','South End Candle','restaurant','restaurant','South End','south-end','Boston','A quiet dining room','["romantic"]'::jsonb,true,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb),
+        ('44444444-4444-4444-8444-444444444444','lumen','Lumen Cocktail Room','cocktail_bar','cocktail bar','Back Bay','back-bay','Boston','Cocktails','["date-night"]'::jsonb,true,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb)`);
+    await db.query(`INSERT INTO events (id, title, description, category, venue_name, date, start_time, is_active, source, source_url, source_review_status, source_reviewed_at, event_url)
+      VALUES
+        ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','Boston Celtics vs. Utah Jazz','','basketball','TD Garden', CURRENT_DATE + 1, '19:30', true, 'official_venue','https://example.com/celtics','reviewed', now(), 'https://example.com/celtics'),
+        ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','Holiday Pops','','concert','Symphony Hall', CURRENT_DATE + 1, '15:00', true, 'official_venue','https://example.com/pops-early','reviewed', now(), 'https://example.com/pops-early'),
+        ('cccccccc-cccc-4ccc-8ccc-cccccccccccc','Holiday Pops','','concert','Symphony Hall', CURRENT_DATE + 1, '19:30', true, 'official_venue','https://example.com/pops-late','reviewed', now(), 'https://example.com/pops-late')`);
+    const schema = { duplicate_of: false, duplicate_review: false, field_provenance: false };
+    const night = await search(db, { q: 'date night in the south end', allowLlm: false, schema, trgm: false });
+    const names = night.venues.map(row => row.name);
+    assert.ok(names.includes('The Cocktail Den'), names.join(', '));
+    assert.ok(names.includes('South End Candle'), names.join(', '));
+    assert.equal(names.includes('Date Street Theatre'), false);
+    assert.equal(names.includes('Lumen Cocktail Room'), false);
+    assert.ok(night.venues.every(row => row.neighborhood === 'South End'));
+    const music = await search(db, { q: 'live music', allowLlm: false, schema, trgm: false });
+    const titles = music.events.map(event => event.title);
+    assert.equal(titles.includes('Boston Celtics vs. Utah Jazz'), false);
+    const pops = music.events.filter(event => event.title === 'Holiday Pops');
+    assert.equal(pops.length, 1);
+    assert.match(String(pops[0].start_time), /^15:00/);
+  } finally { await db.close(); }
+});
+
+test('the directory parse uses the fast model and logs the outcome', async () => {
+  const previous = { enabled: process.env.CONCIERGE_LLM_ENABLED, key: process.env.OPENAI_API_KEY, chat: process.env.CONCIERGE_MODEL, search: process.env.AI_SEARCH_MODEL };
+  process.env.CONCIERGE_LLM_ENABLED = 'true';
+  process.env.OPENAI_API_KEY = 'test-only-not-a-key';
+  process.env.CONCIERGE_MODEL = 'gpt-6-luna';
+  delete process.env.AI_SEARCH_MODEL;
+  const lines = [];
+  const info = console.info;
+  console.info = (...args) => { lines.push(args.map(item => String(item)).join(' ')); };
+  try {
+    assert.equal(searchModel(), PARSE_MODEL);
+    let sent = null;
+    const parsed = await understandQuery('find a quiet corner for a proposal tonight please', {
+      allowLlm: true,
+      transport: async body => {
+        sent = body.model;
+        return { output_text: JSON.stringify({ neighborhoods: [], cuisines: [], venue_type: null, vibes: [], features: [], price_max: null, open: null, keywords: [] }) };
+      }
+    });
+    assert.equal(sent, 'gpt-6.1-terra');
+    assert.equal(parsed.llmParseUsed, true);
+    assert.equal(publicParsed(parsed).source, 'llm');
+    const logged = lines.join('\n');
+    assert.match(logged, /\[ai-search\] parse ok model=gpt-6\.1-terra ms=\d+/);
+    assert.equal(logged.includes('test-only-not-a-key'), false);
+  } finally {
+    console.info = info;
+    if (previous.enabled === undefined) delete process.env.CONCIERGE_LLM_ENABLED; else process.env.CONCIERGE_LLM_ENABLED = previous.enabled;
+    if (previous.key === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = previous.key;
+    if (previous.chat === undefined) delete process.env.CONCIERGE_MODEL; else process.env.CONCIERGE_MODEL = previous.chat;
+    if (previous.search === undefined) delete process.env.AI_SEARCH_MODEL; else process.env.AI_SEARCH_MODEL = previous.search;
+  }
 });
 
 test('a completed model parse is labeled llm', async () => {

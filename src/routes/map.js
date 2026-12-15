@@ -17,7 +17,7 @@ const { PUBLIC_EVENT, publicEvent } = require('../launch/events');
 const { EVENT_TODAY_SQL } = require('../services/event-calendar');
 const { groupEventSlots } = require('../services/event-grouping');
 const { expand, venuePredicateSQL, bySlug } = require('../services/neighborhoods');
-const { parseQuery, textClause, eventRecall, eventWindowSQL, trgmReady, wantsEvents, searchIndexed } = require('../services/ai-search');
+const { parseQuery, textClause, eventRecall, eventWindowSQL, eventMusicSQL, trgmReady, wantsEvents, searchIndexed } = require('../services/ai-search');
 
 const router = express.Router();
 
@@ -190,6 +190,8 @@ router.get('/points', optionalAuth, async (req, res) => {
           else if (recall.neighborhoodSql) where.push(recall.neighborhoodSql);
           else if (!windowSql) where.push('FALSE');
           if (windowSql) where.push(windowSql);
+          const musicSql = eventMusicSQL(parsed);
+          if (musicSql) where.push(musicSql);
         }
       }
       const r = await pool.query(`SELECT ${MAP_EVENT_COLUMNS} FROM events e LEFT JOIN venues v ON v.id=e.venue_id

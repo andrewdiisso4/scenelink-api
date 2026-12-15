@@ -2,7 +2,7 @@
 // SceneLink attendance intent only. No payment, ticket inventory, capacity promise,
 // provider request, or provider confirmation is created by these endpoints.
 const H=require('./shared');
-const {parseQuery, eventRecall, eventWindowSQL, searchIndexed}=require('../services/ai-search');
+const {parseQuery, eventRecall, eventWindowSQL, eventMusicSQL, searchIndexed}=require('../services/ai-search');
 const {EVENT_TODAY_SQL}=require('../services/event-calendar');
 const {groupEventSlots, collapseRecurring}=require('../services/event-grouping');
 const {safePublicHttps,availableVenueSQL}=require('../services/venue-helpers');
@@ -75,6 +75,8 @@ function install({router,pool,auth,write}) {
       else if(recall.neighborhoodSql) conditions.push(recall.neighborhoodSql);
       else if(!windowSql) conditions.push('FALSE');
       if(windowSql) conditions.push(windowSql);
+      const musicSql=eventMusicSQL(parsed);
+      if(musicSql) conditions.push(musicSql);
     }
     const limit=H.integer(req.query.limit,24,1,100),offset=H.integer(req.query.offset,0,0,100000,'offset');
     const join='FROM events e LEFT JOIN venues v ON v.id=e.venue_id LEFT JOIN event_rsvps mine ON mine.event_id=e.id AND mine.user_id=$1';
