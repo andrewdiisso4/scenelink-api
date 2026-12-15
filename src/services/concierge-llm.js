@@ -306,21 +306,36 @@ function parseFinal(text) {
 }
 
 async function defaultTransport(body, signal) {
+    const { postOpenAI, formatTimings, fetchWasReplaced } = require('./openai-http');
     const base = (process.env.OPENAI_BASE_URL || '').trim().replace(/\/$/, '');
     const url = base ? base + '/responses' : RESPONSES_URL;
-    const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-            Authorization: 'Bearer ' + process.env.OPENAI_API_KEY.trim(),
-            'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(body),
-        signal
-    });
-    if (!response.ok) {
+    const encoded = JSON.stringify(body);
+    const headers = { Authorization: 'Bearer ' + process.env.OPENAI_API_KEY.trim(), 'Content-Type': 'application/json', Accept: 'application/json' };
+    if (fetchWasReplaced()) {
+        const response = await fetch(url, { method: 'POST', headers, body: encoded, signal });
+        if (!response.ok) {
+            const error = new Error('OpenAI ' + response.status);
+            error.status = response.status;
+            try { const j = await response.json(); error.code = j && j.error && (j.error.code || j.error.type) || null; } catch (_) {}
+            throw error;
+        }
+        return response.json();
+    }
+    const started = Date.now();
+    let response;
+    try {
+        response = await postOpenAI(url, { headers: { ...headers, 'Content-Length': Buffer.byteLength(encoded) }, body: encoded, signal });
+    } catch (err) {
+        console.info('[concierge] llm error ms=%s %s', Date.now() - started, formatTimings(err && err.timings));
+        throw err;
+    }
+    console.info('[concierge] llm status=%s ms=%s %s', response.status, Date.now() - started, formatTimings(response.timings));
+    if (response.status < 200 || response.status >= 300) {
         const error = new Error('OpenAI ' + response.status);
         error.status = response.status;
-        try { const j = await response.json(); error.code = j && j.error && (j.error.code || j.error.type) || null; } catch (_) {}
+        error.timings = response.timings;
+        if (error.timings) error.timings.error = 'http_' + response.status;
+        try { const j = JSON.parse(response.text); error.code = j && j.error && (j.error.code || j.error.type) || null; } catch (_) {}
         throw error;
     }
     return response.json();

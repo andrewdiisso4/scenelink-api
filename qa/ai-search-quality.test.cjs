@@ -218,6 +218,26 @@ test('a named neighborhood prefers its slug, hides duplicate rows, and does not 
   } finally { await db.close(); }
 });
 
+test('ampersand and punctuation do not keep two copies of one venue', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`CREATE TABLE venues (
+      id uuid PRIMARY KEY, slug text, name text, type text, category text, cuisine text,
+      neighborhood text, neighborhood_slug text, city text, address text, description text, short_desc text,
+      vibe text, tags jsonb, vibe_tags jsonb, features jsonb, badges jsonb, is_active boolean,
+      business_status text, lat numeric, lng numeric, google_photo_names jsonb, price_level int,
+      field_provenance jsonb, source text, hours_json jsonb, hours_display text, has_real_photo boolean,
+      image_url text, cover_image_url text, rating numeric, review_count int
+    )`);
+    await db.query(`INSERT INTO venues (id, slug, name, type, category, neighborhood, neighborhood_slug, city, description, is_active, tags, vibe_tags, features, badges, google_photo_names)
+      VALUES
+        ('11111111-1111-4111-8111-111111111111','wink-and','Wink & Nod','bar','bar','South End','south-end','Boston','Cocktails',true,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb),
+        ('22222222-2222-4222-8222-222222222222','wink-amp','Wink and Nod','bar','bar','South End','south-end','Boston','A cocktail room',true,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb)`);
+    const found = await search(db, { q: 'cocktail bar in the south end', allowLlm: false, schema: { duplicate_of: false, duplicate_review: false, field_provenance: false }, trgm: false });
+    assert.equal(found.venues.filter(row => /wink/i.test(row.name)).length, 1);
+  } finally { await db.close(); }
+});
+
 test('the directory parse uses gpt-6-luna and logs the outcome', async () => {
   const previous = { enabled: process.env.CONCIERGE_LLM_ENABLED, key: process.env.OPENAI_API_KEY, chat: process.env.CONCIERGE_MODEL, search: process.env.AI_SEARCH_MODEL };
   process.env.CONCIERGE_LLM_ENABLED = 'true';

@@ -74,6 +74,34 @@ test('parser uses a mocked model and ignores invented vibes', async () => {
   }
 });
 
+test('rules return at the short wait and a late parse may finish in the background', async () => {
+  const previous = { enabled: process.env.CONCIERGE_LLM_ENABLED, key: process.env.OPENAI_API_KEY };
+  process.env.CONCIERGE_LLM_ENABLED = 'true';
+  process.env.OPENAI_API_KEY = 'test-key-not-real';
+  const started = Date.now();
+  let abortedAt = 0;
+  try {
+    const parsed = await understandQuery('somewhere with a fireplace and a view please', {
+      allowLlm: true,
+      timeoutMs: 1500,
+      transport: (_body, signal) => new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          abortedAt = Date.now() - started;
+          reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+        }, { once: true });
+      })
+    });
+    const returned = Date.now() - started;
+    assert.equal(parsed.source, 'rules');
+    assert.ok(returned >= 900 && returned < 1600, 'rules returned at ' + returned + 'ms');
+    await new Promise(resolve => setTimeout(resolve, 5600));
+    assert.ok(abortedAt >= 5000 && abortedAt < 7500, 'background abort at ' + abortedAt + 'ms');
+  } finally {
+    if (previous.enabled === undefined) delete process.env.CONCIERGE_LLM_ENABLED; else process.env.CONCIERGE_LLM_ENABLED = previous.enabled;
+    if (previous.key === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = previous.key;
+  }
+});
+
 test('parser stays on rules when the model is slow or unavailable', async () => {
   const previous = { enabled: process.env.CONCIERGE_LLM_ENABLED, key: process.env.OPENAI_API_KEY };
   process.env.CONCIERGE_LLM_ENABLED = 'true';

@@ -322,9 +322,13 @@ function parseSSE(buffer, onEvent) {
     return buffer;
 }
 
-async function defaultTransport(body, { signal, onTextDelta } = {}) {
+function fetchWasReplaced() {
+    try { return typeof global.fetch === 'function' && !/\[native code\]/.test(Function.prototype.toString.call(global.fetch)); }
+    catch (_) { return false; }
+}
+async function fetchTransport(body, { signal, onTextDelta } = {}) {
     const base = (process.env.OPENAI_BASE_URL || '').trim().replace(/\/$/, '');
-    const response = await fetch(base ? base + '/responses' : RESPONSES_URL, {
+    const response = await global.fetch(base ? base + '/responses' : RESPONSES_URL, {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + process.env.OPENAI_API_KEY.trim(), 'Content-Type': 'application/json', Accept: body.stream ? 'text/event-stream' : 'application/json' },
         body: JSON.stringify(body), signal
@@ -332,7 +336,7 @@ async function defaultTransport(body, { signal, onTextDelta } = {}) {
     if (!response.ok) {
         const error = new Error('OpenAI ' + response.status);
         error.status = response.status;
-        try { const j = await response.json(); error.code = j && j.error && (j.error.code || j.error.type) || null; error.param = j && j.error && j.error.param || null; } catch (_) {}
+        try { const j = await response.json(); error.code = j && j.error && (j.error.code || j.error.type) || null; } catch (_) {}
         throw error;
     }
     if (!body.stream) return response.json();
@@ -346,6 +350,49 @@ async function defaultTransport(body, { signal, onTextDelta } = {}) {
         else if (type === 'response.failed' || type === 'error') failure = Object.assign(new Error('OpenAI stream failed'), { code: (j.error && j.error.code) || (j.response && j.response.error && j.response.error.code) || null });
     };
     for await (const chunk of response.body) {
+        buffer = parseSSE(buffer + decoder.decode(chunk, { stream: true }), handle);
+        if (failure) throw failure;
+    }
+    if (failure) throw failure;
+    if (!final) throw new Error('OpenAI stream ended without a response');
+    return final;
+}
+async function defaultTransport(body, { signal, onTextDelta } = {}) {
+    if (fetchWasReplaced()) return fetchTransport(body, { signal, onTextDelta });
+    const { postOpenAI, formatTimings } = require('./openai-http');
+    const base = (process.env.OPENAI_BASE_URL || '').trim().replace(/\/$/, '');
+    const encoded = JSON.stringify(body);
+    const started = Date.now();
+    let response;
+    try {
+        response = await postOpenAI((base || 'https://api.openai.com/v1') + '/responses', {
+            headers: { Authorization: 'Bearer ' + process.env.OPENAI_API_KEY.trim(), 'Content-Type': 'application/json', Accept: body.stream ? 'text/event-stream' : 'application/json', 'Content-Length': Buffer.byteLength(encoded) },
+            body: encoded,
+            signal
+        });
+    } catch (err) {
+        console.info('[concierge] llm error ms=%s %s', Date.now() - started, formatTimings(err && err.timings));
+        throw err;
+    }
+    console.info('[concierge] llm status=%s ms=%s %s', response.status, Date.now() - started, formatTimings(response.timings));
+    if (response.status < 200 || response.status >= 300) {
+        const error = new Error('OpenAI ' + response.status);
+        error.status = response.status;
+        error.timings = response.timings;
+        try { const j = JSON.parse(response.text); error.code = j && j.error && (j.error.code || j.error.type) || null; } catch (_) {}
+        throw error;
+    }
+    if (!body.stream) return response.json();
+    let final = null, failure = null, buffer = '';
+    const decoder = new TextDecoder();
+    const handle = (event, data) => {
+        let j; try { j = JSON.parse(data); } catch (_) { return; }
+        const type = j.type || event;
+        if (type === 'response.output_text.delta' && typeof j.delta === 'string' && onTextDelta) onTextDelta(j.delta);
+        else if (type === 'response.completed' || type === 'response.incomplete') final = j.response;
+        else if (type === 'response.failed' || type === 'error') failure = Object.assign(new Error('OpenAI stream failed'), { code: (j.error && j.error.code) || (j.response && j.response.error && j.response.error.code) || null });
+    };
+    for await (const chunk of response.stream) {
         buffer = parseSSE(buffer + decoder.decode(chunk, { stream: true }), handle);
         if (failure) throw failure;
     }
