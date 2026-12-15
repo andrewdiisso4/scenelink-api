@@ -18,8 +18,8 @@
   'use strict';
   var V = {
     phase: 'release-acceptance',
-    sw_version: 'sl-connected-20261214-google-client-v1',
-    deploy: 'connected-20261214-google-client-v1',
+    sw_version: 'sl-connected-20261214-search-v1',
+    deploy: 'connected-20261214-search-v1',
     built: '2026-12-13T02:08:40.256624+00:00',
     backend_change: 'paired-release-candidate'
   };
