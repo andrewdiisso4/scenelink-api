@@ -169,6 +169,23 @@ const { startHarness, readSSE } = require('./helpers/concierge-v2-harness.cjs');
       assert.ok(cambridge.venues.every(v => !/south end/i.test(v.neighborhood || '')), cambridge.venues.map(v => v.neighborhood + ':' + v.name).join(', '));
       h.mock.mode = 'ok';
     });
+    await check('a 30s fallback query still returns the shown cards by 10s', async () => {
+      h.mock.mode = 'fail';
+      process.env.CONCIERGE_TEST_SLOW_MS = '30000';
+      const wine = h.byName.get('QA Wine Cellar');
+      const tacos = h.byName.get('QA South End Tacos');
+      const started = Date.now();
+      const res = await post({ message: 'something a bit cheaper?', state: { shown: [wine.id, tacos.id], search: { neighborhoods: ['South End'], venueType: 'wine_bar', priceMax: 3 } } }, { sse: true, ip: ip() });
+      const events = await readSSE(res);
+      const took = Date.now() - started;
+      delete process.env.CONCIERGE_TEST_SLOW_MS;
+      h.mock.mode = 'ok';
+      const done = events.at(-1).data;
+      assert.ok(took < 10000, 'fallback took ' + took + 'ms');
+      assert.ok(done.venues.length >= 1, done.reply);
+      assert.ok(done.venues.every(v => v.id === wine.id || v.id === tacos.id), done.venues.map(v => v.name).join(', '));
+      assert.doesNotMatch(done.reply || '', /couldn.t finish/i);
+    });
     await check('a hanging model still finishes the streaming turn within 10 seconds', async () => {
       h.mock.mode = 'hang';
       const started = Date.now();

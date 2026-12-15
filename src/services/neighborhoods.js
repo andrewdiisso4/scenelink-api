@@ -427,17 +427,14 @@ async function countBuckets(pool) {
   const cached = bucketCache.get(pool);
   if (cached && Date.now() - cached.at < 60000) return cached.rows;
   const {availableVenueSQL} = require('./venue-helpers');
-  // Neighborhood cards only need a count. The duplicate-review to_jsonb scan
-  // serializes every wide venue row and dominated cold ai-search.
+  const {visibleDiscoveryHotSQL, discoverySchema} = require('./venue-duplicate-discovery');
+  // Neighborhood cards only need a count. Prod has no duplicate_of column;
+  // the schema helper becomes TRUE there instead of erroring on the missing column.
   const active = `${availableVenueSQL('v')} AND (v.neighborhood_slug IS NOT NULL OR btrim(COALESCE(v.neighborhood,'')) <> '')`;
   const select = `SELECT v.neighborhood_slug, lower(btrim(COALESCE(v.neighborhood,''))) AS label, count(*)::int AS n FROM venues v WHERE`;
-  let rows;
-  try {
-    rows = (await pool.query(`${select} ${active} AND v.duplicate_of IS NULL GROUP BY 1, 2`)).rows;
-  } catch (err) {
-    if (!err || err.code !== '42703') throw err;
-    rows = (await pool.query(`${select} ${active} GROUP BY 1, 2`)).rows;
-  }
+  let schema = {duplicate_of: false, duplicate_review: false};
+  try { schema = await discoverySchema(pool); } catch (_) {}
+  const rows = (await pool.query(`${select} ${active} AND ${visibleDiscoveryHotSQL('v', schema)} GROUP BY 1, 2`)).rows;
   bucketCache.set(pool, { at: Date.now(), rows });
   return rows;
 }

@@ -14,7 +14,7 @@ const areas = require('../services/concierge-areas');
 const { classifyIntent } = require('../services/concierge-intent');
 const { directorySearchArgs } = require('../services/concierge-query-understanding');
 const { resolveConversation, searchContextFor, isOffTopic, mentionedOrdinal } = require('../services/concierge-conversation');
-const { createConciergeTools, cleanLocation, dedupeVenueRows } = require('../services/concierge-tools');
+const { createConciergeTools, cleanLocation, dedupeVenueRows, venueCard } = require('../services/concierge-tools');
 const agent = require('../services/concierge-agent');
 
 const STATUS_LABELS = {
@@ -42,7 +42,7 @@ function cleanIntent(raw) {
     const intent = { neighborhoods: list(raw.neighborhoods), cuisines: list(raw.cuisines), vibes: list(raw.vibes), features: list(raw.features), price_max: price, open, venue_type: venueType };
     return Object.values(intent).some(value => (Array.isArray(value) ? value.length : value)) ? intent : null;
 }
-async function deterministicTurn({ message, history, state, page, tools, applyPageContext, hasLocation, hint = null }) {
+async function deterministicTurn({ message, history, state, page, tools, applyPageContext, hasLocation, hint = null, signal = null }) {
     if (isOffTopic(message)) {
         return { reply: 'I can help with Boston places, events, and plans. What kind of night are you thinking about?', venues: [], events: [], suggestions: agent.defaultSuggestions({ venues: [], events: [], hasLocation }), search: null };
     }
@@ -65,7 +65,10 @@ async function deterministicTurn({ message, history, state, page, tools, applyPa
         }
     }
     const context = state && state.search && typeof state.search === 'object' ? { search: state.search } : {};
+    const resolveStarted = Date.now();
     const request = await resolveConversation({ pool, message, history: Array.isArray(history) ? history.slice(-6) : [], context, parse: classifyIntent });
+    console.info('[concierge-v2] fallback step=resolve ms=%d', Date.now() - resolveStarted);
+    if (signal && signal.aborted) return null;
     if (request.clarification) {
         return { reply: request.clarification, venues: [], events: [], suggestions: agent.defaultSuggestions({ venues: [], events: [], hasLocation }), search: null };
     }
@@ -86,9 +89,23 @@ async function deterministicTurn({ message, history, state, page, tools, applyPa
         const r = await tools.searchEvents({ window: w ? w.kind : null, date: w && w.date || null, kinds: f.eventKinds || [], neighborhoods: f.neighborhoods || [], venue_name: null, query_text: message });
         return { reply: agent.safeReply([], r.cards), venues: [], events: r.cards, suggestions: agent.defaultSuggestions({ venues: [], events: r.cards, hasLocation }), search: searchContextFor(f, r.cards.map(e => ({ name: e.venue_name, neighborhood: e.neighborhood }))) };
     }
+    if (typeof tools.fastListedVenues === 'function') {
+        const wine = f.venueType === 'wine_bar' || (f.vibes || []).includes('wine') || /\bwine\s+bars?\b/i.test(message);
+        const sports = /\b(?:watch the game|sports bars?)\b/i.test(message);
+        const fastStarted = Date.now();
+        const rows = await tools.fastListedVenues({ neighborhoods: f.neighborhoods, priceMax: f.priceMax, wine, sports, signal });
+        console.info('[concierge-v2] fallback step=fast_list ms=%d rows=%d', Date.now() - fastStarted, rows.length);
+        if (signal && signal.aborted) return null;
+        if (rows.length) {
+            const listed = dedupeVenueRows(rows).map(row => venueCard({ ...row, is_active: true }));
+            const note = f.priceMax ? 'Listed price_level values are unverified, so these are ordered by that level and are not a confirmed price.' : '';
+            return { reply: agent.safeReply(listed, [], { note }), venues: listed, events: [], needs_location: false,
+                suggestions: agent.defaultSuggestions({ venues: listed, events: [], hasLocation }), search: searchContextFor(f, listed) };
+        }
+    }
     const args = directorySearchArgs({ message, filters: f, hasLocation, page });
     if (/\b(?:something else|somewhere else|another one|different place|other options?)\b/i.test(message)) args.exclude_ids = shownIds(state);
-    const r = await tools.searchVenues(args);
+    const r = await tools.searchVenues({ ...args, signal });
     r.cards = dedupeVenueRows(r.cards);
     return { reply: agent.safeReply(r.cards, [], { note: r.note, relaxed: r.relaxed }), venues: r.cards, events: [], needs_location: Boolean(r.needs_location),
         suggestions: agent.defaultSuggestions({ venues: r.cards, events: [], hasLocation }), search: searchContextFor(f, r.cards) };
@@ -129,6 +146,7 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
             heartbeat = setInterval(() => { if (!closed && !res.writableEnded) { res.write(': ping\n\n'); if (typeof res.flush === 'function') res.flush(); } }, 15000);
         }
         const finish = payload => {
+            for (const card of (payload && payload.venues) || []) delete card.listed_price_level;
             clearInterval(heartbeat);
             if (closed || res.writableEnded) return;
             if (stream) { send('done', payload); res.end(); } else res.json(payload);
@@ -147,7 +165,21 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
             const location = cleanLocation(body.location);
             const user = req.user && req.user.id ? { id: req.user.id } : null;
             const personalize = body.personalize !== false;
-            const tools = createConciergeTools({ pool, user, location, page, personalize });
+            const turnClock = new AbortController();
+            const tools = createConciergeTools({ pool, user, location, page, personalize, signal: turnClock.signal });
+            const runSearch = tools.searchVenues.bind(tools);
+            let sharedSearch = null;
+            tools.searchVenues = (args, opts) => {
+                if (sharedSearch) {
+                    console.info('[concierge-v2] fallback step=shared_search');
+                    return sharedSearch;
+                }
+                const caller = args && args.signal;
+                const signal = caller ? AbortSignal.any([turnClock.signal, caller]) : turnClock.signal;
+                sharedSearch = runSearch({ ...(args || {}), signal }, opts);
+                sharedSearch.then(() => { sharedSearch = null; }, () => { sharedSearch = null; });
+                return sharedSearch;
+            };
             const cfg = agent.modelConfig();
             const key = user ? 'u:' + user.id : 'ip:' + clientIp(req);
             const turns = agent.takeTurn(key);
@@ -167,13 +199,14 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
                 }
             }
             let result = null, fallbackReason = null;
-            const turnClock = new AbortController();
+            const shownCards = await tools.venuesByIds(shownIds(body.state));
             stopTurn = () => turnClock.abort();
             if (controller.signal.aborted) stopTurn(); else controller.signal.addEventListener('abort', stopTurn, { once: true });
             hardStop = setTimeout(stopTurn, 10000);
+            const fallbackAbort = new AbortController();
             let directoryPromise = null;
             const ensureDirectory = () => {
-                if (!directoryPromise) directoryPromise = deterministicTurn({ message, history, state: body.state, page, tools, applyPageContext, hasLocation: Boolean(location), hint }).then(value => value, () => null);
+                if (!directoryPromise) directoryPromise = deterministicTurn({ message, history, state: body.state, page, tools, applyPageContext, hasLocation: Boolean(location), hint, signal: fallbackAbort.signal }).then(value => value, () => null);
                 return directoryPromise;
             };
             let modelSpoke = false;
@@ -194,7 +227,7 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
             else if (overBudget) fallbackReason = 'budget';
             else {
                 try {
-                    const shown = await tools.venuesByIds(shownIds(body.state));
+                    const shown = shownCards;
                     result = await agent.runConciergeAgent({
                         message, history, page, tools, shown, signedIn: Boolean(user), personalize, hasLocation: Boolean(location), searchIntent: hint,
                         signal: turnClock.signal, safetyKey: agent.safetyIdentifier(key),
@@ -223,6 +256,7 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
             }
             let payload;
             if (result) {
+                fallbackAbort.abort();
                 agent.noteSuccess();
                 result.venues = dedupeVenueRows(result.venues);
                 payload = { ok: true, source: 'openai', grounded: result.grounded, reply: result.reply, venues: result.venues, events: result.events,
@@ -231,9 +265,28 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
                     state: { search: null, shown: result.venues.map(v => v.id) }, session_id: sessionId };
             } else {
                 send('status', { tool: 'directory', label: 'Searching the SceneLink directory…' });
-                const found = await ensureDirectory();
-                const d = found && (found.venues.length || found.events.length || found.reply) ? found : { reply: 'Tell me a neighborhood or a cuisine and I’ll pull SceneLink picks.', venues: [], events: [], suggestions: agent.defaultSuggestions({ venues: [], events: [], hasLocation: Boolean(location) }), search: body.state && body.state.search || null };
-                d.venues = dedupeVenueRows(d.venues);
+                const remain = Math.max(200, 9500 - (Date.now() - started));
+                let budgetTimer = null;
+                const raced = await Promise.race([
+                    ensureDirectory().then(value => ({ value })),
+                    new Promise(resolve => { budgetTimer = setTimeout(() => resolve({ expired: true }), remain); })
+                ]);
+                clearTimeout(budgetTimer);
+                if (raced.expired) fallbackAbort.abort();
+                const pricedShown = [...shownCards].sort((a, b) => (Number(a.listed_price_level != null ? a.listed_price_level : a.price_level) || 9) - (Number(b.listed_price_level != null ? b.listed_price_level : b.price_level) || 9) || String(a.name || '').localeCompare(String(b.name || '')));
+                for (const card of pricedShown) {
+                    const level = Number(card.listed_price_level);
+                    if (card.price_level == null && Number.isInteger(level) && level >= 1 && level <= 4) {
+                        card.price_level = level;
+                        card.price_label = '$'.repeat(level);
+                    }
+                }
+                let d = raced.expired || !raced.value ? null : raced.value;
+                if (!d || (!d.venues.length && !d.events.length)) {
+                    console.info('[concierge-v2] fallback step=shown_price ms=%d rows=%d', Date.now() - started, pricedShown.length);
+                    d = { reply: pricedShown.length ? agent.safeReply(pricedShown, [], { note: 'These are the places already on screen, lowest listed price_level first. Those prices are unverified.' }) : 'Tell me a neighborhood or a cuisine and I’ll pull SceneLink picks.', venues: pricedShown, events: [], suggestions: agent.defaultSuggestions({ venues: [], events: [], hasLocation: Boolean(location) }), search: body.state && body.state.search || null };
+                }
+                d.venues = dedupeVenueRows(d.venues || []);
                 agent.usage.fallback_turns++;
                 if (typeof agent.noteFallback === 'function') agent.noteFallback(fallbackReason);
                 const showMap = /\bmap\b/i.test(message);
@@ -254,12 +307,13 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
                     fallback: fallbackReason, input_tokens: result ? result.usage.input_tokens : 0, output_tokens: result ? result.usage.output_tokens : 0,
                     est_cost_usd: result ? result.usage.est_cost_usd : 0, ms, streamed: stream
                 })], user ? user.id : null).catch(() => {});
-            if (payload.state && !payload.state.search) {
+            if (payload.state && !payload.state.search && Date.now() - started < 9000) {
                 try {
                     const conv = await resolveConversation({ pool, message, history, context: { search: body.state && body.state.search }, parse: classifyIntent });
                     payload.state.search = searchContextFor(conv.filters, payload.venues) || null;
                 } catch (_) {}
             }
+            for (const card of payload.venues || []) delete card.listed_price_level;
             clearTimeout(hardStop);
             clearTimeout(leadTimer);
             controller.signal.removeEventListener('abort', stopTurn);

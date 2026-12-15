@@ -6,8 +6,8 @@
 // the user clicks a confirm button in the client, through the normal APIs.
 
 const { publicVenue, availableVenueSQL, venueHasDisplayablePhoto } = require('./venue-helpers');
-const { visibleDiscoveryVenueSQL } = require('./venue-duplicate-discovery');
-const { reviewedPriceSQL } = require('./venue-facts');
+const { visibleDiscoveryHotSQL, discoverySchema } = require('./venue-duplicate-discovery');
+const { reviewedPriceColumnSQL } = require('./venue-facts');
 const { aliasedTypeSQL, venueTypeFamilySQL } = require('./concierge-query-constraints');
 const { isOpenAt, bostonWallTime } = require('./opening-hours');
 const { parseNeighborhoods } = require('./concierge-constraints');
@@ -95,6 +95,7 @@ function venueCard(row, { now = new Date(), origin = null } = {}) {
         address: v.address || null,
         price_level: v.price_level,
         price_label: v.price_label,
+        listed_price_level: Number.isInteger(Number(row.price_level)) && Number(row.price_level) >= 1 && Number(row.price_level) <= 4 ? Number(row.price_level) : null,
         hours_display: v.hours_display || null,
         open_status: listedOpen === true ? 'open' : listedOpen === false ? 'closed' : 'unknown',
         image_url: photoOf(v),
@@ -241,9 +242,38 @@ const COMMUNITY_JOIN = `LEFT JOIN (
      WHERE r.audience = 'public' AND u.is_private IS NOT TRUE AND r.score > 0
      GROUP BY r.venue_id) cr ON cr.venue_id = v.id`;
 
-function createConciergeTools({ pool, user = null, location = null, page = null, now = () => new Date(), personalize = true } = {}) {
+function createConciergeTools({ pool, user = null, location = null, page = null, now = () => new Date(), personalize = true, signal: turnSignal = null } = {}) {
     const origin = cleanLocation(location);
     let communityAvailable = true;
+    let schemaPromise = null;
+    function venueSchema() {
+        if (!schemaPromise) schemaPromise = discoverySchema(pool).catch(() => ({ duplicate_of: false, duplicate_review: false, field_provenance: false }));
+        return schemaPromise;
+    }
+    function aborted(signal) {
+        return Boolean((signal && signal.aborted) || (turnSignal && turnSignal.aborted));
+    }
+    async function boundedQuery(text, values, signal) {
+        if (aborted(signal)) throw Object.assign(new Error('aborted'), { name: 'AbortError', code: 'ABORT_ERR' });
+        if (typeof pool.connect !== 'function') return pool.query(text, values);
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            await client.query("SET LOCAL statement_timeout = '2000ms'");
+            const result = await client.query(text, values);
+            await client.query('COMMIT');
+            return result;
+        } catch (err) {
+            try { await client.query('ROLLBACK'); } catch (_) {}
+            if (err && err.code === '57014') {
+                console.info('[concierge-v2] fallback step=statement_timeout ms=2000');
+                return { rows: [] };
+            }
+            throw err;
+        } finally {
+            client.release();
+        }
+    }
 
     async function attachCommunity(rows) {
         if (!communityAvailable || !rows.length) {
@@ -269,19 +299,20 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
         return rows;
     }
 
-    async function runVenueQuery(where, values, order, limit, distanceSQL, extras = '') {
+    async function runVenueQuery(where, values, order, limit, distanceSQL, extras = '', signal = null) {
         const base = () => `SELECT ${VENUE_SELECT(distanceSQL)}${extras}, NULL::int AS community_count, NULL::numeric AS community_score
             FROM venues v
             WHERE ${where.join(' AND ')}
             ORDER BY ${order(false)} LIMIT ${limit}`;
         const run = async () => {
-            try { return (await pool.query(base(), values)).rows; }
+            try { return (await boundedQuery(base(), values, signal)).rows; }
             catch (err) {
+                if (err && (err.code === 'ABORT_ERR' || err.name === 'AbortError')) throw err;
                 if (provenanceExpr !== 'NULL::jsonb' && err && err.code === '42703' && /field_provenance/.test(err.message || '')) {
                     provenanceExpr = 'NULL::jsonb';
                     return run();
                 }
-                if (extras && err && err.code === '42703') return runVenueQuery(where, values, order, limit, distanceSQL, '');
+                if (extras && err && err.code === '42703') return runVenueQuery(where, values, order, limit, distanceSQL, '', signal);
                 throw err;
             }
         };
@@ -298,8 +329,65 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
         return null;
     }
 
-    async function searchVenues(raw = {}, { relaxable = true } = {}) {
+    async function pauseForTest(signal) {
+        const ms = Number(process.env.CONCIERGE_TEST_SLOW_MS);
+        if (!Number.isFinite(ms) || ms <= 0) return false;
+        await new Promise(resolve => {
+            const timer = setTimeout(resolve, ms);
+            if (signal) signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
+        });
+        return Boolean(signal && signal.aborted);
+    }
+
+    async function fastListedVenues({ neighborhoods, priceMax, wine, sports, signal } = {}) {
+        if (await pauseForTest(signal)) return [];
+        const expanded = expand(neighborhoods || []);
+        const slugs = expanded.recognized ? expanded.slugs : [];
+        const schema = await venueSchema();
+        const query = async (withPrice) => {
+            const values = [];
+            const bind = value => { values.push(value); return '$' + values.length; };
+            const where = ['v.is_active IS TRUE', visibleDiscoveryHotSQL('v', schema)];
+            if (slugs.length) where.push(`v.neighborhood_slug = ANY(${bind(slugs)}::text[])`);
+            if (withPrice && priceMax) where.push(`v.price_level BETWEEN 1 AND ${bind(priceMax)}`);
+            if (wine) where.push(`(lower(COALESCE(v.category,'')) LIKE '%wine%' OR lower(COALESCE(v.type,'')) LIKE '%wine%' OR lower(COALESCE(v.name,'')) LIKE '%wine bar%')`);
+            if (sports) where.push(sportsBarSQL());
+            return boundedQuery(`SELECT v.id, v.slug, v.name, v.type, v.cuisine, v.category, v.neighborhood, v.neighborhood_slug, v.city, v.address, v.price_level, v.short_desc, v.lat, v.lng, v.hours_display, v.review_count
+                FROM venues v WHERE ${where.join(' AND ')}
+                ORDER BY v.price_level ASC NULLS LAST, COALESCE(v.review_count, 0) DESC, v.id
+                LIMIT 8`, values, signal);
+        };
+        const read = async (withPrice) => {
+            try { return (await query(withPrice)).rows; }
+            catch (err) {
+                if (err && (err.code === 'ABORT_ERR' || err.name === 'AbortError')) return [];
+                throw err;
+            }
+        };
+        const started = Date.now();
+        let rows = [];
+        try { rows = await read(true); } catch (_) { rows = []; }
+        console.info('[concierge-v2] fallback step=priced_neighborhood ms=%d rows=%d', Date.now() - started, rows.length);
+        if (!rows.length && priceMax && !(signal && signal.aborted)) {
+            const again = Date.now();
+            try { rows = await read(false); } catch (_) { rows = []; }
+            console.info('[concierge-v2] fallback step=neighborhood_any_price ms=%d rows=%d', Date.now() - again, rows.length);
+        }
+        return rows;
+    }
+
+    let venueFlight = null;
+    async function searchVenues(raw = {}, opts = {}) {
+        if (venueFlight) {
+            console.info('[concierge-v2] fallback step=shared_search');
+            return venueFlight;
+        }
+        venueFlight = searchVenuesBody(raw, opts).finally(() => { venueFlight = null; });
+        return venueFlight;
+    }
+    async function searchVenuesBody(raw = {}, { relaxable = true } = {}) {
         const args = raw && typeof raw === 'object' ? raw : {};
+        if (await pauseForTest(args.signal)) return { cards: [], venues: [], relaxed: [], unrecognized: [], note: '', needs_location: false };
         const at = now();
         const plan = planRetrieval({ ...args, venue_type: VENUE_TYPES.includes(args.venue_type) ? args.venue_type : (args.venue_type || null) });
         const sharedParsed = parseQuery(typeof args.query_text === 'string' ? args.query_text : '');
@@ -319,7 +407,7 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
         const from = (!missingLocation && (args.near_me || plan.nearMe || args.near_venue_id || sort === 'distance')) ? await originFor({ ...args, near_me: args.near_me === true || plan.nearMe }) : null;
         const radius = Number.isFinite(args.radius_miles) && args.radius_miles > 0 ? Math.min(args.radius_miles, 10) : 1.5;
         let profileOk = true;
-        const fetchLimit = 80;
+        const fetchLimit = 24;
         function stages(usePrice) {
             const typeName = plan.venueType;
             const list = [];
@@ -335,9 +423,11 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
                 const peers = regionPeers(plan.areas);
                 const peerNames = peers.recognized ? peers.matches.map(item => item.name).filter(name => name && name !== 'Boston') : [];
                 if (peerNames.length) list.push({ type: typeName ? 'family' : 'none', areas: peerNames, soft: false, price: usePrice, relax: ['neighborhood'], note: 'Nothing in ' + plan.areas.join(', ') + ' matched, so I widened this to nearby areas.' });
-                list.push({ type: typeName ? 'family' : 'none', areas: [], soft: false, price: usePrice, relax: ['neighborhood'], note: 'Nothing in ' + plan.areas.join(', ') + ' matched, so I widened this to Greater Boston.' });
+                // The all-Boston price stages scan every active venue. A named neighborhood
+                // already has a local pass; the citywide price pass is the 17s query on prod.
+                if (!usePrice) list.push({ type: typeName ? 'family' : 'none', areas: [], soft: false, price: usePrice, relax: ['neighborhood'], note: 'Nothing in ' + plan.areas.join(', ') + ' matched, so I widened this to Greater Boston.' });
             }
-            if (!plan.foodCuisines.length) {
+            if (!plan.foodCuisines.length && !(usePrice && plan.areas.length)) {
                 list.push({ type: 'none', areas: [], soft: false, price: usePrice, relax: ['category'], note: plan.nonsense ? 'I did not catch a specific place or cuisine, so these are well-listed Boston spots. Tell me a neighborhood, cuisine, or vibe to narrow it.' : '' });
             }
             return list;
@@ -347,10 +437,9 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
             const bind = v => { values.push(v); return '$' + values.length; };
             const textMatch = (term) => {
                 const parts = [`${SEARCH_FTS} @@ plainto_tsquery('simple', ${bind(term)})`, `${SEARCH_HAY} ILIKE ${bind(like(term))}`];
-                if (profileOk) parts.push(`${SEARCH_PROFILE} ILIKE ${bind(like(term))}`);
                 return '(' + parts.join(' OR ') + ')';
             };
-            const where = [availableVenueSQL('v'), visibleDiscoveryVenueSQL('v')];
+            const where = [availableVenueSQL('v'), visibleDiscoveryHotSQL('v', await venueSchema())];
             if (spec.areas && spec.areas.length) {
                 const expanded = expand(spec.areas);
                 if (expanded.recognized) where.push(venuePredicateSQL('v', expanded, bind));
@@ -365,7 +454,7 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
             const typeSQL = spec.type === 'strict' ? aliasedTypeSQL(plan.venueType, 'v') : spec.type === 'family' ? venueTypeFamilySQL(plan.venueType, 'v') : null;
             if (plan.sportsBar) where.push(sportsBarSQL());
             if (typeSQL) where.push(typeSQL);
-            if (spec.price && plan.priceMax) where.push(`${reviewedPriceSQL('v')} <= ${bind(plan.priceMax)}`);
+            if (spec.price && plan.priceMax) where.push(`${reviewedPriceColumnSQL('v')} <= ${bind(plan.priceMax)}`);
             if (exclude.length) where.push(`NOT (v.id::text = ANY(${bind(exclude)}::text[]))`);
             let distanceSQL = 'NULL::numeric';
             if (from) {
@@ -374,9 +463,12 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
                 where.push('v.lat IS NOT NULL AND v.lng IS NOT NULL');
                 if (args.near_me || args.near_venue_id || plan.nearMe) where.push(`${distanceSQL} <= ${bind(radius)}::float8`);
             }
-            const order = () => 'lower(v.name), v.id';
+            const order = () => 'COALESCE(v.review_count, 0) DESC, v.id';
+            const started = Date.now();
             try {
-                return await runVenueQuery(where, values, order, fetchLimit, distanceSQL, profileOk ? SEARCH_EXTRAS : '');
+                const rows = await runVenueQuery(where, values, order, fetchLimit, distanceSQL, profileOk ? SEARCH_EXTRAS : '', args.signal);
+                console.info('[concierge-v2] fallback step=venue_stage ms=%d rows=%d price=%s', Date.now() - started, rows.length, spec.price ? '1' : '0');
+                return rows;
             } catch (err) {
                 if (profileOk && err && err.code === '42703') {
                     profileOk = false;
@@ -390,6 +482,7 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
             let note = '';
             let rows = [];
             for (const spec of stages(usePrice)) {
+                if (aborted(args.signal)) break;
                 rows = await fetchStage(spec);
                 if (rows.length) {
                     for (const label of spec.relax || []) if (!relaxed.includes(label)) relaxed.push(label);
@@ -399,17 +492,49 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
             }
             return { rows, relaxed, note };
         }
-        let found = relaxable === false ? await runStages(Boolean(plan.priceMax)) : await runStages(Boolean(plan.priceMax));
-        if (!found.rows.length && plan.priceMax && relaxable !== false) {
+        let pricesReviewed = false;
+        if (plan.priceMax) {
+            const probeStarted = Date.now();
+            try {
+                const schema = await venueSchema();
+                if (schema.field_provenance) {
+                    const probe = await boundedQuery(`SELECT 1 AS ok FROM venues v WHERE v.price_level BETWEEN 1 AND 4 AND (v.field_provenance->'price_level'->>'status') = 'reviewed' LIMIT 1`, [], args.signal);
+                    pricesReviewed = probe.rows.length > 0;
+                }
+            } catch (err) {
+                if (err && (err.code === 'ABORT_ERR' || err.name === 'AbortError')) throw err;
+                pricesReviewed = false;
+            }
+            console.info('[concierge-v2] fallback step=reviewed_probe ms=%d rows=%d', Date.now() - probeStarted, pricesReviewed ? 1 : 0);
+        }
+        let unverifiedPrice = false;
+        let found;
+        if (plan.priceMax && !pricesReviewed) {
+            console.info('[concierge-v2] fallback step=skip_price reason=no_reviewed_price');
             found = await runStages(false);
-            if (found.rows.length) {
-                found.relaxed.push('price');
-                found.note = 'I could not confirm a price within budget, so these matches are not price-checked.';
+            unverifiedPrice = true;
+            if (found.rows.length) found.note = 'Listed price_level values are unverified, so these are ordered by that level and are not a confirmed price.';
+        } else {
+            found = await runStages(Boolean(plan.priceMax));
+            if (!found.rows.length && plan.priceMax && relaxable !== false && !aborted(args.signal)) {
+                found = await runStages(false);
+                if (found.rows.length) {
+                    found.relaxed.push('price');
+                    found.note = 'No reviewed price was within that level, so these matches are not limited by a confirmed price.';
+                }
             }
         }
         let rows = found.rows;
         const distanceSort = Boolean(from) && (sort === 'distance' || args.near_me || args.near_venue_id || plan.nearMe);
         const sortRows = list => list.sort((a, b) => {
+            if (unverifiedPrice && plan.priceMax) {
+                const priceOf = row => {
+                    const level = Number(row.price_level);
+                    return Number.isInteger(level) && level >= 1 && level <= 4 ? level : 9;
+                };
+                const priced = priceOf(a) - priceOf(b);
+                if (priced) return priced;
+            }
             if (distanceSort && a.distance_mi != null && b.distance_mi != null && a.distance_mi !== b.distance_mi) return Number(a.distance_mi) - Number(b.distance_mi);
             if (!distanceSort && sort === 'community_score') {
                 const delta = (Number(b.community_score) || -1) - (Number(a.community_score) || -1);
@@ -434,7 +559,7 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
                 const recalled = await sharedSearch(pool, { q: plan.sportsBar ? ('sports bar ' + (plan.areas[0] || '')).trim() : args.query_text, limit, allowLlm: false });
                 const wanted = (recalled.venues || []).map(venue => venue.id).filter(id => typeof id === 'string' && UUID.test(id) && !exclude.includes(id.toLowerCase()));
                 if (wanted.length) {
-                    rows = await runVenueQuery([availableVenueSQL('v'), visibleDiscoveryVenueSQL('v'), 'v.id::text = ANY($1::text[])'], [wanted], () => 'v.id', wanted.length, 'NULL::numeric');
+                    rows = await runVenueQuery([availableVenueSQL('v'), visibleDiscoveryHotSQL('v', await venueSchema()), 'v.id::text = ANY($1::text[])'], [wanted], () => 'v.id', wanted.length, 'NULL::numeric', '', args.signal);
                     const order = new Map(wanted.map((id, index) => [id.toLowerCase(), index]));
                     rows.sort((a, b) => (order.get(String(a.id).toLowerCase()) ?? 99) - (order.get(String(b.id).toLowerCase()) ?? 99));
                     note = note || 'These are the closest SceneLink matches.';
@@ -443,14 +568,24 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
         }
         if (missingLocation) note = ['Share your location or name a neighborhood and I’ll sort these closer to you. Here are strong picks in the meantime.', note].filter(Boolean).join(' ');
         rows = dedupeVenueRows(rows).slice(0, limit);
-        const cards = rows.map(r => venueCard(r, { now: at, origin }));
+        const cards = rows.map(r => {
+            const card = venueCard(r, { now: at, origin });
+            if (unverifiedPrice) {
+                const level = Number(r.price_level);
+                if (card.price_level == null && Number.isInteger(level) && level >= 1 && level <= 4) {
+                    card.price_level = level;
+                    card.price_label = '$'.repeat(level);
+                }
+            }
+            return card;
+        });
         return { cards, venues: cards.map(venueFacts), relaxed: found.relaxed, unrecognized: ignored, note, needs_location: missingLocation, origin: from ? from.from : null };
     }
 
     async function getVenueDetails(raw = {}) {
         const id = typeof raw.venue_id === 'string' && UUID.test(raw.venue_id) ? raw.venue_id : null;
         if (!id) return { found: false, cards: [] };
-        const rows = await runVenueQuery([availableVenueSQL('v'), visibleDiscoveryVenueSQL('v'), 'v.id = $1'], [id], () => 'v.id', 1, 'NULL::numeric');
+        const rows = await runVenueQuery([availableVenueSQL('v'), visibleDiscoveryHotSQL('v', await venueSchema()), 'v.id = $1'], [id], () => 'v.id', 1, 'NULL::numeric');
         if (!rows.length) return { found: false, cards: [] };
         const card = venueCard(rows[0], { now: now(), origin });
         let events = [];
@@ -486,6 +621,10 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
         const words = text.split(/[^a-z0-9]+/).filter(word => word.length > 3 && !stop.has(word));
         const teams = ['celtics', 'bruins', 'patriots'].filter(name => new RegExp('\\b' + name + '\\b').test(asked));
         if (/\bred sox\b/.test(asked)) teams.push('red sox');
+        if (teams.length) {
+            intent.eventKinds = [];
+            intent.neighborhoods = [];
+        }
         intent.titleWords = [...new Set([...teams, ...words])].slice(0, 4);
         const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now());
         let rows = collapseSameDayShowtimes(await queryConciergeEvents(pool, intent, intent.titleWords.length ? 24 : 50, { today }));
@@ -560,7 +699,7 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
     async function venuesByIds(list) {
         const wanted = ids(list, 12);
         if (!wanted.length) return [];
-        const rows = await runVenueQuery([availableVenueSQL('v'), visibleDiscoveryVenueSQL('v'), 'v.id::text = ANY($1::text[])'], [wanted], () => 'v.id', wanted.length, 'NULL::numeric');
+        const rows = await runVenueQuery([availableVenueSQL('v'), visibleDiscoveryHotSQL('v', await venueSchema()), 'v.id::text = ANY($1::text[])'], [wanted], () => 'v.id', wanted.length, 'NULL::numeric');
         const order = new Map(wanted.map((id, index) => [id.toLowerCase(), index]));
         rows.sort((a, b) => (order.get(String(a.id).toLowerCase()) ?? 99) - (order.get(String(b.id).toLowerCase()) ?? 99));
         return rows.map(r => venueCard(r, { now: now(), origin }));
@@ -576,7 +715,7 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
         } catch (_) { return new Set(); }
     }
 
-    return { searchVenues, getVenueDetails, searchEvents, whatsOpenTonight, getMySaved, getMyTaste, venuesByIds, knownVenueNames, signedIn: Boolean(user), hasLocation: Boolean(origin) };
+    return { searchVenues, fastListedVenues, getVenueDetails, searchEvents, whatsOpenTonight, getMySaved, getMyTaste, venuesByIds, knownVenueNames, signedIn: Boolean(user), hasLocation: Boolean(origin) };
 }
 
 module.exports = { createConciergeTools, cleanLocation, venueCard, eventCard, venueFacts, eventFacts, COMMUNITY_MIN_RANKINGS, VENUE_TYPES, SEARCH_FTS, SEARCH_HAY, dedupeVenueRows, neighborhoodLabel };
