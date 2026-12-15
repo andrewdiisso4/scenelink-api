@@ -121,7 +121,9 @@
     deletePost:     function (postId) { return DEL('/posts/' + encodeURIComponent(postId)); },
     likePost:       function (postId) { return POST('/posts/' + encodeURIComponent(postId) + '/like'); }, // toggle
     getComments:    function (postId) { return GET('/posts/' + encodeURIComponent(postId) + '/comments'); },
-    commentPost:    function (postId, text) { return POST('/posts/' + encodeURIComponent(postId) + '/comments', { body: text }); },
+    commentPost:    function (postId, text, parentId) { var body={ body: text }; if(parentId) body.parent_id=parentId; return POST('/posts/' + encodeURIComponent(postId) + '/comments', body); },
+    editComment:    function (postId, commentId, text, revision) { return PATCH('/posts/' + encodeURIComponent(postId) + '/comments/' + encodeURIComponent(commentId), { body: text, revision: revision }); },
+    likeComment:    function (postId, commentId) { return POST('/posts/' + encodeURIComponent(postId) + '/comments/' + encodeURIComponent(commentId) + '/like'); },
     deleteComment:  function (postId, commentId) { return DEL('/posts/' + encodeURIComponent(postId) + '/comments/' + encodeURIComponent(commentId)); },
 
     // Check-ins + venue activity

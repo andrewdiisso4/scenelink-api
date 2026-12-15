@@ -21,6 +21,16 @@ function feedSQL() {
     SELECT md5(vr.user_id::text||':'||vr.venue_id::text)::uuid,vr.user_id,vr.note,vr.venue_id,NULL::text,NULL::text,vr.updated_at,'ranking',vr.tier::text,NULL::uuid,vr.audience,0,0,false,vr.score::numeric
       FROM venue_rankings vr JOIN users u ON u.id=vr.user_id JOIN venues v ON v.id=vr.venue_id AND v.is_active
       WHERE NOT $4::boolean AND ${H.profileSQL()} AND ${H.notMutedSQL()} AND ${H.audienceSQL('vr.user_id','vr.audience')} AND ${ownerFilter('vr')}
+    UNION ALL
+    SELECT f.id,f.user_id,NULL::text,f.venue_id,NULL::text,NULL::text,f.created_at,'save'::text,NULL::text,NULL::uuid,COALESCE(u.saved_visibility,'private'),0,0,false,NULL::numeric
+      FROM favorites f JOIN users u ON u.id=f.user_id JOIN venues v ON v.id=f.venue_id AND v.is_active
+      WHERE NOT $4::boolean AND ${H.profileSQL()} AND ${H.notMutedSQL()} AND ${H.audienceCeilingSQL('u','saved_visibility','$1','private')} AND ${ownerFilter('f')}
+    UNION ALL
+    SELECT r.id,r.owner_id,r.name::text,r.selected_venue_id,NULL::text,NULL::text,r.created_at,'plan'::text,NULL::text,NULL::uuid,'friends',0,0,false,NULL::numeric
+      FROM launch_rooms r JOIN users u ON u.id=r.owner_id
+      WHERE NOT $4::boolean AND r.state<>'cancelled' AND ${H.profileSQL()} AND ${H.notMutedSQL()}
+      AND (r.owner_id=$1::uuid OR EXISTS (SELECT 1 FROM launch_room_members m WHERE m.room_id=r.id AND m.user_id=$1::uuid AND m.status='accepted'))
+      AND ($2::uuid IS NULL OR r.owner_id=$2) AND (NOT $3::boolean OR r.owner_id=$1 OR ${H.friendSQL('r.owner_id')} OR ($9::boolean AND ${H.followSQL('r.owner_id')}))
   ) SELECT a.*,${H.timeSQL('a')},u.username,u.display_name,u.avatar_url,
     v.name AS venue_name,v.slug AS venue_slug,v.neighborhood AS venue_neighborhood
     FROM activity a JOIN users u ON u.id=a.user_id LEFT JOIN venues v ON v.id=a.venue_id
@@ -90,17 +100,21 @@ function install({router,pool,auth,write}) {
   router.get('/posts/:postId/comments',...publicRead,H.wrap(async(req,res)=>{
     const me=req.user?.id||null,pid=H.id(req.params.postId,'post'),limit=H.integer(req.query.limit,20,1,100),scope='comments:'+pid,c=H.cursor(req.query.cursor,scope);
     await visiblePost(pool,me,pid);
-    const r=await pool.query(`SELECT c.id,c.post_id,c.user_id,c.body,c.created_at,${H.timeSQL('c')},'comment' AS kind,u.username,u.display_name,u.avatar_url
+    const r=await pool.query(`SELECT c.id,c.post_id,c.user_id,c.parent_id,c.body,c.revision,c.edited_at,c.created_at,${H.timeSQL('c')},'comment' AS kind,u.username,u.display_name,u.avatar_url,
+      (SELECT count(*)::int FROM comment_likes cl WHERE cl.comment_id=c.id AND ${H.engagementVisibleSQL('cl.user_id')}) AS like_count,
+      EXISTS(SELECT 1 FROM comment_likes cl WHERE cl.comment_id=c.id AND cl.user_id=$1) AS liked_by_me
       FROM post_comments c JOIN users u ON u.id=c.user_id WHERE c.post_id=$2 AND ${H.actorSQL()} AND ${H.notMutedSQL()}
       AND ($3::timestamptz IS NULL OR (c.created_at,c.id)<($3::timestamptz,$4::uuid)) ORDER BY c.created_at DESC,c.id DESC LIMIT $5`,[me,pid,c?.t||null,c?.i||null,limit+1]);
     const result=H.page(r.rows,limit,scope);res.json({comments:result.items,has_more:result.has_more,next_cursor:result.next_cursor});
   }));
   router.post('/posts/:postId/comments',...secured,write,H.wrap(async(req,res)=>{
-    const me=req.user.id,pid=H.id(req.params.postId,'post'),cid=H.newId(req.body?.client_id),body=H.text(req.body?.body,'comment',1000,{required:true});
+    const me=req.user.id,pid=H.id(req.params.postId,'post'),cid=H.newId(req.body?.client_id),body=H.text(req.body?.body,'comment',1000,{required:true}),parent=req.body?.parent_id?H.id(req.body.parent_id,'comment'):null;
     const result=await H.transaction(pool,async db=>{
-      const p=await visiblePost(db,me,pid,true);const ins=await db.query('INSERT INTO post_comments(id,post_id,user_id,body) VALUES($1,$2,$3,$4) ON CONFLICT(id) DO NOTHING RETURNING id',[cid,pid,me,body]);
+      const p=await visiblePost(db,me,pid,true);
+      if(parent){const found=await db.query('SELECT id FROM post_comments WHERE id=$1 AND post_id=$2 AND parent_id IS NULL',[parent,pid]);if(!found.rows.length)throw new H.HttpError(400,'Reply to the original comment');}
+      const ins=await db.query('INSERT INTO post_comments(id,post_id,user_id,body,parent_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT(id) DO NOTHING RETURNING id',[cid,pid,me,body,parent]);
       const row=await db.query('SELECT c.*,u.username,u.display_name,u.avatar_url FROM post_comments c JOIN users u ON u.id=c.user_id WHERE c.id=$1',[cid]);const c=row.rows[0];
-      if(!c||c.user_id!==me||c.post_id!==pid||c.body!==body)throw new H.HttpError(409,'Conflicting comment submission');
+      if(!c||c.user_id!==me||c.post_id!==pid||c.body!==body||(c.parent_id||null)!==parent)throw new H.HttpError(409,'Conflicting comment submission');
       await db.query('UPDATE posts SET comment_count=(SELECT count(*) FROM post_comments WHERE post_id=$1) WHERE id=$1',[pid]);
       const counts=await db.query(`SELECT count(*)::int AS comment_count FROM post_comments pc WHERE pc.post_id=$2 AND ${H.engagementVisibleSQL('pc.user_id')}`,[me,pid]);
       if(ins.rows.length)await H.notify(db,p.user_id,me,'post_comment','post',pid,{comment_id:cid});return{comment:c,comment_count:counts.rows[0].comment_count,replayed:!ins.rows.length};
@@ -113,6 +127,33 @@ function install({router,pool,auth,write}) {
       await db.query('UPDATE posts SET comment_count=(SELECT count(*) FROM post_comments WHERE post_id=$1) WHERE id=$1',[pid]);
       const count=await db.query(`SELECT count(*)::int AS comment_count FROM post_comments pc WHERE pc.post_id=$2 AND ${H.engagementVisibleSQL('pc.user_id')}`,[me,pid]);
       return{removed:true,id:cid,comment_count:count.rows[0].comment_count};});res.json(result);
+  }));
+  router.patch('/posts/:postId/comments/:commentId',...secured,write,H.wrap(async(req,res)=>{
+    const me=req.user.id,pid=H.id(req.params.postId,'post'),cid=H.id(req.params.commentId,'comment'),body=H.text(req.body?.body,'comment',1000,{required:true}),expected=req.body?.revision;
+    if(!Number.isSafeInteger(expected)||expected<1)throw new H.HttpError(400,'Provide the current comment revision');
+    const result=await H.transaction(pool,async db=>{
+      await visiblePost(db,me,pid,true);
+      const row=await db.query('SELECT id,user_id,body,revision FROM post_comments WHERE id=$1 AND post_id=$2',[cid,pid]);
+      const current=row.rows[0];if(!current||current.user_id!==me)throw new H.HttpError(404,'Comment unavailable');
+      if(current.body===body)return{comment:current,replayed:true};
+      if(current.revision!==expected)throw new H.HttpError(409,'Comment changed. Refresh before editing.','STALE_COMMENT');
+      const updated=await db.query('UPDATE post_comments SET body=$3,revision=revision+1,edited_at=clock_timestamp() WHERE id=$1 AND post_id=$2 RETURNING id,body,revision,edited_at',[cid,pid,body]);
+      return{comment:updated.rows[0],replayed:false};
+    });res.json(result);
+  }));
+  router.post('/posts/:postId/comments/:commentId/like',...secured,write,H.wrap(async(req,res)=>{
+    const me=req.user.id,pid=H.id(req.params.postId,'post'),cid=H.id(req.params.commentId,'comment');
+    const result=await H.transaction(pool,async db=>{
+      await visiblePost(db,me,pid,true);
+      const comment=await db.query(`SELECT c.id FROM post_comments c JOIN users u ON u.id=c.user_id WHERE c.id=$2 AND c.post_id=$3 AND ${H.actorSQL()}`,[me,cid,pid]);
+      if(!comment.rows.length)throw new H.HttpError(404,'Comment unavailable');
+      const existing=await db.query('SELECT 1 FROM comment_likes WHERE comment_id=$1 AND user_id=$2',[cid,me]);
+      const liked=!existing.rows.length;
+      if(liked)await db.query('INSERT INTO comment_likes(comment_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[cid,me]);
+      else await db.query('DELETE FROM comment_likes WHERE comment_id=$1 AND user_id=$2',[cid,me]);
+      const count=await db.query(`SELECT count(*)::int AS like_count FROM comment_likes cl WHERE cl.comment_id=$2 AND ${H.engagementVisibleSQL('cl.user_id')}`,[me,cid]);
+      return{liked,like_count:count.rows[0].like_count};
+    });res.json(result);
   }));
   router.post('/checkins',...secured,write,H.wrap(async(req,res)=>{
     const me=req.user.id,b=req.body||{},vid=H.id(b.venue_id,'venue'),cid=H.newId(b.client_id),note=H.text(b.note,'note',500),aud=H.audience(b.audience,'private');
