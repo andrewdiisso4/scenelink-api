@@ -1,0 +1,121 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { PGlite } = require('@electric-sql/pglite');
+const discovery = require('../src/launch/discovery');
+const { parseQuery, search, wantsEvents, correctTypos } = require('../src/services/ai-search');
+const { SEARCH_DOCUMENT, EVENT_DOCUMENT } = require('../src/services/venue-search-sql');
+const { collapseRecurring } = require('../src/services/event-grouping');
+const agent = require('../src/services/concierge-agent');
+
+test('typo correction rewrites vocabulary words and leaves names alone', () => {
+  assert.equal(correctTypos('coctail bar'), 'cocktail bar');
+  assert.equal(parseQuery('coctail bar').venueType, 'cocktail_bar');
+  assert.equal(parseQuery('coctail bar').corrected, true);
+  assert.equal(correctTypos('harbor pine'), 'harbor pine');
+  const live = parseQuery('live music tonight');
+  assert.equal(live.keywords.includes('live'), false);
+  assert.ok(live.featureTerms.includes('live music'));
+  assert.equal(wantsEvents(live), true);
+  assert.equal(wantsEvents(parseQuery('cheap late night food near Fenway')), false);
+  assert.equal(wantsEvents(parseQuery('sushi')), false);
+});
+
+test('live does not match alive, typos find cocktail bars, and food queries skip events', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`CREATE TABLE venues (
+      id uuid PRIMARY KEY, slug text, name text, type text, category text, cuisine text,
+      neighborhood text, neighborhood_slug text, city text, address text, description text, short_desc text,
+      vibe text, tags jsonb, vibe_tags jsonb, features jsonb, badges jsonb, is_active boolean,
+      business_status text, lat numeric, lng numeric, google_photo_names jsonb, price_level int,
+      field_provenance jsonb, source text, hours_json jsonb, hours_display text, has_real_photo boolean,
+      image_url text, cover_image_url text, rating numeric, review_count int
+    )`);
+    await db.exec(`CREATE TABLE events (
+      id uuid PRIMARY KEY, title text, description text, category text, venue_id uuid, venue_name text,
+      venue_neighborhood text, date date, start_time text, is_active boolean, source text, source_url text,
+      source_review_status text, source_reviewed_at timestamptz, event_url text
+    )`);
+    await db.exec('CREATE TABLE users (id uuid PRIMARY KEY, is_active boolean, is_suspended boolean, is_private boolean)');
+    await db.exec('CREATE TABLE event_rsvps (event_id uuid, user_id uuid, status text, audience text, revision int)');
+    const rows = [
+      ['11111111-1111-4111-8111-111111111111', 'life', 'Life Alive', 'cafe', 'cafe', 'American', 'Cambridge', 'cambridge', 'Juice and bowls'],
+      ['22222222-2222-4222-8222-222222222222', 'lobster', 'Alive & Kicking Lobsters', 'restaurant', 'restaurant', 'Seafood', 'Cambridge', 'cambridge', 'Lobster rolls'],
+      ['33333333-3333-4333-8333-333333333333', 'plough', 'The Plough and Stars', 'pub', 'pub', 'American', 'Cambridge', 'cambridge', 'A pub'],
+      ['44444444-4444-4444-8444-444444444444', 'lamp', 'Lamplighter', 'pub', 'pub', 'American', 'Cambridge', 'cambridge', 'Beer'],
+      ['55555555-5555-4555-8555-555555555555', 'lumen', 'Lumen Cocktail Room', 'cocktail_bar', 'cocktail bar', null, 'Back Bay', 'back-bay', 'A cocktail room'],
+      ['66666666-6666-4666-8666-666666666666', 'warren', 'Warren Towers Dining Hall', 'restaurant', 'dining', 'American', 'Fenway', 'fenway', 'Student dining hall food'],
+      ['77777777-7777-4777-8777-777777777777', 'fenway-kitchen', 'Fenway Late Kitchen', 'restaurant', 'restaurant', 'American', 'Fenway', 'fenway', 'Plates and tacos until late'],
+      ['88888888-8888-4888-8888-888888888888', 'jazz', 'Downtown Jazz Bar', 'bar', 'bar', null, 'Downtown', 'downtown', 'A room for live music and jazz']
+    ];
+    for (const row of rows) {
+      await db.query(`INSERT INTO venues (id, slug, name, type, category, cuisine, neighborhood, neighborhood_slug, city, description, is_active, tags, vibe_tags, features, badges, google_photo_names)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'Boston',$9,true,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb)`, row);
+    }
+    await db.query(`INSERT INTO events (id, title, description, category, venue_name, venue_neighborhood, date, start_time, is_active, source, source_url, source_review_status, source_reviewed_at, event_url)
+      VALUES ('99999999-9999-4999-8999-999999999999', 'Holiday Pops', '', 'concert', 'Symphony Hall', 'Fenway', CURRENT_DATE + 3, '19:00', true, 'official_venue', 'https://example.com/pops', 'reviewed', now(), 'https://example.com/pops')`);
+    const schema = { duplicate_of: false, duplicate_review: false, field_provenance: false };
+    async function names(q) {
+      const built = discovery.build({ q }, 'all', schema, { trgm: true });
+      const found = await db.query(`SELECT v.name FROM venues v WHERE ${built.where} ORDER BY ${built.order} LIMIT 8`, built.values);
+      return found.rows.map(row => row.name);
+    }
+    const cocktails = await names('coctail bar');
+    assert.ok(cocktails.includes('Lumen Cocktail Room'), cocktails.join(', '));
+    assert.equal(cocktails.includes('Lamplighter'), false);
+    assert.equal(cocktails.includes('The Plough and Stars'), false);
+    const live = await names('live music tonight');
+    assert.equal(live.includes('Life Alive'), false, live.join(', '));
+    assert.equal(live.includes('Alive & Kicking Lobsters'), false);
+    assert.ok(live.includes('Downtown Jazz Bar'));
+    const fenway = await names('cheap late night food near Fenway');
+    assert.equal(fenway[0], 'Fenway Late Kitchen');
+    assert.ok(fenway.indexOf('Warren Towers Dining Hall') > 0);
+    const found = await search(db, { q: 'cheap late night food near Fenway', allowLlm: false, schema, trgm: false });
+    assert.equal(found.llm_parse_used, false);
+    assert.equal(found.events.length, 0);
+    const music = await search(db, { q: 'live music tonight', allowLlm: false, schema, trgm: false });
+    assert.equal(music.events.some(event => event.title === 'Holiday Pops'), false);
+  } finally { await db.close(); }
+});
+
+test('recurring events collapse to the next occurrence without dropping other shows', () => {
+  const tour = (id, date) => ({ id, title: 'The Sports Museum Tour', venue_name: 'The Sports Museum', date, start_time: '10:00:00' });
+  const cards = collapseRecurring([
+    tour('a', '2026-12-16'), tour('b', '2026-12-17'), tour('c', '2026-12-18'),
+    { id: 'd', title: 'Holiday Pops', venue_name: 'Symphony Hall', date: '2026-12-16', start_time: '19:00:00' }
+  ]);
+  assert.deepEqual(cards.map(card => card.id), ['a', 'd']);
+});
+
+test('a successful model call clears an older persisted fallback', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`CREATE TABLE analytics_events (
+      id bigserial PRIMARY KEY, event text, properties jsonb, created_at timestamptz DEFAULT now())`);
+    await db.query(`INSERT INTO analytics_events (event, properties, created_at) VALUES ('concierge_chat', $1::jsonb, now() - interval '5 hours')`,
+      [JSON.stringify({ source: 'directory', fallback: 'credit_balance_exhausted' })]);
+    agent.resetUsageForTests();
+    const stale = await agent.readPersistedFallback(db);
+    assert.equal(agent.fallbackStatus(agent.usageSnapshot(), stale).fallback_active, true);
+    agent.noteSuccess();
+    const cleared = agent.fallbackStatus(agent.usageSnapshot(), stale);
+    assert.equal(cleared.fallback_active, false);
+    assert.equal(cleared.last_fallback_reason, null);
+  } finally { await db.close(); }
+});
+
+test('search migration 038 matches the query expression and stays additive', () => {
+  const sql = fs.readFileSync(path.join(__dirname, '../migrations/038_ai_search_fts.sql'), 'utf8');
+  const server = fs.readFileSync(path.join(__dirname, '../src/server.js'), 'utf8');
+  assert.match(server, /038_/);
+  assert.ok(sql.includes(SEARCH_DOCUMENT));
+  assert.ok(sql.includes(EVENT_DOCUMENT));
+  assert.match(sql, /idx_venues_search_tsv/);
+  const code = sql.replace(/--.*$/gm, '');
+  assert.doesNotMatch(code, /\bUPDATE\b|\bDELETE\b|\bDROP\b|CONCURRENTLY/i);
+  assert.match(sql, /lock_timeout/);
+});

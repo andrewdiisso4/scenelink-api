@@ -94,4 +94,21 @@ function groupEventSlots(events) {
   }).flat();
 }
 
-module.exports = { groupEventSlots, normalizeTitle, groupKey, confirmedTimedEntry };
+// The public list keeps the next occurrence of a repeated title at the same
+// venue. Rows stay in the database; this is display grouping only.
+function collapseRecurring(cards) {
+  const seen = new Set();
+  const out = [];
+  for (const card of Array.isArray(cards) ? cards : []) {
+    const title = normalizeTitle(card && card.title);
+    const venue = venueKey(card || {});
+    if (!title || !venue) { out.push(card); continue; }
+    const key = title + '\n' + venue;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(card);
+  }
+  return out;
+}
+
+module.exports = { groupEventSlots, collapseRecurring, normalizeTitle, groupKey, confirmedTimedEntry };

@@ -5,7 +5,7 @@ const {visibleDiscoveryVenueSQL, visibleDiscoveryHotSQL, discoverySchema} = requ
 const {reviewedPriceSQL} = require('../services/venue-facts');
 const {isOpenAt, openNowStatus} = require('../services/opening-hours');
 const {expand, venuePredicateSQL, suggest} = require('../services/neighborhoods');
-const {parseQuery, textFilters, textScore, eventRecall, trgmReady} = require('../services/ai-search');
+const {parseQuery, textFilters, textScore, eventRecall, trgmReady, wantsEvents, searchIndexed} = require('../services/ai-search');
 const NIGHTLIFE = ['bar','nightclub','lounge','cocktail_bar','brewery','beer_hall','dive_bar','rooftop_bar','pub','wine_bar','club','music'];
 const PROVENANCE_SQL = "to_jsonb(v)->'field_provenance'";
 const CARD = `v.id,v.slug,v.name,v.type,v.category,v.cuisine,v.neighborhood,v.neighborhood_slug,v.city,v.state,v.address,v.price_level,v.price_label,${PROVENANCE_SQL} AS field_provenance,
@@ -55,7 +55,7 @@ function build(query = {}, mode = 'all', schema = null, opts = {}) {
   const q = H.text(query.q ?? query.search, 'search', 160).toLowerCase();
   const parsed = q ? parseQuery(q) : null;
   if (parsed && parsed.tokenCount > 12) throw new H.HttpError(400, 'Use at most 12 search words');
-  const text = parsed ? textFilters(parsed, add, { trgm: Boolean(opts.trgm) }) : null;
+  const text = parsed ? textFilters(parsed, add, { trgm: Boolean(opts.trgm), vector: opts.vector }) : null;
   // Any remaining word may match. A vibe or "cheap" never has to appear on the row.
   if (text && text.where) conditions.push(text.where);
   if (text) for (const filter of text.filters) if (!conditions.includes(filter)) conditions.push(filter);
@@ -111,7 +111,8 @@ function install({router,pool,auth}) {
     const at = openInstant(req.query);
     const schema = await discoverySchema(pool);
     const trgm = await trgmReady(pool);
-    const f=build(req.query,mode,schema,{trgm}), limit=H.integer(req.query.limit,mode==='featured'?6:24,1,mode==='map'?1000:100), offset=H.integer(req.query.offset,0,0,100000,'offset');
+    const indexed = await searchIndexed(pool);
+    const f=build(req.query,mode,schema,{trgm, vector: indexed.venue}), limit=H.integer(req.query.limit,mode==='featured'?6:24,1,mode==='map'?1000:100), offset=H.integer(req.query.offset,0,0,100000,'offset');
     const openNow = req.query.open_now === '1' || req.query.open_now === 'true';
     let where = f.where, countWhere = f.where, values = f.values, countValues = f.countValues;
     if (openNow) {
@@ -167,7 +168,7 @@ function install({router,pool,auth}) {
       suggest(pool, q, limit).catch(err => { console.error('[search] neighborhoods', err.message); return []; }),
       area ? suggest(pool, area, limit).catch(() => []) : Promise.resolve([]),
       pool.query(`SELECT DISTINCT type AS name FROM venues WHERE ${availableVenueSQL('')} AND ${visibleDiscoveryHotSQL('venues', schema)} AND type ILIKE $1 ORDER BY type LIMIT $2`,[pattern,limit]),
-      searchEvents(pool,q,Math.min(limit,6)).catch(err=>{console.error('[search] events unavailable:',err.message);return null;})
+      wantsEvents(parseQuery(q)) ? searchEvents(pool,q,Math.min(limit,6)).catch(err=>{console.error('[search] events unavailable:',err.message);return null;}) : Promise.resolve([])
     ]);
     const neighborhoods = [];
     for (const item of [...(Array.isArray(named) ? named : []), ...(Array.isArray(n) ? n : [])]) {
@@ -185,14 +186,15 @@ async function searchEvents(pool,queryOrPattern,limit) {
   const raw=String(queryOrPattern||'');
   const q=raw.replace(/^%+|%+$/g,'');
   const parsed=parseQuery(q);
+  const indexed = await searchIndexed(pool);
   const values=[];
   const add=value=>{values.push(value);return '$'+values.length;};
-  const recall=eventRecall(parsed, add);
+  const recall=eventRecall(parsed, add, { vector: indexed.event });
   let extra='';
   if(recall.sql) extra=' AND '+recall.sql;
   else if(recall.neighborhoodSql) extra=' AND '+recall.neighborhoodSql;
-  else if(recall.tonight) extra=` AND e.date=${EVENT_TODAY_SQL}`;
-  else if(q) extra=' AND FALSE';
+  else if(!recall.tonight && q) extra=' AND FALSE';
+  if(recall.tonight) extra+=` AND e.date=${EVENT_TODAY_SQL}`;
   const r=await pool.query(`SELECT ${EVENT_COLUMNS} FROM events e LEFT JOIN venues v ON v.id=e.venue_id
     WHERE ${PUBLIC_EVENT()} AND e.date>=${EVENT_TODAY_SQL}${extra}
     ORDER BY e.date,e.start_time NULLS LAST,e.id LIMIT 300`,values);

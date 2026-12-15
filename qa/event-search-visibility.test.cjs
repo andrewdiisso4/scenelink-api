@@ -104,9 +104,8 @@ test('unpublished events stay hidden and a bare event name matches every word', 
   const values = [];
   const add = value => { values.push(value); return '$' + values.length; };
   const literal = eventRecall(parseQuery('Fictional Staging Only Fixture'), add);
-  assert.match(literal.sql, / AND /);
-  assert.equal(literal.sql.includes(' OR '), false);
-  assert.deepEqual(values, ['%fictional%', '%staging%', '%fixture%']);
+  assert.match(literal.sql, /to_tsquery/);
+  assert.equal(values[0], 'fictional & staging & fixture');
 
   const db = await database();
   try {

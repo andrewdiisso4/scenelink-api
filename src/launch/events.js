@@ -4,7 +4,7 @@
 const H=require('./shared');
 const {parseQuery, eventRecall}=require('../services/ai-search');
 const {EVENT_TODAY_SQL}=require('../services/event-calendar');
-const {groupEventSlots}=require('../services/event-grouping');
+const {groupEventSlots, collapseRecurring}=require('../services/event-grouping');
 const {safePublicHttps,availableVenueSQL}=require('../services/venue-helpers');
 const SOURCES=new Set(['official_venue','organizer','ticketmaster','eventbrite']);
 const STATUSES=new Set(['going','interested','not_going']);
@@ -71,8 +71,8 @@ function install({router,pool,auth,write}) {
       const recall=eventRecall(parsed, add);
       if(recall.sql) conditions.push(recall.sql);
       else if(recall.neighborhoodSql) conditions.push(recall.neighborhoodSql);
-      else if(recall.tonight) conditions.push(`e.date=${EVENT_TODAY_SQL}`);
-      else conditions.push('FALSE');
+      else if(!recall.tonight) conditions.push('FALSE');
+      if(recall.tonight) conditions.push(`e.date=${EVENT_TODAY_SQL}`);
     }
     const limit=H.integer(req.query.limit,24,1,100),offset=H.integer(req.query.offset,0,0,100000,'offset');
     const join='FROM events e LEFT JOIN venues v ON v.id=e.venue_id LEFT JOIN event_rsvps mine ON mine.event_id=e.id AND mine.user_id=$1';
@@ -80,13 +80,17 @@ function install({router,pool,auth,write}) {
       // Display grouping only: one card per attraction/venue/day with every slot's own link.
       const all=await pool.query(`SELECT ${EVENT_COLUMNS},${personal} ${join} WHERE ${conditions.join(' AND ')}
         ORDER BY e.date,e.start_time NULLS LAST,e.id LIMIT 3000`,values);
-      const cards=groupEventSlots(all.rows.map(publicEvent));
+      const cards=collapseRecurring(groupEventSlots(all.rows.map(publicEvent)));
       const page=cards.slice(offset,offset+limit);
       return res.json({events:page,total:cards.length,total_listings:all.rows.length,grouped:'slots',limit,offset,has_more:offset+page.length<cards.length});
     }
-    const count=await pool.query(`SELECT count(*)::int total ${join} WHERE ${conditions.join(' AND ')}`,values);
-    const r=await pool.query(`SELECT ${EVENT_COLUMNS},${personal} ${join} WHERE ${conditions.join(' AND ')}
-      ORDER BY e.date,e.start_time NULLS LAST,e.id LIMIT ${add(limit)} OFFSET ${add(offset)}`,values);
+    const venueKey=`COALESCE(e.venue_id::text, lower(btrim(COALESCE(CASE WHEN e.venue_id IS NOT NULL THEN v.name ELSE e.venue_name END,''))))`;
+    const count=await pool.query(`SELECT count(*)::int total FROM (SELECT 1 ${join} WHERE ${conditions.join(' AND ')} GROUP BY lower(btrim(COALESCE(e.title,''))), ${venueKey}) grouped`,values);
+    const r=await pool.query(`SELECT * FROM (
+      SELECT DISTINCT ON (lower(btrim(COALESCE(e.title,''))), ${venueKey}) ${EVENT_COLUMNS},${personal} ${join}
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY lower(btrim(COALESCE(e.title,''))), ${venueKey}, e.date, e.start_time NULLS LAST, e.id
+    ) next_occurrence ORDER BY date, start_time NULLS LAST, id LIMIT ${add(limit)} OFFSET ${add(offset)}`,values);
     res.json({events:r.rows.map(publicEvent),total:count.rows[0].total,limit,offset,has_more:offset+r.rows.length<count.rows[0].total});
   }));
   router.get('/events/rsvps/mine',...secured,H.wrap(async(req,res)=>{

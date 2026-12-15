@@ -154,6 +154,7 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
             }
             let payload;
             if (result) {
+                agent.noteSuccess();
                 payload = { ok: true, source: 'openai', grounded: result.grounded, reply: result.reply, venues: result.venues, events: result.events,
                     suggestions: result.suggestions, needs_location: result.needs_location, show_on_map: result.show_on_map, action: result.action, notes: result.notes,
                     retrieval_mode: 'llm', fallback_active: false, fallback_reason: null,
@@ -232,6 +233,7 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
             fallback_active: fallback.fallback_active,
             last_fallback_reason: fallback.last_fallback_reason,
             last_fallback_at: fallback.last_fallback_at,
+            last_llm_success_at: fallback.last_llm_success_at || snap.last_llm_success_at || null,
             errors: snap.errors
         });
     });

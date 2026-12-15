@@ -6,7 +6,7 @@
 
 const { understandMessage, ADJECTIVES, nightlifeArea } = require('./concierge-query-understanding');
 const { expand, venuePredicateSQL, suggest, bySlug } = require('./neighborhoods');
-const { fts, DISCOVERY_HAY, profileText } = require('./venue-search-sql');
+const { DISCOVERY_HAY, searchVector, eventSearchVector } = require('./venue-search-sql');
 const { aliasedTypeSQL } = require('./concierge-query-constraints');
 const { reviewedPriceSQL } = require('./venue-facts');
 const { availableVenueSQL, publicVenue } = require('./venue-helpers');
@@ -15,9 +15,9 @@ const { openNowStatus } = require('./opening-hours');
 const { EVENT_TODAY_SQL } = require('./event-calendar');
 const { groupEventSlots } = require('./event-grouping');
 
-const FTS = fts('v');
 const HAY = DISCOVERY_HAY;
-const PROFILE = profileText('v');
+const SEARCH = searchVector('v');
+const EVENT_SEARCH = eventSearchVector('e');
 const ADJECTIVE_WORDS = new Set(Object.keys(ADJECTIVES));
 const STOP = new Set(['a', 'an', 'the', 'in', 'on', 'at', 'of', 'and', 'or', 'to', 'for', 'with', 'me', 'my', 'our', 'near', 'nearby', 'around', 'closest', 'close', 'some', 'something', 'please', 'find', 'show', 'want', 'looking', 'get', 'good', 'great', 'nice', 'best', 'popular', 'really', 'very', 'just', 'boston', 'place', 'places', 'spot', 'spots', 'only', 'that', 'this', 'from', 'into', 'over', 'under', 'than', 'too', 'not', 'no', 'any', 'your', 'you', 'is', 'are', 'it', 'its', 'be', 'have', 'has', 'was', 'were', 'but', 'so', 'if', 'as', 'by', 'out', 'up', 'down', 'there', 'here', 'what', 'where', 'when', 'who', 'how', 'can', 'could', 'would', 'should', 'i', 'im', 'lets', 'about', 'tonight', 'today', 'tomorrow', 'now', 'open', 'late', 'night', 'food', 'dinner', 'dining', 'lunch', 'brunch', 'breakfast', 'seating', 'view', 'views', 'rooftop', 'outdoor', 'patio', 'cheap', 'cheaper', 'budget', 'affordable', 'inexpensive', 'restaurant', 'restaurants', 'bar', 'bars', 'cocktail', 'cocktails', 'cafe', 'cafes', 'pub', 'pubs', 'lounge', 'lounges']);
 const CUISINE_WORDS = {
@@ -48,8 +48,10 @@ const TYPE_WORDS = {
   pub: ['pub'],
   lounge: ['lounge'],
   nightlife: ['nightclub', 'club'],
-  restaurant: ['restaurant']
+  restaurant: ['restaurant'],
+  bar: ['bar', 'pub', 'lounge', 'cocktail']
 };
+const VOCAB = uniqueVocab();
 const SEARCH_MODEL = 'gpt-6-luna';
 const PARSE_SCHEMA = {
   type: 'object', additionalProperties: false,
@@ -95,6 +97,57 @@ function blobSQL() {
 function safeWord(word) {
   return /^[a-z0-9][a-z0-9 -]{0,40}$/.test(word);
 }
+function uniqueVocab() {
+  const words = new Set();
+  const add = value => String(value || '').toLowerCase().split(/[^a-z0-9]+/).forEach(part => { if (part.length >= 4 && part.length <= 16) words.add(part); });
+  Object.keys(CUISINE_WORDS).forEach(add);
+  Object.values(CUISINE_WORDS).forEach(list => list.forEach(add));
+  Object.values(TYPE_WORDS).forEach(list => list.forEach(add));
+  ['rooftop', 'patio', 'terrace', 'brunch', 'jazz', 'speakeasy', 'mixology', 'cocktail', 'music', 'sushi', 'ramen', 'tacos', 'oyster', 'oysters', 'skyline', 'outdoor', 'view'].forEach(add);
+  return [...words];
+}
+function trigramSimilarity(a, b) {
+  const grams = value => {
+    const text = '  ' + value + ' ';
+    const out = [];
+    for (let i = 0; i < text.length - 2; i++) out.push(text.slice(i, i + 3));
+    return out;
+  };
+  const left = grams(a);
+  const right = grams(b);
+  const bag = new Map();
+  for (const gram of left) bag.set(gram, (bag.get(gram) || 0) + 1);
+  let shared = 0;
+  for (const gram of right) {
+    const count = bag.get(gram) || 0;
+    if (!count) continue;
+    shared += 1;
+    bag.set(gram, count - 1);
+  }
+  return shared / (left.length + right.length - shared);
+}
+// "coctail" becomes "cocktail" before SQL. Only the type, cuisine, and tag
+// vocabulary is eligible, and only a close trigram match is rewritten.
+function correctTypos(text) {
+  return String(text || '').replace(/\b[a-z]{4,16}\b/g, word => {
+    if (VOCAB.includes(word) || STOP.has(word)) return word;
+    let best = word;
+    let score = 0.5;
+    for (const term of VOCAB) {
+      if (Math.abs(term.length - word.length) > 2) continue;
+      const next = trigramSimilarity(word, term);
+      if (next > score) { score = next; best = term; }
+    }
+    return best;
+  });
+}
+function wantsEvents(parsed) {
+  if (!parsed || !parsed.raw) return false;
+  const raw = parsed.raw.toLowerCase();
+  if (parsed.open === 'tonight' || parsed.open === 'now') return true;
+  if (parsed.features && parsed.features.live_music) return true;
+  return /\b(tonight|today|tomorrow|weekend|concerts?|shows?|events?|tickets?|festivals?|comedy|theater|theatre|jazz|djs?|tours?|gigs?|performances?|live music)\b/.test(raw);
+}
 // A bare multi-word name ("Harbor & Pine", "Fictional Staging Only Fixture")
 // must match every word. Structured queries stay any-term.
 function literalNameQuery(parsed) {
@@ -103,11 +156,13 @@ function literalNameQuery(parsed) {
 }
 
 function parseQuery(text) {
-  const raw = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 160);
-  const lower = raw.toLowerCase();
+  const original = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+  const corrected = correctTypos(original.toLowerCase());
+  const raw = corrected;
+  const lower = corrected;
   const understood = understandMessage(lower);
   const tokens = tokensOf(lower);
-  const counted = tokens.filter(token => !STOP.has(token));
+  const counted = tokens.filter(token => !STOP.has(token) || VOCAB.includes(token));
   const drop = new Set(STOP);
   const areaTokens = new Set();
   for (const name of understood.neighborhoods) name.toLowerCase().split(/[^a-z0-9]+/).forEach(part => { drop.add(part); areaTokens.add(part); });
@@ -117,14 +172,15 @@ function parseQuery(text) {
       if (expanded.recognized) { drop.add(token); areaTokens.add(token); }
     }
   }
-  for (const cuisine of understood.cuisines) (CUISINE_WORDS[cuisine] || [cuisine]).forEach(word => word.split(/\s+/).forEach(part => drop.add(part)));
+  for (const cuisine of understood.cuisines) (CUISINE_WORDS[cuisine] || [cuisine]).forEach(word => word.split(/\s+/).forEach(part => { if (!tokens.includes(part)) drop.add(part); }));
   if (understood.venueType) (TYPE_WORDS[understood.venueType] || []).forEach(word => drop.add(word));
   for (const word of ADJECTIVE_WORDS) drop.add(word);
   const keywords = [];
   const focusWords = [];
   for (const token of counted) {
     if (token.length < 2) continue;
-    if (!drop.has(token)) { if (!keywords.includes(token)) keywords.push(token); }
+    const typed = VOCAB.includes(token) && !areaTokens.has(token);
+    if (!drop.has(token) || typed) { if (!keywords.includes(token)) keywords.push(token); }
     else if (!areaTokens.has(token) && !STOP.has(token) && !ADJECTIVE_WORDS.has(token) && !focusWords.includes(token)) focusWords.push(token);
   }
   const features = {
@@ -135,12 +191,21 @@ function parseQuery(text) {
     live_music: /\blive\s+music\b|\bjazz\b/i.test(lower),
     food: /\bfood\b/i.test(lower) && !understood.cuisines.length
   };
-  const featureTerms = [];
-  if (features.rooftop) featureTerms.push('rooftop', 'roof deck', 'terrace');
-  if (features.outdoor) featureTerms.push('outdoor', 'patio', 'terrace');
-  if (features.view) featureTerms.push('view', 'skyline');
-  if (features.brunch) featureTerms.push('brunch');
-  if (features.live_music) featureTerms.push('live music', 'jazz');
+  const featureGroups = [];
+  if (features.rooftop) featureGroups.push(['rooftop', 'roof deck', 'terrace']);
+  if (features.outdoor) featureGroups.push(['outdoor', 'patio', 'terrace']);
+  if (features.view) featureGroups.push(['view', 'skyline']);
+  if (features.brunch) featureGroups.push(['brunch']);
+  if (features.live_music) {
+    const group = [];
+    if (/\blive\s+music\b/.test(lower)) group.push('live music');
+    if (/\bjazz\b/.test(lower)) group.push('jazz');
+    if (group.length) featureGroups.push(group);
+  }
+  const featureTerms = featureGroups.flat();
+  if (/\blive\s+music\b/.test(lower)) {
+    for (let i = keywords.length - 1; i >= 0; i--) if (keywords[i] === 'live' || keywords[i] === 'music') keywords.splice(i, 1);
+  }
   const userVibes = [];
   for (const word of ADJECTIVE_WORDS) if (new RegExp('\\b' + word + '\\b', 'i').test(lower)) userVibes.push(word);
   if (/\bdate\s+night\b|\banniversary\b/.test(lower) && !userVibes.includes('romantic')) userVibes.push('romantic');
@@ -151,7 +216,8 @@ function parseQuery(text) {
   return {
     raw, neighborhoods: understood.neighborhoods.slice(0, 4), cuisines: understood.cuisines.slice(),
     venueType: understood.venueType, userVibes: unique(userVibes), boostTokens: unique(boostTokens),
-    features, featureTerms: unique(featureTerms), keywords: keywords.slice(0, 8), focusWords: focusWords.slice(0, 8),
+    features, featureTerms: unique(featureTerms), featureGroups, keywords: keywords.slice(0, 8), focusWords: focusWords.slice(0, 8),
+    corrected: corrected !== original.toLowerCase(), original,
     priceMax: understood.priceMax, open: understood.open, nearMe: understood.nearMe,
     tokenCount: counted.length, natural, simpleKeyword: tokens.length > 0 && tokens.length <= 2 && !natural && !resolved,
     resolved, source: 'rules'
@@ -173,20 +239,45 @@ function publicParsed(parsed) {
   };
 }
 
-function wordMatch(word, add, trgm) {
-  const parts = [];
-  if (safeWord(word)) parts.push(`${FTS} @@ plainto_tsquery('simple', ${add(word)})`);
-  const needle = add('%' + escapeLike(word) + '%');
-  parts.push(`${HAY} ILIKE ${needle}`);
-  parts.push(`${PROFILE} ILIKE ${needle}`);
-  if (trgm && /^[a-z0-9]{4,32}$/.test(word)) parts.push(`word_similarity(${add(word)}, lower(COALESCE(v.name,''))) > 0.45`);
-  return '(' + parts.join(' OR ') + ')';
+function tokenMatch(vector, word, add) {
+  const term = String(word || '').toLowerCase().trim();
+  if (!term) return 'FALSE';
+  if (safeWord(term)) {
+    const query = term.includes(' ') ? 'phraseto_tsquery' : 'plainto_tsquery';
+    return `(${vector} @@ ${query}('simple', ${add(term)}))`;
+  }
+  return `(${HAY} ILIKE ${add('%' + escapeLike(term) + '%')})`;
 }
-function fieldScore(word, add, trgm) {
-  const needle = add('%' + escapeLike(word) + '%');
-  let sql = `(CASE WHEN lower(COALESCE(v.name,'')) ILIKE ${needle} THEN 90 WHEN lower(COALESCE(v.type,'') || ' ' || COALESCE(v.category,'') || ' ' || COALESCE(v.cuisine,'')) ILIKE ${needle} THEN 52 WHEN lower(COALESCE(v.vibe_tags::text,'') || ' ' || COALESCE(v.tags::text,'') || ' ' || COALESCE(v.vibe,'') || ' ' || COALESCE(v.features::text,'')) ILIKE ${needle} THEN 30 WHEN lower(COALESCE(v.description,'') || ' ' || COALESCE(v.short_desc,'')) ILIKE ${needle} THEN 12 ELSE 0 END)`;
-  if (trgm && /^[a-z0-9]{4,32}$/.test(word)) sql += ` + (CASE WHEN word_similarity(${add(word)}, lower(COALESCE(v.name,''))) > 0.45 THEN 48 ELSE 0 END)`;
-  return sql;
+// One tsquery keeps a single GIN lookup. Separate @@ calls on the same
+// document make the planner rebuild the vector and scan every row.
+function matchAny(words, add, vector = SEARCH) {
+  const terms = [];
+  const parts = [];
+  for (const word of words || []) {
+    const term = String(word || '').toLowerCase().trim();
+    if (!term) continue;
+    if (safeWord(term) && !term.includes(' ')) { if (!terms.includes(term)) terms.push(term); }
+    else parts.push(tokenMatch(vector, term, add));
+  }
+  if (terms.length) parts.unshift(`(${vector} @@ to_tsquery('simple', ${add(terms.join(' | '))}))`);
+  return parts.length ? '(' + parts.join(' OR ') + ')' : 'FALSE';
+}
+function matchAll(words, add, vector = SEARCH) {
+  const terms = (words || []).map(word => String(word || '').toLowerCase().trim());
+  if (terms.length && terms.every(term => safeWord(term) && !term.includes(' '))) {
+    return `(${vector} @@ to_tsquery('simple', ${add(terms.join(' & '))}))`;
+  }
+  return terms.map(term => tokenMatch(vector, term, add)).join(' AND ');
+}
+function wordMatch(word, add) {
+  return tokenMatch(SEARCH, word, add);
+}
+function fieldScore(word, add) {
+  const term = String(word || '').toLowerCase();
+  const stem = term.replace(/ies$/, 'y').replace(/(es|s)$/, '');
+  const nameNeedle = add('%' + escapeLike(stem.length >= 4 ? stem : term) + '%');
+  const boundary = add('\\m' + term.replace(/[^a-z0-9]+/g, ' ') + '\\M');
+  return `(CASE WHEN lower(COALESCE(v.name,'')) ILIKE ${nameNeedle} THEN 90 WHEN lower(COALESCE(v.type,'') || ' ' || COALESCE(v.category,'') || ' ' || COALESCE(v.cuisine,'')) ~ ${boundary} THEN 52 WHEN lower(COALESCE(v.description,'') || ' ' || COALESCE(v.short_desc,'')) ~ ${boundary} THEN 28 WHEN lower(COALESCE(v.tags::text,'') || ' ' || COALESCE(v.vibe_tags::text,'')) ~ ${boundary} THEN 24 ELSE 0 END)`;
 }
 function phraseScore(term, add, weight) {
   return `(CASE WHEN ${blobSQL()} LIKE ${add('%' + escapeLike(term) + '%')} THEN ${weight} ELSE 0 END)`;
@@ -197,48 +288,50 @@ function phraseScore(term, add, weight) {
 // Postgres rejects a bound parameter the statement never references (42P18).
 function textFilters(parsed, add, opts = {}) {
   const trgm = Boolean(opts && opts.trgm);
+  const vector = opts && opts.vector || SEARCH;
   const filters = [];
-  const recall = [];
   if (!parsed) return { where: null, filters };
   const literalName = literalNameQuery(parsed);
   if (parsed.neighborhoods.length) {
     const expanded = expand(parsed.neighborhoods);
     if (expanded.recognized) {
-      // A place name also matches the stored city or street. "Quincy" is both
-      // a neighborhood and a city, and a South Boston row can still live there.
+      // Exact city equality stays indexable. "Quincy" still matches a row
+      // whose neighborhood is South Boston and whose city is Quincy.
       const area = venuePredicateSQL('v', expanded, add);
-      const patterns = expanded.names.map(name => '%' + escapeLike(String(name).toLowerCase()) + '%');
-      const list = add(patterns);
-      filters.push(`(${area} OR lower(COALESCE(v.city,'')) ILIKE ANY(${list}) OR lower(COALESCE(v.address,'')) ILIKE ANY(${list}))`);
+      const names = add(expanded.names.map(name => String(name).toLowerCase()));
+      filters.push(`(${area} OR lower(btrim(COALESCE(v.city,''))) = ANY(${names}::text[]))`);
     }
   }
   if (parsed.cuisines.length) {
-    const patterns = [];
+    const words = [];
     for (const cuisine of parsed.cuisines) {
-      patterns.push('%' + escapeLike(cuisine) + '%');
-      for (const word of CUISINE_WORDS[cuisine] || []) if (!patterns.includes('%' + escapeLike(word) + '%')) patterns.push('%' + escapeLike(word) + '%');
+      if (!words.includes(cuisine)) words.push(cuisine);
+      for (const word of CUISINE_WORDS[cuisine] || []) if (!words.includes(word)) words.push(word);
     }
-    const list = add(patterns);
-    filters.push(`(lower(COALESCE(v.cuisine,'')) ILIKE ANY(${list}) OR lower(COALESCE(v.name,'')) ILIKE ANY(${list}) OR lower(COALESCE(v.tags::text,'')) ILIKE ANY(${list}) OR lower(COALESCE(v.category,'')) ILIKE ANY(${list}))`);
+    filters.push(matchAny(words, add, vector));
   }
-  for (const word of parsed.keywords) {
-    if (!parsed.neighborhoods.length && !literalName) recall.push(wordMatch(word, add, trgm));
+  const clauses = [];
+  const cuisineTokens = new Set();
+  for (const cuisine of parsed.cuisines) {
+    cuisineTokens.add(cuisine);
+    for (const word of CUISINE_WORDS[cuisine] || []) word.split(/\s+/).forEach(part => cuisineTokens.add(part));
   }
-  if (parsed.venueType && !parsed.neighborhoods.length) {
-    const sql = aliasedTypeSQL(parsed.venueType, 'v');
-    if (sql) recall.push(sql);
-    for (const word of TYPE_WORDS[parsed.venueType] || []) recall.push(wordMatch(word, add, trgm));
+  const featureTokens = new Set((parsed.featureTerms || []).flatMap(term => String(term).toLowerCase().split(/\s+/)));
+  const freeKeywords = literalName ? parsed.keywords : parsed.keywords.filter(word => !cuisineTokens.has(word) && !featureTokens.has(word));
+  if (literalName) clauses.push(matchAll(parsed.keywords, add, vector));
+  else if (freeKeywords.length) clauses.push(matchAny(freeKeywords, add, vector));
+  const groups = parsed.featureGroups || [];
+  if (!literalName) {
+    for (const group of groups) {
+      if (group && group.length) clauses.push(matchAny(group, add, vector));
+    }
+    if (parsed.venueType) {
+      const words = TYPE_WORDS[parsed.venueType] || [];
+      if (words.length) clauses.push(matchAny(words, add, vector));
+    }
   }
-  for (const term of parsed.featureTerms) {
-    if (!parsed.neighborhoods.length) recall.push(wordMatch(term, add, false));
-  }
-  let where = null;
-  // A bare multi-word name ("Harbor & Pine", "Closed QA") must match every
-  // word. Structured queries stay any-term so "cheap" or "romantic" cannot
-  // wipe out the neighborhood.
-  if (literalName) where = parsed.keywords.map(word => wordMatch(word, add, trgm)).join(' AND ');
-  else if (parsed.neighborhoods.length && parsed.keywords.length) where = '(' + parsed.keywords.map(word => wordMatch(word, add, trgm)).join(' OR ') + ')';
-  else if (!parsed.neighborhoods.length && recall.length) where = '(' + [...new Set(recall)].join(' OR ') + ')';
+  void trgm;
+  const where = clauses.length ? clauses.join(' AND ') : null;
   return { where, filters };
 }
 
@@ -277,6 +370,7 @@ function textScore(parsed, add, opts = {}) {
   score.push(`(CASE WHEN v.has_real_photo IS TRUE OR COALESCE(v.cover_image_url, v.image_url) IS NOT NULL OR (jsonb_typeof(v.google_photo_names)='array' AND jsonb_array_length(v.google_photo_names)>0) THEN 24 ELSE 0 END)`);
   score.push(`(CASE WHEN COALESCE(v.rating, 0) > 0 THEN LEAST(COALESCE(v.rating, 0), 5) * 4 + LEAST(COALESCE(v.review_count, 0), 400) / 40.0 ELSE 0 END)`);
   score.push(`(CASE WHEN lower(COALESCE(v.name, '')) ~ '^bar in ' THEN -40 ELSE 0 END)`);
+  score.push(`(CASE WHEN lower(COALESCE(v.name, '')) ~ '\\m(dining hall|cafeteria|food court)\\M' THEN -160 ELSE 0 END)`);
   return score;
 }
 
@@ -284,16 +378,31 @@ function textClause(parsed, add, opts = {}) {
   const filters = textFilters(parsed, add, opts);
   return { ...filters, score: textScore(parsed, add, opts) };
 }
+const indexedByPool = new WeakMap();
+async function searchIndexed(pool) {
+  if (!pool || typeof pool.query !== 'function') return { venue: null, event: null };
+  if (indexedByPool.has(pool)) return indexedByPool.get(pool);
+  const value = { venue: null, event: null };
+  try {
+    const found = await pool.query(`SELECT table_name FROM information_schema.columns
+      WHERE table_schema NOT IN ('pg_catalog', 'information_schema') AND column_name = 'search_tsv' AND table_name IN ('venues', 'events')`);
+    for (const row of found.rows || []) {
+      if (row.table_name === 'venues') value.venue = 'v.search_tsv';
+      if (row.table_name === 'events') value.event = 'e.search_tsv';
+    }
+  } catch (_) {}
+  indexedByPool.set(pool, value);
+  return value;
+}
 
-function eventRecall(parsed, add) {
+function eventRecall(parsed, add, opts = {}) {
+  const vector = opts && opts.vector || EVENT_SEARCH;
   const words = unique([...(parsed.keywords || []), ...(parsed.featureTerms || []), ...(parsed.cuisines || [])]);
-  const blob = `lower(concat_ws(' ', e.title, COALESCE(e.description,''), COALESCE(e.category,''), CASE WHEN e.venue_id IS NOT NULL THEN v.name ELSE e.venue_name END, CASE WHEN e.venue_id IS NOT NULL THEN v.neighborhood ELSE e.venue_neighborhood END))`;
-  const likeWord = word => `${blob} LIKE ${add('%' + escapeLike(word) + '%')}`;
   if (literalNameQuery(parsed)) {
-    return { sql: parsed.keywords.slice(0, 8).map(likeWord).join(' AND '), neighborhoodSql: null, tonight: false };
+    return { sql: matchAll(parsed.keywords.slice(0, 8), add, vector), neighborhoodSql: null, tonight: false };
   }
   if (words.length) {
-    return { sql: '(' + words.slice(0, 8).map(likeWord).join(' OR ') + ')', neighborhoodSql: null, tonight: parsed.open === 'tonight' || parsed.open === 'now' };
+    return { sql: matchAny(words.slice(0, 8), add, vector), neighborhoodSql: null, tonight: parsed.open === 'tonight' || parsed.open === 'now' };
   }
   if (parsed.neighborhoods.length) {
     const expanded = expand(parsed.neighborhoods);
@@ -405,6 +514,7 @@ async function understandQuery(text, { allowLlm = false, transport = defaultTran
       text: { format: { type: 'json_schema', name: 'scene_search', strict: true, schema: PARSE_SCHEMA } }
     }, controller.signal);
     const merged = mergeLlm(rules, parseLlmText(payload), rules.raw);
+    merged.llmParseUsed = true;
     parseCache.set(key, { exp: Date.now() + 10 * 60 * 1000, value: merged });
     return merged;
   } catch (_) {
@@ -439,10 +549,10 @@ function presentVenue(row) {
   return venue;
 }
 
-async function queryVenues(pool, parsed, { limit, trgm, schema }) {
+async function queryVenues(pool, parsed, { limit, trgm, schema, vector }) {
   const values = [];
   const add = value => { values.push(value); return '$' + values.length; };
-  const text = textClause(parsed, add, { trgm });
+  const text = textClause(parsed, add, { trgm, vector });
   const where = [availableVenueSQL('v'), visibleDiscoveryHotSQL('v', schema || null)];
   if (text.where) where.push(text.where);
   for (const filter of text.filters) where.push(filter);
@@ -451,16 +561,17 @@ async function queryVenues(pool, parsed, { limit, trgm, schema }) {
   return result.rows.map(presentVenue);
 }
 
-async function queryEvents(pool, parsed, limit) {
+async function queryEvents(pool, parsed, limit, eventVector) {
+  if (!wantsEvents(parsed)) return [];
   const { PUBLIC_EVENT, EVENT_COLUMNS, publicEvent } = require('../launch/events');
   const values = [];
   const add = value => { values.push(value); return '$' + values.length; };
-  const recall = eventRecall(parsed, add);
+  const recall = eventRecall(parsed, add, { vector: eventVector });
   let extra = '';
   if (recall.sql) extra = ' AND ' + recall.sql;
   else if (recall.neighborhoodSql) extra = ' AND ' + recall.neighborhoodSql;
-  else if (recall.tonight) extra = ` AND e.date = ${EVENT_TODAY_SQL}`;
-  else if (parsed.raw) extra = ' AND FALSE';
+  else if (!recall.tonight && parsed.raw) extra = ' AND FALSE';
+  if (recall.tonight) extra += ` AND e.date = ${EVENT_TODAY_SQL}`;
   const result = await pool.query(`SELECT ${EVENT_COLUMNS} FROM events e LEFT JOIN venues v ON v.id = e.venue_id WHERE ${PUBLIC_EVENT()} AND e.date >= ${EVENT_TODAY_SQL}${extra} ORDER BY e.date, e.start_time NULLS LAST, e.id LIMIT 300`, values);
   return groupEventSlots(result.rows.map(publicEvent)).slice(0, limit).map(event => ({
     id: event.id, title: event.title, category: event.category, date: event.date, start_time: event.start_time,
@@ -493,17 +604,19 @@ async function search(pool, opts = {}) {
   const limit = clamp(opts.limit, 8, 1, 24);
   const parsed = opts.parsed || (opts.allowLlm ? await understandQuery(q, opts) : parseQuery(q));
   const trgm = opts.trgm != null ? Boolean(opts.trgm) : await trgmReady(pool);
+  const indexed = opts.indexed || await searchIndexed(pool);
+  opts = { ...opts, vector: indexed.venue || opts.vector, eventVector: indexed.event };
   const bucket = resultCache.get(pool) || new Map();
   if (!resultCache.has(pool)) resultCache.set(pool, bucket);
-  const key = JSON.stringify({ q: q.toLowerCase(), limit, trgm, source: parsed.source, neighborhoods: parsed.neighborhoods, keywords: parsed.keywords, venueType: parsed.venueType, cuisines: parsed.cuisines, priceMax: parsed.priceMax });
+  const key = JSON.stringify({ q: q.toLowerCase(), limit, trgm, source: parsed.source, llm: Boolean(parsed.llmParseUsed), neighborhoods: parsed.neighborhoods, keywords: parsed.keywords, venueType: parsed.venueType, cuisines: parsed.cuisines, priceMax: parsed.priceMax });
   const hit = bucket.get(key);
   if (hit && hit.exp > Date.now()) return hit.value;
   const [venues, events, neighborhoods] = await Promise.all([
-    queryVenues(pool, parsed, { limit, trgm, schema: opts.schema || null }),
-    queryEvents(pool, parsed, Math.min(limit, 6)).catch(() => []),
+    queryVenues(pool, parsed, { limit, trgm, schema: opts.schema || null, vector: opts.vector }),
+    queryEvents(pool, parsed, Math.min(limit, 6), opts.eventVector).catch(() => []),
     queryNeighborhoods(pool, parsed, Math.min(limit, 6))
   ]);
-  const value = { query: q, parsed: publicParsed(parsed), venues, events, neighborhoods };
+  const value = { query: q, parsed: publicParsed(parsed), llm_parse_used: parsed.llmParseUsed === true, venues, events, neighborhoods };
   bucket.set(key, { exp: Date.now() + 15000, value });
   if (bucket.size > 200) bucket.delete(bucket.keys().next().value);
   return value;
@@ -580,6 +693,6 @@ function scoreVenue(row, plan) {
 }
 
 module.exports = {
-  parseQuery, publicParsed, understandQuery, textFilters, textScore, textClause, eventRecall, search, trgmReady, scoreVenue,
+  parseQuery, publicParsed, understandQuery, textFilters, textScore, textClause, eventRecall, search, trgmReady, searchIndexed, scoreVenue, wantsEvents, correctTypos,
   SEARCH_MODEL, llmConfigured
 };
