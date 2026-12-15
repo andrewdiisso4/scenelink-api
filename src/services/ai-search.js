@@ -157,6 +157,7 @@ function wantsEvents(parsed) {
   const raw = parsed.raw.toLowerCase();
   if (parsed.open === 'tonight' || parsed.open === 'now') return true;
   if (parsed.features && parsed.features.live_music) return true;
+  if ((parsed.keywords || []).length && !(parsed.cuisines || []).length && !parsed.venueType && !(parsed.features && parsed.features.date_night)) return true;
   return /\b(tonight|today|tomorrow|weekend|concerts?|shows?|events?|tickets?|festivals?|comedy|theater|theatre|jazz|djs?|tours?|gigs?|performances?|live music)\b/.test(raw);
 }
 function eventWindowSQL(parsed) {

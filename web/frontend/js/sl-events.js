@@ -12,7 +12,8 @@
   window.SLEventRSVP={update,remove};
   const host=document.getElementById('slConnectedEvents');if(!host)return;
   const eventHash=()=>{const m=/^#event=([0-9a-f-]{36})$/i.exec(window.location.hash||'');return m?m[1].toLowerCase():'';};
-  let single=eventHash(),events=[],generation=0,hasMore=false,query='',date='',busy=new Set(),mineSerial=0,mineVisible=false;
+  const initialParams=new URLSearchParams(window.location.search);
+  let single=eventHash(),events=[],generation=0,hasMore=false,query=(initialParams.get('q')||'').trim().slice(0,160),date=/^\d{4}-\d{2}-\d{2}$/.test(initialParams.get('date')||'')?initialParams.get('date'):'',busy=new Set(),mineSerial=0,mineVisible=false;
   function status(text){const el=document.getElementById('slEventStatus');if(el)el.textContent=text;}
   const chosen={};
   const clock=t=>{const m=/^(\d{2}):(\d{2})/.exec(t||'');if(!m)return '';const h=+m[1];return (h%12||12)+':'+m[2]+(h>=12?' PM':' AM');};
@@ -57,7 +58,11 @@
     }catch(e){if(seq!==mineSerial||session!==C.token())return;panel.innerHTML='<section class="sl-panel"><h2>Saved RSVPs unavailable</h2><p>'+E(e.message)+'</p><button type="button" data-show-rsvps>Retry saved RSVPs</button></section>';}
   }
   host.innerHTML='<h1>Boston events</h1><p class="sl-muted">Source-reviewed listings. Save your intent in SceneLink. In-site ticket purchase and reservations are not connected yet.</p><div class="sl-notice"><strong>RSVP is not a booking.</strong> No attendance, admission, table, price or availability is guaranteed by a SceneLink RSVP.</div><form id="slEventFilters" class="sl-panel"><label for="slEventQuery">Search events</label><input type="search" id="slEventQuery" maxlength="160" placeholder="Event or venue"><label for="slEventDate">Date (optional)</label><input type="date" id="slEventDate"><p class="sl-row"><button type="submit">Find events</button><button type="button" class="sl-secondary" data-show-rsvps>My RSVPs</button></p></form><p id="slEventStatus" role="status"></p><div id="slMyRSVPs"></div><div id="eventsGrid" class="sl-grid"></div><button type="button" id="slMoreEvents" hidden>Load more events</button>';
-  host.addEventListener('submit',e=>{if(e.target.id!=='slEventFilters')return;e.preventDefault();query=document.getElementById('slEventQuery').value.trim();date=document.getElementById('slEventDate').value;if(single){single='';history.replaceState(null,'',window.location.pathname+window.location.search);}load();});
+  document.getElementById('slEventQuery').value=query;
+  document.getElementById('slEventDate').value=date;
+  function syncFilters(){const next=new URLSearchParams();if(query)next.set('q',query);if(date)next.set('date',date);const qs=next.toString();history.replaceState(history.state,'',window.location.pathname+(qs?'?'+qs:'')+window.location.hash);}
+  host.addEventListener('submit',e=>{if(e.target.id!=='slEventFilters')return;e.preventDefault();query=document.getElementById('slEventQuery').value.trim().slice(0,160);date=document.getElementById('slEventDate').value;if(!/^\d{4}-\d{2}-\d{2}$/.test(date))date='';if(single){single='';}syncFilters();load();});
+  window.addEventListener('popstate',()=>{const params=new URLSearchParams(window.location.search);query=(params.get('q')||'').trim().slice(0,160);date=/^\d{4}-\d{2}-\d{2}$/.test(params.get('date')||'')?params.get('date'):'';const qEl=document.getElementById('slEventQuery'),dEl=document.getElementById('slEventDate');if(qEl)qEl.value=query;if(dEl)dEl.value=date;if(single){single='';}load();});
   host.addEventListener('change',e=>{const sel=e.target.closest('[data-slot-select]');if(!sel)return;chosen[sel.dataset.slotSelect]=sel.value;const focusId=sel.id;render();const again=document.getElementById(focusId);if(again)again.focus();});
   host.addEventListener('click',async e=>{
     const b=e.target.closest('button');if(!b)return;

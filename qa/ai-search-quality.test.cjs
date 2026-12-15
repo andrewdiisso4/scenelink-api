@@ -21,6 +21,7 @@ test('typo correction rewrites vocabulary words and leaves names alone', () => {
   assert.equal(wantsEvents(live), true);
   assert.equal(wantsEvents(parseQuery('cheap late night food near Fenway')), false);
   assert.equal(wantsEvents(parseQuery('sushi')), false);
+  assert.equal(wantsEvents(parseQuery('Celtics')), true);
 });
 
 test('live does not match alive, typos find cocktail bars, and food queries skip events', async () => {
@@ -174,6 +175,8 @@ test('date night is an intent in the named neighborhood, and live music skips sp
     const music = await search(db, { q: 'live music', allowLlm: false, schema, trgm: false });
     const titles = music.events.map(event => event.title);
     assert.equal(titles.includes('Boston Celtics vs. Utah Jazz'), false);
+    const team = await search(db, { q: 'Celtics', allowLlm: false, schema, trgm: false });
+    assert.ok(team.events.some(event => event.title === 'Boston Celtics vs. Utah Jazz'));
     const pops = music.events.filter(event => event.title === 'Holiday Pops');
     assert.equal(pops.length, 1);
     assert.match(String(pops[0].start_time), /^15:00/);
