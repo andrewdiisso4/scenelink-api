@@ -155,6 +155,45 @@ function venueFacts(c) {
     };
 }
 
+function clockLabel(value) {
+    const text = String(value || '').trim();
+    const match = text.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+    if (!match) return '';
+    let hour = Number(match[1]);
+    if (!Number.isInteger(hour) || hour < 0 || hour > 23) return '';
+    const minute = match[2];
+    const suffix = hour >= 12 ? 'PM' : 'AM';
+    hour = hour % 12 || 12;
+    return hour + ':' + minute + ' ' + suffix;
+}
+function joinLabels(list) {
+    if (list.length <= 1) return list[0] || '';
+    if (list.length === 2) return list[0] + ' and ' + list[1];
+    return list.slice(0, -1).join(', ') + ', and ' + list[list.length - 1];
+}
+function eventDayParts(value) {
+    const date = String(value || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+    const [year, month, day] = date.split('-').map(Number);
+    const stamp = new Date(Date.UTC(year, month - 1, day, 12));
+    const fmt = options => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', ...options }).format(stamp);
+    return { weekday: fmt({ weekday: 'short' }), month: fmt({ month: 'short' }), day: fmt({ day: 'numeric' }) };
+}
+function formatEventWhen(event) {
+    const parts = eventDayParts(event && event.date);
+    const day = parts ? parts.weekday + ', ' + parts.month + ' ' + parts.day : '';
+    const slots = Array.isArray(event && event.slots) ? event.slots : [];
+    const source = slots.length ? slots.map(slot => slot && slot.start_time) : [event && event.start_time];
+    const times = [];
+    for (const raw of source) {
+        const label = clockLabel(raw);
+        if (label && !times.includes(label)) times.push(label);
+    }
+    const when = [day, joinLabels(times.slice(0, 4))].filter(Boolean).join(', ');
+    const venue = String((event && (event.venue_name || event.venue)) || '').trim();
+    if (when && venue) return when + ' at ' + venue;
+    return when || venue;
+}
 function eventCard(e) {
     const slots = Array.isArray(e.slots) ? e.slots : [];
     return {
@@ -178,12 +217,22 @@ function eventCard(e) {
     };
 }
 function eventFacts(c) {
+    const slots = c.slots && c.slots.length ? c.slots : [{ start_time: c.start_time }];
+    const times = [];
+    for (const slot of slots) {
+        const label = clockLabel(slot && slot.start_time);
+        if (label && !times.includes(label)) times.push(label);
+    }
     return {
-        id: c.id, title: c.title, date: c.date, start_times: (c.slots.length ? c.slots.map(s => s.start_time) : [c.start_time]).filter(Boolean).slice(0, 12),
+        id: c.id, title: c.title,
+        when: formatEventWhen(c),
+        date: c.date || null,
+        start_times: times.slice(0, 12),
         venue: c.venue_name, neighborhood: c.neighborhood, category: c.category, price: c.price, has_tickets_link: Boolean(c.event_url)
     };
 }
 
+const guest = require('./concierge-guest-copy');
 const SEARCH_FTS = fts('v');
 const SEARCH_HAY = hay('v');
 const SEARCH_PROFILE = profileText('v');
@@ -537,14 +586,14 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
                     return Number.isInteger(level) && level >= 1 && level <= plan.priceMax;
                 });
             }
-            if (found.rows.length) found.note = 'Listed price_level values are unverified, so these are ordered by that level and are not a confirmed price.';
+            if (found.rows.length) found.note = guest.unverifiedPriceNote();
         } else {
             found = await runStages(Boolean(plan.priceMax));
             if (!found.rows.length && plan.priceMax && relaxable !== false && !aborted(args.signal)) {
                 found = await runStages(false);
                 if (found.rows.length) {
                     found.relaxed.push('price');
-                    found.note = 'No reviewed price was within that level, so these matches are not limited by a confirmed price.';
+                    found.note = guest.relaxedPriceNote();
                 }
             }
         }
@@ -751,4 +800,4 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
     return { searchVenues, fastListedVenues, getVenueDetails, searchEvents, whatsOpenTonight, getMySaved, getMyTaste, venuesByIds, knownVenueNames, signedIn: Boolean(user), hasLocation: Boolean(origin) };
 }
 
-module.exports = { createConciergeTools, cleanLocation, venueCard, eventCard, venueFacts, eventFacts, COMMUNITY_MIN_RANKINGS, VENUE_TYPES, SEARCH_FTS, SEARCH_HAY, dedupeVenueRows, neighborhoodLabel, keepNearGarden };
+module.exports = { createConciergeTools, cleanLocation, venueCard, eventCard, venueFacts, eventFacts, formatEventWhen, COMMUNITY_MIN_RANKINGS, VENUE_TYPES, SEARCH_FTS, SEARCH_HAY, dedupeVenueRows, neighborhoodLabel, keepNearGarden };

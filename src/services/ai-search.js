@@ -384,7 +384,23 @@ function textFilters(parsed, add, opts = {}) {
   }
   void trgm;
   const where = clauses.length ? clauses.join(' AND ') : null;
+  // A name can contain a town ("Rooftop at Revere"). A full-name hit still
+  // matches when the town filter would hide it. "near Fenway" stays a place filter.
+  const namePhrase = opts.skipArea ? '' : venueNamePhrase(parsed);
+  if (namePhrase) {
+    const nameClause = 'lower(v.name) ILIKE ' + add('%' + escapeLike(namePhrase.toLowerCase()) + '%');
+    const rest = [where, ...filters].filter(Boolean);
+    if (!rest.length) return { where: nameClause, filters: [] };
+    return { where: '(' + nameClause + ' OR (' + rest.join(' AND ') + '))', filters: [] };
+  }
   return { where, filters };
+}
+function venueNamePhrase(parsed) {
+  const phrase = String((parsed && (parsed.original || parsed.raw)) || '').replace(/\s+/g, ' ').trim();
+  if (!phrase || !/\s/.test(phrase) || !(parsed.neighborhoods || []).length) return '';
+  if (parsed.priceMax || parsed.open || (parsed.cuisines || []).length || parsed.venueType) return '';
+  if (/\b(?:near|around|nearby|in)\b/i.test(phrase)) return '';
+  return phrase;
 }
 
 function textScore(parsed, add, opts = {}) {
@@ -394,6 +410,8 @@ function textScore(parsed, add, opts = {}) {
   if (opts.phrases !== false) {
     for (const word of parsed.keywords) score.push(fieldScore(word, add, trgm));
     for (const word of parsed.focusWords || []) score.push(fieldScore(word, add, trgm));
+    const phrase = venueNamePhrase(parsed);
+    if (phrase) score.push('(CASE WHEN lower(v.name) ILIKE ' + add('%' + escapeLike(phrase.toLowerCase()) + '%') + ' THEN 500 ELSE 0 END)');
   }
   if (parsed.venueType) {
     const sql = aliasedTypeSQL(parsed.venueType, 'v');
