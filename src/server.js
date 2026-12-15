@@ -119,7 +119,8 @@ app.use('/api/concierge', conciergeRouter);
 app.use('/api/contact', require('./routes/contact'));
 app.use('/api/newsletter', require('./routes/newsletter')); // Newsletter subscriptions
 app.use('/api/support', require('./routes/support')); // Dedicated contact support AI (separate from /api/concierge)
-app.use('/api/photo', require('./routes/photo_proxy')); // Google Places photo proxy (keeps API key server-side)
+app.use('/api/photo', require('./routes/photo_proxy'));
+app.use('/api/street-photo', require('./routes/street_photo')); // Mapillary street-view thumbnails resolved from stored image ids // Google Places photo proxy (keeps API key server-side)
 app.use('/api/map', require('./routes/map')); // Interactive map: all plottable venues + grouped upcoming events
 app.use('/api/neighborhoods', require('./routes/neighborhoods'));
 app.use('/api/search', require('./routes/search')); // Universal header search across venues, neighborhoods, users

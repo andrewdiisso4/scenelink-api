@@ -11,6 +11,8 @@ const PHOTO_RESOURCE = /^places\/[A-Za-z0-9_-]+\/photos\/[A-Za-z0-9_-]+$/;
 const LATEST_PHOTO = /^places\/[A-Za-z0-9_-]{10,255}\/photos\/latest$/;
 const PLACE_ID = /^[A-Za-z0-9_-]{10,255}$/;
 let licensedCache;
+// Non-owner photos that may only be shown next to their credit and a report link.
+const CREDITED_PHOTO_KINDS = new Set(['venue_website', 'wikimedia_commons', 'mapillary']);
 
 /** A stored URL is a navigation link, never evidence of inventory or a booking.
  * These helpers do not fetch URLs or claim that a provider currently accepts bookings.
@@ -96,6 +98,48 @@ function licensedPhotoFor(row) {
   if (lat === null || lng === null || Math.abs(lat - photo.lat) > 0.000001 || Math.abs(lng - photo.lng) > 0.000001) return null;
   return photo;
 }
+/** A credited third-party photo (venue website, Wikimedia Commons or Mapillary street view).
+ *  Returns null unless the stored credit is complete, so no surface can show it uncredited. */
+function creditedPhotoFor(row) {
+  const credit = row && row.photo_credit;
+  if (!credit || typeof credit !== 'object' || Array.isArray(credit) || row.is_active === false) return null;
+  const kind = credit.kind;
+  if (!CREDITED_PHOTO_KINDS.has(kind)) return null;
+  if (row.photo_source != null && row.photo_source !== kind) return null;
+  let url;
+  if (kind === 'mapillary') {
+    // Mapillary CDN links expire; the API resolves the stored image id at view time.
+    // Hidden until the proxy is configured, so cards never point at a 503.
+    if (!process.env.MAPILLARY_CLIENT_TOKEN) return null;
+    url = /^[0-9]{5,20}$/.test(String(credit.image_id || '')) ? '/api/street-photo/' + credit.image_id : null;
+  } else {
+    url = publicVenueImage(credit.url);
+    if (url && url.startsWith('/')) url = null;
+  }
+  const source = safePublicHttps(credit.source_url || credit.source);
+  if (!url || !source) return null;
+  const text = value => typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 300) : '';
+  const out = {
+    kind, url, source_url: source, source,
+    credit_text: kind === 'venue_website' ? 'Photo via venue website'
+      : kind === 'mapillary' ? 'Street view © Mapillary contributors, CC BY-SA 4.0' : 'Photo via Wikimedia Commons',
+    street_view: kind === 'mapillary',
+    title: text(credit.title) || null,
+    author: text(credit.author) || null,
+    license: text(credit.license) || null,
+    license_url: safePublicHttps(credit.license_url) || null,
+    observed_at: /^\d{4}-\d{2}-\d{2}$/.test(String(credit.observed_at || '')) ? credit.observed_at : null,
+    report_url: '/contact.html?subject=photo&venue=' + encodeURIComponent(String(row.slug || row.id || '')),
+  };
+  if (kind !== 'venue_website' && (!out.author || !out.license)) return null;
+  return out;
+}
+/** SQL select for the stored credit. Reads the column once discoverySchema has seen it
+ *  (migration 044); older schemas get NULL, so no per-row to_jsonb on list paths. */
+function photoCreditSQL(alias = 'v', schema = null) {
+  if (!/^[a-z_][a-z0-9_]*$/i.test(alias)) throw new Error('Invalid SQL alias');
+  return schema && schema.photo_credit ? `${alias}.photo_credit AS photo_credit` : 'NULL::jsonb AS photo_credit';
+}
 function publicPhoto(row) {
   const source = row || {};
   const thumb = displayableImageUrl(source.thumbnail_url);
@@ -103,8 +147,12 @@ function publicPhoto(row) {
   const stored = ['image_url','cover_image_url','venue_image'].map(key => displayableImageUrl(source[key])).find(Boolean) || null;
   const extra = Array.isArray(source.image_urls) ? source.image_urls.map(displayableImageUrl).find(Boolean) : null;
   const licensed = licensedPhotoFor(source);
-  const url = thumb || google || stored || extra || (licensed ? licensed.url : null);
-  return {url: url || null, has_real_photo: Boolean(url), licensed: licensed && url === licensed.url ? licensed : null};
+  const credited = creditedPhotoFor(source);
+  const url = thumb || google || stored || extra || (licensed ? licensed.url : null) || (credited ? credited.url : null);
+  // A street view near the venue is shown with its label but is not a photo of the venue itself.
+  const streetOnly = Boolean(credited && url === credited.url && credited.street_view);
+  return {url: url || null, has_real_photo: Boolean(url) && !streetOnly, licensed: licensed && url === licensed.url ? licensed : null,
+    credited: credited && url === credited.url ? credited : null};
 }
 function venueHasDisplayablePhoto(row) {
   return publicPhoto(row).has_real_photo;
@@ -153,10 +201,13 @@ function publicVenue(row) {
   if (Object.hasOwn(venue,'image_urls')) venue.image_urls = Array.isArray(venue.image_urls) ? venue.image_urls.map(displayableImageUrl).filter(Boolean) : [];
   // A licensed photo is rendered with its own credit. Do not copy that URL
   // into an image field that cards show without attribution.
+  // Credited website/Commons/street-view photos travel only in photo_credit, with their credit.
+  if (Object.hasOwn(venue,'photo_credit')) venue.photo_credit = creditedPhotoFor(row);
   if (Object.hasOwn(venue,'thumbnail_url') && !venue.thumbnail_url) {
     const derived = publicPhoto(venue);
-    if (derived.url && !derived.licensed) venue.thumbnail_url = derived.url;
+    if (derived.url && !derived.licensed && !derived.credited) venue.thumbnail_url = derived.url;
   }
+  delete venue.hidden_reason;
   if (Object.hasOwn(venue,'has_real_photo')) venue.has_real_photo = venueHasDisplayablePhoto(venue);
   const booking = bookingLink(venue);
   // Legacy imports manufactured these values. Until a separately reviewed factual
@@ -426,7 +477,7 @@ async function upsertVenue(pool, v, opts = {}) {
 }
 
 module.exports = {
-  safePublicHttps, publicVenueImage, displayableImageUrl, publicPhoto, licensedPhotoIds, venueHasDisplayablePhoto, bookingLink, publicFieldEvidence, publicVenue, savedVenue, availableVenueSQL,
+  safePublicHttps, publicVenueImage, displayableImageUrl, publicPhoto, creditedPhotoFor, photoCreditSQL, licensedPhotoIds, venueHasDisplayablePhoto, bookingLink, publicFieldEvidence, publicVenue, savedVenue, availableVenueSQL,
   slugify, uniqueSlug, toBool, toNum, parseVibeTags,
   normalizeCsvRow, validateVenue, computeQuality, upsertVenue, inferType
 };

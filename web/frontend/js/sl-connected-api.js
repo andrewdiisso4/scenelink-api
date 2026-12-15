@@ -139,7 +139,7 @@
 };
   function licensedPhoto(v) {
     if (!v || v.is_active === false) return null;
-    if (!Object.prototype.hasOwnProperty.call(licensedPhotoRegistry,v.id)) return null;
+    if (!Object.prototype.hasOwnProperty.call(licensedPhotoRegistry,v.id)) return creditedPhoto(v);
     const p = licensedPhotoRegistry[v.id];
     const norm = value => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').toLowerCase() : '';
     if (!p || ['name','address','city'].some(key => norm(v[key]) !== norm(p[key]))) return null;
@@ -147,9 +147,36 @@
       Math.abs(Number(v.lat)-p.lat)>0.000001 || Math.abs(Number(v.lng)-p.lng)>0.000001) return null;
     return Object.assign({},p);
   }
+  // Website, Wikimedia Commons and Mapillary street-view photos come only in photo_credit
+  // and are always rendered with that credit plus a report link.
+  const creditedKinds = {venue_website: true, wikimedia_commons: true, mapillary: true};
+  function creditedPhoto(v) {
+    const c = v && v.photo_credit;
+    if (!c || typeof c !== 'object' || v.is_active === false || !creditedKinds[c.kind]) return null;
+    const url = c.kind === 'mapillary' ? (/^\/api\/street-photo\/[0-9]{5,20}$/.test(String(c.url || '')) ? c.url : null) : safeUrl(c.url);
+    const source = safeUrl(c.source_url || c.source);
+    if (!url || !source) return null;
+    if (c.kind !== 'venue_website' && (!c.author || !c.license)) return null;
+    const report = /^\/contact\.html\?subject=photo&venue=[A-Za-z0-9%._~-]*$/.test(String(c.report_url || '')) ? c.report_url : '/contact.html?subject=photo';
+    return {credited: true, kind: c.kind, url: url, source: source, title: String(c.title || ''), author: String(c.author || ''),
+      license: String(c.license || ''), licenseUrl: safeUrl(c.license_url) || '', date: String(c.observed_at || ''), report_url: report, street_view: c.kind === 'mapillary'};
+  }
+  function photoCreditHtml(p) {
+    if (!p) return '';
+    const link = (href, text) => '<a href="'+esc(href)+'" target="_blank" rel="noopener noreferrer">'+esc(text)+'</a>';
+    const report = p.credited ? ' · <a href="'+esc(p.report_url)+'">Report photo</a>' : '';
+    if (p.kind === 'venue_website') return 'Photo via ' + link(p.source, 'venue website') + report;
+    if (p.kind === 'mapillary') return 'Street view © ' + link(p.source, 'Mapillary contributors') + ', ' + link(p.licenseUrl || 'https://creativecommons.org/licenses/by-sa/4.0/', 'CC BY-SA 4.0') + report;
+    return 'Photo: ' + link(p.source, (p.title || 'Wikimedia Commons file') + ' by ' + p.author) + ' · ' + (p.licenseUrl ? link(p.licenseUrl, p.license) : esc(p.license)) + (p.credited ? ' (Wikimedia Commons)' : '') + report;
+  }
   // Opt-in rendering only: never leak a licensed URL into uncredited saved-card DTOs.
   function licensedPhotoMarkup(v) {
     const p = licensedPhoto(v); if (!p) return '';
+    if (p.credited) {
+      return '<figure class="sl-licensed-photo sl-credited-photo" style="margin:0;min-width:0;max-width:100%">' +
+        '<img data-sl-licensed-photo src="'+esc(p.url)+'" alt="'+esc(p.street_view ? 'Street view near ' + v.name : v.name)+'" loading="lazy" style="display:block;width:100% !important;height:auto !important;max-height:280px !important;object-fit:cover !important;object-position:center">' +
+        '<figcaption class="sl-photo-credit" style="font-size:12px;line-height:1.5;padding:8px 10px;overflow-wrap:anywhere">'+photoCreditHtml(p)+'</figcaption></figure>';
+    }
     return '<figure class="sl-licensed-photo" style="margin:0;min-width:0;max-width:100%">' +
       '<img data-sl-licensed-photo src="'+esc(p.url)+'" alt="'+esc(v.name)+' historical exterior, photographed '+esc(p.date)+'" loading="lazy" style="display:block;width:100% !important;height:auto !important;max-height:none !important;object-fit:contain !important;object-position:center">' +
       '<figcaption class="sl-photo-credit" style="font-size:12px;line-height:1.5;padding:10px;overflow-wrap:anywhere">Photo: <a href="'+esc(p.source)+'" target="_blank" rel="noopener noreferrer">'+esc(p.title)+' by '+esc(p.author)+'</a> · <a href="'+esc(p.licenseUrl)+'" target="_blank" rel="noopener noreferrer">'+esc(p.license)+'</a><br>Photographed '+esc(p.date)+'. '+esc(p.changes)+' Historical exterior; not a current appearance or opening-hours guarantee. This photo is separately licensed; general site rights notices do not restrict its linked license.</figcaption></figure>';
@@ -224,5 +251,5 @@
     return source + (date ? ' · data updated ' + date : ' · update date unavailable') + (v.needs_manual_review ? ' · review needed' : '') + '. Confirm hours and details with the venue.';
   }
   root.SLConnected = {request,once,token,esc,safeUrl,error};
-  root.SLVenueData = {list,detail,normalize,sourceText,licensedPhoto,licensedPhotoMarkup};
+  root.SLVenueData = {list,detail,normalize,sourceText,licensedPhoto,licensedPhotoMarkup,creditedPhoto,photoCreditHtml};
 })(window);
