@@ -23,7 +23,7 @@ async function startMockOpenAI() {
       let parsed = {}; try { parsed = JSON.parse(body); } catch (_) {}
       mock.requests.push(parsed);
       if (mock.mode === 'fail') { res.writeHead(500, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: { message: 'mock outage' } })); }
-      if (mock.mode === 'unknown-model' && parsed.model !== 'gpt-4o') { res.writeHead(404, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: { code: 'model_not_found' } })); }
+      if (mock.mode === 'unknown-model' && parsed.model !== 'gpt-6.1-terra') { res.writeHead(404, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: { code: 'model_not_found' } })); }
       const response = scriptedModel(parsed);
       if (!parsed.stream) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify(response)); }
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });

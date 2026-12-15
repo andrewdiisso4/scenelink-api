@@ -15,7 +15,8 @@ const { queryConciergeEvents, EVENT_KINDS } = require('./concierge-event-search'
 const { expand, venuePredicateSQL, regionPeers } = require('./neighborhoods');
 const { groupEventSlots } = require('./event-grouping');
 const { fts, hay, profileText } = require('./venue-search-sql');
-const { planRetrieval, nightlifeArea } = require('./concierge-query-understanding');
+const { planRetrieval } = require('./concierge-query-understanding');
+const { parseQuery, search: sharedSearch, scoreVenue } = require('./ai-search');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const VENUE_TYPES = ['restaurant', 'bar', 'cocktail_bar', 'cafe', 'nightlife', 'wine_bar', 'brewery', 'pub', 'lounge'];
@@ -165,76 +166,7 @@ const SEARCH_HAY = hay('v');
 const SEARCH_PROFILE = profileText('v');
 const SEARCH_EXTRAS = ', v.rating, v.review_count, v.has_real_photo, v.google_photo_names, v.vibe_tags, v.features, v.badges';
 
-function listText(value) {
-    if (Array.isArray(value)) return value.join(' ');
-    if (value == null) return '';
-    return String(value);
-}
-function rowBlob(row) {
-    return [row.name, row.cuisine, row.category, row.type, row.short_desc, row.description, row.vibe, row.neighborhood, listText(row.tags), listText(row.vibe_tags), listText(row.features), listText(row.badges)]
-        .join(' ').toLowerCase().replace(/[^a-z0-9]+/g, ' ');
-}
-function normLabel(value) {
-    return String(value || '').toLowerCase().trim().replace(/[_-]+/g, ' ');
-}
-function typeHits(row, kind) {
-    if (!kind) return false;
-    const type = normLabel(row.type), category = normLabel(row.category), name = normLabel(row.name);
-    const blob = type + ' ' + category + ' ' + name;
-    if (kind === 'cocktail_bar') return /cocktail|speakeasy|mixology/.test(blob);
-    if (kind === 'wine_bar') return /wine/.test(blob);
-    if (kind === 'brewery') return /brew/.test(blob);
-    if (kind === 'pub') return /\bpub\b/.test(blob);
-    if (kind === 'lounge') return /\blounge\b/.test(blob);
-    if (kind === 'cafe') return /cafe|coffee|espresso/.test(blob);
-    if (kind === 'restaurant') return type === 'restaurant' || category === 'restaurant';
-    if (kind === 'nightlife' || kind === 'club') return /nightclub|nightlife|\bclub\b/.test(blob);
-    if (kind === 'bar') return /\b(bar|bars|pub|lounge|nightlife|speakeasy|cocktail|wine bar)\b/.test(blob);
-    return false;
-}
-function familyHits(row, kind) {
-    const kinds = { cocktail_bar: ['cocktail_bar', 'bar', 'lounge', 'wine_bar', 'pub'], wine_bar: ['wine_bar', 'bar', 'lounge'], pub: ['pub', 'bar'], brewery: ['brewery', 'bar', 'pub'], lounge: ['lounge', 'bar', 'cocktail_bar'], bar: ['bar', 'cocktail_bar', 'pub', 'lounge', 'wine_bar'], cafe: ['cafe'], restaurant: ['restaurant'], nightlife: ['nightlife', 'bar'] };
-    return (kinds[kind] || [kind]).some(item => typeHits(row, item));
-}
-function rowHasPhoto(row) {
-    if (row.has_real_photo === true || row.cover_image_url || row.image_url) return true;
-    const names = row.google_photo_names;
-    if (Array.isArray(names) && names.length) return true;
-    return typeof names === 'string' && names && !['null', '[]', '{}', ''].includes(names.trim());
-}
-function scoreRow(row, plan) {
-    const blob = ' ' + rowBlob(row) + ' ';
-    let score = 0;
-    if (plan.venueType && typeHits(row, plan.venueType)) score += 220;
-    else if (plan.venueType && familyHits(row, plan.venueType)) score += 60;
-    for (const cuisine of plan.foodCuisines) if (blob.includes(' ' + cuisine + ' ') || blob.includes(cuisine)) score += 140;
-    for (const token of plan.rankTokens) {
-        const needle = token.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-        if (needle && blob.includes(needle)) score += 36;
-    }
-    const name = normLabel(row.name);
-    for (const word of plan.focus || []) {
-        if (name.includes(word)) score += 90;
-        else if (blob.includes(word)) score += 12;
-    }
-    if (rowHasPhoto(row)) score += 28;
-    const rating = Number(row.rating) || 0;
-    const reviews = Number(row.review_count) || 0;
-    if (rating > 0) score += Math.min(rating, 5) * 4 + Math.min(reviews, 500) / 40;
-    if (row.hours_json || row.hours_display) score += 8;
-    const desc = String(row.short_desc || row.description || '');
-    if (desc.trim().length > 40 && !/a popular .+ in /i.test(desc)) score += 8;
-    if (/^bar in\b/i.test(String(row.name || '')) || /^bar in\b/i.test(desc)) score -= 36;
-    if (plan.venueType === 'cocktail_bar' && !/cocktail|speakeasy|mixology/.test(blob)) score -= 40;
-    const rankings = Number(row.community_count) || 0;
-    if (rankings >= COMMUNITY_MIN_RANKINGS && row.community_score != null) score += Number(row.community_score) * 8;
-    if (plan.quality && nightlifeArea(row.neighborhood)) score += 8;
-    const price = Number(row.price_level);
-    if (price >= 1 && price <= 4) score += 2;
-    if (plan.quality && price >= 3) score += 8;
-    if (plan.priceMax && price >= 1 && price <= plan.priceMax) score += 12;
-    return score;
-}
+function scoreRow(row, plan) { return scoreVenue(row, plan); }
 function applyOpenWindow(rows, when) {
     if (!when || !rows.length) return { rows, note: '' };
     const open = [], unknown = [], closed = [];
@@ -305,6 +237,10 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
         const args = raw && typeof raw === 'object' ? raw : {};
         const at = now();
         const plan = planRetrieval({ ...args, venue_type: VENUE_TYPES.includes(args.venue_type) ? args.venue_type : (args.venue_type || null) });
+        const sharedParsed = parseQuery(typeof args.query_text === 'string' ? args.query_text : '');
+        if (!plan.areas.length && sharedParsed.neighborhoods.length) plan.areas = sharedParsed.neighborhoods.slice(0, 6);
+        if (!plan.foodCuisines.length && sharedParsed.cuisines.length) plan.foodCuisines = sharedParsed.cuisines.slice();
+        if (!plan.venueType && sharedParsed.venueType && VENUE_TYPES.includes(sharedParsed.venueType)) plan.venueType = sharedParsed.venueType;
         if (!VENUE_TYPES.includes(plan.venueType)) plan.venueType = VENUE_TYPES.includes(args.venue_type) ? args.venue_type : plan.venueType;
         if (plan.venueType && !VENUE_TYPES.includes(plan.venueType)) plan.venueType = null;
         const { ignored } = areaList(args.neighborhoods);
@@ -424,6 +360,18 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
             rows = open.length ? [...sortRows(open), ...sortRows(rest)] : sortRows(timed.rows);
             note = [note, timed.note].filter(Boolean).join(' ');
         } else rows = sortRows(rows);
+        if (!rows.length && typeof args.query_text === 'string' && args.query_text.trim()) {
+            try {
+                const recalled = await sharedSearch(pool, { q: args.query_text, limit, allowLlm: false });
+                const wanted = (recalled.venues || []).map(venue => venue.id).filter(id => typeof id === 'string' && UUID.test(id) && !exclude.includes(id.toLowerCase()));
+                if (wanted.length) {
+                    rows = await runVenueQuery([availableVenueSQL('v'), visibleDiscoveryVenueSQL('v'), 'v.id::text = ANY($1::text[])'], [wanted], () => 'v.id', wanted.length, 'NULL::numeric');
+                    const order = new Map(wanted.map((id, index) => [id.toLowerCase(), index]));
+                    rows.sort((a, b) => (order.get(String(a.id).toLowerCase()) ?? 99) - (order.get(String(b.id).toLowerCase()) ?? 99));
+                    note = note || 'These are the closest SceneLink matches.';
+                }
+            } catch (_) {}
+        }
         if (missingLocation) note = ['Share your location or name a neighborhood and I’ll sort these closer to you. Here are strong picks in the meantime.', note].filter(Boolean).join(' ');
         rows = rows.slice(0, limit);
         const cards = rows.map(r => venueCard(r, { now: at, origin }));

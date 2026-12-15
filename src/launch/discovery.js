@@ -5,11 +5,8 @@ const {visibleDiscoveryVenueSQL, visibleDiscoveryHotSQL, discoverySchema} = requ
 const {reviewedPriceSQL} = require('../services/venue-facts');
 const {isOpenAt, openNowStatus} = require('../services/opening-hours');
 const {expand, venuePredicateSQL, suggest} = require('../services/neighborhoods');
-const {fts, DISCOVERY_HAY, profileText} = require('../services/venue-search-sql');
-const {aliasedTypeSQL} = require('../services/concierge-query-constraints');
-const {understandMessage} = require('../services/concierge-query-understanding');
+const {parseQuery, textClause, eventRecall, trgmReady} = require('../services/ai-search');
 const NIGHTLIFE = ['bar','nightclub','lounge','cocktail_bar','brewery','beer_hall','dive_bar','rooftop_bar','pub','wine_bar','club','music'];
-const ALIASES = {southie:'south boston',rooftops:'rooftop',cocktails:'cocktail',restaurants:'restaurant',bars:'bar'};
 const PROVENANCE_SQL = "to_jsonb(v)->'field_provenance'";
 const CARD = `v.id,v.slug,v.name,v.type,v.category,v.cuisine,v.neighborhood,v.neighborhood_slug,v.city,v.state,v.address,v.price_level,v.price_label,${PROVENANCE_SQL} AS field_provenance,
   NULL::numeric AS rating,NULL::integer AS review_count,'unverified'::text AS metrics_status,v.source,v.enriched_at,v.last_enriched_at,v.needs_manual_review,v.lat,v.lng,v.website,v.has_real_photo,v.reservation_url,v.opentable_url,v.resy_url,v.reservation_live,v.reservation_provider,
@@ -22,7 +19,6 @@ const CARD = `v.id,v.slug,v.name,v.type,v.category,v.cuisine,v.neighborhood,v.ne
 const DETAIL = CARD + `,v.zip_code,v.phone,v.description,v.short_desc,v.hours_json,v.hours_display,
   v.image_url,v.image_urls,v.cover_image_url,v.tags,v.features,v.vibe,v.vibe_tags,v.cover_charge,v.dress_code,
   v.google_maps_url,v.updated_at,v.is_claimed,v.data_attribution AS data_attribution`;
-const HAYSTACK = DISCOVERY_HAY;
 // Detail reads stay on to_jsonb so one venue still resolves if 017 has not landed.
 // List/map selects use the real column once discoverySchema sees it, so a page of
 // cards does not serialize every wide venue row.
@@ -49,7 +45,7 @@ function openInstant(query) {
   if (!Number.isFinite(at.getTime())) throw new H.HttpError(400, 'Invalid open-now time');
   return at;
 }
-function build(query = {}, mode = 'all', schema = null) {
+function build(query = {}, mode = 'all', schema = null, opts = {}) {
   // The to_jsonb predicate stays in source so pre-017 callers keep a readable schema.
   // A probed schema replaces it: real columns, or TRUE when those columns are absent
   // (to_jsonb(row)->>'duplicate_of' is NULL for every pre-017 row).
@@ -57,23 +53,12 @@ function build(query = {}, mode = 'all', schema = null) {
   conditions[1] = visibleDiscoveryHotSQL('v', schema);
   const add = value => { values.push(value); return '$'+values.length; };
   const q = H.text(query.q ?? query.search, 'search', 160).toLowerCase();
-  const understood = q ? understandMessage(q) : null;
-  const rawTokens = q.split(/\s+/).map(token => token.replace(/^[^a-z0-9%]+|[^a-z0-9%]+$/g, '')).filter(token => token && token !== '_' && !['in','near','the','and','a','an','of','with','for','me','my','to','on','at','or'].includes(token));
-  if (rawTokens.length > 12) throw new H.HttpError(400, 'Use at most 12 search words');
-  const adjective = new Set(['trendy','hip','stylish','chic','buzzy','cozy','intimate','quiet','lively','rowdy','upscale','fancy','romantic','chill','casual','relaxed','best','good','great','nice','popular']);
-  const matchTerms = [];
-  for (const term of rawTokens) {
-    if (adjective.has(term)) continue;
-    const word = ALIASES[term] || term;
-    if (!matchTerms.includes(word)) matchTerms.push(word);
-  }
-  if (understood) {
-    for (const cuisine of understood.cuisines) if (!matchTerms.includes(cuisine)) matchTerms.push(cuisine);
-  }
-  // Concrete words are all required. Adjectives were already removed, so "trendy" cannot zero a cocktail-bar search.
-  for (const word of matchTerms) {
-    conditions.push(`(${fts('v')} @@ plainto_tsquery('simple', ${add(word)}) OR ${HAYSTACK} ILIKE ${add('%'+H.like(word)+'%')} OR ${profileText('v')} ILIKE ${add('%'+H.like(word)+'%')})`);
-  }
+  const parsed = q ? parseQuery(q) : null;
+  if (parsed && parsed.tokenCount > 12) throw new H.HttpError(400, 'Use at most 12 search words');
+  const text = parsed ? textClause(parsed, add, { trgm: Boolean(opts.trgm) }) : null;
+  // Any remaining word may match. A vibe or "cheap" never has to appear on the row.
+  if (text && text.where) conditions.push(text.where);
+  if (text) for (const filter of text.filters) if (!conditions.includes(filter)) conditions.push(filter);
   if (query.city && query.city !== 'all') conditions.push(`v.city ILIKE ${add('%'+H.like(H.text(query.city,'city',80))+'%')}`);
   if (query.cuisine && query.cuisine !== 'all') {
     const cuisine = H.text(query.cuisine,'cuisine',80).toLowerCase();
@@ -106,40 +91,29 @@ function build(query = {}, mode = 'all', schema = null) {
     conditions.push(`v.lat BETWEEN ${add(b[0])} AND ${add(b[2])}`,`v.lng BETWEEN ${add(b[1])} AND ${add(b[3])}`);
   }
   if (mode==='map') conditions.push('v.lat BETWEEN -90 AND 90 AND v.lng BETWEEN -180 AND 180');
-  const countValues = values.slice();
+  const whereSql = conditions.join(' AND ');
+  // Ranking placeholders are interleaved with filters. The count query only
+  // needs parameters up to the highest $n the WHERE actually references.
+  let highestFilter = 0;
+  for (const match of whereSql.matchAll(/\$(\d+)/g)) highestFilter = Math.max(highestFilter, Number(match[1]));
+  const countValues = values.slice(0, highestFilter);
   const sort = query.sort || (q ? 'relevance' : 'name');
   if (!['relevance','name','rating'].includes(sort)) throw new H.HttpError(400,'Invalid sort');
   // Unqualified name order stays the default. A text query ranks by how many
   // real terms match, then by photo and listed rating. Seed flags stay out.
   let order = 'lower(v.name) ASC, v.id ASC';
-  if (q && sort === 'relevance') {
-    const exact = add(q), prefix = add(H.like(q) + '%');
-    const parts = [`(CASE WHEN lower(v.name)=${exact} THEN 400 WHEN v.name ILIKE ${prefix} THEN 220 ELSE 0 END)`];
-    for (const word of matchTerms) {
-      const needle = add('%' + H.like(word) + '%');
-      parts.push(`(CASE WHEN ${HAYSTACK} ILIKE ${needle} OR ${profileText('v')} ILIKE ${needle} THEN 36 ELSE 0 END)`);
-    }
-    const typed = understood && understood.venueType ? aliasedTypeSQL(understood.venueType, 'v') : null;
-    if (typed) parts.push(`(CASE WHEN ${typed} THEN 180 ELSE 0 END)`);
-    for (const token of understood ? understood.rankTokens : []) {
-      if (!/^[a-z0-9][a-z0-9 -]{0,32}$/.test(token)) continue;
-      const needle = add('%' + H.like(token) + '%');
-      parts.push(`(CASE WHEN ${HAYSTACK} ILIKE ${needle} OR ${profileText('v')} ILIKE ${needle} THEN 28 ELSE 0 END)`);
-    }
-    parts.push(`(CASE WHEN v.has_real_photo IS TRUE OR COALESCE(v.cover_image_url, v.image_url) IS NOT NULL OR (jsonb_typeof(v.google_photo_names)='array' AND jsonb_array_length(v.google_photo_names)>0) THEN 24 ELSE 0 END)`);
-    parts.push(`(CASE WHEN COALESCE(v.rating, 0) > 0 THEN LEAST(COALESCE(v.rating, 0), 5) * 4 + LEAST(COALESCE(v.review_count, 0), 400) / 40.0 ELSE 0 END)`);
-    parts.push(`(CASE WHEN lower(COALESCE(v.name, '')) ~ '^bar in ' THEN -40 ELSE 0 END)`);
-    order = '(' + parts.join(' + ') + ') DESC, ' + order;
-  }
+  if (q && sort === 'relevance' && text) order = '(' + text.score.join(' + ') + ') DESC, ' + order;
   const sortApplied = sort === 'rating' ? 'name' : sort;
-  return {q,where:conditions.join(' AND '),values,countValues,order,sortApplied,neighborhoodResolved,neighborhoodUnrecognized,understood: understood ? {venueType: understood.venueType, nonsense: understood.nonsense} : null};
+  const understood = parsed ? { venueType: parsed.venueType, nonsense: !parsed.venueType && !parsed.cuisines.length && !parsed.neighborhoods.length && !parsed.keywords.length && !parsed.userVibes.length && !parsed.featureTerms.length } : null;
+  return {q,where:whereSql,values,countValues,order,sortApplied,neighborhoodResolved,neighborhoodUnrecognized,understood,parsed: parsed ? {neighborhoods: parsed.neighborhoods, cuisines: parsed.cuisines, venue_type: parsed.venueType, vibes: parsed.userVibes, features: Object.keys(parsed.features).filter(key => parsed.features[key]), price_max: parsed.priceMax, open: parsed.open, keywords: parsed.keywords, source: 'rules'} : null};
 }
 function install({router,pool,auth}) {
   const cached = res => res.setHeader('Cache-Control','public, max-age=30, s-maxage=30, stale-while-revalidate=30');
   async function browse(req,res,mode) {
     const at = openInstant(req.query);
     const schema = await discoverySchema(pool);
-    const f=build(req.query,mode,schema), limit=H.integer(req.query.limit,mode==='featured'?6:24,1,mode==='map'?1000:100), offset=H.integer(req.query.offset,0,0,100000,'offset');
+    const trgm = await trgmReady(pool);
+    const f=build(req.query,mode,schema,{trgm}), limit=H.integer(req.query.limit,mode==='featured'?6:24,1,mode==='map'?1000:100), offset=H.integer(req.query.offset,0,0,100000,'offset');
     const openNow = req.query.open_now === '1' || req.query.open_now === 'true';
     let where = f.where, countWhere = f.where, values = f.values, countValues = f.countValues;
     if (openNow) {
@@ -159,6 +133,7 @@ function install({router,pool,auth}) {
     ]);
     cached(res); const total=counts.rows[0].total;
     const body={venues:rows.rows.map(row => present(row, detail, at)),total,limit,offset,has_more:offset+rows.rows.length<total,query:f.q,sort_applied:f.sortApplied,selection_basis:'catalog_not_live_availability',view:detail?'detail':'card'};
+    if (f.parsed) body.parsed = f.parsed;
     if (req.query.neighborhood && req.query.neighborhood !== 'all') {
       body.neighborhood_resolved = f.neighborhoodResolved;
       body.neighborhood_unrecognized = f.neighborhoodUnrecognized;
@@ -185,26 +160,44 @@ function install({router,pool,auth}) {
     const q=H.text(req.query.q,'search',160),limit=H.integer(req.query.limit,6,1,20),me=req.user?.id||null;
     if(q.length<2) return res.json({venues:[],users:[],neighborhoods:[],categories:[],events:[]});
     const schema = await discoverySchema(pool);
-    const f=build({q}, 'all', schema), pattern='%'+H.like(q)+'%';
-    const [v,u,n,c,e]=await Promise.all([
+    const trgm = await trgmReady(pool);
+    const f=build({q}, 'all', schema, {trgm}), pattern='%'+H.like(q)+'%';
+    const area = f.parsed && f.parsed.neighborhoods && f.parsed.neighborhoods[0];
+    const [v,u,n,named,c,e]=await Promise.all([
       pool.query(`SELECT ${listSQL(false, schema)} FROM venues v WHERE ${f.where} ORDER BY ${f.order} LIMIT $${f.values.length+1}`,[...f.values,limit]),
       require('./people').searchPeople(pool,me,q,limit).then(rows=>({rows})),
       suggest(pool, q, limit).catch(err => { console.error('[search] neighborhoods', err.message); return []; }),
+      area ? suggest(pool, area, limit).catch(() => []) : Promise.resolve([]),
       pool.query(`SELECT DISTINCT type AS name FROM venues WHERE ${availableVenueSQL('')} AND ${visibleDiscoveryHotSQL('venues', schema)} AND type ILIKE $1 ORDER BY type LIMIT $2`,[pattern,limit]),
-      searchEvents(pool,pattern,Math.min(limit,6)).catch(err=>{console.error('[search] events unavailable:',err.message);return null;})
+      searchEvents(pool,q,Math.min(limit,6)).catch(err=>{console.error('[search] events unavailable:',err.message);return null;})
     ]);
-    res.json({query:q,venues:v.rows.map(row => present(row, false, new Date())),users:u.rows,neighborhoods:Array.isArray(n)?n:[],categories:c.rows,events:e||[],events_unavailable:e===null});
+    const neighborhoods = [];
+    for (const item of [...(Array.isArray(named) ? named : []), ...(Array.isArray(n) ? n : [])]) {
+      const key = item && (item.slug || item.name);
+      if (key && !neighborhoods.some(existing => (existing.slug || existing.name) === key)) neighborhoods.push(item);
+    }
+    res.json({query:q,venues:v.rows.map(row => present(row, false, new Date())),users:u.rows,neighborhoods,categories:c.rows,events:e||[],events_unavailable:e===null,parsed:f.parsed||null});
   }));
 }
 // Upcoming public events for the sitewide search: one card per time-slot series.
-async function searchEvents(pool,pattern,limit) {
+async function searchEvents(pool,queryOrPattern,limit) {
   const {PUBLIC_EVENT,EVENT_COLUMNS,publicEvent}=require('./events');
   const {EVENT_TODAY_SQL}=require('../services/event-calendar');
   const {groupEventSlots}=require('../services/event-grouping');
+  const raw=String(queryOrPattern||'');
+  const q=raw.replace(/^%+|%+$/g,'');
+  const parsed=parseQuery(q);
+  const values=[];
+  const add=value=>{values.push(value);return '$'+values.length;};
+  const recall=eventRecall(parsed, add);
+  let extra='';
+  if(recall.sql) extra=' AND '+recall.sql;
+  else if(recall.neighborhoodSql) extra=' AND '+recall.neighborhoodSql;
+  else if(recall.tonight) extra=` AND e.date=${EVENT_TODAY_SQL}`;
+  else if(q) extra=' AND FALSE';
   const r=await pool.query(`SELECT ${EVENT_COLUMNS} FROM events e LEFT JOIN venues v ON v.id=e.venue_id
-    WHERE ${PUBLIC_EVENT()} AND e.date>=${EVENT_TODAY_SQL}
-      AND concat_ws(' ',e.title,e.category,CASE WHEN e.venue_id IS NOT NULL THEN v.name ELSE e.venue_name END) ILIKE $1
-    ORDER BY e.date,e.start_time NULLS LAST,e.id LIMIT 300`,[pattern]);
+    WHERE ${PUBLIC_EVENT()} AND e.date>=${EVENT_TODAY_SQL}${extra}
+    ORDER BY e.date,e.start_time NULLS LAST,e.id LIMIT 300`,values);
   return groupEventSlots(r.rows.map(publicEvent)).slice(0,limit).map(x=>({id:x.id,title:x.title,category:x.category,date:x.date,
     start_time:x.start_time,venue_name:x.venue_name,venue_neighborhood:x.venue_neighborhood,grouped:x.grouped,slot_count:x.slot_count,
     lat:x.lat==null?null:Number(x.lat),lng:x.lng==null?null:Number(x.lng),url:'/events#event='+x.id}));

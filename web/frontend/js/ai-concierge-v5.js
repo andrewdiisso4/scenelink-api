@@ -933,6 +933,13 @@
             if (data.show_on_map && hasPins && window.SLMapExplorer) showOnMap(venues, events);
         }
 
+        function searchIntentFor(text) {
+            try {
+                var stored = window.__SL_SEARCH_INTENT__;
+                if (stored && stored.intent && String(stored.q || '').trim() === String(text || '').trim()) return stored.intent;
+            } catch (_) {}
+            return undefined;
+        }
         async function submitStream(text, opts) {
             opts = opts || {};
             var generation = sessionGeneration, token = getAuthToken();
@@ -952,7 +959,7 @@
             try {
                 var res = await fetch(API_BASE + '/concierge/chat', {
                     method: 'POST', headers: headers, signal: controller.signal, cache: 'no-store',
-                    body: JSON.stringify({ message: text, session_id: _conciergeSession, history: sentHistory, state: _chatState, page: pctx(), location: _chatLocation, personalize: personalizeOn() })
+                    body: JSON.stringify({ message: text, session_id: _conciergeSession, history: sentHistory, state: _chatState, page: pctx(), location: _chatLocation, personalize: personalizeOn(), intent: searchIntentFor(text) })
                 });
                 if (!isCurrentSession(generation, token)) return;
                 if (res.status === 404 || res.status === 405) { _chatV2 = false; b.wrap.remove(); return submitMessage(text, false, { echoed: true }); }

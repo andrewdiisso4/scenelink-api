@@ -57,7 +57,9 @@
   function openConcierge(q){
     q = String(q || '').trim();
     q = q.slice(0,500);
-    if(window.__SL_PHASE8D_RECOVERY__) window.dispatchEvent(new CustomEvent('sl-concierge-draft',{detail:{prompt:q}}));
+    var intent = parsedFor === q && lastParsed ? lastParsed : null;
+    try { window.__SL_SEARCH_INTENT__ = intent ? { q: q, intent: intent } : null; } catch (_) {}
+    if(window.__SL_PHASE8D_RECOVERY__) window.dispatchEvent(new CustomEvent('sl-concierge-draft',{detail:{prompt:q,intent:intent}}));
     else if(window.SLConcierge && typeof window.SLConcierge.draft==='function') { if(q) window.SLConcierge.draft(q); else window.SLConcierge.open(); }
     else window.location.href='/tonight.html?ask='+encodeURIComponent(q || 'Plan my night in Boston');
   }
@@ -127,7 +129,7 @@
       if (el) attachClear(el);
     });
   }
-  var debounceTimer=null, activeIndex=-1, lastQuery='', searchGeneration=0, inFlight=null;
+  var debounceTimer=null, activeIndex=-1, lastQuery='', parsedFor='', lastParsed=null, searchGeneration=0, inFlight=null;
   function cancelRequest(){ if(inFlight) inFlight.abort(); inFlight=null; }
   function announce(root, message){ qs('.slus-announcer',root).textContent=message; }
   function askRow(q){ return '<div class="slus-section slus-assist"><button class="slus-item" type="button" data-slus-item data-slus-ask-ai="'+esc(q)+'"><span class="slus-thumb">'+ASK_ICON+'</span><span class="slus-copy"><span class="slus-name">Ask Concierge</span> <span class="slus-meta">Use “'+esc(q)+'” as an unsent draft</span></span><span class="slus-kind">Plan</span></button></div>'; }
@@ -149,6 +151,8 @@
   function setOpen(root, value){root.classList.toggle('open',value);qs('.slus-input',root).setAttribute('aria-expanded',String(value));if(!value)setActive(root,-1);}
 
   function renderResults(root, data, q){
+    parsedFor = q;
+    lastParsed = data && data.parsed ? data.parsed : null;
     var sc=qs('.slus-scroll',root);
     var venues=Array.isArray(data&&data.venues)?data.venues:[], people=Array.isArray(data&&data.users)?data.users:[], hoods=Array.isArray(data&&data.neighborhoods)?data.neighborhoods:[], cats=Array.isArray(data&&data.categories)?data.categories:[], events=Array.isArray(data&&data.events)?data.events:[];
     var html='';

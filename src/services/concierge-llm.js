@@ -371,6 +371,7 @@ async function runToolConcierge({ message, history = [], filters = {}, search, s
                 tool_choice: 'auto',
                 max_output_tokens: parseInt(process.env.OPENAI_MAX_OUTPUT_TOKENS || '700', 10)
             };
+            if (/^(gpt-5|gpt-6|o\d)/.test(modelName)) body.reasoning = { effort: cfg.effort || 'low' };
             const raw = await complete(body);
             const calls = functionCalls(raw);
             if (!calls.length) {
