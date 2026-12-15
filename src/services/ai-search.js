@@ -474,6 +474,9 @@ function eventRecall(parsed, add, opts = {}) {
   if (literalNameQuery(parsed)) {
     return { sql: matchAll(parsed.keywords.slice(0, 8), add, vector), neighborhoodSql: null, tonight: false };
   }
+  if (parsed.features && parsed.features.live_music && !(parsed.neighborhoods || []).length && !(parsed.keywords || []).some(word => !['live', 'music', 'jazz'].includes(word))) {
+    return { sql: `e.date <= (${EVENT_TODAY_SQL} + 21) AND (lower(COALESCE(e.category,'')) ~ '\\m(concert|music|jazz|dj)\\M' OR lower(COALESCE(e.title,'')) ~ '\\m(jazz|concert|live)\\M')`, neighborhoodSql: null, tonight: false };
+  }
   if (words.length) {
     return { sql: matchAny(words.slice(0, 16), add, vector), neighborhoodSql: null, tonight: parsed.open === 'tonight' || parsed.open === 'now' };
   }
@@ -696,7 +699,8 @@ function collapseVenueRows(rows) {
   const out = [];
   for (const row of rows) {
     const name = venueNameKey(row && row.name);
-    const area = String(row && (row.neighborhood_slug || row.neighborhood) || '').toLowerCase();
+    const address = String(row && row.address || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/\bstreet\b/g, 'st').replace(/\bavenue\b/g, 'ave').replace(/\s+/g, ' ').trim();
+    const area = address || String(row && (row.neighborhood_slug || row.neighborhood) || '').toLowerCase();
     if (!name) { out.push(row); continue; }
     const key = name + '\n' + area;
     if (seen.has(key)) continue;
@@ -934,7 +938,8 @@ async function queryNeighborhoods(pool, parsed, limit) {
     }
   }
   const known = (parsed.neighborhoods || []).length > 0 && !(parsed.keywords || []).length;
-  if (!parsed.browse && !known) {
+  const concept = parsed.features && parsed.features.live_music && !(parsed.neighborhoods || []).length;
+  if (!parsed.browse && !known && !concept) {
     try {
       const hinted = parsed.neighborhoods[0] ? await suggest(pool, parsed.neighborhoods[0], limit) : [];
       const typed = parsed.keywords[0] ? await suggest(pool, parsed.keywords[0], limit) : await suggest(pool, parsed.raw, limit);

@@ -63,7 +63,13 @@ function scriptedModel(body) {
     if (/^(hi|hello|hey)\b/.test(low)) c = null;
     else if (/my (lists?|plans?|saved)/.test(low) && tools.has('get_my_saved')) c = call('get_my_saved', {});
     else if (/(for me|i'd like|my taste|based on my)/.test(low) && tools.has('get_my_taste')) c = call('get_my_taste', {});
-    else if (/(tell me (more )?about|details|hours for|what about the first)/.test(low) && (shown[0] || page)) c = call('get_venue_details', { venue_id: (shown[0] || page).id });
+    else if (/(tell me (more )?about|details|hours for|what about the (?:first|second|third|#))/.test(low) && (shown.length || page)) {
+      const hash = message.match(/#\s*(\d+)/);
+      const word = /\b(first|second|third)\b/.exec(low);
+      const index = hash ? Number(hash[1]) - 1 : word ? { first: 0, second: 1, third: 2 }[word[1]] : 0;
+      const picked = shown[index] || shown[0] || page;
+      c = call('get_venue_details', { venue_id: picked.id });
+    }
     else if (/(what'?s open tonight|open tonight)/.test(low)) c = call('whats_open_tonight', { neighborhoods: classifyIntent(message).neighborhoods || [], venue_type: null, after_time: null, near_me: false });
     else if (/(concert|\bshows\b|comedy|\bevents?\b|happening|\bgig|dj night|\btour\b)/.test(low) && !/(dinner|restaurant|bar|brunch|eat)/.test(low)) {
       const i = classifyIntent(message);
