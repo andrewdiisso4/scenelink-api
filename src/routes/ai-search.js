@@ -8,7 +8,8 @@ const express = require('express');
 const pool = require('../config/database');
 const { optionalAuth } = require('../middleware/auth');
 const { clientIp } = require('../middleware/rateLimits');
-const { parseQuery, search } = require('../services/ai-search');
+const { parseQuery, search, searchModel } = require('../services/ai-search');
+const analyticsWrites = require('../services/analytics-writes');
 const agent = require('../services/concierge-agent');
 const { discoverySchema } = require('../services/venue-duplicate-discovery');
 
@@ -36,7 +37,15 @@ router.get('/', optionalAuth, async (req, res) => {
     const allowLlm = !forcedOff && !rules.simpleKeyword && rules.natural && modelAllowed(req);
     const schema = await discoverySchema(pool);
     const result = await search(pool, { q, parsed: allowLlm ? null : rules, limit: req.query.limit, schema, allowLlm, timeoutMs: 1500 });
+    const outcome = result.llm_outcome || null;
+    delete result.llm_outcome;
     if (result.llm_parse_used) agent.noteSuccess();
+    else if (outcome) agent.noteFallback(outcome);
+    if (result.llm_parse_used || outcome) {
+      analyticsWrites.insert(pool, `INSERT INTO analytics_events (event, user_id, anon, properties) VALUES ($1, NULL, true, $2)`,
+        ['ai_search_parse', JSON.stringify({ source: result.llm_parse_used ? 'openai' : 'rules', fallback: outcome, model: searchModel() })]
+      ).catch(() => {});
+    }
     res.setHeader('Cache-Control', 'public, max-age=15, s-maxage=15, stale-while-revalidate=15');
     res.json({ ...result, took_ms: Date.now() - started });
   } catch (err) {

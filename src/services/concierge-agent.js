@@ -175,7 +175,7 @@ async function readPersistedFallback(pool) {
     if (!pool || typeof pool.query !== 'function') return null;
     try {
         const found = await pool.query(`SELECT properties->>'fallback' AS fallback, properties->>'source' AS source, created_at
-            FROM analytics_events WHERE event = 'concierge_chat' ORDER BY created_at DESC LIMIT 1`);
+            FROM analytics_events WHERE event IN ('concierge_chat', 'ai_search_parse') ORDER BY created_at DESC LIMIT 1`);
         const row = found.rows[0];
         if (!row) return null;
         const fallback = row.fallback && row.fallback !== 'null' ? String(row.fallback).slice(0, 80) : null;
@@ -185,13 +185,16 @@ async function readPersistedFallback(pool) {
 function fallbackStatus(snap, persisted) {
     const memoryAt = snap && snap.last_fallback_at ? Date.parse(snap.last_fallback_at) : 0;
     const persistedAt = persisted && persisted.at ? Date.parse(persisted.at) : 0;
-    const successAt = snap && snap.last_llm_success_at ? Date.parse(snap.last_llm_success_at) : 0;
+    const memorySuccess = snap && snap.last_llm_success_at ? Date.parse(snap.last_llm_success_at) : 0;
     const persistedFallback = persisted && persisted.fallback ? persisted.fallback : null;
+    const persistedSuccess = persisted && !persistedFallback && persisted.at ? persistedAt : 0;
+    const successAt = Math.max(memorySuccess, persistedSuccess);
+    const successIso = memorySuccess >= persistedSuccess ? (snap && snap.last_llm_success_at) || null : (persisted && persisted.at) || null;
     if (successAt && (!persistedFallback || successAt >= persistedAt)) {
-        return { fallback_active: false, last_fallback_reason: null, last_fallback_at: null, last_llm_success_at: snap.last_llm_success_at, persisted: false };
+        return { fallback_active: false, last_fallback_reason: null, last_fallback_at: null, last_llm_success_at: successIso, persisted: false };
     }
-    if (persisted && persistedAt >= memoryAt) return { fallback_active: Boolean(persistedFallback), last_fallback_reason: persistedFallback, last_fallback_at: persistedFallback ? persisted.at : null, persisted: true };
-    return { fallback_active: Boolean(snap && snap.last_fallback_reason), last_fallback_reason: (snap && snap.last_fallback_reason) || null, last_fallback_at: (snap && snap.last_fallback_at) || null, persisted: false };
+    if (persisted && persistedAt >= memoryAt) return { fallback_active: Boolean(persistedFallback), last_fallback_reason: persistedFallback, last_fallback_at: persistedFallback ? persisted.at : null, last_llm_success_at: successIso, persisted: true };
+    return { fallback_active: Boolean(snap && snap.last_fallback_reason), last_fallback_reason: (snap && snap.last_fallback_reason) || null, last_fallback_at: (snap && snap.last_fallback_at) || null, last_llm_success_at: successIso, persisted: false };
 }
 function resetUsageForTests() {
     for (const k of Object.keys(usage)) if (typeof usage[k] === 'number') usage[k] = 0;

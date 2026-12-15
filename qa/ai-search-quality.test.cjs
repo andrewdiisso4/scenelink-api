@@ -168,8 +168,9 @@ test('date night is an intent in the named neighborhood, and live music skips sp
     assert.ok(names.includes('The Cocktail Den'), names.join(', '));
     assert.ok(names.includes('South End Candle'), names.join(', '));
     assert.equal(names.includes('Date Street Theatre'), false);
-    assert.equal(names.includes('Lumen Cocktail Room'), false);
-    assert.ok(night.venues.every(row => row.neighborhood === 'South End'));
+    assert.ok(names.indexOf('The Cocktail Den') < names.indexOf('Lumen Cocktail Room'));
+    assert.ok(names.indexOf('South End Candle') < names.indexOf('Lumen Cocktail Room'));
+    assert.equal(night.venues.find(row => row.name === 'The Cocktail Den').neighborhood, 'South End');
     const music = await search(db, { q: 'live music', allowLlm: false, schema, trgm: false });
     const titles = music.events.map(event => event.title);
     assert.equal(titles.includes('Boston Celtics vs. Utah Jazz'), false);
@@ -179,7 +180,42 @@ test('date night is an intent in the named neighborhood, and live music skips sp
   } finally { await db.close(); }
 });
 
-test('the directory parse uses the fast model and logs the outcome', async () => {
+test('a named neighborhood prefers its slug, hides duplicate rows, and does not lead with a theatre', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`CREATE TABLE venues (
+      id uuid PRIMARY KEY, slug text, name text, type text, category text, cuisine text,
+      neighborhood text, neighborhood_slug text, city text, address text, description text, short_desc text,
+      vibe text, tags jsonb, vibe_tags jsonb, features jsonb, badges jsonb, is_active boolean,
+      business_status text, lat numeric, lng numeric, google_photo_names jsonb, price_level int,
+      field_provenance jsonb, source text, hours_json jsonb, hours_display text, has_real_photo boolean,
+      image_url text, cover_image_url text, rating numeric, review_count int
+    )`);
+    await db.query(`INSERT INTO venues (id, slug, name, type, category, neighborhood, neighborhood_slug, city, description, vibe_tags, is_active, review_count, has_real_photo, tags, features, badges, google_photo_names)
+      VALUES
+        ('11111111-1111-4111-8111-111111111111','delux','DeLux Cafe','cafe','cafe','Back Bay','south-end','Boston','Coffee','[]'::jsonb,true,10,true,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb),
+        ('22222222-2222-4222-8222-222222222222','grey-a','Greystone Cafe','cafe','cafe','South End','south-end','Boston','Coffee','[]'::jsonb,true,5,false,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb),
+        ('33333333-3333-4333-8333-333333333333','grey-b','Greystone Cafe','cafe','cafe','South End','south-end','Boston','Coffee and pastry','[]'::jsonb,true,40,true,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb),
+        ('44444444-4444-4444-8444-444444444444','theatre','Romantic Theatre','theater','theater','South End','south-end','Boston','A romantic night','["romantic"]'::jsonb,true,500,true,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb),
+        ('55555555-5555-4555-8555-555555555555','candle','South End Candle','restaurant','restaurant','South End','south-end','Boston','A quiet dining room','["romantic","date-night"]'::jsonb,true,20,true,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb),
+        ('66666666-6666-4666-8666-666666666666','bay','Back Bay Bistro','restaurant','restaurant','Back Bay','back-bay','Boston','A romantic room','["romantic"]'::jsonb,true,90,true,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb)`);
+    const schema = { duplicate_of: false, duplicate_review: false, field_provenance: false };
+    const cafes = await search(db, { q: 'cafe in the south end', allowLlm: false, schema, trgm: false });
+    const cafeNames = cafes.venues.map(row => row.name);
+    assert.equal(cafeNames.filter(name => name === 'Greystone Cafe').length, 1);
+    const delux = cafes.venues.find(row => row.name === 'DeLux Cafe');
+    assert.ok(delux);
+    assert.equal(delux.neighborhood, 'South End');
+    assert.equal(delux.neighborhood_slug, 'south-end');
+    const night = await search(db, { q: 'date night in the south end', allowLlm: false, schema, trgm: false });
+    const names = night.venues.map(row => row.name);
+    assert.equal(names.includes('Romantic Theatre'), false);
+    assert.equal(names[0], 'South End Candle');
+    assert.ok(names.indexOf('Back Bay Bistro') > 0);
+  } finally { await db.close(); }
+});
+
+test('the directory parse uses gpt-6-luna and logs the outcome', async () => {
   const previous = { enabled: process.env.CONCIERGE_LLM_ENABLED, key: process.env.OPENAI_API_KEY, chat: process.env.CONCIERGE_MODEL, search: process.env.AI_SEARCH_MODEL };
   process.env.CONCIERGE_LLM_ENABLED = 'true';
   process.env.OPENAI_API_KEY = 'test-only-not-a-key';
@@ -189,9 +225,21 @@ test('the directory parse uses the fast model and logs the outcome', async () =>
   const info = console.info;
   console.info = (...args) => { lines.push(args.map(item => String(item)).join(' ')); };
   try {
-    assert.equal(searchModel(), PARSE_MODEL);
+    assert.equal(searchModel(), 'gpt-6-luna');
+    assert.equal(PARSE_MODEL, 'gpt-6-luna');
     let sent = null;
     const parsed = await understandQuery('find a quiet corner for a proposal tonight please', {
+      allowLlm: true,
+      transport: async body => {
+        sent = body.model;
+        assert.equal(body.reasoning && body.reasoning.effort, 'none');
+        assert.equal(body.max_output_tokens, 120);
+        return { output_text: JSON.stringify({ neighborhoods: [], cuisines: [], venue_type: null, vibes: [], features: [], price_max: null, open: null, keywords: [] }) };
+      }
+    });
+    assert.equal(sent, 'gpt-6-luna');
+    process.env.AI_SEARCH_MODEL = 'gpt-6.1-terra';
+    const override = await understandQuery('find another quiet corner for a proposal tonight please', {
       allowLlm: true,
       transport: async body => {
         sent = body.model;
@@ -199,10 +247,11 @@ test('the directory parse uses the fast model and logs the outcome', async () =>
       }
     });
     assert.equal(sent, 'gpt-6.1-terra');
+    assert.equal(override.llmParseUsed, true);
     assert.equal(parsed.llmParseUsed, true);
     assert.equal(publicParsed(parsed).source, 'llm');
     const logged = lines.join('\n');
-    assert.match(logged, /\[ai-search\] parse ok model=gpt-6\.1-terra ms=\d+/);
+    assert.match(logged, /\[ai-search\] parse ok model=gpt-6-luna ms=\d+/);
     assert.equal(logged.includes('test-only-not-a-key'), false);
   } finally {
     console.info = info;
@@ -253,6 +302,19 @@ test('a successful model call clears an older persisted fallback', async () => {
     const cleared = agent.fallbackStatus(agent.usageSnapshot(), stale);
     assert.equal(cleared.fallback_active, false);
     assert.equal(cleared.last_fallback_reason, null);
+    assert.ok(cleared.last_llm_success_at);
+    agent.resetUsageForTests();
+    agent.noteFallback('timeout');
+    const timed = agent.fallbackStatus(agent.usageSnapshot(), stale);
+    assert.equal(timed.fallback_active, true);
+    assert.equal(timed.last_fallback_reason, 'timeout');
+    await db.query(`INSERT INTO analytics_events (event, properties, created_at) VALUES ('ai_search_parse', $1::jsonb, now())`,
+      [JSON.stringify({ source: 'openai', fallback: null, model: 'gpt-6-luna' })]);
+    agent.resetUsageForTests();
+    const persistedSuccess = await agent.readPersistedFallback(db);
+    const after = agent.fallbackStatus(agent.usageSnapshot(), persistedSuccess);
+    assert.equal(after.fallback_active, false);
+    assert.ok(after.last_llm_success_at);
   } finally { await db.close(); }
 });
 

@@ -5,7 +5,7 @@
 // only. A response never adds a vibe, rating, or place that is not on the row.
 
 const { understandMessage, ADJECTIVES, nightlifeArea } = require('./concierge-query-understanding');
-const { expand, venuePredicateSQL, suggest, bySlug } = require('./neighborhoods');
+const { expand, regionPeers, venuePredicateSQL, suggest, bySlug } = require('./neighborhoods');
 const { DISCOVERY_HAY, searchVector, eventSearchVector } = require('./venue-search-sql');
 const { aliasedTypeSQL } = require('./concierge-query-constraints');
 const { reviewedPriceSQL } = require('./venue-facts');
@@ -14,6 +14,8 @@ const { visibleDiscoveryHotSQL } = require('./venue-duplicate-discovery');
 const { openNowStatus } = require('./opening-hours');
 const { EVENT_TODAY_SQL, EVENT_WEEKEND_SQL } = require('./event-calendar');
 const { groupEventSlots, collapseRecurring } = require('./event-grouping');
+const https = require('https');
+const http = require('http');
 
 const HAY = DISCOVERY_HAY;
 const SEARCH = searchVector('v');
@@ -53,9 +55,14 @@ const TYPE_WORDS = {
 };
 const VOCAB = uniqueVocab();
 const SEARCH_MODEL = 'gpt-6-luna';
-// A directory parse is a small JSON task. gpt-6-luna does not finish inside the
-// 1.5s budget, so the parse uses the fast model unless AI_SEARCH_MODEL overrides it.
-const PARSE_MODEL = 'gpt-6.1-terra';
+// Measured on the same parse payload: gpt-6-luna finishes in about 0.7s and
+// gpt-6.1-terra takes about 1.7s, past the wait. AI_SEARCH_MODEL overrides this.
+const PARSE_MODEL = 'gpt-6-luna';
+const PARSE_WAIT_MS = 1100;
+const keepAliveAgents = {
+  'https:': new https.Agent({ keepAlive: true, maxSockets: 4, keepAliveMsecs: 30000 }),
+  'http:': new http.Agent({ keepAlive: true, maxSockets: 4, keepAliveMsecs: 30000 })
+};
 const PARSE_SCHEMA = {
   type: 'object', additionalProperties: false,
   required: ['neighborhoods', 'cuisines', 'venue_type', 'vibes', 'features', 'price_max', 'open', 'keywords'],
@@ -322,8 +329,16 @@ function textFilters(parsed, add, opts = {}) {
       // whose neighborhood is South Boston and whose city is Quincy.
       const area = venuePredicateSQL('v', expanded, add);
       const names = add(expanded.names.map(name => String(name).toLowerCase()));
-      filters.push(`(${area} OR lower(btrim(COALESCE(v.city,''))) = ANY(${names}::text[]))`);
+      let clause = `(${area} OR lower(btrim(COALESCE(v.city,''))) = ANY(${names}::text[]))`;
+      if (opts && opts.nearby) {
+        const peers = regionPeers(parsed.neighborhoods);
+        if (peers.recognized) clause = `(${clause} OR ${venuePredicateSQL('v', peers, add)})`;
+      }
+      filters.push(clause);
     }
+  }
+  if (parsed.features && parsed.features.date_night) {
+    filters.push(`lower(COALESCE(v.type,'') || ' ' || COALESCE(v.category,'')) !~ '\\m(theat(?:er|re)|performing arts|cinema|movie)\\M'`);
   }
   if (parsed.cuisines.length) {
     const words = [];
@@ -377,6 +392,16 @@ function textScore(parsed, add, opts = {}) {
   for (const term of parsed.boostTokens) {
     if (!/^[a-z0-9][a-z0-9 -]{0,32}$/.test(term)) continue;
     score.push(phraseScore(term, add, 28));
+  }
+  if (parsed.neighborhoods && parsed.neighborhoods.length) {
+    const expanded = expand(parsed.neighborhoods);
+    if (expanded.recognized && expanded.slugs.length) {
+      const slugs = add(expanded.slugs);
+      score.push(`(CASE WHEN v.neighborhood_slug = ANY(${slugs}::text[]) THEN 800 ELSE 0 END)`);
+    }
+  }
+  if (parsed.features && parsed.features.date_night) {
+    score.push(`(CASE WHEN lower(COALESCE(v.type,'') || ' ' || COALESCE(v.category,'')) ~ '\\m(theat(?:er|re)|performing arts|cinema|movie)\\M' THEN -400 ELSE 0 END)`);
   }
   if (parsed.features && parsed.features.food) score.push(`(CASE WHEN lower(COALESCE(v.type,'')) IN ('restaurant','dining') OR lower(COALESCE(v.category,'')) IN ('restaurant','dining') OR COALESCE(v.cuisine,'') <> '' THEN 36 ELSE 0 END)`);
   if (parsed.open === 'late') score.push(phraseScore('late', add, 46));
@@ -509,61 +534,142 @@ function llmAllowed() {
   llmBudget.count += 1;
   return true;
 }
+function requestOpenAI(urlString, { method, headers, body, signal }) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (err, value) => {
+      if (settled) return;
+      settled = true;
+      if (err) reject(err);
+      else resolve(value);
+    };
+    const url = new URL(urlString);
+    const lib = url.protocol === 'http:' ? http : https;
+    const req = lib.request({
+      protocol: url.protocol,
+      hostname: url.hostname,
+      port: url.port || undefined,
+      path: url.pathname + url.search,
+      method: method || 'POST',
+      headers,
+      agent: keepAliveAgents[url.protocol] || keepAliveAgents['https:']
+    }, res => {
+      const chunks = [];
+      res.on('data', chunk => chunks.push(chunk));
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        const status = res.statusCode || 0;
+        if (status < 200 || status >= 300) {
+          const error = new Error('search model ' + status);
+          error.status = status;
+          finish(error);
+          return;
+        }
+        try { finish(null, JSON.parse(text)); }
+        catch (err) { finish(err); }
+      });
+    });
+    const abort = () => {
+      req.destroy();
+      finish(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+    };
+    if (signal) {
+      if (signal.aborted) return abort();
+      signal.addEventListener('abort', abort, { once: true });
+    }
+    req.on('error', err => {
+      if (signal && signal.aborted) abort();
+      else finish(err);
+    });
+    if (body) req.write(body);
+    req.end();
+  });
+}
 async function defaultTransport(body, signal) {
   const key = process.env.OPENAI_API_KEY && process.env.OPENAI_API_KEY.trim();
   if (!key) throw Object.assign(new Error('search model unavailable'), { code: 'no_key' });
   const base = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').trim().replace(/\/$/, '');
-  const response = await fetch(base + '/responses', {
+  return requestOpenAI(base + '/responses', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(body),
     signal
   });
-  if (!response.ok) {
-    const error = new Error('search model ' + response.status);
-    error.status = response.status;
-    throw error;
-  }
-  return response.json();
 }
+function cacheKey(rules) {
+  return String(rules && rules.raw || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function parseFailureReason(err) {
+  if (err && (err.name === 'AbortError' || err.code === 'ABORT_ERR')) return 'timeout';
+  const status = err && err.status;
+  if (status === 404) return 'model_not_found';
+  if (Number.isInteger(status)) return 'provider_' + status;
+  return 'model_error';
+}
+const inflightParses = new Map();
 async function understandQuery(text, { allowLlm = false, transport = defaultTransport, timeoutMs = 1500 } = {}) {
   const rules = parseQuery(text);
-  // A persisted concierge fallback does not skip this call. The chat health row
-  // can stay stale across a restart while search still asks the fast model.
+  // A persisted concierge fallback does not skip this call.
   if (!allowLlm || !llmConfigured() || rules.simpleKeyword || (rules.resolved && !rules.keywords.length) || !rules.natural) return rules;
-  const key = rules.raw.toLowerCase();
+  const key = cacheKey(rules);
   const cached = parseCache.get(key);
   if (cached && cached.exp > Date.now()) return cached.value;
+  const waitMs = Math.min(timeoutMs, PARSE_WAIT_MS);
+  if (inflightParses.has(key)) {
+    const pending = inflightParses.get(key);
+    const raced = await Promise.race([
+      pending.then(value => ({ ok: true, value })),
+      new Promise(resolve => setTimeout(() => resolve({ ok: false }), waitMs))
+    ]);
+    return raced.ok ? raced.value : rules;
+  }
   if (!llmAllowed()) return rules;
   const model = searchModel();
   const started = Date.now();
+  const hardMs = timeoutMs < PARSE_WAIT_MS ? timeoutMs : Math.max(timeoutMs, 2000);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const payload = await transport({
-      model,
-      store: false,
-      stream: false,
-      max_output_tokens: 300,
-      reasoning: { effort: 'none' },
-      instructions: 'Parse a SceneLink venue search into JSON. Use only words from the user text. Do not invent neighborhoods, cuisines, or vibes. Vibes are words the user typed, not facts about a place. keywords are concrete leftover words such as a dish or a venue name.',
-      input: [{ role: 'user', content: rules.raw }],
-      text: { format: { type: 'json_schema', name: 'scene_search', strict: true, schema: PARSE_SCHEMA } }
-    }, controller.signal);
-    const merged = mergeLlm(rules, parseLlmText(payload), rules.raw);
-    merged.llmParseUsed = true;
-    merged.source = 'llm';
-    logParse('ok', model, started);
-    parseCache.set(key, { exp: Date.now() + 10 * 60 * 1000, value: merged });
-    return merged;
-  } catch (err) {
-    const aborted = err && (err.name === 'AbortError' || err.code === 'ABORT_ERR');
-    logParse(aborted ? 'timeout' : 'error', model, started, err && err.status);
-    parseCache.set(key, { exp: Date.now() + 60 * 1000, value: rules });
-    return rules;
-  } finally {
-    clearTimeout(timer);
-  }
+  const timer = setTimeout(() => controller.abort(), hardMs);
+  const job = (async () => {
+    try {
+      const payload = await transport({
+        model,
+        store: false,
+        stream: false,
+        max_output_tokens: 120,
+        reasoning: { effort: 'none' },
+        instructions: 'Parse a SceneLink venue search into JSON. Use only words from the user text. Do not invent neighborhoods, cuisines, or vibes. Vibes are words the user typed, not facts about a place. keywords are concrete leftover words such as a dish or a venue name.',
+        input: [{ role: 'user', content: rules.raw }],
+        text: { format: { type: 'json_schema', name: 'scene_search', strict: true, schema: PARSE_SCHEMA } }
+      }, controller.signal);
+      const merged = mergeLlm(rules, parseLlmText(payload), rules.raw);
+      merged.llmParseUsed = true;
+      merged.source = 'llm';
+      logParse('ok', model, started);
+      parseCache.set(key, { exp: Date.now() + 10 * 60 * 1000, value: merged });
+      return merged;
+    } catch (err) {
+      const reason = parseFailureReason(err);
+      logParse(reason === 'timeout' ? 'timeout' : 'error', model, started, err && err.status);
+      const failed = { ...rules, llmOutcome: reason };
+      parseCache.set(key, { exp: Date.now() + 60 * 1000, value: failed });
+      return failed;
+    } finally {
+      clearTimeout(timer);
+      inflightParses.delete(key);
+    }
+  })();
+  inflightParses.set(key, job);
+  const raced = await Promise.race([
+    job.then(value => ({ ok: true, value })),
+    new Promise(resolve => setTimeout(() => resolve({ ok: false }), waitMs))
+  ]);
+  if (raced.ok) return raced.value;
+  logParse('deferred', model, started);
+  return rules;
+}
+function warmParse() {
+  if (!llmConfigured()) return Promise.resolve(false);
+  return understandQuery('cocktail bar tonight', { allowLlm: true, timeoutMs: 2000 }).then(() => true).catch(() => false);
 }
 
 async function trgmReady(pool) {
@@ -582,6 +688,10 @@ const VENUE_COLUMNS = `v.id, v.slug, v.name, v.type, v.category, v.cuisine, v.ne
 
 function presentVenue(row) {
   const venue = publicVenue(row);
+  if (row.neighborhood_slug) {
+    const area = bySlug(row.neighborhood_slug);
+    if (area && area.name) venue.neighborhood = area.name;
+  }
   venue.open_now_status = openNowStatus(row.hours_json, row.hours_display, new Date());
   delete venue.hours_json;
   delete venue.hours_display;
@@ -590,25 +700,41 @@ function presentVenue(row) {
   return venue;
 }
 
+function collapseVenueRows(rows) {
+  const seen = new Set();
+  const out = [];
+  for (const row of rows) {
+    const name = String(row && row.name || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const area = String(row && (row.neighborhood_slug || row.neighborhood) || '').toLowerCase();
+    if (!name) { out.push(row); continue; }
+    const key = name + '\n' + area;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(row);
+  }
+  return out;
+}
+
 async function queryVenues(pool, parsed, { limit, trgm, schema, vector }) {
   const values = [];
   const add = value => { values.push(value); return '$' + values.length; };
+  const fetchLimit = Math.min(limit * 3, 48);
   if (parsed && parsed.browse) {
     const where = [availableVenueSQL('v'), visibleDiscoveryHotSQL('v', schema || null)];
     const result = await pool.query(`SELECT ${VENUE_COLUMNS} FROM venues v WHERE ${where.join(' AND ')}
       ORDER BY (CASE WHEN lower(COALESCE(v.name, '')) ~ '\\m(dining hall|cafeteria|food court)\\M' THEN 1 ELSE 0 END),
         (CASE WHEN v.has_real_photo IS TRUE OR COALESCE(v.cover_image_url, v.image_url) IS NOT NULL THEN 1 ELSE 0 END) DESC,
         COALESCE(v.review_count, 0) DESC, lower(v.name) ASC, v.id ASC
-      LIMIT ${add(limit)}`, values);
-    return result.rows.map(presentVenue);
+      LIMIT ${add(fetchLimit)}`, values);
+    return collapseVenueRows(result.rows.map(presentVenue)).slice(0, limit);
   }
-  const text = textClause(parsed, add, { trgm, vector });
+  const text = textClause(parsed, add, { trgm, vector, nearby: Boolean(parsed && parsed.neighborhoods && parsed.neighborhoods.length) });
   const where = [availableVenueSQL('v'), visibleDiscoveryHotSQL('v', schema || null)];
   if (text.where) where.push(text.where);
   for (const filter of text.filters) where.push(filter);
-  const order = '(' + text.score.join(' + ') + ') DESC, lower(v.name) ASC, v.id ASC';
-  const result = await pool.query(`SELECT ${VENUE_COLUMNS} FROM venues v WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ${add(limit)}`, values);
-  return result.rows.map(presentVenue);
+  const order = '(' + text.score.join(' + ') + ') DESC, (CASE WHEN v.has_real_photo IS TRUE OR COALESCE(v.cover_image_url, v.image_url) IS NOT NULL THEN 1 ELSE 0 END) DESC, COALESCE(v.review_count, 0) DESC, lower(v.name) ASC, v.id ASC';
+  const result = await pool.query(`SELECT ${VENUE_COLUMNS} FROM venues v WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ${add(fetchLimit)}`, values);
+  return collapseVenueRows(result.rows.map(presentVenue)).slice(0, limit);
 }
 
 async function queryEvents(pool, parsed, limit, eventVector) {
@@ -669,7 +795,7 @@ async function search(pool, opts = {}) {
     queryEvents(pool, parsed, Math.min(limit, 6), opts.eventVector).catch(() => []),
     queryNeighborhoods(pool, parsed, Math.min(limit, 6))
   ]);
-  const value = { query: q, parsed: publicParsed(parsed), llm_parse_used: parsed.llmParseUsed === true, venues, events, neighborhoods };
+  const value = { query: q, parsed: publicParsed(parsed), llm_parse_used: parsed.llmParseUsed === true, llm_outcome: parsed.llmOutcome || null, venues, events, neighborhoods };
   bucket.set(key, { exp: Date.now() + 15000, value });
   if (bucket.size > 200) bucket.delete(bucket.keys().next().value);
   return value;
@@ -746,6 +872,6 @@ function scoreVenue(row, plan) {
 }
 
 module.exports = {
-  parseQuery, publicParsed, understandQuery, textFilters, textScore, textClause, eventRecall, eventWindowSQL, eventMusicSQL, search, trgmReady, searchIndexed, scoreVenue, wantsEvents, correctTypos, searchModel, PARSE_MODEL,
+  parseQuery, publicParsed, understandQuery, warmParse, textFilters, textScore, textClause, eventRecall, eventWindowSQL, eventMusicSQL, search, trgmReady, searchIndexed, scoreVenue, wantsEvents, correctTypos, searchModel, PARSE_MODEL,
   SEARCH_MODEL, llmConfigured
 };
