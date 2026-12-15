@@ -9,6 +9,7 @@ const pool = require('../config/database');
 const { optionalAuth } = require('../middleware/auth');
 const { clientIp } = require('../middleware/rateLimits');
 const { parseQuery, search } = require('../services/ai-search');
+const agent = require('../services/concierge-agent');
 const { discoverySchema } = require('../services/venue-duplicate-discovery');
 
 const router = express.Router();
@@ -35,6 +36,7 @@ router.get('/', optionalAuth, async (req, res) => {
     const allowLlm = !forcedOff && !rules.simpleKeyword && rules.natural && modelAllowed(req);
     const schema = await discoverySchema(pool);
     const result = await search(pool, { q, parsed: allowLlm ? null : rules, limit: req.query.limit, schema, allowLlm, timeoutMs: 1500 });
+    if (result.llm_parse_used) agent.noteSuccess();
     res.setHeader('Cache-Control', 'public, max-age=15, s-maxage=15, stale-while-revalidate=15');
     res.json({ ...result, took_ms: Date.now() - started });
   } catch (err) {

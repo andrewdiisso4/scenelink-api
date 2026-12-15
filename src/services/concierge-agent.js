@@ -87,7 +87,7 @@ function cleanHistory(history) {
 // ---------------------------------------------------------------- usage
 const usage = { since: new Date().toISOString(), day: '', requests: 0, llm_turns: 0, fallback_turns: 0, errors: 0, rounds: 0, tool_calls: 0,
     input_tokens: 0, cached_tokens: 0, output_tokens: 0, est_cost_usd: 0, today_tokens: 0, by_model: {}, dropped_ids: 0, replaced_replies: 0,
-    last_fallback_reason: null, last_fallback_at: null };
+    last_fallback_reason: null, last_fallback_at: null, last_llm_success_at: null };
 const perKeyTurns = new Map();
 function today() { return new Date().toISOString().slice(0, 10); }
 function rollDay() { const d = today(); if (usage.day !== d) { usage.day = d; usage.today_tokens = 0; perKeyTurns.clear(); } }
@@ -147,6 +147,11 @@ function noteFallback(reason) {
     usage.last_fallback_reason = reason ? String(reason).slice(0, 80) : null;
     usage.last_fallback_at = new Date().toISOString();
 }
+function noteSuccess() {
+    usage.last_llm_success_at = new Date().toISOString();
+    usage.last_fallback_reason = null;
+    usage.last_fallback_at = null;
+}
 function overBudget(used, budget) {
     return budget > 0 && used >= budget;
 }
@@ -180,12 +185,17 @@ async function readPersistedFallback(pool) {
 function fallbackStatus(snap, persisted) {
     const memoryAt = snap && snap.last_fallback_at ? Date.parse(snap.last_fallback_at) : 0;
     const persistedAt = persisted && persisted.at ? Date.parse(persisted.at) : 0;
-    if (persisted && persistedAt >= memoryAt) return { fallback_active: Boolean(persisted.fallback), last_fallback_reason: persisted.fallback || null, last_fallback_at: persisted.fallback ? persisted.at : null, persisted: true };
+    const successAt = snap && snap.last_llm_success_at ? Date.parse(snap.last_llm_success_at) : 0;
+    const persistedFallback = persisted && persisted.fallback ? persisted.fallback : null;
+    if (successAt && (!persistedFallback || successAt >= persistedAt)) {
+        return { fallback_active: false, last_fallback_reason: null, last_fallback_at: null, last_llm_success_at: snap.last_llm_success_at, persisted: false };
+    }
+    if (persisted && persistedAt >= memoryAt) return { fallback_active: Boolean(persistedFallback), last_fallback_reason: persistedFallback, last_fallback_at: persistedFallback ? persisted.at : null, persisted: true };
     return { fallback_active: Boolean(snap && snap.last_fallback_reason), last_fallback_reason: (snap && snap.last_fallback_reason) || null, last_fallback_at: (snap && snap.last_fallback_at) || null, persisted: false };
 }
 function resetUsageForTests() {
     for (const k of Object.keys(usage)) if (typeof usage[k] === 'number') usage[k] = 0;
-    usage.by_model = {}; usage.day = ''; usage.last_fallback_reason = null; usage.last_fallback_at = null; perKeyTurns.clear();
+    usage.by_model = {}; usage.day = ''; usage.last_fallback_reason = null; usage.last_fallback_at = null; usage.last_llm_success_at = null; perKeyTurns.clear();
     diagnostics.at = null; diagnostics.last_status = null; diagnostics.last_code = null; diagnostics.last_model = null; diagnostics.recovered_with = null; diagnostics.model_not_found = 0;
 }
 
@@ -657,5 +667,5 @@ module.exports = {
     DEFAULT_MODEL, DEFAULT_FAST_MODEL, PRICES, TOOLS, FINAL_SCHEMA, MAX_MESSAGE, MAX_SESSION_TURNS,
     modelConfig, llmEnabled, runConciergeAgent, defaultTransport, parseSSE, replyExtractor, groundingCheck, properPhrases, safeReply,
     cleanHistory, redact, recordUsage, takeTurn, noteFallback, usageSnapshot, resetUsageForTests, costOf, safetyIdentifier, systemPrompt, defaultSuggestions, cleanSuggestions, usage,
-    noteProvider, diagnosticsSnapshot, modelMissing, overBudget, tokensToday, readPersistedFallback, fallbackStatus, isReasoningModel
+    noteProvider, diagnosticsSnapshot, modelMissing, overBudget, tokensToday, readPersistedFallback, fallbackStatus, noteSuccess, isReasoningModel
 };

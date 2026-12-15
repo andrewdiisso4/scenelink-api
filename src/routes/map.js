@@ -17,7 +17,7 @@ const { PUBLIC_EVENT, publicEvent } = require('../launch/events');
 const { EVENT_TODAY_SQL } = require('../services/event-calendar');
 const { groupEventSlots } = require('../services/event-grouping');
 const { expand, venuePredicateSQL, bySlug } = require('../services/neighborhoods');
-const { parseQuery, textClause, eventRecall, trgmReady } = require('../services/ai-search');
+const { parseQuery, textClause, eventRecall, trgmReady, wantsEvents, searchIndexed } = require('../services/ai-search');
 
 const router = express.Router();
 
@@ -128,7 +128,8 @@ router.get('/points', optionalAuth, async (req, res) => {
       let order = 'v.buzz_score DESC NULLS LAST, v.name, v.id';
       if (q) {
         const parsed = parseQuery(q);
-        const text = textClause(parsed, bind, { trgm: await trgmReady(pool) });
+        const indexed = await searchIndexed(pool);
+        const text = textClause(parsed, bind, { trgm: await trgmReady(pool), vector: indexed.venue });
         if (text.where) where.push(text.where);
         for (const filter of text.filters) where.push(filter);
         if (!text.where && !text.filters.length) where.push('FALSE');
@@ -180,10 +181,15 @@ router.get('/points', optionalAuth, async (req, res) => {
         }
       }
       if (q) {
-        const recall = eventRecall(parseQuery(q), bind);
-        if (recall.sql) where.push(recall.sql);
-        else if (recall.neighborhoodSql) where.push(recall.neighborhoodSql);
-        else if (!recall.tonight) where.push('FALSE');
+        const parsed = parseQuery(q);
+        if (!wantsEvents(parsed)) where.push('FALSE');
+        else {
+          const recall = eventRecall(parsed, bind, { vector: (await searchIndexed(pool)).event });
+          if (recall.sql) where.push(recall.sql);
+          else if (recall.neighborhoodSql) where.push(recall.neighborhoodSql);
+          else if (!recall.tonight) where.push('FALSE');
+          if (recall.tonight) where.push(`e.date = ${EVENT_TODAY_SQL}`);
+        }
       }
       const r = await pool.query(`SELECT ${MAP_EVENT_COLUMNS} FROM events e LEFT JOIN venues v ON v.id=e.venue_id
         WHERE ${where.join(' AND ')} ORDER BY e.date, e.start_time NULLS LAST, e.id LIMIT 3000`, values);
