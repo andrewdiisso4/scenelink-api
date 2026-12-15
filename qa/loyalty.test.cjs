@@ -20,13 +20,34 @@ const loyaltyRoute = require('../src/routes/loyalty');
 const root = path.join(__dirname, '..');
 const migration = fs.readFileSync(path.join(root, 'migrations/034_loyalty_core.sql'), 'utf8');
 
+test('stored Explorer loyalty tier renames to Scout without touching balances', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`CREATE TABLE users (id uuid PRIMARY KEY);
+      CREATE TABLE loyalty_tiers (key text PRIMARY KEY, rank integer NOT NULL UNIQUE, display_name text NOT NULL, min_lifetime integer NOT NULL, requirements jsonb NOT NULL DEFAULT '{}', perks jsonb NOT NULL DEFAULT '[]');
+      CREATE TABLE loyalty_accounts (user_id uuid PRIMARY KEY REFERENCES users(id), balance integer NOT NULL DEFAULT 40, lifetime_points integer NOT NULL DEFAULT 3000, tier text NOT NULL REFERENCES loyalty_tiers(key));
+      CREATE TABLE launch_schema_versions (version text PRIMARY KEY);`);
+    const user = randomUUID();
+    await db.query('INSERT INTO users(id) VALUES($1)', [user]);
+    await db.query("INSERT INTO loyalty_tiers(key,rank,display_name,min_lifetime) VALUES('explorer',4,'Explorer',3000)");
+    await db.query('INSERT INTO loyalty_accounts(user_id,tier) VALUES($1,$2)', [user, 'explorer']);
+    const sql = fs.readFileSync(path.join(root, 'migrations/043_loyalty_tier_scout.sql'), 'utf8');
+    await db.exec(sql);
+    await db.exec(sql);
+    assert.equal((await db.query('SELECT tier, balance, lifetime_points FROM loyalty_accounts WHERE user_id=$1', [user])).rows[0].tier, 'scout');
+    assert.equal((await db.query('SELECT balance FROM loyalty_accounts WHERE user_id=$1', [user])).rows[0].balance, 40);
+    assert.equal((await db.query("SELECT display_name FROM loyalty_tiers WHERE key='scout'")).rows[0].display_name, 'Scout');
+    assert.equal((await db.query("SELECT count(*)::int AS n FROM loyalty_tiers WHERE key='explorer'")).rows[0].n, 0);
+  } finally { await db.close(); }
+});
+
 test('loyalty rules keep the published tier ladder and activity caps', () => {
   assert.deepEqual(Rules.TIERS.map(tier => [tier.key, tier.min_lifetime]), [
-    ['newcomer', 0], ['regular', 250], ['insider', 1000], ['explorer', 3000], ['icon', 10000],
+    ['newcomer', 0], ['regular', 250], ['insider', 1000], ['scout', 3000], ['icon', 10000],
   ]);
   assert.equal(Rules.tierFor(249).key, 'newcomer');
   assert.equal(Rules.tierFor(250).key, 'regular');
-  assert.equal(Rules.tierFor(9999).key, 'explorer');
+  assert.equal(Rules.tierFor(9999).key, 'scout');
   assert.equal(Rules.tierFor(10000).key, 'icon');
   assert.equal(Rules.nextTier('icon'), null);
   assert.equal(Rules.progressFor(0, 'newcomer').span, 250);
@@ -102,6 +123,8 @@ test('loyalty ledger, caps, achievements, and profile snapshot', async t => {
   assert.equal((await db.query('SELECT count(*)::int AS n FROM loyalty_point_ledger')).rows[0].n, 0);
   assert.equal((await db.query('SELECT count(*)::int AS n FROM loyalty_tiers')).rows[0].n, 5);
   assert.equal((await db.query("SELECT min_lifetime FROM loyalty_tiers WHERE key='icon'")).rows[0].min_lifetime, 10000);
+  assert.equal((await db.query("SELECT display_name FROM loyalty_tiers WHERE key='scout'")).rows[0].display_name, 'Scout');
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM loyalty_tiers WHERE key='explorer'")).rows[0].n, 0);
   assert.equal((await db.query('SELECT count(*)::int AS n FROM loyalty_achievements')).rows[0].n, 14);
   assert.equal((await db.query('SELECT count(*)::int AS n FROM loyalty_achievements WHERE legacy_badge_id IS NOT NULL')).rows[0].n, 6);
   assert.equal((await db.query("SELECT count(*)::int AS n FROM launch_schema_versions WHERE version='loyalty-core-2026-12-12'")).rows[0].n, 1);
