@@ -35,10 +35,10 @@ function https(value) {
   try { const u = new URL(value); if (u.protocol !== 'https:' || u.username || u.password || /[\s\\]/.test(value)) throw Error(); return u.href; }
   catch (_) { throw new HttpError(400, 'Invalid image URL'); }
 }
-// Demo, reviewer and seed accounts are never other people's real members.
+// Demo, reviewer, seed and flagged QA/test accounts (users.is_test_account, migration 054) are never other people's real members.
 // The account can still see itself. Rows are left in place; they are not deleted.
 function fixtureAccountSQL(alias = 'u') {
-  return `(lower(COALESCE(${alias}.email, '')) IN ('demo@scenelink.app','reviewer@scenelink.app','reviewer-friend@scenelink.app') OR lower(COALESCE(${alias}.email, '')) LIKE 'seed_reviewer_%@scenelink.app')`;
+  return `(lower(COALESCE(${alias}.email, '')) IN ('demo@scenelink.app','reviewer@scenelink.app','reviewer-friend@scenelink.app') OR lower(COALESCE(${alias}.email, '')) LIKE 'seed_reviewer_%@scenelink.app' OR COALESCE((to_jsonb(${alias})->>'is_test_account')::boolean, false) IS TRUE)`;
 }
 // Venue review lists are public surfaces. Fixture and suspended accounts never
 // appear, including to themselves. Private profiles are visible to the author
@@ -160,4 +160,23 @@ function wrap(fn) { return async (req,res,next) => {
 }; }
 function noStore(req,res,next) { res.setHeader('Cache-Control','private, no-store'); res.vary('Authorization'); next(); }
 function newId(value) { return value === undefined ? crypto.randomUUID() : id(value, 'client_id'); }
-module.exports = { commentReportSQL: require('../services/moderation').commentReportSQL, UUID,HttpError,id,text,integer,audience,like,https,fixtureAccountSQL,reviewAudienceSQL,reviewModerationSQL,reviewReportSQL,actorSQL,friendSQL,followSQL,profileSQL,notMutedSQL,audienceCeilingSQL,engagementVisibleSQL,audienceSQL,postSQL,setPostHiddenColumn,cursor,encodeCursor,page,timeSQL,transaction,lockPair,relation,notify,wrap,noStore,newId };
+// Accounts created by the QA/E2E harnesses use reserved test domains (qa/phase9a-social-*.mjs
+// signs up qa9a_/qa9e_ accounts at @scenelink.test). New signups on those domains are flagged as
+// test accounts so they never surface to members. The local test suites' @example.invalid
+// accounts are deliberately not matched.
+const TEST_SIGNUP_DOMAINS = new Set(['scenelink.test', 'scenelinktest.dev', 'scenelink-qa.app', 'scenelink-qa.test',
+  'scenelink-test.dev', 'scenelink-test.app', 'scenelinkqa.test', 'mailinator.com']);
+function isTestSignupEmail(email) {
+  const domain = String(email || '').trim().toLowerCase().split('@')[1] || '';
+  return TEST_SIGNUP_DOMAINS.has(domain);
+}
+async function flagTestSignup(db, userId, email) {
+  if (!userId || !isTestSignupEmail(email)) return false;
+  // Column arrives with migration 054; a missing column must never fail a signup.
+  const has = await db.query("SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'users' AND column_name = 'is_test_account'");
+  if (!has.rows.length) return false;
+  await db.query('UPDATE users SET is_test_account = true WHERE id = $1 AND is_test_account IS NOT TRUE', [userId]);
+  return true;
+}
+
+module.exports = { isTestSignupEmail, flagTestSignup, TEST_SIGNUP_DOMAINS, commentReportSQL: require('../services/moderation').commentReportSQL, UUID,HttpError,id,text,integer,audience,like,https,fixtureAccountSQL,reviewAudienceSQL,reviewModerationSQL,reviewReportSQL,actorSQL,friendSQL,followSQL,profileSQL,notMutedSQL,audienceCeilingSQL,engagementVisibleSQL,audienceSQL,postSQL,setPostHiddenColumn,cursor,encodeCursor,page,timeSQL,transaction,lockPair,relation,notify,wrap,noStore,newId };

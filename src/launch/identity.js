@@ -24,6 +24,7 @@ function install({router,pool,auth,write,authLimit,resetLimit,bcrypt,mailer,env=
     const hash=await bcrypt.hash(pw,12);
     const user=await H.transaction(pool,async db=>{
       const r=await db.query(`INSERT INTO users(email,password_hash,username,display_name,avatar_url,bio,neighborhood) VALUES($1,$2,$3,$4,NULL,'','') RETURNING ${SELF},auth_version`,[em,hash,name,display]);
+      await H.flagTestSignup(db,r.rows[0].id,em);
       await welcome.enqueue(db,r.rows[0]);return r.rows[0];
     });
     const token=auth.generateToken(user);delete user.auth_version;
