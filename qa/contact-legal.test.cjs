@@ -6,7 +6,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const express = require('express');
-const { JSDOM } = require(require.resolve('jsdom', { paths: [path.join(__dirname, '../web')] }));
+
+// Minimal tag helpers so the root test suite (which has no jsdom) can inspect the static pages.
+const tags = (html, name) => [...html.matchAll(new RegExp('<' + name + '\\b[^>]*>', 'g'))].map(m => m[0]);
+const attr = (tag, name) => { const q = String.fromCharCode(39); const re = new RegExp('\\s' + name + '(?:=(?:"([^"]*)"|' + q + '([^' + q + ']*)' + q + '|([^\\s>]*)))?'); const m = re.exec(tag); return m ? (m[1] ?? m[2] ?? m[3] ?? '') : null; };
+const byId = (html, id) => (new RegExp('<[a-zA-Z][^>]*\\sid="' + id + '"[^>]*>').exec(html) || [])[0] || '';
+const textOf = (html, cls) => { const m = new RegExp('<(\\w+)[^>]*class="' + cls + '"[^>]*>([\\s\\S]*?)<\\/\\1>').exec(html); return m ? m[2].replace(/<[^>]+>/g, '') : ''; };
+const inner = (html, tag, cls) => { const m = new RegExp('<' + tag + '[^>]*class="' + cls + '"[^>]*>([\\s\\S]*?)<\\/' + tag + '>').exec(html); return m ? m[1] : ''; };
 
 process.env.EMAIL_PROVIDER = 'disabled';
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'contact-legal-test-secret-0123456789abcdef';
@@ -128,26 +134,29 @@ const read = f => fs.readFileSync(path.join(FE, f), 'utf8');
 
 test('Contact page: topic cards, accessible form, honeypot, smart fields and one submit owner', () => {
   const html = read('contact.html');
-  const d = new JSDOM(html).window.document;
-  const cards = [...d.querySelectorAll('.slk-topic')];
-  assert.deepEqual(cards.map(c => c.getAttribute('data-topic')), ['general', 'support', 'business', 'press', 'privacy', 'report']);
-  for (const c of cards) { assert.equal(c.tagName, 'BUTTON'); assert.equal(c.getAttribute('type'), 'button'); assert.equal(c.getAttribute('aria-pressed'), 'false'); }
-  const form = d.getElementById('contactForm');
-  assert.ok(form.hasAttribute('novalidate'));
-  assert.equal(form.getAttribute('data-sl-contact-owner'), 'page');
+  const cards = tags(html, 'button').filter(t => (attr(t, 'class') || '').split(/\s+/).includes('slk-topic'));
+  assert.deepEqual(cards.map(c => attr(c, 'data-topic')), ['general', 'support', 'business', 'press', 'privacy', 'report']);
+  for (const c of cards) { assert.equal(attr(c, 'type'), 'button'); assert.equal(attr(c, 'aria-pressed'), 'false'); }
+  const form = byId(html, 'contactForm');
+  assert.match(form, /^<form\b/);
+  assert.notEqual(attr(form, 'novalidate'), null);
+  assert.equal(attr(form, 'data-sl-contact-owner'), 'page');
   for (const id of ['topic', 'name', 'email', 'venue', 'link', 'message', 'businessRole']) {
-    assert.ok(d.getElementById(id), id);
-    assert.ok(d.querySelector('label[for="' + id + '"]'), 'label for ' + id);
+    assert.ok(byId(html, id), id);
+    assert.ok(new RegExp('<label[^>]*\\sfor="' + id + '"').test(html), 'label for ' + id);
   }
-  for (const id of ['topic', 'name', 'email', 'message']) assert.ok(d.getElementById(id).required, id + ' required');
-  const hp = d.getElementById('company_website');
-  assert.equal(hp.getAttribute('tabindex'), '-1');
-  assert.ok(hp.closest('[aria-hidden="true"]'));
-  assert.equal(d.getElementById('venue').getAttribute('role'), 'combobox');
-  assert.equal(d.getElementById('contactAlert').getAttribute('role'), 'alert');
-  assert.equal(d.getElementById('contactSuccess').getAttribute('aria-live'), 'polite');
-  assert.ok(d.querySelectorAll('.slk-faq-item').length >= 6);
-  const hrefs = [...d.querySelectorAll('.slk-side a')].map(a => a.getAttribute('href'));
+  for (const id of ['topic', 'name', 'email', 'message']) assert.match(byId(html, id), /\srequired(?=[\s>])/, id + ' required');
+  const hp = byId(html, 'company_website');
+  assert.equal(attr(hp, 'tabindex'), '-1');
+  const hpWrap = /<div class="slk-hp" aria-hidden="true">([\s\S]*?)<\/div>/.exec(html);
+  assert.ok(hpWrap && hpWrap[1].includes('id="company_website"'), 'honeypot inside aria-hidden wrapper');
+  assert.equal(attr(byId(html, 'venue'), 'role'), 'combobox');
+  assert.equal(attr(byId(html, 'contactAlert'), 'role'), 'alert');
+  assert.equal(attr(byId(html, 'contactSuccess'), 'aria-live'), 'polite');
+  assert.ok((html.match(/class="[^"]*\bslk-faq-item\b/g) || []).length >= 6);
+  const side = /<aside class="slk-side"[^>]*>([\s\S]*?)<\/aside>/.exec(html);
+  assert.ok(side, 'side panel');
+  const hrefs = [...side[1].matchAll(/<a\b[^>]*\shref="([^"]*)"/g)].map(m => m[1]);
   for (const h of ['mailto:info@scenelink.app', '/business', '/privacy#rights', '#faq', '/terms']) assert.ok(hrefs.includes(h), h);
   assert.match(read('js/sl-phase8-completion.js'), /data-sl-contact-owner'\) === 'page'\) return;/);
   const js = read('js/contact-page.js');
@@ -158,13 +167,13 @@ test('Contact page: topic cards, accessible form, honeypot, smart fields and one
 
 test('Privacy and Terms: dated December 16, 2026, summary, contents and section anchors', () => {
   for (const f of ['privacy.html', 'terms.html']) {
-    const d = new JSDOM(read(f)).window.document;
-    assert.match(d.querySelector('.sll-meta').textContent, /Last updated:\s*December 16, 2026/);
-    assert.ok(d.querySelector('.sll-summary'), f + ' summary');
-    const links = [...d.querySelectorAll('.sll-toc a')];
+    const html = read(f);
+    assert.match(textOf(html, 'sll-meta'), /Last updated:\s*December 16, 2026/);
+    assert.match(html, /<section class="sll-summary"/, f + ' summary');
+    const links = [...inner(html, 'nav', 'sll-toc').matchAll(/<a\b[^>]*\shref="(#[^"]*)"/g)].map(m => m[1]);
     assert.ok(links.length >= 12, f + ' toc');
-    for (const a of links) assert.ok(d.getElementById(a.getAttribute('href').slice(1)), f + ' missing ' + a.getAttribute('href'));
-    assert.ok(d.querySelector('link[href*="sl-legal-doc.css"]'));
+    for (const h of links) assert.ok(byId(html, h.slice(1)), f + ' missing ' + h);
+    assert.ok(tags(html, 'link').some(t => (attr(t, 'href') || '').includes('sl-legal-doc.css')));
   }
   const p = read('privacy.html');
   for (const s of ['OpenAI', 'Cloudinary', 'Google Analytics', 'Sentry', 'Delete my account', 'double opt-in', 'Do Not Track', '18 and older']) assert.ok(p.includes(s), 'privacy mentions ' + s);

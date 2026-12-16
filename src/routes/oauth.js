@@ -9,7 +9,7 @@ const pool = require('../config/database');
 const { generateToken } = require('../middleware/auth');
 const { authLimiter } = require('../middleware/rateLimits');
 const { verified } = require('../launch/verification');
-const { noStore, transaction } = require('../launch/shared');
+const { noStore, transaction, flagTestSignup } = require('../launch/shared');
 const welcome = require('../services/welcome');
 const { validIdToken, oauthError, verifyProvider } = require('../services/oauth-errors');
 router.use(noStore, authLimiter);
@@ -227,6 +227,7 @@ async function upsertOAuthUser({ email, display_name, avatar_url, oauth_provider
     );
 
       const created = insertResult.rows[0];
+      await flagTestSignup(db, created.id, email);
       await welcome.enqueue(db, created);
       return created;
     });

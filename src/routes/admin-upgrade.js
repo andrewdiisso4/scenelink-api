@@ -80,7 +80,7 @@ router.get('/users/directory', wrap(async (req, res) => {
   const count = await pool.query('SELECT count(*)::int AS n FROM users u WHERE ' + w, params);
   params.push(limit, (page - 1) * limit);
   const rows = await pool.query(
-    'SELECT u.id, u.email, u.display_name, u.username, u.avatar_url, u.role, u.is_active, COALESCE(u.is_suspended, false) AS is_suspended, u.suspended_reason, u.email_verified_at, u.created_at, ' +
+    'SELECT u.id, u.email, u.display_name, u.username, u.avatar_url, u.role, COALESCE((to_jsonb(u)->>\'is_test_account\')::boolean, false) AS is_test_account, u.is_active, COALESCE(u.is_suspended, false) AS is_suspended, u.suspended_reason, u.email_verified_at, u.created_at, ' +
     '(SELECT count(*)::int FROM checkins c WHERE c.user_id = u.id) AS checkin_count, (SELECT count(*)::int FROM favorites f WHERE f.user_id = u.id) AS favorite_count ' +
     'FROM users u WHERE ' + w + ' ORDER BY ' + sort + ', u.id LIMIT $' + (params.length - 1) + ' OFFSET $' + params.length, params);
   res.json({ users: rows.rows, total: count.rows[0].n, page, limit, pages: Math.ceil(count.rows[0].n / limit) });
