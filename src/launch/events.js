@@ -29,6 +29,7 @@ const EVENT_COLUMNS=`e.id,e.title,e.description,e.category,e.venue_id,
   (SELECT count(*)::int FROM event_rsvps er JOIN users attendee ON attendee.id=er.user_id
     WHERE er.event_id=e.id AND er.status='going' AND er.audience='public'
       AND attendee.is_active IS TRUE AND COALESCE(attendee.is_suspended,false)=false
+      AND COALESCE((to_jsonb(attendee)->>'is_test_account')::boolean, false) IS NOT TRUE
       AND COALESCE(attendee.is_private,false)=false) AS attending_count`;
 function safeURL(value) {
   return safePublicHttps(value);
