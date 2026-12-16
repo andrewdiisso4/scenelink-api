@@ -233,11 +233,19 @@
         break;
       case 'post_like':
         text = '<b>' + esc(actor) + '</b> liked your post';
-        href = '/social-feed.html';
+        href = postHref(n);
         break;
       case 'post_comment':
         text = '<b>' + esc(actor) + '</b> commented on your post';
-        href = '/social-feed.html';
+        href = postHref(n);
+        break;
+      case 'mention':
+        text = '<b>' + esc(actor) + '</b> mentioned you';
+        href = postHref(n);
+        break;
+      case 'comment_reply':
+        text = '<b>' + esc(actor) + '</b> replied to your comment';
+        href = postHref(n);
         break;
       case 'plan_invite':
         text = '<b>' + esc(actor) + '</b> invited you to a plan';
@@ -261,6 +269,11 @@
     );
   }
 
+  function postHref(n) {
+    var d = n.data || {}, re = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    var pid = (n.ref_type === 'post' && re.test(n.ref_id || '')) ? n.ref_id : (re.test(d.post_id || '') ? d.post_id : null);
+    return '/social-feed' + (pid ? '?post=' + encodeURIComponent(pid) : '');
+  }
   function esc(s) {
     if (s == null) return '';
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

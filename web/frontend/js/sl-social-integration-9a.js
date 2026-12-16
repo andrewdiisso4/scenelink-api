@@ -235,6 +235,8 @@
       case 'friend_accept': case 'friend_accepted': return actor+' accepted your friend request';
       case 'post_like': return actor+' liked your post';
       case 'post_comment': return actor+' commented on your post';
+      case 'mention': return actor+' mentioned you';
+      case 'comment_reply': return actor+' replied to your comment';
       case 'message': case 'new_message': return actor+' sent you a message';
       case 'list_invitation': return actor+' invited you to a list';
       case 'room_invitation': case 'plan_invite': return actor+' invited you to a private plan';
@@ -250,6 +252,8 @@
       case 'friend_request': case 'friend_accept': case 'friend_accepted': case 'follow': case 'follow_request': case 'follow_accepted': return 'fas fa-user-plus';
       case 'post_like': return 'fas fa-heart';
       case 'post_comment': return 'fas fa-comment';
+      case 'mention': return 'fas fa-at';
+      case 'comment_reply': return 'fas fa-reply';
       case 'message': case 'new_message': return 'fas fa-paper-plane';
       case 'list_invitation': return 'fas fa-list';
       case 'room_invitation': case 'room_accepted': case 'room_declined': case 'room_confirmed': case 'plan_invite': case 'plan_accept': return 'fas fa-calendar';
@@ -267,6 +271,10 @@
     }
     if(/^room_(invitation|accepted|declined|confirmed)$/.test(n.type)) return '/plan-with-friends'+(n.ref_type==='room' && validId(n.ref_id)?'?room_id='+encodeURIComponent(n.ref_id):'');
     if(n.type==='plan_invite' || n.type==='plan_accept') return '/plan-with-friends';
+    if(/^(post_like|post_comment|mention|comment_reply)$/.test(n.type)){
+      var pid=(n.ref_type==='post'&&validId(n.ref_id))?n.ref_id:(validId(d.post_id)?d.post_id:null);
+      return '/social-feed'+(pid?'?post='+encodeURIComponent(pid):'');
+    }
     return '/social-feed';
   }
 
