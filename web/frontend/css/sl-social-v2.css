@@ -545,3 +545,38 @@ html[data-sl-design] body .slsp .slsp-photo-hit p{margin:0;color:var(--s2-gold)!
  .slsp .pf-actions>:not(.pf-icon-btn):not(.pf-more){flex:1 1 auto!important;min-width:max-content}
  .slsp .pf-actions .pf-btn,.slsp .pf-actions>.pf-follow-slot>.sg-follow{padding:0 12px!important}
 }
+
+/* ── Mobile fixes (PR #178 follow-up) ─────────────────── */
+/* Keep the profile tab labels clear of the floating Concierge button (48px wide, 12px from the right edge). */
+@media(max-width:640px){
+ .slsp .pf-tabs{padding-right:60px!important}
+}
+/* Other-user action row stays on one line at 390 and 320 wide; Block stays visible. */
+@media(max-width:640px){
+ .slsp .pf-hero .pf-actions:has(>.pf-block-btn){flex-wrap:nowrap!important;gap:6px;padding-left:12px;padding-right:12px}
+ .slsp .pf-hero .pf-actions:has(>.pf-block-btn)>:not(.pf-icon-btn):not(.pf-more){flex:1 1 0!important;min-width:0!important}
+ .slsp .pf-hero .pf-actions:has(>.pf-block-btn) .pf-btn,.slsp .pf-hero .pf-actions:has(>.pf-block-btn)>.pf-follow-slot>.sg-follow{padding:0 8px!important;gap:5px;font-size:13.5px!important;min-width:0!important;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+ .slsp .pf-hero .pf-actions:has(>.pf-block-btn)>.pf-follow-slot{min-width:0!important}
+}
+@media(max-width:359px){
+ .slsp .pf-hero .pf-actions:has(>.pf-block-btn){gap:4px;padding-left:10px;padding-right:10px}
+ .slsp .pf-hero .pf-actions:has(>.pf-block-btn) .pf-btn,.slsp .pf-hero .pf-actions:has(>.pf-block-btn)>.pf-follow-slot>.sg-follow{padding:0 6px!important;font-size:13px!important;gap:4px}
+ .slsp .pf-hero .pf-actions:has(>.pf-block-btn) .pf-is-friend i{display:none}
+ .slsp .pf-hero .pf-actions:has(>.pf-block-btn)>.pf-icon-btn,.slsp .pf-hero .pf-actions:has(>.pf-block-btn)>.pf-more>.pf-icon-btn,.slsp .pf-hero .pf-actions:has(>.pf-block-btn)>.pf-more{width:36px!important;min-width:36px}
+}
+@media(max-width:640px){
+ .slsp .pf-hero .pf-actions:has(>.pf-block-btn) .pf-is-friend i,.slsp .pf-hero .pf-actions:has(>.pf-block-btn) .pf-is-friend svg{display:none!important}
+ .slsp .pf-hero .pf-actions:has(>.pf-block-btn) .pf-btn,.slsp .pf-hero .pf-actions:has(>.pf-block-btn)>.pf-follow-slot>.sg-follow{white-space:nowrap}
+}
+/* Settings and Friends views: collapse the profile header to its action row so the full profile isn't repeated,
+   while Edit / Share / Friends / Settings stay visible and reachable. */
+.slsp .pf:is([data-view=settings],[data-view=friends]) .pf-hero>:not(.pf-head):not(.pf-actions){display:none!important}
+.slsp .pf:is([data-view=settings],[data-view=friends]) .pf-hero .pf-avatar{display:none!important}
+.slsp .pf:is([data-view=settings],[data-view=friends]) .pf-hero .pf-head{display:flex!important;margin-top:0;padding:12px 16px;justify-content:flex-end}
+@media(max-width:640px){
+ .slsp .pf:is([data-view=settings],[data-view=friends]) .pf-hero .pf-actions{order:0;padding:12px!important}
+}
+@media(max-width:640px){
+ .slsp .pf:is([data-view=settings],[data-view=friends]) .pf-hero .pf-actions{flex-wrap:nowrap!important;justify-content:flex-end}
+ .slsp .pf:is([data-view=settings],[data-view=friends]) .pf-hero .pf-actions>:not(.pf-icon-btn){flex:0 1 auto!important}
+}
