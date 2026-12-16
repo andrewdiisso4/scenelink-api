@@ -187,7 +187,8 @@ function install({router,pool,auth,write}){
     if(!t.can_view)return res.json({private:true,rankings:[],has_more:false,offset});
     const r=await pool.query(`SELECT r.tier,r.score,r.note,r.audience,r.updated_at,${VENUE} FROM venue_rankings r JOIN users u ON u.id=r.user_id JOIN venues v ON v.id=r.venue_id AND ${VENUE_OK}
       WHERE r.user_id=$2 AND ${visibleRanking('r')} ORDER BY ${TIER_ORDER},r.position,r.venue_id LIMIT $3 OFFSET $4`,[me,t.id,limit+1,offset]);
-    res.json({private:false,rankings:r.rows.slice(0,limit).map((x,i)=>({...x,rank:offset+i+1})),has_more:r.rows.length>limit,offset});
+    const rankRows=r.rows.slice(0,limit);try{await require('./posts').attachVenuePhotos(pool,rankRows);}catch(_){}
+    res.json({private:false,rankings:rankRows.map((x,i)=>({...x,rank:offset+i+1})),has_more:r.rows.length>limit,offset});
   }));
   router.get('/rankings/match/:identifier',...secured,H.wrap(async(req,res)=>{
     const me=req.user.id,t=await target(pool,me,req.params.identifier);
@@ -243,7 +244,7 @@ function install({router,pool,auth,write}){
         WHERE r.user_id=$2 AND ${visibleRanking('r')} ORDER BY ${TIER_ORDER},r.position LIMIT 5`,[me,t.id]);
       const visits=await pool.query(`SELECT c.id,c.note,c.audience,c.created_at,${VENUE} FROM checkins c JOIN venues v ON v.id=c.venue_id AND ${VENUE_OK} JOIN users owner ON owner.id=c.user_id
         WHERE c.user_id=$2 AND ${H.audienceSQL('c.user_id','c.audience')} AND ${H.audienceCeilingSQL('owner','visits_visibility')} AND ${H.notMutedSQL('owner')} ORDER BY c.created_at DESC,c.id DESC LIMIT 8`,[me,t.id]);
-      const grid=await pool.query(`SELECT p.id,p.body,p.image_url,p.thumb_url,p.created_at,p.like_count,p.comment_count,v.name AS venue_name,v.slug AS venue_slug
+      const grid=await pool.query(`SELECT p.id,p.body,p.image_url,p.thumb_url,p.created_at,p.like_count,p.comment_count,p.venue_id,v.name AS venue_name,v.slug AS venue_slug
         FROM posts p JOIN users u ON u.id=p.user_id LEFT JOIN venues v ON v.id=p.venue_id WHERE p.user_id=$2 AND ${H.postSQL('p','u','$1')}
         ORDER BY p.created_at DESC,p.id DESC LIMIT 12`,[me,t.id]);
       const flags=(await pool.query('SELECT saved_visibility,visits_visibility FROM users WHERE id=$1',[t.id])).rows[0]||{};
@@ -272,6 +273,7 @@ function install({router,pool,auth,write}){
       }
       out.lists=listRows;
       }catch(_){out.lists=[];} // older schemas without lists stay usable
+      try{await require('./posts').attachVenuePhotos(pool,[...top.rows,...visits.rows,...grid.rows]);}catch(_){}
       Object.assign(out,counts,{top_rankings:top.rows,recent_visits:visits.rows,saved_venues,posts:grid.rows,taste_match:isMe?null:await matchFor(pool,me,t.id)});
     }
     res.json(out);
