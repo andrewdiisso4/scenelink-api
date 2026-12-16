@@ -4,7 +4,7 @@ const {publicPhoto} = require('./venue-helpers');
 const siteChrome = require('./site-chrome.json');
 const ORIGIN = 'https://scenelink.app';
 // Frontend asset revision; web/frontend-tools/finalize.py keeps it in sync with the Netlify build.
-const ASSET_TAG = 'connected-20261215-photos-phase1-v1';
+const ASSET_TAG = 'connected-20261216-header-v1';
 
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -106,10 +106,12 @@ ${imageUrl ? `<meta property="og:image" content="${esc(imageUrl)}">` : ''}
 <link rel="stylesheet" href="/css/sl-auth-ui.css?v=${ASSET_TAG}">
 <link rel="stylesheet" href="/css/sl-global-discovery.css?v=${ASSET_TAG}">
 <link rel="stylesheet" href="/css/sl-footer.css?v=${ASSET_TAG}">
+<link rel="stylesheet" href="/css/sl-header.css?v=${ASSET_TAG}">
 <script src="/env.js"></script>
 </head>
 <body class="sl-venue-page">
-<header class="slv-header" data-sl-universal-search-host><a id="slvBackMap" class="slv-back" href="/map" hidden>← Back to map</a><a class="slv-brand" href="/">SceneLink</a><nav class="slv-nav" aria-label="Primary"><a href="/explore">Explore</a> · <a href="/discover">Discover</a> · <a href="/map">Map</a> · <a href="/events">Events</a> · <a href="/neighborhoods">Neighborhoods</a></nav><div class="sl-directory-auth header-actions"><a href="/login" data-sl-auth-action="login">Sign in</a><a href="/signup" data-sl-auth-action="signup">Join</a></div></header>
+${siteChrome.header.replace('/js/sl-header-boot.js', '/js/sl-header-boot.js?v=' + ASSET_TAG)}
+<a id="slvBackMap" class="slv-back slv-back--bar" href="/map" hidden>← Back to map</a>
 <main>
 <p>Boston venue directory</p>
 <h1>${esc(venue.name)}</h1>
@@ -141,6 +143,7 @@ ${siteChrome.footerSlim}
 <script src="/js/sl-global-discovery.js?v=${ASSET_TAG}" defer></script>
 <script src="/js/sl-newsletter-form.js?v=${ASSET_TAG}" defer></script>
 <script src="/js/sl-footer.js?v=${ASSET_TAG}" defer></script>
+<script src="/js/sl-header.js?v=${ASSET_TAG}" defer></script>
 </body>
 </html>
 `;

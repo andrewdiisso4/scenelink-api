@@ -47,7 +47,11 @@ test('discover page uses the shared header, one Ask Concierge, and an honest emp
   const doc = w.document;
   assert.equal(doc.querySelectorAll('.slus-ai').length, 1);
   assert.equal(doc.querySelector('.slus-ai').textContent, 'Ask Concierge');
-  assert.equal(doc.querySelector('.sl-phase8-linklike').classList.contains('sl-nav-ai-retired'), true);
+  // One Concierge action in the shared header; the search's own Ask Concierge button
+  // stays in the DOM for the existing activation path but is hidden by the header CSS.
+  assert.equal(doc.querySelectorAll('[data-slh-concierge]').length, 2, 'header button + drawer button');
+  assert.equal(doc.querySelectorAll('.sl-phase8-linklike').length, 0, 'the old nav Ask AI entry is gone');
+  assert.match(read('css/sl-header.css'), /#slHeader \.slh-search \.slus-ai\{display:none !important\}/);
   assert.equal(doc.getElementById('sldEmpty').hidden, false);
   assert.match(doc.getElementById('sldEmpty').textContent, /Become a SceneLink Explorer/);
   assert.match(doc.getElementById('sldEmpty').textContent, /Apply for Verified Badge/);

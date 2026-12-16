@@ -23,18 +23,24 @@ for(const page of ['index','explore','nightlife','tonight','events','plan-with-f
   assert.equal(section.querySelector('.sl-phase8-section-head > a').getAttribute('href'), '/explore.html');
   const card=w.document.querySelector('.sl-phase8-neighborhood-card');
   assert.equal(card.getAttribute('href'),'/neighborhoods/back-bay');
-  const button=w.document.querySelector('[data-phase8-menu]'),links=w.document.getElementById('phase8NavLinks');
+  const button=w.document.querySelector('[data-slh-menu]'),drawer=w.document.getElementById('slhDrawer'),scrim=w.document.querySelector('[data-slh-scrim]');
+  const wait=ms=>new Promise(r=>setTimeout(r,ms));
+  const isOpen=()=>!drawer.hidden&&button.getAttribute('aria-expanded')==='true';
+  const closeBtn=()=>drawer.querySelector('[data-slh-close]').click();
   assert.equal(button.getAttribute('aria-expanded'),'false');
   for(let repeat=0;repeat<3;repeat++){
-   button.click();assert(links.classList.contains('open'));assert.equal(button.getAttribute('aria-expanded'),'true');
-   links.querySelector('a').focus();
-   w.document.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
-   assert(!links.classList.contains('open'));assert.equal(button.getAttribute('aria-expanded'),'false');assert.equal(w.document.activeElement,button);
+   button.click();assert(isOpen());
+   drawer.querySelector('a[href]').focus();
+   drawer.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+   assert(!isOpen());assert.equal(button.getAttribute('aria-expanded'),'false');assert.equal(w.document.activeElement,button);
+   await wait(400);
   }
-  button.click();button.click();assert(!links.classList.contains('open'));assert.equal(button.getAttribute('aria-expanded'),'false');
-  button.click();w.document.querySelector('main').click();assert(!links.classList.contains('open'));assert.equal(button.getAttribute('aria-expanded'),'false');
-  button.click();const anchor=links.querySelector('a');anchor.addEventListener('click',event=>event.preventDefault(),{once:true});anchor.click();
-  assert(!links.classList.contains('open'));assert.equal(button.getAttribute('aria-expanded'),'false');
+  button.click();closeBtn();assert(!isOpen());assert.equal(button.getAttribute('aria-expanded'),'false');
+  await wait(400);
+  button.click();w.document.querySelector('main').click();scrim.click();assert(!isOpen());assert.equal(button.getAttribute('aria-expanded'),'false');
+  await wait(400);
+  button.click();const anchor=drawer.querySelector('a[href]');anchor.addEventListener('click',event=>event.preventDefault(),{once:true});anchor.click();
+  assert(!isOpen());assert.equal(button.getAttribute('aria-expanded'),'false');
  }
 
  if(page==='events')assert(w.document.getElementById('eventsGrid').textContent.includes('No reviewed events'));

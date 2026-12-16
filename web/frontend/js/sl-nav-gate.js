@@ -110,6 +110,11 @@
     });
 
     var existing = document.getElementById('sl-user-dropdown');
+    // The shared site header (sl-header.js) owns the account menu on every page that has it.
+    if (document.querySelector && document.querySelector('#slHeader')) {
+      if (existing && existing.remove) existing.remove();
+      return;
+    }
     if (loggedIn && user) {
       if (!existing) {
         injectDropdown(user);

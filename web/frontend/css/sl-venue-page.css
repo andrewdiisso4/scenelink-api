@@ -41,3 +41,6 @@ html body.sl-venue-page button.sl-concierge-launcher{font:750 13px/1.35 Inter,-a
   .sl-venue-page .sl-minimap .leaflet-top.leaflet-right{top:auto;right:auto;left:0;bottom:0}
   .sl-venue-page .sl-minimap .leaflet-left .leaflet-control{margin-left:10px}
 }
+
+/* Shared site header owns the top bar; the map-return link is its own bar under it. */
+.slv-back.slv-back--bar{margin:0;flex:none;position:sticky;top:calc(var(--slh-h,64px) + env(safe-area-inset-top,0px));z-index:1100}

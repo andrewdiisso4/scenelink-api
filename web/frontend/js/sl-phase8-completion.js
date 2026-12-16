@@ -92,15 +92,26 @@
     var venues = document.querySelector('[data-sl-proof="venues"]');
     var hoods = document.querySelector('[data-sl-proof="neighborhoods"]');
     if (!venues && !hoods) return;
+    // Venue total = the live directory (visible venues only), the same count Explore shows.
+    // The neighborhood summary is the fallback; the static markup keeps a rounded floor.
+    var live = null;
+    if (venues) {
+      try {
+        var page = await api('/venues?limit=1');
+        if (page && Number.isFinite(Number(page.total)) && Number(page.total) > 0) live = Number(page.total);
+      } catch (_) {}
+    }
     try {
       var data = await api('/neighborhoods');
       var totals = data && data.totals;
-      if (!totals) return;
-      var venueLabel = formatCount(totals.venues);
-      var hoodLabel = formatCount(totals.neighborhoods);
-      if (venues && venueLabel) venues.textContent = venueLabel;
-      if (hoods && hoodLabel) hoods.textContent = hoodLabel;
+      if (totals) {
+        if (live == null && Number(totals.venues) > 0) live = Number(totals.venues);
+        var hoodLabel = formatCount(totals.neighborhoods);
+        if (hoods && hoodLabel) hoods.textContent = hoodLabel;
+      }
     } catch (_) {}
+    var venueLabel = live == null ? '' : formatCount(live);
+    if (venues && venueLabel) venues.textContent = venueLabel;
   }
   function wireSearch(){
     var form = $('#phase8SearchForm');

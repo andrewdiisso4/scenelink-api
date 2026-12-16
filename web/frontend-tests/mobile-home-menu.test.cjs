@@ -25,34 +25,37 @@ test('real homepage menu supports repeated toggles, Escape, link and outside dis
   // Disconnect observers before jsdom teardown, just as unloading a browser document would.
   const observers = [], Observer = w.MutationObserver;
   w.MutationObserver = class extends Observer { constructor(callback) { super(callback); observers.push(this); } };
-  // No network or production interactions. These two scripts own menu interaction.
+  // No network or production interactions. The shared site header owns menu interaction.
   w.fetch = async () => ({ ok: true, text: async () => '{"venues":[]}' });
   await new Promise(resolve => w.document.addEventListener('DOMContentLoaded', resolve, { once: true }));
+  w.eval(read('js/sl-header.js'));
   w.eval(read('js/sl-phase8d-recovery.js'));
   w.eval(read('js/sl-phase8-completion.js'));
-  const button = w.document.querySelector('[data-phase8-menu]');
-  const links = w.document.getElementById('phase8NavLinks');
+  const button = w.document.querySelector('[data-slh-menu]');
+  const drawer = w.document.getElementById('slhDrawer');
+  const scrim = w.document.querySelector('[data-slh-scrim]');
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const isOpen = () => !drawer.hidden && button.getAttribute('aria-expanded') === 'true';
   try {
+    assert(button, 'menu button'); assert(drawer, 'menu drawer');
     assert.equal(button.getAttribute('aria-expanded'), 'false');
-    assert.equal(button.getAttribute('aria-controls'), links.id);
+    assert.equal(button.getAttribute('aria-controls'), drawer.id);
     for (let repeat = 0; repeat < 3; repeat++) {
-      button.click(); assert(links.classList.contains('open'));
-      assert.equal(button.getAttribute('aria-expanded'), 'true');
-      button.click(); assert(!links.classList.contains('open'));
-      assert.equal(button.getAttribute('aria-expanded'), 'false');
+      button.click(); assert(isOpen(), 'opens');
+      drawer.querySelector('[data-slh-close]').click(); assert(!isOpen(), 'close button closes');
+      await wait(400);
     }
-    button.click();
-    links.querySelector('a').focus();
-    w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    assert(!links.classList.contains('open'));
-    assert.equal(button.getAttribute('aria-expanded'), 'false');
+    button.click(); assert(isOpen());
+    drawer.querySelector('a[href]').focus();
+    drawer.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    assert(!isOpen(), 'Escape closes');
     assert.equal(w.document.activeElement, button);
+    await wait(400);
     button.click();
-    links.querySelector('a').addEventListener('click', event => event.preventDefault());
-    links.querySelector('a').click(); assert(!links.classList.contains('open'));
-    assert.equal(button.getAttribute('aria-expanded'), 'false');
-    button.click(); w.document.querySelector('main').click(); assert(!links.classList.contains('open'));
-    assert.equal(button.getAttribute('aria-expanded'), 'false');
+    drawer.querySelector('a[href]').addEventListener('click', event => event.preventDefault());
+    drawer.querySelector('a[href]').click(); assert(!isOpen(), 'link closes');
+    await wait(400);
+    button.click(); scrim.click(); assert(!isOpen(), 'scrim/outside closes');
     assert.equal(w.location.href, 'https://scenelink.test/');
   } finally { observers.forEach(observer => observer.disconnect()); w.close(); }
 });

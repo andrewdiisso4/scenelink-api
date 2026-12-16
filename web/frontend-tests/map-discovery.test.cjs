@@ -278,11 +278,16 @@ test('the compact mobile header keeps a menu control and the map page still list
   w.fetch = async url => { calls.push(String(url)); return new Response(JSON.stringify(POINTS), {status: 200, headers: {'Content-Type': 'application/json'}}); };
   w.eval(read('js/sl-map-explorer.js'));
   await tick(200);
-  const toggle = w.document.getElementById('slmNavToggle');
-  assert.equal(toggle.getAttribute('aria-controls'), 'slmNav');
+  // The shared site header replaced the map page's own menu toggle; its menu button
+  // opens the shared slide-out menu.
+  assert.equal(w.document.getElementById('slmNavToggle'), null);
+  w.eval(read('js/sl-header.js'));
+  w.document.dispatchEvent(new w.Event('DOMContentLoaded'));
+  const toggle = w.document.querySelector('#slHeader [data-slh-menu]');
+  assert.equal(toggle.getAttribute('aria-controls'), 'slhDrawer');
   toggle.click();
   assert.equal(toggle.getAttribute('aria-expanded'), 'true');
-  assert.ok(w.document.body.classList.contains('slm-nav-open'));
+  assert.equal(w.document.getElementById('slhDrawer').hidden, false);
   assert.match(w.document.getElementById('slmList').textContent, /Photo Bar/);
   assert.match(w.document.getElementById('slmMapNote').textContent, /listed instead/);
   assert.ok(calls.some(u => u.includes('/api/map/points') && u.includes('q=museum')));

@@ -24,7 +24,7 @@ test('both official logo assets remain byte-identical to supplied originals', ()
   let count = 0;
   for (const file of pages) {
     const d = new JSDOM(read(file));
-    for (const img of d.window.document.querySelectorAll('.sl-brand-wordmark,.sl-brand-fullmark')) {
+    for (const img of d.window.document.querySelectorAll('.sl-brand-wordmark,.sl-brand-fullmark,.slh-wordmark')) {
       assert(img.alt, file); assert(img.closest('a'), file); count++;
       assert(fs.existsSync(path.join(root, img.getAttribute('src'))), file);
     }

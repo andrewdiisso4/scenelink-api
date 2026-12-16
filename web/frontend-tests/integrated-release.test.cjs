@@ -12,7 +12,7 @@ test('integrated My Lists retains official branding and accessible footer around
   try {
     const doc = dom.window.document;
     assert.equal(doc.querySelectorAll('main#slConnectedLists').length, 1);
-    assert(doc.querySelector('header .sl-brand-wordmark'));
+    assert(doc.querySelector('header .sl-brand-wordmark, header .slh-wordmark'));
     assert(doc.querySelector('footer [data-sl-newsletter] label'));
     assert.equal(doc.documentElement.dataset.slDesign, 'unified');
     assert(!doc.body.hasAttribute('data-sl-requires-auth'));
