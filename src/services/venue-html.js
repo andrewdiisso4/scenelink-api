@@ -4,7 +4,7 @@ const {publicPhoto} = require('./venue-helpers');
 const siteChrome = require('./site-chrome.json');
 const ORIGIN = 'https://scenelink.app';
 // Frontend asset revision; web/frontend-tools/finalize.py keeps it in sync with the Netlify build.
-const ASSET_TAG = 'connected-20261216-polish-v2';
+const ASSET_TAG = 'connected-20261216-legal-v1';
 
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -69,7 +69,8 @@ function renderVenuePage(venue) {
   }
   const url = `${ORIGIN}/venues/${encodeURIComponent(venue.slug)}`;
   const where = [venue.neighborhood, venue.city || 'Boston'].filter(Boolean).join(', ');
-  const title = `${venue.name}${where ? ` in ${where}` : ''} | SceneLink`;
+  // Tab titles keep the venue name first and use a pipe separator: "<Venue name> | SceneLink".
+  const title = `${venue.name} | SceneLink`;
   const description = [venue.name, venue.cuisine || venue.category || venue.type, where].filter(Boolean).join(' · ')
     + '. Hours, price, and contact details are shown only as stored, and each field is marked verified or unverified.';
   const addressEvidence = reviewed(venue, 'address');

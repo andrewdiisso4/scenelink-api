@@ -418,7 +418,7 @@
           '</div>' +
           (credit && credit.author ? '<p class="sl-nb-credit">Photo: ' + esc(credit.author) + (credit.license ? ' · ' + esc(credit.license) : '') + '</p>' : '') +
         '</div>';
-      document.title = area.name + ' restaurants and bars | SceneLink';
+      document.title = area.name + ' | SceneLink';
       var box = document.getElementById('sl-neighborhood-results');
       if (box) box.setAttribute('data-neighborhood', area.name);
       if (hops) {
