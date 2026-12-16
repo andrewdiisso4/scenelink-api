@@ -13,3 +13,5 @@ body.sl-hide-concierge .slc-dock-btn,body.sl-keyboard-open .slc-dock-btn,body.sl
 .sl-map-nav-link{white-space:nowrap}
 .sl-fullmap-link{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:6px 12px;border-radius:999px;background:#e3bc54;color:#18150d!important;font-weight:600;text-decoration:none;font-size:14px}
 .sl-fullmap-link--float{position:absolute;right:12px;bottom:12px;z-index:900}
+/* Launch polish: keep the full-map pill clear of the Concierge launcher on phones */
+@media (max-width:600px){body.sl-has-concierge-launcher .sl-fullmap-link--float{right:auto;left:12px}}

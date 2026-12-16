@@ -6,7 +6,7 @@
 const express = require('express');
 const pool = require('../config/database');
 const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discovery');
-const {publicVenue} = require('../services/venue-helpers');
+const {publicVenue, publicPhoto} = require('../services/venue-helpers');
 const {suggest} = require('../services/neighborhoods');
 const { optionalAuth } = require('../middleware/auth');
 
@@ -36,8 +36,17 @@ const CARD_COLUMNS = `
     WHEN v.image_url IS NOT NULL AND v.image_url NOT LIKE '%unsplash.com%' AND v.image_url NOT LIKE '%pexels.com%'
       THEN v.image_url
     ELSE NULL
-  END AS thumbnail_url
+  END AS thumbnail_url,
+  to_jsonb(v)->'admin_photo' AS admin_photo, to_jsonb(v)->'photo_credit' AS photo_credit, v.photo_source
 `;
+
+// Search thumbnails follow the same photo rules as venue cards and pages, including the
+// admin cover/suppress choice (venues.admin_photo) and credited photos.
+function searchCard(row) {
+  const venue = publicVenue(row);
+  venue.thumbnail_url = publicPhoto(row).url;
+  return venue;
+}
 
 router.get('/universal', optionalAuth, async (req, res) => {
   try {
@@ -67,7 +76,7 @@ router.get('/universal', optionalAuth, async (req, res) => {
       cache(res, 60);
       return res.json({
         query: q,
-        venues: venues.rows.map(publicVenue),
+        venues: venues.rows.map(searchCard),
         people: [],
         neighborhoods: Array.isArray(neighborhoods) ? neighborhoods : [],
         categories: categories.rows,
@@ -151,7 +160,7 @@ router.get('/universal', optionalAuth, async (req, res) => {
     cache(res, 20);
     res.json({
       query: q,
-      venues: venues.rows.map(publicVenue),
+      venues: venues.rows.map(searchCard),
       people: people.rows,
       neighborhoods: Array.isArray(neighborhoods) ? neighborhoods : [],
       categories: categories.rows,

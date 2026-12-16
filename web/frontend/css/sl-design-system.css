@@ -1330,3 +1330,11 @@ html[data-sl-design] body.sl-form-page :is(.sl-concierge-launcher, .slc-dock-btn
 html[data-sl-design] body:has(#slspEdit:not([hidden])) :is(.sl-concierge-launcher, .slc-dock-btn, .sl-concierge-fab, .sl-concierge-fab-v5) {
   display: none !important;
 }
+
+/* Launch polish: on small phones, single-column grids must not grow to their content's min-width
+   (about, business, contact and legal pages ran 4-11px past a 320px screen). */
+@media (max-width:480px){
+  html body :is(.about-grid,.bz-features,.contact-grid,.legal-document){grid-template-columns:minmax(0,1fr)!important}
+  html body :is(.about-grid,.bz-features,.contact-grid,.legal-document)>*{min-width:0;max-width:100%}
+  html body :is(.about-main,.contact-card,.contact-form-card,.document-section,.bz-feat){overflow-wrap:anywhere}
+}

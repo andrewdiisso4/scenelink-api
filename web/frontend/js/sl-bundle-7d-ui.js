@@ -421,124 +421,149 @@
         var css = `
         #sl-ob-overlay {
             position: fixed; inset: 0; z-index: 100000;
-            background: rgba(0,0,0,0.75); backdrop-filter: blur(12px);
+            background: rgba(4,5,7,0.72); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
             display: flex; align-items: center; justify-content: center;
-            padding: 20px; animation: slobFade 0.4s ease;
+            padding: 16px; animation: slobFade 0.35s ease;
+            font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         }
         @keyframes slobFade { from { opacity: 0; } to { opacity: 1; } }
-        @keyframes slobRise { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes slobRise { from { opacity: 0; transform: translateY(18px) scale(.98); } to { opacity: 1; transform: none; } }
+        @keyframes slobStep { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: none; } }
         #sl-ob-modal {
-            width: 100%; max-width: 560px;
-            background: linear-gradient(135deg, rgba(20,20,20,0.95), rgba(10,10,10,0.98));
-            border: 1px solid rgba(212,175,55,0.25); border-radius: 20px;
-            padding: 36px 32px 28px; color: #fff;
-            box-shadow: 0 24px 80px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.03) inset;
-            animation: slobRise 0.5s cubic-bezier(.2,.9,.25,1);
-            max-height: 90vh; overflow-y: auto;
+            position: relative; width: 100%; max-width: 520px; box-sizing: border-box;
+            background: radial-gradient(120% 70% at 50% -10%, rgba(212,175,55,0.16), transparent 60%), linear-gradient(180deg, #16181c, #0d0f12);
+            border: 1px solid rgba(212,175,55,0.22); border-radius: 22px;
+            padding: 18px 28px 24px; color: #fff;
+            box-shadow: 0 30px 90px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.05);
+            animation: slobRise 0.45s cubic-bezier(.2,.9,.25,1);
+            max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain;
         }
-        .sl-ob-step { display: none; }
-        .sl-ob-step.active { display: block; }
-        .sl-ob-progress {
-            display: flex; gap: 6px; margin-bottom: 28px;
-        }
-        .sl-ob-dot {
-            flex: 1; height: 3px; background: rgba(255,255,255,0.1);
-            border-radius: 2px; transition: background 0.3s;
-        }
+        #sl-ob-modal *, #sl-ob-modal *::before { box-sizing: border-box; }
+        .sl-ob-top { display: flex; align-items: center; gap: 14px; margin: 0 -10px 18px 0; }
+        .sl-ob-progress { flex: 1; display: flex; gap: 6px; }
+        .sl-ob-dot { flex: 1; height: 4px; background: rgba(255,255,255,0.1); border-radius: 4px; transition: background 0.3s; }
         .sl-ob-dot.active { background: linear-gradient(90deg, #D4AF37, #f5d670); }
-        .sl-ob-dot.done { background: rgba(212,175,55,0.4); }
-        .sl-ob-hero-emoji {
-            font-size: 56px; text-align: center; margin-bottom: 16px;
-            filter: drop-shadow(0 4px 12px rgba(212,175,55,0.3));
-        }
-        .sl-ob-title {
-            font-size: 26px; font-weight: 800; text-align: center;
-            margin-bottom: 10px; letter-spacing: -0.02em;
-            background: linear-gradient(135deg, #fff, #D4AF37);
-            -webkit-background-clip: text; background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-        .sl-ob-sub {
-            font-size: 14px; color: rgba(255,255,255,0.65);
-            text-align: center; margin-bottom: 28px; line-height: 1.5;
-        }
-        .sl-ob-section-title {
-            font-size: 15px; font-weight: 700; color: #D4AF37;
-            margin-bottom: 12px; margin-top: 20px;
-        }
-        .sl-ob-section-title:first-of-type { margin-top: 0; }
-        .sl-ob-chips {
-            display: flex; flex-wrap: wrap; gap: 8px;
-        }
-        .sl-ob-chip {
-            padding: 10px 16px; border-radius: 999px;
-            background: rgba(255,255,255,0.04);
-            border: 1px solid rgba(255,255,255,0.08);
-            color: #fff; font-size: 13px; font-weight: 500;
-            cursor: pointer; transition: all 0.2s;
-            display: inline-flex; align-items: center; gap: 6px;
-        }
-        .sl-ob-chip:hover { background: rgba(255,255,255,0.08); }
-        .sl-ob-chip.selected {
-            background: linear-gradient(135deg, rgba(212,175,55,0.2), rgba(184,134,11,0.15));
-            border-color: rgba(212,175,55,0.6);
-            color: #D4AF37;
-        }
-        .sl-ob-chip.selected::before { content: "✓ "; }
-        .sl-ob-actions {
-            display: flex; gap: 10px; margin-top: 28px;
-            justify-content: space-between; align-items: center;
-        }
-        .sl-ob-btn {
-            padding: 12px 24px; border-radius: 10px;
-            font-size: 14px; font-weight: 700; cursor: pointer;
-            border: none; transition: all 0.2s;
-            display: inline-flex; align-items: center; gap: 6px;
-        }
-        .sl-ob-btn-primary {
-            background: linear-gradient(135deg, #D4AF37, #b8860b);
-            color: #000;
-            box-shadow: 0 4px 16px rgba(212,175,55,0.3);
-        }
-        .sl-ob-btn-primary:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(212,175,55,0.4); }
-        .sl-ob-btn-ghost {
-            background: transparent; color: rgba(255,255,255,0.5);
-        }
-        .sl-ob-btn-ghost:hover { color: #fff; }
+        .sl-ob-stepcount { font-size: 12px; font-weight: 600; color: rgba(255,255,255,0.45); white-space: nowrap; font-variant-numeric: tabular-nums; }
         .sl-ob-close {
-            position: absolute; top: 14px; right: 14px;
-            width: 32px; height: 32px; border-radius: 50%;
-            background: rgba(255,255,255,0.05); color: #fff;
-            border: none; font-size: 16px; cursor: pointer;
-            display: flex; align-items: center; justify-content: center;
+            flex: none; width: 36px; height: 36px; border-radius: 50%;
+            background: rgba(255,255,255,0.06); color: rgba(255,255,255,0.8);
+            border: 1px solid rgba(255,255,255,0.08); cursor: pointer; padding: 0;
+            display: inline-flex; align-items: center; justify-content: center; transition: background .2s, color .2s;
         }
-        .sl-ob-close:hover { background: rgba(255,255,255,0.1); }
-        .sl-ob-notif-box {
-            background: rgba(212,175,55,0.08);
-            border: 1px solid rgba(212,175,55,0.2);
-            border-radius: 12px; padding: 20px;
-            display: flex; align-items: flex-start; gap: 14px;
+        .sl-ob-close svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 2.2; fill: none; stroke-linecap: round; }
+        .sl-ob-close:hover { background: rgba(255,255,255,0.12); color: #fff; }
+        .sl-ob-step { display: none; }
+        .sl-ob-step.active { display: block; animation: slobStep .3s ease; }
+        .sl-ob-mark {
+            width: 72px; height: 72px; margin: 2px auto 14px; border-radius: 22px;
+            display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative;
+            background: radial-gradient(circle at 50% 30%, rgba(212,175,55,0.22), rgba(212,175,55,0.04) 70%);
+            border: 1px solid rgba(212,175,55,0.35); box-shadow: 0 10px 30px rgba(212,175,55,0.15);
         }
-        .sl-ob-notif-box i { font-size: 24px; color: #D4AF37; margin-top: 2px; }
-        .sl-ob-notif-box-text { flex: 1; font-size: 13px; color: rgba(255,255,255,0.75); line-height: 1.5; }
-        .sl-ob-notif-box-text strong { color: #fff; display: block; margin-bottom: 4px; font-size: 14px; }
-        .sl-ob-feature-list {
-            list-style: none; padding: 0; margin: 0 0 24px;
+        .sl-ob-mark .sl-ob-pin { position: relative; width: 40px; height: 52px; overflow: hidden; }
+        .sl-ob-mark .sl-ob-pin img { position: absolute; width: 134px; max-width: none; height: auto; left: -48px; top: -6px; }
+        .sl-ob-mark svg { width: 30px; height: 30px; fill: none; stroke: #e7c65a; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+        .sl-ob-title {
+            font-size: 26px; line-height: 1.15; font-weight: 800; text-align: center;
+            margin: 0 0 8px; letter-spacing: -0.02em;
+            background: linear-gradient(135deg, #fff 30%, #e7c65a);
+            -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
         }
+        .sl-ob-sub { font-size: 15px; color: rgba(255,255,255,0.68); text-align: center; margin: 0 auto 20px; line-height: 1.5; max-width: 400px; }
+        .sl-ob-feature-list { list-style: none; padding: 0; margin: 0 0 14px; display: grid; gap: 8px; }
         .sl-ob-feature-list li {
-            padding: 10px 0;
-            display: flex; align-items: center; gap: 12px;
-            font-size: 14px; color: rgba(255,255,255,0.8);
-            border-bottom: 1px solid rgba(255,255,255,0.04);
+            display: flex; align-items: center; gap: 14px; padding: 12px 14px;
+            border-radius: 14px; background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.06);
         }
-        .sl-ob-feature-list li:last-child { border-bottom: none; }
-        .sl-ob-feature-list i {
-            color: #D4AF37; width: 22px; text-align: center;
+        .sl-ob-ico {
+            flex: none; width: 38px; height: 38px; border-radius: 11px;
+            display: inline-flex; align-items: center; justify-content: center;
+            background: linear-gradient(135deg, rgba(212,175,55,0.24), rgba(212,175,55,0.08));
+            border: 1px solid rgba(212,175,55,0.3);
         }
+        .sl-ob-ico svg { width: 19px; height: 19px; fill: none; stroke: #f0d06a; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+        .sl-ob-feat { min-width: 0; }
+        .sl-ob-feat strong { display: block; font-size: 15px; font-weight: 700; color: #fff; line-height: 1.3; }
+        .sl-ob-feat span { display: block; font-size: 13px; color: rgba(255,255,255,0.6); line-height: 1.4; margin-top: 1px; }
+        .sl-ob-fine { font-size: 11.5px; line-height: 1.45; color: rgba(255,255,255,0.4); text-align: center; margin: 0; }
+        .sl-ob-section-title { font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #D4AF37; margin: 16px 0 10px; }
+        .sl-ob-section-title:first-of-type { margin-top: 0; }
+        .sl-ob-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+        .sl-ob-chip {
+            padding: 8px 14px; min-height: 38px; border-radius: 999px;
+            background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.1);
+            color: rgba(255,255,255,0.88); font: inherit; font-size: 13.5px; font-weight: 600; line-height: 1.2; cursor: pointer; transition: background .2s, border-color .2s, color .2s;
+            display: inline-flex; align-items: center; gap: 6px; -webkit-user-select: none; user-select: none;
+        }
+        .sl-ob-chip:hover { background: rgba(255,255,255,0.09); }
+        .sl-ob-chip:focus-visible, .sl-ob-btn:focus-visible, .sl-ob-close:focus-visible { outline: 2px solid #f0d06a; outline-offset: 2px; }
+        .sl-ob-chip.selected { background: rgba(212,175,55,0.16); border-color: rgba(212,175,55,0.65); color: #f3d572; }
+        .sl-ob-chip.selected::before { content: ""; width: 12px; height: 12px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 12.5l5 5L20 6.5' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 12.5l5 5L20 6.5' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat; }
+        .sl-ob-actions { display: flex; gap: 10px; margin-top: 22px; justify-content: space-between; align-items: center; }
+        .sl-ob-btn {
+            min-height: 46px; padding: 12px 22px; border-radius: 12px;
+            font: inherit; font-size: 15px; font-weight: 700; line-height: 1; cursor: pointer; border: none; transition: transform .15s, box-shadow .2s, color .2s, background .2s;
+            display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+        }
+        .sl-ob-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+        .sl-ob-btn-primary { background: linear-gradient(135deg, #e7c65a, #c9a02c); color: #15120a; box-shadow: 0 8px 22px rgba(212,175,55,0.28); }
+        .sl-ob-btn-primary:hover { transform: translateY(-1px); box-shadow: 0 10px 26px rgba(212,175,55,0.38); }
+        .sl-ob-btn-ghost { background: transparent; color: rgba(255,255,255,0.6); padding-left: 10px; padding-right: 10px; }
+        .sl-ob-btn-ghost:hover { color: #fff; }
+        .sl-ob-notif-box { background: rgba(212,175,55,0.07); border: 1px solid rgba(212,175,55,0.2); border-radius: 14px; padding: 16px; }
+        .sl-ob-notif-box strong { display: block; color: #fff; font-size: 14px; margin-bottom: 10px; }
+        .sl-ob-notif-box ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+        .sl-ob-notif-box li { display: flex; align-items: center; gap: 10px; font-size: 14px; color: rgba(255,255,255,0.8); }
+        .sl-ob-notif-box li svg { width: 16px; height: 16px; flex: none; fill: none; stroke: #e7c65a; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
         @media (max-width: 480px) {
-            #sl-ob-modal { padding: 28px 22px 22px; border-radius: 16px; }
-            .sl-ob-title { font-size: 22px; }
+            #sl-ob-overlay { padding: 12px; }
+            #sl-ob-modal { padding: 14px 18px 18px; border-radius: 20px; max-height: calc(100dvh - 24px); }
+            .sl-ob-top { margin-bottom: 12px; margin-right: -6px; }
+            .sl-ob-mark { width: 60px; height: 60px; border-radius: 18px; margin-bottom: 10px; }
+            .sl-ob-mark .sl-ob-pin { width: 34px; height: 44px; }
+            .sl-ob-mark .sl-ob-pin img { width: 113px; left: -40px; top: -5px; }
+            .sl-ob-title { font-size: 23px; }
+            .sl-ob-sub { font-size: 14px; margin-bottom: 14px; }
+            .sl-ob-feature-list { gap: 6px; margin-bottom: 10px; }
+            .sl-ob-feature-list li { padding: 9px 12px; gap: 12px; }
+            .sl-ob-ico { width: 34px; height: 34px; border-radius: 10px; }
+            .sl-ob-feat strong { font-size: 14px; }
+            .sl-ob-feat span { font-size: 12.5px; }
+            .sl-ob-chip { padding: 7px 12px; min-height: 36px; font-size: 13px; }
+            .sl-ob-actions { margin-top: 16px; }
+            .sl-ob-btn { min-height: 44px; padding: 11px 18px; font-size: 14.5px; }
         }
+        @media (max-width: 480px) and (max-height: 760px) {
+            .sl-ob-step--chips .sl-ob-mark { display: none; }
+            .sl-ob-step--chips .sl-ob-sub { margin-bottom: 12px; }
+            .sl-ob-chips { gap: 6px; }
+            .sl-ob-chip { min-height: 34px; padding: 6px 11px; }
+            .sl-ob-section-title { margin: 12px 0 8px; }
+            .sl-ob-step--chips .sl-ob-actions { margin-top: 14px; }
+        }
+        @media (max-width: 340px) {
+            #sl-ob-modal { padding: 12px 14px 16px; }
+            .sl-ob-title { font-size: 21px; }
+            .sl-ob-feat span { display: none; }
+            .sl-ob-chip { padding: 6px 10px; font-size: 12.5px; }
+        }
+        /* The design-system button reset (44px, square radius, surface fill) is for page buttons; keep the
+           onboarding chips as pills (36px still meets touch-target guidance) and the ghost actions flat. */
+        html body #sl-ob-modal .sl-ob-chip { min-height: 36px !important; border-radius: 999px !important; border: 1px solid rgba(255,255,255,0.1); background-color: rgba(255,255,255,0.045); font-size: 13.5px; }
+        html body #sl-ob-modal .sl-ob-chip.selected { border-color: rgba(212,175,55,0.65); background-color: rgba(212,175,55,0.16); }
+        html body #sl-ob-modal .sl-ob-close { border-radius: 50% !important; min-height: 36px !important; background-color: rgba(255,255,255,0.06); }
+        html body #sl-ob-modal .sl-ob-btn-ghost { background: transparent !important; border-color: transparent !important; }
+        html body #sl-ob-modal .sl-ob-btn-primary { border: 0 !important; border-radius: 12px !important; }
+        @media (max-width: 480px) and (max-height: 760px) {
+            html body #sl-ob-modal .sl-ob-chip { min-height: 34px !important; font-size: 13px; }
+        }
+        @media (max-width: 480px) and (max-height: 600px) {
+            .sl-ob-mark { display: none; }
+            .sl-ob-top { margin-bottom: 10px; }
+            .sl-ob-step--chips .sl-ob-sub { display: none; }
+            .sl-ob-feature-list li { padding: 8px 12px; }
+        }
+        @media (prefers-reduced-motion: reduce) { #sl-ob-overlay, #sl-ob-modal, .sl-ob-step.active { animation: none; } }
         `;
         var style = document.createElement('style');
         style.id = 'sl-ob-styles';
@@ -562,78 +587,85 @@
     function render(){
         var dots = state.step;
         var html = `
-        <div id="sl-ob-modal" style="position:relative;">
-            <button class="sl-ob-close" id="slObCloseX" aria-label="Close">×</button>
-            <div class="sl-ob-progress">
-                <div class="sl-ob-dot ${state.step>=0?'active':''}"></div>
-                <div class="sl-ob-dot ${state.step>=1?'active':''}"></div>
-                <div class="sl-ob-dot ${state.step>=2?'active':''}"></div>
-                <div class="sl-ob-dot ${state.step>=3?'active':''}"></div>
+        <div id="sl-ob-modal" role="dialog" aria-modal="true" aria-labelledby="slObTitle${state.step}">
+            <div class="sl-ob-top">
+                <div class="sl-ob-progress" role="progressbar" aria-label="Welcome steps" aria-valuemin="1" aria-valuemax="4" aria-valuenow="${state.step+1}">
+                    <div class="sl-ob-dot ${state.step>=0?'active':''}"></div>
+                    <div class="sl-ob-dot ${state.step>=1?'active':''}"></div>
+                    <div class="sl-ob-dot ${state.step>=2?'active':''}"></div>
+                    <div class="sl-ob-dot ${state.step>=3?'active':''}"></div>
+                </div>
+                <span class="sl-ob-stepcount">${state.step+1} of 4</span>
+                <button class="sl-ob-close" id="slObCloseX" type="button" aria-label="Close welcome"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
             </div>
-            
+
             <!-- Step 0: Welcome -->
             <div class="sl-ob-step ${state.step===0?'active':''}">
-                <div class="sl-ob-hero-emoji">🌆</div>
-                <div class="sl-ob-title">Welcome to SceneLink</div>
-                <div class="sl-ob-sub">Discover Boston restaurants, bars, and nightlife. Confirm current details with each venue.</div>
+                <div class="sl-ob-mark"><span class="sl-ob-pin"><img src="/images/logo-transparent.png" alt="" width="134" height="134" decoding="async"></span></div>
+                <h2 class="sl-ob-title" id="slObTitle0">Welcome to SceneLink</h2>
+                <p class="sl-ob-sub">Find your next favorite spot in Boston, then plan the night with friends.</p>
                 <ul class="sl-ob-feature-list">
-                    <li><i class="fas fa-map-marker-alt"></i> Search the Boston venue directory; confirm details with each venue</li>
-                    <li><i class="fas fa-magic"></i> Ask AI Concierge for venue ideas.</li>
-                    <li><i class="fas fa-users"></i> Plan nights with friends, vote on venues</li>
-                    <li><i class="fas fa-heart"></i> Save, list, and track your favorites</li>
+                    <li><span class="sl-ob-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg></span><span class="sl-ob-feat"><strong>Explore Boston</strong><span>Restaurants, bars and nightlife by neighborhood.</span></span></li>
+                    <li><span class="sl-ob-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6z"/><path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg></span><span class="sl-ob-feat"><strong>Ask the Concierge</strong><span>Get ideas tailored to your night.</span></span></li>
+                    <li><span class="sl-ob-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.2"/><path d="M3 19.5c.6-3.2 3-5 6-5s5.4 1.8 6 5"/><path d="M15.5 5.6a3 3 0 0 1 0 5.8M17.5 14.7c1.9.6 3.1 2.3 3.5 4.8"/></svg></span><span class="sl-ob-feat"><strong>Plan with friends</strong><span>Invite your crew and vote on where to go.</span></span></li>
+                    <li><span class="sl-ob-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-8.8-8.6C1.9 8.2 3.9 4.8 7.2 4.8c2 0 3.4 1.1 4.8 2.9 1.4-1.8 2.8-2.9 4.8-2.9 3.3 0 5.3 3.4 4 6.6C19 15.6 12 20 12 20z"/></svg></span><span class="sl-ob-feat"><strong>Save and share</strong><span>Keep favorites in lists and send them to friends.</span></span></li>
                 </ul>
+                <p class="sl-ob-fine">Details come from public listings. Confirm with each venue before you go.</p>
                 <div class="sl-ob-actions">
-                    <button class="sl-ob-btn sl-ob-btn-ghost" id="slObSkip">Skip</button>
-                    <button class="sl-ob-btn sl-ob-btn-primary" id="slObNext">Let's go <i class="fas fa-arrow-right"></i></button>
+                    <button class="sl-ob-btn sl-ob-btn-ghost" id="slObSkip" type="button">Skip</button>
+                    <button class="sl-ob-btn sl-ob-btn-primary" id="slObNext" type="button">Let's go <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
                 </div>
             </div>
 
             <!-- Step 1: Preferences -->
-            <div class="sl-ob-step ${state.step===1?'active':''}">
-                <div class="sl-ob-title" style="font-size:22px;margin-bottom:6px;">What do you love?</div>
-                <div class="sl-ob-sub">Pick a few to personalize your feed. You can change these anytime.</div>
+            <div class="sl-ob-step sl-ob-step--chips ${state.step===1?'active':''}">
+                <div class="sl-ob-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6z"/></svg></div>
+                <h2 class="sl-ob-title" id="slObTitle1">What are you into?</h2>
+                <p class="sl-ob-sub">Pick a few to tailor your picks. Change them anytime.</p>
                 <div class="sl-ob-section-title">Cuisines</div>
                 <div class="sl-ob-chips" data-group="cuisines">
-                    ${CUISINES.map(function(c){ return '<div class="sl-ob-chip" data-val="'+c+'">'+c+'</div>'; }).join('')}
+                    ${CUISINES.map(function(c){ return '<button type="button" class="sl-ob-chip" aria-pressed="false" data-val="'+c+'">'+c+'</button>'; }).join('')}
                 </div>
                 <div class="sl-ob-section-title">Vibes</div>
                 <div class="sl-ob-chips" data-group="vibes">
-                    ${VIBES.map(function(v){ return '<div class="sl-ob-chip" data-val="'+v+'">'+v+'</div>'; }).join('')}
+                    ${VIBES.map(function(v){ return '<button type="button" class="sl-ob-chip" aria-pressed="false" data-val="'+v+'">'+v+'</button>'; }).join('')}
                 </div>
                 <div class="sl-ob-actions">
-                    <button class="sl-ob-btn sl-ob-btn-ghost" id="slObBack"><i class="fas fa-arrow-left"></i> Back</button>
-                    <button class="sl-ob-btn sl-ob-btn-primary" id="slObNext">Next <i class="fas fa-arrow-right"></i></button>
+                    <button class="sl-ob-btn sl-ob-btn-ghost" id="slObBack" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg> Back</button>
+                    <button class="sl-ob-btn sl-ob-btn-primary" id="slObNext" type="button">Next <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
                 </div>
             </div>
 
             <!-- Step 2: Neighborhoods -->
-            <div class="sl-ob-step ${state.step===2?'active':''}">
-                <div class="sl-ob-title" style="font-size:22px;margin-bottom:6px;">Which neighborhoods?</div>
-                <div class="sl-ob-sub">Where do you want to spend your nights?</div>
+            <div class="sl-ob-step sl-ob-step--chips ${state.step===2?'active':''}">
+                <div class="sl-ob-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg></div>
+                <h2 class="sl-ob-title" id="slObTitle2">Where do you go out?</h2>
+                <p class="sl-ob-sub">Choose the neighborhoods you love. We'll show them first.</p>
                 <div class="sl-ob-chips" data-group="neighborhoods">
-                    ${NEIGHBORHOODS.map(function(n){ return '<div class="sl-ob-chip" data-val="'+n+'">'+n+'</div>'; }).join('')}
+                    ${NEIGHBORHOODS.map(function(n){ return '<button type="button" class="sl-ob-chip" aria-pressed="false" data-val="'+n+'">'+n+'</button>'; }).join('')}
                 </div>
                 <div class="sl-ob-actions">
-                    <button class="sl-ob-btn sl-ob-btn-ghost" id="slObBack"><i class="fas fa-arrow-left"></i> Back</button>
-                    <button class="sl-ob-btn sl-ob-btn-primary" id="slObNext">Next <i class="fas fa-arrow-right"></i></button>
+                    <button class="sl-ob-btn sl-ob-btn-ghost" id="slObBack" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg> Back</button>
+                    <button class="sl-ob-btn sl-ob-btn-primary" id="slObNext" type="button">Next <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
                 </div>
             </div>
 
             <!-- Step 3: Notifications -->
             <div class="sl-ob-step ${state.step===3?'active':''}">
-                <div class="sl-ob-hero-emoji">🔔</div>
-                <div class="sl-ob-title" style="font-size:22px;">Stay in the loop</div>
-                <div class="sl-ob-sub">Choose whether to receive supported SceneLink notifications.</div>
+                <div class="sl-ob-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg></div>
+                <h2 class="sl-ob-title" id="slObTitle3">Stay in the loop</h2>
+                <p class="sl-ob-sub">Get a heads-up when friends reach out. You can turn it off anytime.</p>
                 <div class="sl-ob-notif-box">
-                    <i class="fas fa-bell"></i>
-                    <div class="sl-ob-notif-box-text">
-                        <strong>What you'll get</strong>
-                        Friend requests · Plan invitations · Replies to your activity
-                    </div>
+                    <strong>You'll hear about</strong>
+                    <ul>
+                        <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.7-3.6 3.5-5.5 7-5.5s6.3 1.9 7 5.5"/></svg> Friend requests</li>
+                        <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/></svg> Plan invitations</li>
+                        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v10H9l-5 4z"/></svg> Replies to your activity</li>
+                    </ul>
                 </div>
                 <div class="sl-ob-actions">
-                    <button class="sl-ob-btn sl-ob-btn-ghost" id="slObSkipNotif">Maybe later</button>
-                    <button class="sl-ob-btn sl-ob-btn-primary" id="slObEnableNotif"><i class="fas fa-bell"></i> Enable notifications</button>
+                    <button class="sl-ob-btn sl-ob-btn-ghost" id="slObSkipNotif" type="button">Maybe later</button>
+                    <button class="sl-ob-btn sl-ob-btn-primary" id="slObEnableNotif" type="button">Turn on notifications</button>
                 </div>
             </div>
         </div>`;
@@ -649,28 +681,29 @@
             var key = group.dataset.group;
             group.querySelectorAll('.sl-ob-chip').forEach(function(chip){
                 var val = chip.dataset.val;
-                if (state.prefs[key].indexOf(val) !== -1) chip.classList.add('selected');
+                if (state.prefs[key].indexOf(val) !== -1) { chip.classList.add('selected'); chip.setAttribute('aria-pressed', 'true'); }
                 chip.addEventListener('click', function(){
                     var idx = state.prefs[key].indexOf(val);
                     if (idx > -1) {
                         state.prefs[key].splice(idx, 1);
-                        chip.classList.remove('selected');
+                        chip.classList.remove('selected'); chip.setAttribute('aria-pressed', 'false');
                     } else {
                         state.prefs[key].push(val);
-                        chip.classList.add('selected');
+                        chip.classList.add('selected'); chip.setAttribute('aria-pressed', 'true');
                     }
                 });
             });
         });
 
         // Nav buttons
-        var nextBtn = overlay.querySelector('#slObNext');
+        // Every step has its own Next/Back; bind the visible step's buttons, not the first in the DOM.
+        var nextBtn = overlay.querySelector('.sl-ob-step.active #slObNext');
         if (nextBtn) nextBtn.addEventListener('click', function(){
             state.step++;
             if (state.step > 3) { complete(); return; }
             render();
         });
-        var backBtn = overlay.querySelector('#slObBack');
+        var backBtn = overlay.querySelector('.sl-ob-step.active #slObBack');
         if (backBtn) backBtn.addEventListener('click', function(){
             if (state.step > 0) { state.step--; render(); }
         });

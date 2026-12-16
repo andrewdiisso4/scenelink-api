@@ -3,6 +3,33 @@
 // Content is auto-hidden (reversibly) once N distinct members report it. N is an admin setting, default 3.
 const DEFAULT_THRESHOLD = 3;
 const AUTO_HIDE_TYPES = new Set(['post', 'review']);
+// Comments have no hidden column, so they are hidden at read time (no migration, fully reversible):
+// a comment with at least N distinct open reports is left out of comment lists and counts, and a
+// member who reported a comment stops seeing it right away. Dismissing the reports restores it.
+// Last threshold read from admin settings (refreshed at most once a minute by refreshThreshold).
+// Read-time hiding only switches on once content_reports is confirmed to exist (it does in production via
+// migration 003); partial schemas keep working and simply skip the filter. Always pass a pool, never a
+// transaction client, so a failed probe cannot abort a caller's transaction.
+let cachedThreshold = DEFAULT_THRESHOLD, cachedAt = 0, reportsReady = false;
+async function refreshThreshold(db) {
+  if (Date.now() - cachedAt < 60000) return cachedThreshold;
+  cachedAt = Date.now();
+  try {
+    const r = await db.query("SELECT to_regclass('content_reports') IS NOT NULL AS ok");
+    reportsReady = !!(r.rows[0] && r.rows[0].ok);
+  } catch (_) { reportsReady = false; }
+  cachedThreshold = await threshold(db);
+  return cachedThreshold;
+}
+function commentReportSQL(alias = 'c', viewer = '$1') {
+  if (!/^[a-z_][a-z0-9_]*$/i.test(alias) || !/^[$][0-9]+$/.test(viewer)) throw new Error('Invalid SQL fragment');
+  if (!reportsReady) return 'TRUE';
+  return `(${alias}.user_id IS NOT DISTINCT FROM ${viewer}::uuid OR (
+    NOT EXISTS (SELECT 1 FROM content_reports cr WHERE cr.target_type = 'comment' AND cr.target_id = ${alias}.id
+      AND cr.status IN ('open','reviewing') AND cr.reporter_id = ${viewer}::uuid)
+    AND (SELECT count(DISTINCT cr.reporter_id) FROM content_reports cr WHERE cr.target_type = 'comment' AND cr.target_id = ${alias}.id
+      AND cr.status IN ('open','reviewing')) < ${Number.isSafeInteger(cachedThreshold) ? cachedThreshold : DEFAULT_THRESHOLD}))`;
+}
 
 async function threshold(db) {
   try {
@@ -16,6 +43,7 @@ async function setThreshold(db, value, adminId) {
   const n = Number(value);
   if (!Number.isSafeInteger(n) || n < 1 || n > 100) { const e = new Error('Threshold must be a whole number from 1 to 100'); e.status = 400; throw e; }
   await db.query("INSERT INTO admin_settings(key, value, updated_by, updated_at) VALUES ('moderation.auto_hide_threshold', $1::jsonb, $2, now()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()", [JSON.stringify(n), adminId || null]);
+  cachedThreshold = n; cachedAt = Date.now();
   return n;
 }
 
@@ -79,6 +107,7 @@ const QUEUE_SQL = `
     au.username AS author_username, au.display_name AS author_display_name,
     CASE WHEN g.target_type = 'post' THEN p.hidden_at IS NOT NULL
          WHEN g.target_type = 'review' THEN COALESCE(r.is_hidden,false) OR COALESCE(r.moderation_status,'visible') <> 'visible'
+         WHEN g.target_type = 'comment' THEN c.id IS NOT NULL AND g.has_open AND g.reporter_count >= $3::int
          ELSE false END AS is_hidden,
     CASE WHEN g.target_type = 'post' THEN p.id IS NOT NULL WHEN g.target_type = 'review' THEN r.id IS NOT NULL ELSE c.id IS NOT NULL END AS exists
   FROM grouped g
@@ -90,7 +119,7 @@ const QUEUE_SQL = `
   LIMIT $2`;
 
 async function queue(db, { status = 'open', limit = 50 } = {}) {
-  const r = await db.query(QUEUE_SQL, [status, limit]);
+  const r = await db.query(QUEUE_SQL, [status, limit, await threshold(db)]);
   return r.rows.map(row => ({ ...row, excerpt: row.excerpt ? String(row.excerpt).slice(0, 280) : null }));
 }
 
@@ -120,4 +149,4 @@ async function decide(db, type, targetId, action, adminId) {
   return { outcome, reports_updated: updated.rows.length, status };
 }
 
-module.exports = { DEFAULT_THRESHOLD, threshold, setThreshold, afterReport, hide, unhide, queue, decide, distinctReporters };
+module.exports = { DEFAULT_THRESHOLD, commentReportSQL, refreshThreshold, threshold, setThreshold, afterReport, hide, unhide, queue, decide, distinctReporters };

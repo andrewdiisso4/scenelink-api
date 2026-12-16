@@ -15,6 +15,7 @@ const express = require('express');
 const pool = require('../config/database');
 const { requireAuth, optionalAuth } = require('../middleware/auth');
 
+const {commentReportSQL, refreshThreshold} = require('../services/moderation');
 const router = express.Router();
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -225,14 +226,15 @@ router.get('/:id/comments', optionalAuth, async (req, res) => {
   try {
     const id = req.params.id;
     if (!UUID_RE.test(id)) return res.status(400).json({ error: 'Invalid post id' });
+    await refreshThreshold(pool);
     const r = await pool.query(
       `SELECT c.id, c.user_id, c.body, c.created_at,
               u.username, u.display_name, u.avatar_url
          FROM post_comments c JOIN users u ON u.id = c.user_id
-        WHERE c.post_id = $1
+        WHERE c.post_id = $1 AND ${commentReportSQL('c', '$2')}
         ORDER BY c.created_at ASC
         LIMIT 200`,
-      [id]
+      [id, (req.user && req.user.id) || null]
     );
     res.json({ comments: r.rows });
   } catch (err) {

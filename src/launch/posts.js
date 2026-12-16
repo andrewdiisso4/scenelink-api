@@ -6,7 +6,7 @@ function feedSQL() {
     SELECT p.id,p.user_id,p.body,p.venue_id,p.image_url,p.thumb_url,p.created_at,'post'::text AS kind,p.ref_type,p.ref_id,
       COALESCE(p.audience,CASE WHEN p.is_public THEN 'public' ELSE 'private' END) AS audience,
       (SELECT count(*)::int FROM post_likes pl WHERE pl.post_id=p.id AND ${H.engagementVisibleSQL('pl.user_id')}) AS like_count,
-      (SELECT count(*)::int FROM post_comments pc WHERE pc.post_id=p.id AND ${H.engagementVisibleSQL('pc.user_id')}) AS comment_count,
+      (SELECT count(*)::int FROM post_comments pc WHERE pc.post_id=p.id AND ${H.engagementVisibleSQL('pc.user_id')} AND ${H.commentReportSQL('pc')}) AS comment_count,
       EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id=p.id AND pl.user_id=$1) AS liked_by_me,NULL::numeric AS rating
       FROM posts p JOIN users u ON u.id=p.user_id WHERE ${H.postSQL()} AND ${ownerFilter('p')}
     UNION ALL
@@ -46,7 +46,7 @@ async function visiblePost(db,me,pid,lock=false) {
   if(!r.rows.length)throw new H.HttpError(404,'Post unavailable');
   const counts=await db.query(`SELECT
     (SELECT count(*)::int FROM post_likes pl WHERE pl.post_id=$2 AND ${H.engagementVisibleSQL('pl.user_id')}) AS like_count,
-    (SELECT count(*)::int FROM post_comments pc WHERE pc.post_id=$2 AND ${H.engagementVisibleSQL('pc.user_id')}) AS comment_count`,[me,pid]);
+    (SELECT count(*)::int FROM post_comments pc WHERE pc.post_id=$2 AND ${H.engagementVisibleSQL('pc.user_id')} AND ${H.commentReportSQL('pc')}) AS comment_count`,[me,pid]);
   return{...r.rows[0],...counts.rows[0],kind:'post'};
 }
 async function imageFor(db,me,url) {
@@ -55,6 +55,8 @@ async function imageFor(db,me,url) {
   if(!r.rows.length)throw new H.HttpError(400,'Upload this image to your account first');return{url:r.rows[0].url,thumb:r.rows[0].thumb_url};
 }
 function install({router,pool,auth,write}) {
+  const moderation=require('../services/moderation');
+  router.use(async(req,res,next)=>{try{await moderation.refreshThreshold(pool);}catch(_){}next();});
   const secured=[auth.requireAuth,H.noStore],publicRead=[auth.optionalAuth,H.noStore];
   async function feed(req,res,postsOnly=false) {
     const me=req.user?.id||null,limit=H.integer(req.query.limit,20,1,50),uid=req.query.user_id?H.id(req.query.user_id,'user'):null;
@@ -103,7 +105,7 @@ function install({router,pool,auth,write}) {
     const r=await pool.query(`SELECT c.id,c.post_id,c.user_id,c.parent_id,c.body,c.revision,c.edited_at,c.created_at,${H.timeSQL('c')},'comment' AS kind,u.username,u.display_name,u.avatar_url,
       (SELECT count(*)::int FROM comment_likes cl WHERE cl.comment_id=c.id AND ${H.engagementVisibleSQL('cl.user_id')}) AS like_count,
       EXISTS(SELECT 1 FROM comment_likes cl WHERE cl.comment_id=c.id AND cl.user_id=$1) AS liked_by_me
-      FROM post_comments c JOIN users u ON u.id=c.user_id WHERE c.post_id=$2 AND ${H.actorSQL()} AND ${H.notMutedSQL()}
+      FROM post_comments c JOIN users u ON u.id=c.user_id WHERE c.post_id=$2 AND ${H.actorSQL()} AND ${H.notMutedSQL()} AND ${H.commentReportSQL('c')}
       AND ($3::timestamptz IS NULL OR (c.created_at,c.id)<($3::timestamptz,$4::uuid)) ORDER BY c.created_at DESC,c.id DESC LIMIT $5`,[me,pid,c?.t||null,c?.i||null,limit+1]);
     const result=H.page(r.rows,limit,scope);res.json({comments:result.items,has_more:result.has_more,next_cursor:result.next_cursor});
   }));
@@ -116,7 +118,7 @@ function install({router,pool,auth,write}) {
       const row=await db.query('SELECT c.*,u.username,u.display_name,u.avatar_url FROM post_comments c JOIN users u ON u.id=c.user_id WHERE c.id=$1',[cid]);const c=row.rows[0];
       if(!c||c.user_id!==me||c.post_id!==pid||c.body!==body||(c.parent_id||null)!==parent)throw new H.HttpError(409,'Conflicting comment submission');
       await db.query('UPDATE posts SET comment_count=(SELECT count(*) FROM post_comments WHERE post_id=$1) WHERE id=$1',[pid]);
-      const counts=await db.query(`SELECT count(*)::int AS comment_count FROM post_comments pc WHERE pc.post_id=$2 AND ${H.engagementVisibleSQL('pc.user_id')}`,[me,pid]);
+      const counts=await db.query(`SELECT count(*)::int AS comment_count FROM post_comments pc WHERE pc.post_id=$2 AND ${H.engagementVisibleSQL('pc.user_id')} AND ${H.commentReportSQL('pc')}`,[me,pid]);
       if(ins.rows.length)await H.notify(db,p.user_id,me,'post_comment','post',pid,{comment_id:cid});return{comment:c,comment_count:counts.rows[0].comment_count,replayed:!ins.rows.length};
     });res.status(result.replayed?200:201).json(result);
   }));
@@ -125,7 +127,7 @@ function install({router,pool,auth,write}) {
     const result=await H.transaction(pool,async db=>{const p=await visiblePost(db,me,pid,true);
       const del=await db.query('DELETE FROM post_comments WHERE id=$1 AND post_id=$2 AND (user_id=$3 OR $4::boolean) RETURNING id',[cid,pid,me,p.user_id===me]);if(!del.rows.length)throw new H.HttpError(404,'Comment unavailable');
       await db.query('UPDATE posts SET comment_count=(SELECT count(*) FROM post_comments WHERE post_id=$1) WHERE id=$1',[pid]);
-      const count=await db.query(`SELECT count(*)::int AS comment_count FROM post_comments pc WHERE pc.post_id=$2 AND ${H.engagementVisibleSQL('pc.user_id')}`,[me,pid]);
+      const count=await db.query(`SELECT count(*)::int AS comment_count FROM post_comments pc WHERE pc.post_id=$2 AND ${H.engagementVisibleSQL('pc.user_id')} AND ${H.commentReportSQL('pc')}`,[me,pid]);
       return{removed:true,id:cid,comment_count:count.rows[0].comment_count};});res.json(result);
   }));
   router.patch('/posts/:postId/comments/:commentId',...secured,write,H.wrap(async(req,res)=>{

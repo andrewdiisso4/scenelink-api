@@ -800,8 +800,17 @@
     ov.querySelectorAll('#sfReasons button').forEach(function(b){
       b.addEventListener('click', function(){
         var reason=b.getAttribute('data-r');
-        social().reportContent(type,id,reason).then(forSession(function(r){ if(r.ok){ close(); toast('Report received.'); } else toast(r.error || 'Report could not be submitted. Please try again.'); }));
+        social().reportContent(type,id,reason).then(forSession(function(r){ if(r.ok){ close(); if(type==='comment'){ hideReportedComment(id); toast('Thanks. That comment is now hidden for you.'); } else toast('Report received.'); } else toast(r.error || 'Report could not be submitted. Please try again.'); }));
       });
+    });
+  }
+
+  // A member who reports a comment stops seeing it (the server applies the same rule on reload).
+  function hideReportedComment(id){
+    document.querySelectorAll('.sf-comment-report[data-id]').forEach(function(b){
+      if(b.getAttribute('data-id')!==String(id)) return;
+      var row=b.closest('.sf-comment'); if(!row) return;
+      row.innerHTML='<p class="sf-comment-hidden" style="margin:0;font-size:12px;color:rgba(255,255,255,.45);font-style:italic;">You reported this comment. It is hidden for you.</p>';
     });
   }
 
