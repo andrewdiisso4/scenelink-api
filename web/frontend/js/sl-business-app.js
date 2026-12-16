@@ -93,7 +93,17 @@
         const price = Number(v.price_level);
         $('bdEditPrice').value = Number.isInteger(price) && price >= 1 && price <= 4 ? '$'.repeat(price) : '';
         originalFields = collectFormPayload();
-        // Update the visible venue card
+        // Update the visible venue card with the photo consumers see (none is invented).
+        var ic = document.querySelector('#bizDashboard .bd-venue-ic');
+        var ph = v.display_photo && typeof v.display_photo.url === 'string' && /^(https:\/\/|\/)/.test(v.display_photo.url) ? v.display_photo : null;
+        if (ic) {
+            ic.replaceChildren();
+            if (ph) { var im = document.createElement('img'); im.src = ph.url; im.alt = ''; im.loading = 'lazy'; im.referrerPolicy = 'no-referrer'; ic.appendChild(im); }
+            else { var fi = document.createElement('i'); fi.className = 'fas fa-store'; fi.setAttribute('aria-hidden','true'); ic.appendChild(fi); }
+        }
+        var cr = document.getElementById('bdVCredit');
+        if (!cr && $('bdVTier')) { cr = document.createElement('small'); cr.id = 'bdVCredit'; cr.className = 'bd-venue-credit'; $('bdVTier').insertAdjacentElement('afterend', cr); }
+        if (cr) { cr.textContent = ph && ph.credit ? ph.credit : ''; cr.hidden = !(ph && ph.credit); }
         setText('bdVName', v.name || 'Your Venue');
         var meta = [v.type, v.neighborhood].filter(Boolean).join(' · ');
         if (meta) setText('bdVMeta', meta);
