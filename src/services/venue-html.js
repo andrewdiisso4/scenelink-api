@@ -4,7 +4,7 @@ const {publicPhoto} = require('./venue-helpers');
 const siteChrome = require('./site-chrome.json');
 const ORIGIN = 'https://scenelink.app';
 // Frontend asset revision; web/frontend-tools/finalize.py keeps it in sync with the Netlify build.
-const ASSET_TAG = 'connected-20261216-icons-v1';
+const ASSET_TAG = 'connected-20261216-saving-v1';
 
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -107,6 +107,7 @@ ${imageUrl ? `<meta property="og:image" content="${esc(imageUrl)}">` : ''}
 <link rel="stylesheet" href="/css/sl-global-discovery.css?v=${ASSET_TAG}">
 <link rel="stylesheet" href="/css/sl-footer.css?v=${ASSET_TAG}">
 <link rel="stylesheet" href="/css/sl-header.css?v=${ASSET_TAG}">
+<link rel="stylesheet" href="/css/sl-save-kit.css?v=${ASSET_TAG}">
 <script src="/env.js"></script>
 </head>
 <body class="sl-venue-page">
@@ -116,6 +117,7 @@ ${siteChrome.header.replace('/js/sl-header-boot.js', '/js/sl-header-boot.js?v=' 
 <p>Boston venue directory</p>
 <h1>${esc(venue.name)}</h1>
 <p>${esc([venue.type, venue.cuisine, where].filter(Boolean).join(' · ') || 'Boston')}</p>
+${venue.id ? `<div class="slv-actions" data-sl-venue-id="${esc(venue.id)}"><button type="button" class="slv-action" data-sl-action="save" data-sl-venue-id="${esc(venue.id)}" data-sl-venue-name="${esc(venue.name)}" data-sl-venue-slug="${esc(venue.slug)}" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.8 4.5c2.1 0 3.6 1.2 5.2 3.1 1.6-1.9 3.1-3.1 5.2-3.1 3.8 0 5.9 3.9 4.4 7.3C19.5 16.4 12 21 12 21z"/></svg><span class="sl-btn-label">Save</span></button><button type="button" class="slv-action" data-sl-action="add-to-list" data-sl-venue-id="${esc(venue.id)}" data-sl-venue-name="${esc(venue.name)}"><span aria-hidden="true">＋</span><span>Add to list</span></button><button type="button" class="slv-action" data-sl-action="share" data-sl-venue-id="${esc(venue.id)}" data-sl-venue-name="${esc(venue.name)}" data-sl-venue-slug="${esc(venue.slug)}"><span aria-hidden="true">↗</span><span>Share</span></button></div>` : ''}
 ${imageUrl ? `<img src="${esc(imageUrl)}" alt="${esc(alt)}">${credit}` : '<p>No verified photo is stored for this venue.</p>'}
 <table>
 <thead><tr><th scope="col">Field</th><th scope="col">Stored value</th><th scope="col">Status</th></tr></thead>
@@ -140,6 +142,8 @@ ${siteChrome.footerSlim}
 <script src="/js/sl-api.js?v=${ASSET_TAG}" defer></script>
 <script src="/js/sl-auth-core.js?v=${ASSET_TAG}" defer></script>
 <script src="/js/sl-auth-ui.js?v=${ASSET_TAG}" defer></script>
+<script src="/js/sl-connected-api.js?v=${ASSET_TAG}" defer></script>
+<script src="/js/sl-connected-actions.js?v=${ASSET_TAG}" defer></script>
 <script src="/js/sl-global-discovery.js?v=${ASSET_TAG}" defer></script>
 <script src="/js/sl-newsletter-form.js?v=${ASSET_TAG}" defer></script>
 <script src="/js/sl-footer.js?v=${ASSET_TAG}" defer></script>
@@ -162,4 +166,4 @@ function renderVenueSitemap(rows) {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${body}</urlset>\n`;
 }
 
-module.exports = {renderVenuePage, renderNotFound, renderVenueSitemap, esc};
+module.exports = {renderVenuePage, renderNotFound, renderVenueSitemap, esc, ASSET_TAG, ORIGIN, siteChrome};

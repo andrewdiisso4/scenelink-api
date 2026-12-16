@@ -82,6 +82,7 @@
 /neighborhoods/downtown    /neighborhoods/downtown.html    200
 /neighborhoods/*           /neighborhoods/_slug.html           200
 /venues/*           https://scenelink-api-prod.onrender.com/venues/:splat  200
+/lists/*            https://scenelink-api-prod.onrender.com/lists/:splat  200
 /sitemap-venues.xml https://scenelink-api-prod.onrender.com/sitemap-venues.xml  200
 
 # Soft 404 for unknown routes: send to custom 404 page with 404 status

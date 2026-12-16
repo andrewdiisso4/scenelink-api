@@ -7,12 +7,30 @@ const router=express.Router();
 const write=rateLimit({windowMs:60000,max:90,standardHeaders:true,legacyHeaders:false,keyGenerator:req=>req.user.id,message:{error:'Too many actions. Wait a minute and try again.'}});
 router.use(H.noStore);
 for(const name of ['listId','venueId','userId'])router.param(name,(req,res,next,value)=>{try{req.params[name]=H.id(value,name);next();}catch(e){res.status(e.status).json({error:e.message});}});
+// Photo fields go through publicVenue, so a card shows only displayable, credited or proxied real photos.
+const PHOTO_FIELDS=`to_jsonb(v)->>'thumbnail_url' AS thumbnail_url,to_jsonb(v)->'google_photo_names' AS google_photo_names,
+ to_jsonb(v)->>'google_place_id' AS google_place_id,to_jsonb(v)->>'photo_source' AS photo_source,to_jsonb(v)->'photo_credit' AS photo_credit,
+ to_jsonb(v)->'admin_photo' AS admin_photo,v.cuisine`;
 const VENUES=`SELECT v.id,v.slug,v.name,v.type,v.image_url,NULL::numeric AS rating,v.neighborhood,v.price_label,
- v.source,v.reservation_url,v.opentable_url,v.resy_url,v.website,(${availableVenueSQL('v')}) AS venue_available
- FROM list_venues lv JOIN venues v ON v.id=lv.venue_id WHERE lv.list_id=$1 ORDER BY lv.added_at DESC,v.id`;
+ v.source,v.reservation_url,v.opentable_url,v.resy_url,v.website,(${availableVenueSQL('v')}) AS venue_available,${PHOTO_FIELDS},lv.added_at
+ FROM list_venues lv JOIN venues v ON v.id=lv.venue_id WHERE lv.list_id=$1
+ ORDER BY (to_jsonb(lv)->>'position')::int ASC NULLS FIRST,lv.added_at DESC,v.id`;
+function listVenue(row){const out=savedVenue(row);delete out.google_photo_names;delete out.google_place_id;return out;}
+const VIS=['private','friends','public'];
+function visibilityOf(b,fallback){
+ if(b.visibility!==undefined){if(!VIS.includes(b.visibility))throw new H.HttpError(400,'visibility must be private, friends or public');
+  if(b.is_public!==undefined&&b.is_public!==(b.visibility==='public'))throw new H.HttpError(400,'is_public conflicts with visibility');return b.visibility;}
+ if(b.is_public!==undefined){if(typeof b.is_public!=='boolean')throw new H.HttpError(400,'is_public must be a boolean');return b.is_public?'public':'private';}
+ return fallback;
+}
+function emojiOf(value){
+ if(value===undefined)return undefined;if(value===null||value==='')return null;
+ if(typeof value!=='string'||value.length>16||/[\u0000-\u001f<>&"'`A-Za-z0-9]/.test(value)||!/\p{Extended_Pictographic}/u.test(value))throw new H.HttpError(400,'Choose a single emoji for the list');
+ return value.trim();
+}
 async function full(db,me,id){
  const head=await L.head(db,me,id);
- const venues=(await db.query(VENUES,[id])).rows.map(savedVenue);
+ const venues=(await db.query(VENUES,[id])).rows.map(listVenue);
  let members=[];
  // Public access never exposes the private collaboration roster.
  if(head.can_edit){members=(await db.query(`SELECT m.user_id AS id,m.status,m.invitation_id,m.created_at+INTERVAL '7 days' AS expires_at,
@@ -51,9 +69,10 @@ router.get('/invitations',requireAuth,H.wrap(async(req,res)=>{
  ORDER BY m.created_at DESC,l.id DESC LIMIT $2 OFFSET $3`,[req.user.id,limit+1,offset]);res.json({invitations:r.rows.slice(0,limit),has_more:r.rows.length>limit,offset});
 }));
 router.post('/',requireAuth,write,H.wrap(async(req,res)=>{
- const b=body(req);keys(b,['client_id','name','description','is_public']);const me=req.user.id,id=H.newId(b.client_id),name=H.text(b.name,'list name',80,{required:true}),description=H.text(b.description,'description',500);
- const isPublic=b.is_public===undefined?false:b.is_public;if(typeof isPublic!=='boolean')throw new H.HttpError(400,'is_public must be a boolean');
- const hash=crypto.createHash('sha256').update(JSON.stringify([name,description,isPublic])).digest('hex');
+ const b=body(req);keys(b,['client_id','name','description','is_public','visibility','emoji']);const me=req.user.id,id=H.newId(b.client_id),name=H.text(b.name,'list name',80,{required:true}),description=H.text(b.description,'description',500);
+ const visibility=visibilityOf(b,'private'),isPublic=visibility==='public',emoji=emojiOf(b.emoji)??null;
+ // Older clients send only the boolean; their replay hash stays unchanged.
+ const hash=crypto.createHash('sha256').update(JSON.stringify(b.visibility===undefined&&!emoji?[name,description,isPublic]:[name,description,isPublic,visibility,emoji])).digest('hex');
  const result=await H.transaction(pool,async db=>{
   // Serializes names and retry receipts per owner without modifying legacy duplicate names.
   await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['scenelink:list-create:'+me]);
@@ -62,7 +81,7 @@ router.post('/',requireAuth,write,H.wrap(async(req,res)=>{
   const duplicate=await db.query('SELECT id FROM lists WHERE user_id=$1 AND lower(name)=lower($2)',[me,name]);if(duplicate.rows.length)throw new H.HttpError(409,'You already have a list with that name');
   const reserved=await db.query('INSERT INTO list_id_reservations(id) VALUES($1) ON CONFLICT DO NOTHING RETURNING id',[id]);
   if(!reserved.rows.length)throw new H.HttpError(409,'This list identifier has already been used');
-  await db.query('INSERT INTO lists(id,user_id,name,description,is_public) VALUES($1,$2,$3,$4,$5)',[id,me,name,description,isPublic]);
+  await db.query('INSERT INTO lists(id,user_id,name,description,is_public,visibility,emoji) VALUES($1,$2,$3,$4,$5,$6,$7)',[id,me,name,description,isPublic,visibility,emoji]);
   await db.query('INSERT INTO list_create_requests(user_id,client_id,body_hash,list_id) VALUES($1,$2,$3,$2)',[me,id,hash]);
   return{list:await full(db,me,id),replayed:false};
  });res.status(result.replayed?200:201).json(result);
@@ -73,6 +92,11 @@ router.post('/:listId/venues',requireAuth,write,H.wrap(async(req,res)=>{
   const head=await L.head(db,me,id,{write:true});
   const venue=await db.query(`SELECT id FROM venues WHERE id=$1 AND ${availableVenueSQL('')} FOR SHARE`,[vid]);if(!venue.rows.length)throw new H.HttpError(404,'Venue unavailable');
   const added=await db.query('INSERT INTO list_venues(list_id,venue_id) VALUES($1,$2) ON CONFLICT(list_id,venue_id) DO NOTHING RETURNING id',[id,vid]);
+  if(added.rows.length){
+   // After a manual reorder every row has a position; a new venue goes to the top of that order.
+   const top=(await db.query("SELECT min((to_jsonb(lv)->>'position')::int) AS p FROM list_venues lv WHERE lv.list_id=$1",[id])).rows[0].p;
+   if(top!==null&&top!==undefined)await db.query('UPDATE list_venues SET position=$3 WHERE list_id=$1 AND venue_id=$2',[id,vid,Number(top)-1]);
+  }
   return{success:true,list_id:id,venue_id:vid,replayed:!added.rows.length,revision:added.rows.length?await L.touch(db,id):head.revision};
  });res.json(result);
 }));
@@ -83,16 +107,30 @@ router.delete('/:listId/venues/:venueId',requireAuth,write,H.wrap(async(req,res)
   return{success:true,list_id:id,venue_id:req.params.venueId,revision:del.rows.length?await L.touch(db,id):head.revision};
  });res.json(result);
 }));
+// Manual order. The body must name every venue in the list exactly once.
+router.put('/:listId/order',requireAuth,write,H.wrap(async(req,res)=>{
+ const b=body(req);keys(b,['venue_ids','revision']);const id=req.params.listId,me=req.user.id;
+ if(!Array.isArray(b.venue_ids)||b.venue_ids.length>500)throw new H.HttpError(400,'venue_ids must be a list');
+ const order=b.venue_ids.map(v=>H.id(v,'venue_id'));if(new Set(order).size!==order.length)throw new H.HttpError(400,'Each venue can appear once');
+ const result=await locked(me,id,async db=>{const head=await L.head(db,me,id,{write:true});L.revision(head,b.revision);
+  const current=(await db.query('SELECT venue_id FROM list_venues WHERE list_id=$1',[id])).rows.map(r=>r.venue_id);
+  if(current.length!==order.length||current.some(v=>!order.includes(v)))throw new H.HttpError(409,'This list changed. Refresh before trying again.','STALE_LIST');
+  for(const [i,vid] of order.entries())await db.query('UPDATE list_venues SET position=$3 WHERE list_id=$1 AND venue_id=$2',[id,vid,i+1]);
+  await L.touch(db,id);return{list:await full(db,me,id)};
+ });res.json(result);
+}));
 router.patch('/:listId',requireAuth,write,H.wrap(async(req,res)=>{
- const b=body(req);keys(b,['name','description','is_public','revision']);const id=req.params.listId,me=req.user.id;
- if(!['name','description','is_public'].some(k=>b[k]!==undefined))throw new H.HttpError(400,'Provide a list change');
+ const b=body(req);keys(b,['name','description','is_public','visibility','emoji','revision']);const id=req.params.listId,me=req.user.id;
+ if(!['name','description','is_public','visibility','emoji'].some(k=>b[k]!==undefined))throw new H.HttpError(400,'Provide a list change');
+ const visibility=visibilityOf(b,undefined),emoji=emojiOf(b.emoji);
  const name=b.name===undefined?undefined:H.text(b.name,'list name',80,{required:true}),description=b.description===undefined?undefined:H.text(b.description,'description',500);
  if(b.is_public!==undefined&&typeof b.is_public!=='boolean')throw new H.HttpError(400,'is_public must be a boolean');
  const result=await locked(me,id,async db=>{const head=await L.head(db,me,id,{ownerOnly:true});L.revision(head,b.revision);
   // The same owner-name lock serializes create and rename checks.
   await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['scenelink:list-create:'+me]);
   if(name!==undefined){const dup=await db.query('SELECT id FROM lists WHERE user_id=$1 AND lower(name)=lower($2) AND id<>$3',[me,name,id]);if(dup.rows.length)throw new H.HttpError(409,'You already have a list with that name');}
-  await db.query('UPDATE lists SET name=$2,description=$3,is_public=$4 WHERE id=$1',[id,name??head.name,description??head.description,b.is_public??head.is_public]);await L.touch(db,id);return{list:await full(db,me,id)};
+  const nextVisibility=visibility??head.visibility;
+  await db.query('UPDATE lists SET name=$2,description=$3,is_public=$4,visibility=$5,emoji=$6 WHERE id=$1',[id,name??head.name,description??head.description,nextVisibility==='public',nextVisibility,emoji===undefined?head.emoji:emoji]);await L.touch(db,id);return{list:await full(db,me,id)};
  });res.json(result);
 }));
 router.delete('/:listId',requireAuth,write,H.wrap(async(req,res)=>{
@@ -153,7 +191,7 @@ router.post('/:listId/message',requireAuth,write,H.wrap(async(req,res)=>{
   const head=await L.head(db,me,id,{ownerOnly:true});
   const rel=await H.relation(db,me,target);if(!rel.is_friend)throw new H.HttpError(403,'Share a list with an accepted friend');
   let invited=false;
-  if(head.is_public!==true){
+  if(head.visibility==='private'){
    const old=(await db.query("SELECT status,created_at>NOW()-INTERVAL '7 days' AS unexpired FROM list_members WHERE list_id=$1 AND user_id=$2",[id,target])).rows[0];
    const open=old&&(old.status==='accepted'||old.status==='pending'&&old.unexpired);
    if(!open){
@@ -168,7 +206,7 @@ router.post('/:listId/message',requireAuth,write,H.wrap(async(req,res)=>{
    }
   }
   const link='/my-lists?list='+id;
-  const sent=await Messages.deliverDirect(db,me,target,(head.is_public===true?'A public list: ':'You are invited to a private list: ')+head.name+'\n'+link+'\nOpening the link does not join a private list.');
+  const sent=await Messages.deliverDirect(db,me,target,(head.visibility==='public'?'A public list: ':head.visibility==='friends'?'A list for friends: ':'You are invited to a private list: ')+head.name+'\n'+link+'\nOpening the link does not join a private list.');
   return{ok:true,invited,link,conversation_id:sent.conversation_id,message_id:sent.message.id};
  },{extra:[target]});
  res.status(result.invited?201:200).json(result);
@@ -177,7 +215,7 @@ router.post('/:listId/message',requireAuth,write,H.wrap(async(req,res)=>{
 router.post('/:listId/share',requireAuth,write,H.wrap(async(req,res)=>{
  const b=body(req);keys(b,['revision']);const id=req.params.listId,me=req.user.id;
  const result=await locked(me,id,async db=>{const head=await L.head(db,me,id,{ownerOnly:true});L.revision(head,b.revision);
-  await db.query('UPDATE lists SET is_public=true WHERE id=$1',[id]);await L.touch(db,id);
+  await db.query("UPDATE lists SET is_public=true,visibility='public' WHERE id=$1",[id]);await L.touch(db,id);
   const post=(await db.query("INSERT INTO posts(user_id,body,ref_type,ref_id) VALUES($1,$2,'list_share',$3) RETURNING id,user_id,body,ref_type,ref_id,created_at",[me,'Check out my list: '+head.name,id])).rows[0];return{post};
  });res.status(201).json(result);
 }));
