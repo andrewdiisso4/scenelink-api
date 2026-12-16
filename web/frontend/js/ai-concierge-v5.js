@@ -544,6 +544,49 @@
         '</div>';
     }
 
+    // Small line icons for suggestion chips (inline SVG, no icon font needed).
+    var CHIP_ICONS = {
+        spark: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z',
+        pin: 'M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z M12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+        near: 'M12 3v3M12 18v3M3 12h3M18 12h3 M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+        coffee: 'M4 8h12v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z M16 9h1.5a2.5 2.5 0 0 1 0 5H16 M7 3v2M11 3v2',
+        food: 'M6 3v8a2 2 0 0 0 4 0V3M8 11v10 M17 3c-1.5 1.5-2 3.5-2 6 0 1.5.7 2.5 2 3v9',
+        drink: 'M4 4h16l-8 9z M12 13v7M8 20h8',
+        music: 'M9 18V5l11-2v13 M9 18a3 3 0 1 1-3-3 3 3 0 0 1 3 3z M20 16a3 3 0 1 1-3-3 3 3 0 0 1 3 3z',
+        moon: 'M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z',
+        sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+        heart: 'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z',
+        users: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M2.5 20a6.5 6.5 0 0 1 13 0 M16 4.5a3.5 3.5 0 0 1 0 6.8M18 14.5a6.5 6.5 0 0 1 3.5 5.5',
+        calendar: 'M4 6h16v14H4z M4 10h16M8 3v4M16 3v4',
+        tag: 'M3 12V4h8l10 10-8 8z M7.5 8.5h.01',
+        map: 'M9 4L3 6.5v13L9 17l6 2.5 6-2.5v-13L15 6.5z M9 4v13M15 6.5v13',
+        refresh: 'M20 12a8 8 0 1 1-2.3-5.7 M20 4v5h-5',
+        plus: 'M12 5v14M5 12h14',
+        clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2'
+    };
+    function chipIconKey(label) {
+        var t = String(label || '').toLowerCase();
+        if (/map/.test(t)) return 'map';
+        if (/location|near me|closer|nearby/.test(t)) return 'near';
+        if (/try again|show the list/.test(t)) return 'refresh';
+        if (/new chat/.test(t)) return 'plus';
+        if (/coffee|caf[eé]|work from/.test(t)) return 'coffee';
+        if (/music|concert|live/.test(t)) return 'music';
+        if (/late|midnight|nightclub/.test(t)) return 'moon';
+        if (/brunch|breakfast|early|lunch|dinner|restaurant|food|sushi|sandwich|bites|italian|eat/.test(t)) return 'food';
+        if (/drink|bar|cocktail|rooftop|happy hour|pub/.test(t)) return 'drink';
+        if (/date|romantic/.test(t)) return 'heart';
+        if (/group|friends/.test(t)) return 'users';
+        if (/tonight|weekend|event|what’s on|what's on/.test(t)) return 'calendar';
+        if (/cheap|budget|price|upscale/.test(t)) return 'tag';
+        if (/open/.test(t)) return 'clock';
+        if (/ in |only/.test(t)) return 'pin';
+        return 'spark';
+    }
+    function chipIcon(label) {
+        return '<svg class="slc-chip-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + CHIP_ICONS[chipIconKey(label)] + '"/></svg>';
+    }
+
     /* ═══════════════════════════════════════════════════════
        BUILD UI
        ═══════════════════════════════════════════════════════ */
@@ -558,28 +601,31 @@
 
         var panel = document.createElement('div');
         panel.className = 'sl-concierge-panel sl-concierge-panel-v5';
+        var MSG_SPARK = '<svg class="slc-spark" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M11 2.6c.5 4.6 2.8 6.9 7.4 7.4-4.6.5-6.9 2.8-7.4 7.4-.5-4.6-2.8-6.9-7.4-7.4 4.6-.5 6.9-2.8 7.4-7.4z"/><path fill="currentColor" opacity=".85" d="M18.3 14.4c.25 1.9 1.1 2.75 3 3-1.9.25-2.75 1.1-3 3-.25-1.9-1.1-2.75-3-3 1.9-.25 2.75-1.1 3-3z"/></svg>';
+        var SPARK_MARK = '<svg class="slc-spark" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M11 2.6c.5 4.6 2.8 6.9 7.4 7.4-4.6.5-6.9 2.8-7.4 7.4-.5-4.6-2.8-6.9-7.4-7.4 4.6-.5 6.9-2.8 7.4-7.4z"/><path fill="currentColor" opacity=".85" d="M18.3 14.4c.25 1.9 1.1 2.75 3 3-1.9.25-2.75 1.1-3 3-.25-1.9-1.1-2.75-3-3 1.9-.25 2.75-1.1 3-3z"/></svg>';
         panel.innerHTML =
+            '<div class="slc-grab" aria-hidden="true"><span></span></div>' +
             '<div class="slc-header">' +
                 '<div class="slc-header-left">' +
-                    '<div class="slc-avatar">' +
-                        '<svg viewBox="0 0 24 24" width="20" height="20" fill="#0a0a0a"><path d="M12 2l2.4 5.4L20 9l-4.5 4 1.5 6L12 16l-5 3 1.5-6L4 9l5.6-1.6L12 2z"/></svg>' +
-                    '</div>' +
-                    '<div>' +
-                        '<div class="slc-title">SceneLink Concierge</div>' +
-                        '<div class="slc-subtitle">Boston food, nightlife &amp; events</div>' +
+                    '<div class="slc-avatar slc-avatar-mark">' + SPARK_MARK + '</div>' +
+                    '<div class="slc-heading">' +
+                        '<div class="slc-title" id="slcPanelTitle">SceneLink Concierge</div>' +
+                        '<div class="slc-subtitle"><span class="slc-online-dot" aria-hidden="true"></span><span>Online</span><span class="slc-sub-sep" aria-hidden="true">·</span><span>Boston</span></div>' +
                     '</div>' +
                 '</div>' +
-                '<div class="slc-header-actions"><button type="button" class="slc-new" aria-label="New chat" title="New chat"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>' +
-                '<button class="slc-close" aria-label="Close">' +
-                    '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>' +
+                '<div class="slc-header-actions"><button type="button" class="slc-new" aria-label="New chat" title="New chat"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>' +
+                '<button type="button" class="slc-close" aria-label="Close concierge">' +
+                    '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>' +
                 '</button></div>' +
             '</div>' +
-            '<div class="slc-messages" id="slcMessages"></div>' +
+            '<div class="slc-messages" id="slcMessages" role="log" aria-live="polite" aria-relevant="additions" aria-label="Conversation"></div>' +
             '<div class="slc-input-area">' +
-                '<input type="text" class="slc-input" placeholder="Ask anything — e.g. cozy Italian in the North End" maxlength="500" />' +
-                '<button class="slc-send" aria-label="Send">' +
-                    '<svg viewBox="0 0 24 24" width="18" height="18" fill="#0a0a0a"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>' +
-                '</button>' +
+                '<div class="slc-composer">' +
+                    '<textarea class="slc-input" rows="1" placeholder="Ask about Boston spots…" maxlength="500" aria-label="Message SceneLink Concierge" autocomplete="off" enterkeyhint="send"></textarea>' +
+                    '<button type="button" class="slc-send" aria-label="Send" disabled>' +
+                        '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#0a0a0a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>' +
+                    '</button>' +
+                '</div>' +
             '</div>';
 
         document.body.appendChild(fab);
@@ -602,17 +648,21 @@
             pendingChoice = null;
         }
         var draftStore = window.SLConciergeDraft;
-        input.addEventListener('input',function(){clearChoice();if(draftStore)draftStore.save(input.value);});
+        input.addEventListener('input',function(){clearChoice();if(draftStore)draftStore.save(input.value);syncComposer();});
         panel.id = 'slConciergePanel';
         panel.hidden = true;
         panel.setAttribute('role','dialog');
         panel.setAttribute('aria-label','SceneLink Concierge');
+        panel.setAttribute('aria-modal','true');
+        panel.setAttribute('tabindex','-1');
+        fab.setAttribute('aria-controls','slConciergePanel');
+        fab.setAttribute('aria-expanded','false');
 
         function addMessage(html, who) {
             var w = document.createElement('div');
             w.className = 'slc-msg slc-msg-' + who;
             if (who === 'bot') {
-                w.innerHTML = '<div class="slc-msg-avatar"><svg viewBox="0 0 24 24" width="14" height="14" fill="#D4AF37"><path d="M12 2l2.4 5.4L20 9l-4.5 4 1.5 6L12 16l-5 3 1.5-6L4 9l5.6-1.6L12 2z"/></svg></div>' +
+                w.innerHTML = '<div class="slc-msg-avatar" aria-hidden="true">' + MSG_SPARK + '</div>' +
                     '<div class="slc-msg-bubble">' + html + '</div>';
             } else {
                 var bubble = document.createElement('div');
@@ -628,7 +678,7 @@
         function addTyping() {
             var w = document.createElement('div');
             w.className = 'slc-msg slc-msg-bot slc-typing';
-            w.innerHTML = '<div class="slc-msg-avatar"><svg viewBox="0 0 24 24" width="14" height="14" fill="#D4AF37"><path d="M12 2l2.4 5.4L20 9l-4.5 4 1.5 6L12 16l-5 3 1.5-6L4 9l5.6-1.6L12 2z"/></svg></div>' +
+            w.innerHTML = '<div class="slc-msg-avatar" aria-hidden="true">' + MSG_SPARK + '</div>' +
                 '<div class="slc-msg-bubble"><div class="slc-typing-dots"><span></span><span></span><span></span></div></div>';
             messages.appendChild(w);
             messages.scrollTop = messages.scrollHeight;
@@ -641,8 +691,10 @@
             w.className = 'slc-quick-actions';
             actions.forEach(function (a) {
                 var b = document.createElement('button');
+                b.type = 'button';
                 b.className = 'slc-chip';
-                b.textContent = a;
+                b.innerHTML = chipIcon(a) + '<span class="slc-chip-label"></span>';
+                b.querySelector('.slc-chip-label').textContent = a;
                 b.addEventListener('click', function () { handleMessage(a); });
                 w.appendChild(b);
             });
@@ -763,6 +815,17 @@
             send.setAttribute('aria-label', controller ? 'Stop' : 'Send');
             send.innerHTML = controller ? STOP_ICON : SEND_ICON;
             panel.classList.toggle('slc-busy', !!controller);
+            syncComposer();
+        }
+        // Auto-grow the composer and enable Send only when there is text (Stop stays enabled while streaming).
+        function syncComposer() {
+            input.style.height = 'auto';
+            var h = Math.min(input.scrollHeight || 0, 132);
+            if (h > 0) input.style.height = h + 'px';
+            input.style.overflowY = (input.scrollHeight || 0) > 132 ? 'auto' : 'hidden';
+            var empty = !String(input.value || '').trim();
+            send.disabled = !activeStream && empty;
+            panel.classList.toggle('slc-has-text', !empty);
         }
         function stopStream() { if (activeStream) { try { activeStream.abort(); } catch (_) {} } }
 
@@ -770,7 +833,7 @@
             var w = document.createElement('div');
             w.className = 'slc-msg slc-msg-bot slc-stream slc-typing';
             w.setAttribute('aria-live', 'polite');
-            w.innerHTML = '<div class="slc-msg-avatar"><svg viewBox="0 0 24 24" width="14" height="14" fill="#D4AF37"><path d="M12 2l2.4 5.4L20 9l-4.5 4 1.5 6L12 16l-5 3 1.5-6L4 9l5.6-1.6L12 2z"/></svg></div>' +
+            w.innerHTML = '<div class="slc-msg-avatar" aria-hidden="true">' + MSG_SPARK + '</div>' +
                 '<div class="slc-msg-bubble"><div class="slc-typing-dots"><span></span><span></span><span></span></div><div class="slc-stream-text"></div><div class="slc-stream-status" role="status"></div></div>';
             messages.appendChild(w);
             messages.scrollTop = messages.scrollHeight;
@@ -890,7 +953,8 @@
                 var b = document.createElement('button');
                 b.type = 'button';
                 b.className = 'slc-chip';
-                b.textContent = label;
+                b.innerHTML = chipIcon(label) + '<span class="slc-chip-label"></span>';
+                b.querySelector('.slc-chip-label').textContent = label;
                 b.addEventListener('click', function () {
                     if (/^show (these |them )?on (the )?map$/i.test(label)) return showOnMap(data.venues, data.events);
                     if (/^use my location$/i.test(label)) return requestLocation();
@@ -946,6 +1010,7 @@
             if (draftStore) draftStore.clear();
             if (!opts.silent) addMessage(text, 'user');
             input.value = '';
+            syncComposer();
             lastStreamQuery = text;
             var b = streamBubble();
             var controller = new AbortController(), reason = null, streamed = '';
@@ -1016,6 +1081,7 @@
             _conciergeSession = 'sess_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
             _convoHistory = []; _searchContext = null; _chatState = null; _typedPlan = null; _requestQueue = Promise.resolve();
             messages.textContent = '';
+            saveStates = {};
             state.greeted = false;
             welcome();
             try { input.focus(); } catch (_) {}
@@ -1076,6 +1142,7 @@
             if (draftStore) draftStore.clear();
             if (!(opts && opts.echoed)) addMessage(text, 'user');
             input.value = '';
+            syncComposer();
 
             // Intent shortcuts for signature chips
             var low = text.toLowerCase();
@@ -1380,14 +1447,141 @@
             }
         }
 
+        // One status element per venue, updated in place: "Saving…" -> "Saved to <list>".
+        // Repeated taps while a save is running, or after it succeeded, do nothing and call no API.
+        var saveStates = {};
+        function saveStatusFor(venueId) {
+            var prev = saveStates[venueId];
+            if (prev && prev.node && prev.node.isConnected) return prev.node;
+            var node = document.createElement('div');
+            node.className = 'slc-save-status';
+            node.setAttribute('role', 'status');
+            node.setAttribute('aria-live', 'polite');
+            node.setAttribute('data-venue-id', venueId);
+            var card = null;
+            messages.querySelectorAll('.slc-vcard[data-venue-id], .slc-venue-card[data-venue-id]').forEach(function (c) {
+                if (!card && c.getAttribute('data-venue-id') === String(venueId)) card = c;
+            });
+            if (card) card.insertAdjacentElement('afterend', node);
+            else messages.appendChild(node);
+            return node;
+        }
+        var CHECK_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+        function saveLink(label, cls) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'slc-save-link' + (cls ? ' ' + cls : '');
+            b.textContent = label;
+            return b;
+        }
+        function renderSaveStatus(node, kind, venueId, venueName, list) {
+            node.className = 'slc-save-status slc-save-' + kind;
+            node.textContent = '';
+            var icon = document.createElement('span');
+            icon.className = 'slc-save-icon';
+            icon.setAttribute('aria-hidden', 'true');
+            var text = document.createElement('span');
+            text.className = 'slc-save-text';
+            var listName = (list && list.name) || 'your list';
+            if (kind === 'saving') {
+                icon.innerHTML = '<span class="slc-save-spinner"></span>';
+                text.textContent = 'Saving ' + venueName + '…';
+            } else if (kind === 'saved') {
+                icon.innerHTML = CHECK_ICON;
+                text.textContent = 'Saved to ' + listName;
+            } else {
+                text.textContent = 'Removed ' + venueName + ' from ' + listName;
+            }
+            if (kind !== 'removed') node.appendChild(icon);
+            node.appendChild(text);
+            if (kind === 'saved') {
+                var view = document.createElement('a');
+                view.className = 'slc-save-link';
+                view.href = '/my-lists';
+                view.textContent = 'View list';
+                node.appendChild(view);
+                if (list && list.id) {
+                    var undo = saveLink('Undo', 'slc-save-undo');
+                    undo.setAttribute('aria-label', 'Undo saving ' + venueName);
+                    undo.addEventListener('click', function () { undoSave(venueId, venueName, list, node, undo); });
+                    node.appendChild(undo);
+                }
+            }
+            messages.scrollTop = messages.scrollHeight;
+        }
+        function renderSaveError(node, message, retry) {
+            node.className = 'slc-save-status slc-save-error';
+            node.textContent = '';
+            var text = document.createElement('span');
+            text.className = 'slc-save-text';
+            text.textContent = message;
+            node.appendChild(text);
+            var b = saveLink('Try again');
+            b.addEventListener('click', retry);
+            node.appendChild(b);
+        }
+        function markSaveButtons(venueId, saved) {
+            messages.querySelectorAll('[data-action="save-list"]').forEach(function (btn) {
+                if (btn.getAttribute('data-venue-id') !== String(venueId)) return;
+                btn.classList.toggle('slc-saved', !!saved);
+                btn.setAttribute('aria-pressed', saved ? 'true' : 'false');
+            });
+        }
+        async function undoSave(venueId, venueName, list, node, button) {
+            var st = saveStates[venueId];
+            if (!st || st.status !== 'saved') return;
+            st.status = 'undoing';
+            button.disabled = true;
+            var generation = sessionGeneration, token = getAuthToken();
+            try {
+                var res = await fetch(API_BASE + '/lists/' + encodeURIComponent(list.id) + '/venues/' + encodeURIComponent(venueId), {
+                    method: 'DELETE', headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/json' }
+                });
+                if (!isCurrentSession(generation, token) || !node.isConnected) return;
+                if (!res.ok) throw new Error('undo failed');
+                saveStates[venueId] = { status: 'idle', node: node };
+                markSaveButtons(venueId, false);
+                renderSaveStatus(node, 'removed', venueId, venueName, list);
+            } catch (_) {
+                if (!isCurrentSession(generation, token)) return;
+                st.status = 'saved';
+                renderSaveStatus(node, 'saved', venueId, venueName, list);
+                var err = document.createElement('span');
+                err.className = 'slc-save-text';
+                err.textContent = 'Couldn’t undo.';
+                node.appendChild(err);
+            }
+        }
         async function saveVenueToList(venueId, venueName) {
             var token = getAuthToken();
             if (!token) return showLoginPromptMsg('save this to a list');
-            addMessage('Saving ' + escHtmlC(venueName) + ' to a list…', 'bot');
+            venueId = String(venueId || '');
+            venueName = String(venueName || 'This venue');
+            if (!venueId) return;
+            var st = saveStates[venueId];
+            if (st && (st.status === 'saving' || st.status === 'saved' || st.status === 'undoing')) {
+                // Already saving or saved: keep the single existing status and gently highlight it.
+                if (st.node && st.node.isConnected) {
+                    st.node.classList.remove('slc-save-pulse');
+                    void st.node.offsetWidth;
+                    st.node.classList.add('slc-save-pulse');
+                }
+                return;
+            }
+            var generation = sessionGeneration;
+            var node = saveStatusFor(venueId);
+            saveStates[venueId] = { status: 'saving', node: node };
+            renderSaveStatus(node, 'saving', venueId, venueName);
+            function live() { return isCurrentSession(generation, token); }
             try {
                 var headers = { 'Authorization': 'Bearer ' + token, 'Accept': 'application/json', 'Content-Type': 'application/json' };
                 var listed = await fetch(API_BASE + '/lists', { headers: headers, cache: 'no-store' });
-                if (listed.status === 401 || listed.status === 403) return showLoginPromptMsg('save this to a list');
+                if (!live()) return;
+                if (listed.status === 401 || listed.status === 403) {
+                    saveStates[venueId] = { status: 'idle', node: node };
+                    node.remove();
+                    return showLoginPromptMsg('save this to a list');
+                }
                 if (!listed.ok) throw new Error('Lists could not be loaded.');
                 var data = await listed.json();
                 var lists = Array.isArray(data.lists) ? data.lists.filter(function (list) {
@@ -1419,9 +1613,14 @@
                     return (venue.venue_id || venue.id) === venueId;
                 });
                 if (!present) throw new Error('The list could not be read back.');
-                addMessage(escHtmlC(venueName) + ' is in ' + escHtmlC(list.name) + '.', 'bot');
+                if (!live()) return;
+                saveStates[venueId] = { status: 'saved', node: node, list: list };
+                markSaveButtons(venueId, true);
+                renderSaveStatus(node, 'saved', venueId, venueName, list);
             } catch (err) {
-                addMessage(escHtmlC(err && err.message ? err.message : 'Could not save that venue.'), 'bot');
+                if (!live()) return;
+                saveStates[venueId] = { status: 'error', node: node };
+                renderSaveError(node, err && err.message ? err.message : 'Could not save that venue.', function () { saveVenueToList(venueId, venueName); });
             }
         }
 
@@ -1429,7 +1628,7 @@
             var w = document.createElement('div');
             w.className = 'slc-msg slc-msg-bot';
             w.innerHTML =
-                '<div class="slc-msg-avatar"><svg viewBox="0 0 24 24" width="14" height="14" fill="#D4AF37"><path d="M12 2l2.4 5.4L20 9l-4.5 4 1.5 6L12 16l-5 3 1.5-6L4 9l5.6-1.6L12 2z"/></svg></div>' +
+                '<div class="slc-msg-avatar" aria-hidden="true">' + MSG_SPARK + '</div>' +
                 '<div class="slc-msg-bubble slc-login-prompt">' +
                     '<div class="slc-login-prompt-title">Log in to ' + escHtmlC(action || 'continue') + '</div>' +
                     '<div class="slc-login-prompt-sub">Sign in to save plans, invite friends, and build your night.</div>' +
@@ -1576,35 +1775,47 @@
 
         function personalLine() {
             if (!getAuthToken()) return '';
-            return '<div class="slc-personal">' + (personalizeOn() ? 'Personalized with your public and friends-only rankings. ' : 'Personalization is off. ') + '<button type="button" class="slc-link" data-slc-personal>' + (personalizeOn() ? 'Turn off' : 'Turn on') + '</button></div>';
+            var on = personalizeOn();
+            return '<div class="slc-personal"><span class="slc-personal-text">' + (on ? 'Personalized with your rankings' : 'Personalization is off') + '</span>' +
+                '<button type="button" class="slc-switch" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" data-slc-personal aria-label="Personalize with my rankings"><span class="slc-switch-knob" aria-hidden="true"></span></button></div>';
         }
         messages.addEventListener('click', function (e) {
             var t = e.target.closest && e.target.closest('[data-slc-personal]');
             if (!t) return;
             try { localStorage.setItem('sl_concierge_personalize', personalizeOn() ? 'off' : 'on'); } catch (_) {}
             var line = t.closest('.slc-personal');
-            if (line) line.outerHTML = personalLine();
+            if (line) {
+                line.outerHTML = personalLine();
+                var again = messages.querySelector('[data-slc-personal]');
+                if (again) { try { again.focus(); } catch (_) {} }
+            }
         });
         function welcome() {
             if (state.greeted) return;
             state.greeted = true;
             var ctx = getPageContext();
-            addMessage(
-                '<div class="slc-ctx-badge"><i class="fas fa-location-dot"></i> ' + ctx.page + '</div>' +
-                '<strong>Ask SceneLink Concierge</strong><br>' +
-                getGreeting() + '! Tell me what you’re in the mood for and I’ll find real SceneLink spots and events — I can refine, compare, sort by distance and put picks on the map. I only recommend venues listed on SceneLink; missing hours or prices stay missing. Messages are processed by OpenAI to answer you, so please don’t share personal details.' + personalLine(),
+            var w = addMessage(
+                '<div class="slc-welcome">' +
+                    '<div class="slc-welcome-title">' + getGreeting() + '! What are you in the mood for?</div>' +
+                    '<p class="slc-welcome-copy">Tell me a craving, a neighborhood or a plan, and I’ll find real SceneLink spots and events.</p>' +
+                    '<p class="slc-fineprint"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>Only venues listed on SceneLink; missing hours or prices stay missing. Messages are processed by OpenAI to answer you, so please don’t share personal details.</span></p>' +
+                    personalLine() +
+                '</div>',
                 'bot'
             );
+            if (w) w.classList.add('slc-welcome-msg');
             var generation = sessionGeneration, token = getAuthToken();
             var fallback = getQuickActions(ctx);
             var fallbackChips = addQuickActions(fallback);
+            if (fallbackChips) fallbackChips.classList.add('slc-welcome-chips');
             // Try backend suggestions (time-of-day aware)
             try {
                 fetch(API_BASE + '/concierge/suggestions').then(function(r){return r.ok?r.json():null;}).then(function(d){
                     if (state.open && isCurrentSession(generation, token) && d && d.suggestions && d.suggestions.length) {
                         if (fallbackChips && fallbackChips.parentNode === messages && messages.lastElementChild === fallbackChips) {
                             fallbackChips.remove();
-                            addQuickActions(d.suggestions);
+                            var next = addQuickActions(d.suggestions);
+                            if (next) next.classList.add('slc-welcome-chips');
                         }
                     }
                 }).catch(function(){});
@@ -1624,7 +1835,10 @@
             panel.style.display = '';
             panel.classList.add('slc-panel-visible');
             fab.classList.add('slc-fab-open');
+            fab.setAttribute('aria-expanded','true');
             document.body.classList.add('slc-open');
+            syncViewport();
+            syncComposer();
             welcome();
             focusTimer = setTimeout(function () { if (state.open) { try { input.focus(); } catch(_){} } }, 300);
             try { window.dispatchEvent(new CustomEvent('sl:concierge-opened')); } catch(_){}
@@ -1645,7 +1859,10 @@
             panel.classList.remove('slc-panel-visible');
             panel.hidden = true;
             fab.classList.remove('slc-fab-open');
+            fab.setAttribute('aria-expanded','false');
             document.body.classList.remove('slc-open');
+            panel.style.transform = '';
+            panel.classList.remove('slc-dragging');
             // Force-clear any inline style leftover so fab is clickable next time
             fab.style.pointerEvents = 'auto';
             fab.style.display = '';
@@ -1669,10 +1886,77 @@
         });
         panel.addEventListener('click', function (e) { e.stopPropagation(); });
 
-        // ESC to close
+        // ESC to close; Tab cycles inside the open dialog (focus trap)
+        function focusables() {
+            return Array.prototype.filter.call(panel.querySelectorAll('a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'), function (el) {
+                return !el.hidden && (el.offsetParent !== null || el === document.activeElement || typeof el.offsetParent === 'undefined');
+            });
+        }
         document.addEventListener('keydown', function (e) {
-            if (e.key === 'Escape' && state.open) closePanel();
+            if (!state.open) return;
+            if (e.key === 'Escape') {
+                if (document.getElementById('slcPlanPicker') || document.getElementById('slListPicker')) return;
+                closePanel();
+                return;
+            }
+            if (e.key !== 'Tab') return;
+            var items = focusables();
+            if (!items.length) { e.preventDefault(); panel.focus(); return; }
+            var first = items[0], last = items[items.length - 1], active = document.activeElement;
+            if (!panel.contains(active)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+            else if (e.shiftKey && (active === first || active === panel)) { e.preventDefault(); last.focus(); }
+            else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
         });
+        // Mobile sheet: follow the visual viewport so the composer stays above the on-screen keyboard.
+        function syncViewport() {
+            var vv = window.visualViewport;
+            if (!vv || !window.matchMedia || !window.matchMedia('(max-width: 640px)').matches) {
+                panel.style.removeProperty('--slc-vvh');
+                panel.style.removeProperty('--slc-vvtop');
+                return;
+            }
+            panel.style.setProperty('--slc-vvh', Math.round(vv.height) + 'px');
+            panel.style.setProperty('--slc-vvtop', Math.round(vv.offsetTop) + 'px');
+        }
+        if (window.visualViewport) {
+            window.visualViewport.addEventListener('resize', function () { if (state.open) syncViewport(); });
+            window.visualViewport.addEventListener('scroll', function () { if (state.open) syncViewport(); });
+        }
+        window.addEventListener('resize', function () { if (state.open) syncViewport(); });
+        // Mobile sheet: swipe down on the grab handle or header to close.
+        (function () {
+            var startY = null, dy = 0, startT = 0;
+            var zones = [panel.querySelector('.slc-grab'), panel.querySelector('.slc-header')];
+            function down(e) {
+                if (!state.open || !e.touches || e.touches.length !== 1) return;
+                if (e.target.closest && e.target.closest('button, a')) return;
+                startY = e.touches[0].clientY; dy = 0; startT = Date.now();
+            }
+            function move(e) {
+                if (startY === null) return;
+                dy = Math.max(0, e.touches[0].clientY - startY);
+                if (dy > 4) {
+                    panel.classList.add('slc-dragging');
+                    panel.style.transform = 'translateY(' + dy + 'px)';
+                }
+            }
+            function up() {
+                if (startY === null) return;
+                var fast = dy > 40 && Date.now() - startT < 300;
+                startY = null;
+                panel.classList.remove('slc-dragging');
+                panel.style.transform = '';
+                if (dy > 90 || fast) closePanel();
+                dy = 0;
+            }
+            zones.forEach(function (z) {
+                if (!z) return;
+                z.addEventListener('touchstart', down, { passive: true });
+                z.addEventListener('touchmove', move, { passive: true });
+                z.addEventListener('touchend', up);
+                z.addEventListener('touchcancel', up);
+            });
+        })();
         // Outside click to close
         document.addEventListener('click', function (e) {
             if (!state.open) return;
@@ -1681,9 +1965,18 @@
             if (e.target.closest && e.target.closest('[data-ai-concierge-nav], .slus-ai, .sl-concierge-launcher, [data-slus-ask-ai]')) return;
             closePanel();
         });
-        send.addEventListener('click', function () { if (activeStream) return stopStream(); handleMessage(input.value); });
+        send.addEventListener('click', function () {
+            if (activeStream) { stopStream(); return; }
+            if (!String(input.value || '').trim()) return;
+            handleMessage(input.value);
+            syncComposer();
+            try { input.focus(); } catch (_) {}
+        });
         input.addEventListener('keydown', function (e) {
-            if (e.key === 'Enter') { e.preventDefault(); if (!activeStream) handleMessage(input.value); }
+            if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return; // Shift+Enter = new line
+            e.preventDefault();
+            if (!activeStream && String(input.value || '').trim()) handleMessage(input.value);
+            syncComposer();
         });
         newBtn.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); newChat(); });
 
@@ -1694,6 +1987,7 @@
             _bmnState = null;
             _conciergeSession = 'sess_' + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
             input.value = '';
+            syncComposer();
             if (draftStore) draftStore.clear();
             stopStream();
             _convoHistory = [];
@@ -1703,6 +1997,7 @@
             _chatV2 = null;
             _typedPlan = null;
             _backendAvailable = null;
+            saveStates = {};
             _requestQueue = Promise.resolve();
             messages.textContent = '';
             state.greeted = false;
@@ -1720,6 +2015,7 @@
             clearChoice();
             openPanel();
             input.value = String(q || '').slice(0, 500);
+            syncComposer();
             if (draftStore) draftStore.save(input.value);
         }
 
@@ -1762,6 +2058,7 @@
             if (askParam !== null) {
                 openPanel();
                 input.value = String(askParam).slice(0,500);
+                syncComposer();
                 // Remove potentially personal draft text before later navigation.
                 params.delete('ask');
                 var remaining = params.toString();
