@@ -52,8 +52,10 @@
     } else if (method === 'GET' && /^\/venues\/[0-9a-f-]{36}$/i.test(p)) {
       var vid = p.split('/')[2]; json().then(function (d) { var v = d && (d.venue || d); if (v && v.website) websites[normUrl(v.website)] = vid; });
       track('venue_view', { venue_id: vid });
-    } else if (method === 'POST' && /^\/favorites(\/toggle)?$/.test(p)) {
-      var fid = body.venue_id || body.venueId;
+    } else if (method === 'POST' && /^\/favorites(\/toggle|\/[0-9a-f-]{36})?$/i.test(p)) {
+      // The canonical save is POST /favorites/:venueId (idempotent); the body carries no id there.
+      var fid = body.venue_id || body.venueId || (/^\/favorites\/[0-9a-f-]{36}$/i.test(p) ? p.split('/')[2] : '');
+      if (/^\/favorites\/[0-9a-f-]{36}$/i.test(p)) { if (UUID.test(fid || '')) json().then(function (d) { if (d && d.favorited === true) track('venue_save', { venue_id: fid }); }); return; }
       if (UUID.test(fid || '')) { if (p === '/favorites') track('venue_save', { venue_id: fid }); else json().then(function (d) { if (d && (d.saved === true || d.favorited === true || d.is_favorite === true)) track('venue_save', { venue_id: fid }); }); }
     } else if (method === 'POST' && p === '/checkins') {
       if (UUID.test(body.venue_id || '')) track('checkin', { venue_id: body.venue_id });

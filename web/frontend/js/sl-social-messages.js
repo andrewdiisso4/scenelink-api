@@ -198,8 +198,18 @@
   // The body is escaped first; only same-site paths with a strict shape are linked.
   function richBody(text) {
     const origins=['https://scenelink.app','https://www.scenelink.app',location.origin].map(o=>o.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
-    const re=new RegExp('(?:'+origins.join('|')+')(/(?:venues/[a-z0-9-]{1,160}|explore\\?venue=[0-9a-f-]{36}|profile\\?u=[A-Za-z0-9_.-]{1,80}))(?=$|[\\s.,!?)])','g');
+    const re=new RegExp('(?:'+origins.join('|')+')(/(?:venues/[a-z0-9-]{1,160}|lists/[0-9a-f-]{36}|my-lists\\?list=[0-9a-f-]{36}|explore\\?venue=[0-9a-f-]{36}|profile\\?u=[A-Za-z0-9_.-]{1,80}))(?=$|[\\s.,!?)])','g');
     return E(text).replace(re,(full,path)=>'<a class="slm-link" href="'+path+'">'+full+'</a>');
+  }
+  // A shared place or list (sent from a Share sheet) also gets a tappable preview card.
+  function shareCard(text) {
+    const origins=['https://scenelink.app','https://www.scenelink.app',location.origin].map(o=>o.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+    const m=String(text||'').match(new RegExp('(?:'+origins.join('|')+')(/(venues/[a-z0-9-]{1,160}|lists/[0-9a-f-]{36}|my-lists\\?list=[0-9a-f-]{36}))(?=$|\\s)'));
+    if(!m)return '';
+    const lines=String(text).split('\n').map(s=>s.trim()).filter(Boolean),title=lines[0]&&!/^https?:/.test(lines[0])?lines[0]:'';
+    if(!title||!/^\p{Extended_Pictographic}/u.test(title))return '';
+    const list=!m[2].startsWith('venues/');
+    return '<a class="slm-share-card" href="'+E(m[1])+'"><span class="slm-share-kind">'+(list?'Shared list':'Shared place')+'</span><strong>'+E(title)+'</strong><span class="slm-share-open">'+(list?'Open list':'View place')+' →</span></a>';
   }
   function preserveDraft() {if(!active)return;const t=thread(active),input=$('[data-compose]');if(input)t.draft=input.value;const edit=$('[data-edit-body]');if(edit&&t.edit)t.edit.body=edit.value;}
   async function open(id,fromHistory) {
@@ -246,7 +256,7 @@
     const rows=sorted(t);
     el.innerHTML=!t.loaded?'<p class="slm-empty">'+(t.loading?'Loading messages…':'Messages not loaded.')+'</p>':rows.length?rows.map(m=>{
       const mine=m.sender_id===me.id,deleted=!!m.deleted_at;
-      return '<article class="slm-message '+(mine?'is-mine':'')+' '+(deleted?'is-deleted':'')+'" data-message-id="'+E(m.id)+'"><div class="slm-bubble"><div class="slm-author">'+E(mine?'You':m.display_name||m.username||'Member')+'</div><p>'+(deleted?E('Message deleted'):richBody(m.body||''))+'</p><div class="slm-message-meta"><time datetime="'+E(m.created_at)+'">'+E(time(m.created_at))+'</time>'+(m.edited_at&&!deleted?' · Edited':'')+(mine&&!deleted?' · Sent':'')+'</div></div>'+(!deleted?'<div class="slm-message-actions">'+(mine?'<button type="button" data-edit="'+E(m.id)+'">Edit</button><button type="button" data-delete="'+E(m.id)+'">Delete</button>':'<button type="button" data-report="'+E(m.id)+'">Report</button>')+'</div>':'')+'</article>';}).join(''):'<div class="slm-empty"><p>No messages yet. Say hello.</p></div>';
+      return '<article class="slm-message '+(mine?'is-mine':'')+' '+(deleted?'is-deleted':'')+'" data-message-id="'+E(m.id)+'"><div class="slm-bubble"><div class="slm-author">'+E(mine?'You':m.display_name||m.username||'Member')+'</div><p>'+(deleted?E('Message deleted'):richBody(m.body||''))+'</p>'+(deleted?'':shareCard(m.body||''))+'<div class="slm-message-meta"><time datetime="'+E(m.created_at)+'">'+E(time(m.created_at))+'</time>'+(m.edited_at&&!deleted?' · Edited':'')+(mine&&!deleted?' · Sent':'')+'</div></div>'+(!deleted?'<div class="slm-message-actions">'+(mine?'<button type="button" data-edit="'+E(m.id)+'">Edit</button><button type="button" data-delete="'+E(m.id)+'">Delete</button>':'<button type="button" data-report="'+E(m.id)+'">Report</button>')+'</div>':'')+'</article>';}).join(''):'<div class="slm-empty"><p>No messages yet. Say hello.</p></div>';
     const receiptText=(t.receipts||[]).map(r=>{
       const id=r.last_read_message_id||r.through_id,message=t.messages.get(id),person=(t.participants||[]).find(p=>p.id===(r.user_id||r.id));
       if(!message||!person||person.id===me.id)return '';
