@@ -153,3 +153,13 @@
 html:not([data-sl-design]) body .sl-concierge-launcher{position:fixed;right:max(18px,env(safe-area-inset-right,0px));bottom:calc(20px + env(safe-area-inset-bottom,0px));z-index:3100;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:48px;min-width:48px;height:48px;padding:0 16px;border-radius:999px;border:1px solid #f4d88e;background:#e9c76a;color:#20190c;font-weight:750;font-size:13px;line-height:1;font-family:inherit;box-shadow:0 8px 22px rgb(0 0 0 / 38%);cursor:pointer}
 html:not([data-sl-design]) body .sl-concierge-launcher svg{width:19px;height:19px;display:block;flex:0 0 auto}
 @media (max-width:860px){html:not([data-sl-design]) body .sl-concierge-launcher{right:max(12px,env(safe-area-inset-right,0px));width:48px;padding:0}html:not([data-sl-design]) body .sl-concierge-launcher span{display:none}}
+
+/* Home already shows the newsletter band; never ask twice on one screen. */
+body:has(form[data-sl-newsletter-source="home-band"]) .sl-footer .sln--footer{display:none}
+/* Returning subscribers see a quiet confirmation instead of the form. */
+.sl-footer .sln--footer.sln--onlist{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px}
+.sln--onlist .sln-copy{display:none}
+.sln-onlist{margin:0;display:flex;align-items:center;flex-wrap:wrap;gap:6px;color:var(--sln-mute,#b9b4a8);font-size:.95rem}
+.sln-onlist strong{color:var(--sln-ink,#fff);font-weight:700}
+.sln-onlist-check{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:rgba(232,190,82,.16);color:var(--sln-gold,#e8be52);font-size:.85rem;font-weight:800}
+.sln--onlist form[data-sl-newsletter]{display:none!important}
