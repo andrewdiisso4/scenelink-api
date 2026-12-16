@@ -555,3 +555,13 @@ body:has(iframe#nl-badge-frame) .sl-concierge-launcher {
     bottom: calc(158px + env(safe-area-inset-bottom, 0px)) !important;
   }
 }
+
+/* Homepage "Launch core" feature tiles: sl-phase8-launch.css paints a gold
+   gradient tile and expects a dark glyph, but the rule above recoloured the
+   glyph gold, leaving gold-on-gold (invisible) icons. Restore the dark glyph. */
+html body .sl-phase8-feature-icon,
+html body .sl-phase8-feature-icon > i,
+html body .sl-phase8-feature-icon > i > svg { color: #0a0a0a !important; }
+html body .sl-phase8-feature-icon > i { font-size: 22px; line-height: 1; }
+html body .sl-phase8-feature-icon > i > svg,
+html body .sl-phase8-feature-icon > i.sl-icon-svg > svg.sl-line-icon { width: 22px; height: 22px; }
