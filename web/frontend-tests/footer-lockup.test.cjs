@@ -19,6 +19,11 @@ function checkLockup(doc, label) {
   assert.equal(img.getAttribute('src'), '/images/logo-transparent.png', label);
   assert(img.getAttribute('alt'), label + ' alt');
   assert(!img.classList.contains('sl-brand-fullmark'), label + ' must not use the 38px fullmark rule');
+  const art = link.querySelector('.slf-lockup-art');
+  assert(art && art.contains(img), label + ' art clip box');
+  const tagline = link.querySelector('.slf-lockup-tagline');
+  assert(tagline && tagline.textContent.trim() === 'Eat. Drink. Discover.', label + ' real-text tagline');
+  assert(art.compareDocumentPosition(tagline) & 4, label + ' tagline follows the art');
 }
 
 test('every full footer uses the transparent brand lockup linked to /', () => {
