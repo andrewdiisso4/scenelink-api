@@ -3,8 +3,8 @@
   'use strict';
   if (window.__SL_PHASE8D_RECOVERY__) return;
   window.__SL_PHASE8D_RECOVERY__ = true;
-  var AI_SCRIPT = '/js/ai-concierge-v5.js?v=connected-20261216-saving-v1';
-  var AI_CSS = ['/css/ai-concierge.css?v=connected-20261216-saving-v1','/css/ai-concierge-v5.css?v=connected-20261216-saving-v1'];
+  var AI_SCRIPT = '/js/ai-concierge-v5.js?v=connected-20261216-polish-v1';
+  var AI_CSS = ['/css/ai-concierge.css?v=connected-20261216-polish-v1','/css/ai-concierge-v5.css?v=connected-20261216-polish-v1'];
   function qs(s,r){ return (r||document).querySelector(s); }
   function qsa(s,r){ return Array.prototype.slice.call((r||document).querySelectorAll(s)); }
   function loadCss(href){
@@ -185,8 +185,10 @@
     document.addEventListener('click', function(e){
       var o = document.getElementById('sl-ob-overlay');
       if (!o) return;
-      var btn = e.target && e.target.closest && e.target.closest('#slObSkip,#slObSkipNotif,[data-ob-close],.sl-ob-close,[aria-label="Close"],button');
-      if (btn && o.contains(btn) && /skip|close|let.?s go|done|got it|×|✕|x/i.test((btn.textContent||'') + (btn.getAttribute('aria-label')||''))) {
+      // Only real dismiss controls. "Let's go" and "Next" advance the flow, so they must never
+      // force-close it (the old text match also caught the "x" in "Next").
+      var btn = e.target && e.target.closest && e.target.closest('#slObSkip,#slObSkipNotif,#slObCloseX,[data-ob-close],.sl-ob-close');
+      if (btn && o.contains(btn)) {
         // give the native handler a beat; if overlay still present, force-dismiss.
         setTimeout(function(){ if (document.getElementById('sl-ob-overlay')) dismissOnboarding('btn-fallback'); }, 350);
       }

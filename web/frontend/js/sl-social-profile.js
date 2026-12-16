@@ -248,9 +248,14 @@
       const d=await C().request('/profiles/'+encodeURIComponent(user.username||user.id)+'/summary');
       if(!valid(epoch,session)||!box.isConnected) return;
       const saved=Array.isArray(d.saved_venues)?d.saved_venues:null, visits=Array.isArray(d.recent_visits)?d.recent_visits:null;
-      if(saved===null&&visits===null){box.replaceChildren();return;}
+      const lists=Array.isArray(d.lists)?d.lists:[];
+      if(saved===null&&visits===null&&!lists.length&&!d.is_me){box.replaceChildren();return;}
       const place=row=>'<li><a href="/explore?venue='+encodeURIComponent(row.venue_id)+'">'+E(row.venue_name||'Venue')+'</a>'+(row.venue_neighborhood?' <span class="slsp-muted slsp-small">'+E(row.venue_neighborhood)+'</span>':'')+'</li>';
-      box.innerHTML='<div class="slsp-grid">'+(saved?'<section class="slsp-card"><h2>Saved places</h2>'+(saved.length?'<ul class="slsp-list">'+saved.map(place).join('')+'</ul>':'<p class="slsp-empty">No saved places to show.</p>')+'</section>':'')+(visits?'<section class="slsp-card"><h2>Visits</h2>'+(visits.length?'<ul class="slsp-list">'+visits.map(place).join('')+'</ul>':'<p class="slsp-empty">No shared visits.</p>')+'</section>':'')+'</div>';
+      const visName=v=>v==='public'?'Public':v==='friends'?'Friends':'Private';
+      const listHref=l=>l.visibility==='public'&&!d.is_me?'/lists/'+encodeURIComponent(l.id):'/my-lists?list='+encodeURIComponent(l.id);
+      const listCard=l=>'<li><a class="slsp-listcard" href="'+listHref(l)+'"><span class="slsp-listcover" aria-hidden="true">'+(C().safeUrl(l.cover_url,true)?'<img src="'+E(C().safeUrl(l.cover_url,true))+'" alt="" loading="lazy" referrerpolicy="no-referrer">':'<span>'+E(l.emoji||'📍')+'</span>')+'</span><span class="slsp-listname">'+(l.emoji&&l.cover_url?E(l.emoji)+' ':'')+E(l.name||'List')+'</span><span class="slsp-listmeta">'+E((Number(l.venue_count)||0)+((Number(l.venue_count)||0)===1?' place':' places'))+' · '+E(visName(l.visibility))+'</span></a></li>';
+      const listsCard='<section class="slsp-card slsp-lists"><div class="slsp-row slsp-end"><h2>'+(d.is_me?'Your lists':'Lists')+'</h2>'+(d.is_me?'<a class="slsp-link" href="/my-lists">'+(lists.length?'See all':'Create a list')+'</a>':'')+'</div>'+(lists.length?'<ul class="slsp-listgrid">'+lists.map(listCard).join('')+'</ul>':'<p class="slsp-empty">'+(d.is_me?'Start a list for date nights, brunch spots or a weekend plan, then share it with friends.':'No lists to show yet.')+'</p>')+'</section>';
+      box.innerHTML=(d.is_me||lists.length?listsCard:'')+'<div class="slsp-grid">'+(saved?'<section class="slsp-card"><h2>Saved places</h2>'+(saved.length?'<ul class="slsp-list">'+saved.map(place).join('')+'</ul>':'<p class="slsp-empty">No saved places to show.</p>')+'</section>':'')+(visits?'<section class="slsp-card"><h2>Visits</h2>'+(visits.length?'<ul class="slsp-list">'+visits.map(place).join('')+'</ul>':'<p class="slsp-empty">No shared visits.</p>')+'</section>':'')+'</div>';
     } catch(_) { if(valid(epoch,session)&&box.isConnected) box.replaceChildren(); }
   }
   async function loadAvatarCapability() {
