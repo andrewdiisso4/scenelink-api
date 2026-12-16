@@ -145,7 +145,27 @@ function photoCreditSQL(alias = 'v', schema = null) {
   if (!/^[a-z_][a-z0-9_]*$/i.test(alias)) throw new Error('Invalid SQL alias');
   return schema && schema.photo_credit ? `${alias}.photo_credit AS photo_credit` : 'NULL::jsonb AS photo_credit';
 }
+/** Admin cover choice (venues.admin_photo). cover: put one of the venue's own real photos first.
+ *  suppress: drop one bad photo from every image field. Never touches stored image columns. */
+function applyAdminPhoto(row) {
+  const choice = row && row.admin_photo;
+  if (!choice || typeof choice !== 'object' || Array.isArray(choice)) return row;
+  const target = displayableImageUrl(choice.url);
+  if (!target) return row;
+  const out = {...row};
+  if (choice.mode === 'cover') { out.thumbnail_url = target; return out; }
+  if (choice.mode !== 'suppress') return row;
+  for (const key of ['image_url','cover_image_url','venue_image','thumbnail_url']) {
+    if (displayableImageUrl(out[key]) === target) out[key] = null;
+  }
+  if (Array.isArray(out.image_urls)) out.image_urls = out.image_urls.filter(u => displayableImageUrl(u) !== target);
+  if (googlePhotoUrl(out) === target) { out.google_photo_names = null; if (out.photo_source === 'google_live') out.photo_source = null; }
+  const credited = creditedPhotoFor(out);
+  if (credited && credited.url === target) out.photo_credit = null;
+  return out;
+}
 function publicPhoto(row) {
+  row = applyAdminPhoto(row);
   const source = row || {};
   const thumb = displayableImageUrl(source.thumbnail_url);
   const google = googlePhotoUrl(source);
@@ -183,7 +203,9 @@ function publicFieldEvidence(row) {
 }
 
 function publicVenue(row) {
+  row = applyAdminPhoto(row);
   const venue = {...row};
+  delete venue.admin_photo;
   // Operator review notes are not public venue content.
   delete venue.duplicate_review; delete venue.duplicate_of;
   const evidence = fieldEvidence(row, safePublicHttps);
@@ -482,7 +504,7 @@ async function upsertVenue(pool, v, opts = {}) {
 }
 
 module.exports = {
-  safePublicHttps, publicVenueImage, displayableImageUrl, publicPhoto, creditedPhotoFor, photoCreditSQL, licensedPhotoIds, venueHasDisplayablePhoto, bookingLink, publicFieldEvidence, publicVenue, savedVenue, availableVenueSQL,
+  safePublicHttps, publicVenueImage, displayableImageUrl, publicPhoto, applyAdminPhoto, creditedPhotoFor, photoCreditSQL, licensedPhotoIds, venueHasDisplayablePhoto, bookingLink, publicFieldEvidence, publicVenue, savedVenue, availableVenueSQL,
   slugify, uniqueSlug, toBool, toNum, parseVibeTags,
   normalizeCsvRow, validateVenue, computeQuality, upsertVenue, inferType
 };

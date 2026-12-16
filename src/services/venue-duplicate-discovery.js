@@ -82,7 +82,7 @@ function visibleDiscoveryHotSQL(alias = 'v', schema = null) {
 async function discoverySchema(db) {
   const result = await db.query(`SELECT column_name FROM information_schema.columns
     WHERE table_name = 'venues'
-      AND column_name IN ('duplicate_of', 'duplicate_review', 'field_provenance', 'hidden_at', 'photo_credit')
+      AND column_name IN ('duplicate_of', 'duplicate_review', 'field_provenance', 'hidden_at', 'photo_credit', 'admin_photo')
       AND table_schema NOT IN ('pg_catalog', 'information_schema')`);
   const names = new Set((result.rows || []).map(row => row.column_name).filter(Boolean));
   return {
@@ -91,6 +91,7 @@ async function discoverySchema(db) {
     field_provenance: names.has('field_provenance'),
     hidden_at: names.has('hidden_at'),
     photo_credit: names.has('photo_credit'),
+    admin_photo: names.has('admin_photo'),
   };
 }
 
