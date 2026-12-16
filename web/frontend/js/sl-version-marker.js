@@ -20,7 +20,7 @@
     phase: 'release-acceptance',
     sw_version: 'sl-connected-20261216-concierge-v1',
     deploy: 'connected-20261216-concierge-v1',
-    built: '2026-12-16T06:59:05.438136+00:00',
+    built: '2026-12-16T07:13:30.487395+00:00',
     backend_change: 'paired-release-candidate'
   };
   // Always-available global
