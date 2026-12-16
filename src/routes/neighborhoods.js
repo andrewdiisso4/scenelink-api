@@ -25,7 +25,7 @@ const CATEGORY_GROUPS = {restaurant: N.DINING, cafe: N.CAFES, bar: N.BARS, night
 const DIRECTORY_COLUMNS = [
   'vibe', 'vibe_tags', 'featured', 'image_url', 'cover_image_url', 'venue_image',
   'image_urls', 'google_photo_names', 'google_place_id', 'photo_source',
-  'duplicate_of', 'duplicate_review',
+  'duplicate_of', 'duplicate_review', 'hidden_at',
 ];
 // One rebuild at a time. After the first success, callers keep the last good copy while a refresh runs.
 let directoryCache = {at: 0, value: null};
@@ -193,6 +193,8 @@ function directoryWhere(columns) {
   const schema = {
     duplicate_of: columns.has('duplicate_of'),
     duplicate_review: columns.has('duplicate_review'),
+    // Hidden (closed, unverifiable) venues stay out of neighborhood counts and the home total.
+    hidden_at: columns.has('hidden_at'),
   };
   return `${availableVenueSQL('v')} AND ${visibleDiscoveryHotSQL('v', schema)}`;
 }
