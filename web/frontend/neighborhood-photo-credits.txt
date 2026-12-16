@@ -3,60 +3,60 @@ SceneLink neighborhood photo credits
 
 The "Browse by neighborhood" cards on the SceneLink home page (https://scenelink.app/)
 use the photographs below. Each file was downloaded from Wikimedia Commons, resized to
-800 px wide and re-encoded as WebP (no crop). Photos are shown under a dark gradient.
+800 px wide and re-encoded as WebP (no crop) and embedded unchanged inside an SVG wrapper, because the upload tool used for this branch could only carry text files. Photos are shown under a dark gradient.
 
-Back Bay - /images/neighborhoods/back-bay.webp
+Back Bay - /images/neighborhoods/back-bay.svg
   Title:   2007 Boston Back Bay 01.jpg
   Author:  Nicholas Hartmann
   Source:  https://commons.wikimedia.org/wiki/File:2007_Boston_Back_Bay_01.jpg
   License: CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0
-  Changes: resized, re-encoded as WebP
+  Changes: resized, re-encoded as WebP, embedded in SVG wrapper
 
-North End - /images/neighborhoods/north-end.webp
+North End - /images/neighborhoods/north-end.svg
   Title:   2009 HanoverSt Boston.jpg
   Author:  Tim Sackton (Flickr: Tim Sackton from Somerville, MA)
   Source:  https://commons.wikimedia.org/wiki/File:2009_HanoverSt_Boston.jpg
   License: CC BY-SA 2.0, https://creativecommons.org/licenses/by-sa/2.0
-  Changes: resized, re-encoded as WebP
+  Changes: resized, re-encoded as WebP, embedded in SVG wrapper
 
-Seaport - /images/neighborhoods/seaport.webp
+Seaport - /images/neighborhoods/seaport.svg
   Title:   South Boston Waterfront, Harpoon Brewery, Sunrise (53235113878).jpg
   Author:  Ethan Long
   Source:  https://commons.wikimedia.org/wiki/File:South_Boston_Waterfront,_Harpoon_Brewery,_Sunrise_(53235113878).jpg
   License: CC BY-SA 2.0, https://creativecommons.org/licenses/by-sa/2.0
-  Changes: resized, re-encoded as WebP
+  Changes: resized, re-encoded as WebP, embedded in SVG wrapper
 
-South End - /images/neighborhoods/south-end.webp
+South End - /images/neighborhoods/south-end.svg
   Title:   2011 SouthEnd Boston 6316212474.jpg
   Author:  Jorge Cancela
   Source:  https://commons.wikimedia.org/wiki/File:2011_SouthEnd_Boston_6316212474.jpg
   License: CC BY 2.0, https://creativecommons.org/licenses/by/2.0
-  Changes: resized, re-encoded as WebP
+  Changes: resized, re-encoded as WebP, embedded in SVG wrapper
 
-Cambridge - /images/neighborhoods/cambridge.webp
+Cambridge - /images/neighborhoods/cambridge.svg
   Title:   Autumn night in Harvard Square (4102878068).jpg
   Author:  EandJsFilmCrew (Flickr: EandJsFilmCrew from Cambridge, MA, USA)
   Source:  https://commons.wikimedia.org/wiki/File:Autumn_night_in_Harvard_Square_(4102878068).jpg
   License: CC BY-SA 2.0, https://creativecommons.org/licenses/by-sa/2.0
-  Changes: resized, re-encoded as WebP
+  Changes: resized, re-encoded as WebP, embedded in SVG wrapper
 
-Fenway - /images/neighborhoods/fenway.webp
+Fenway - /images/neighborhoods/fenway.svg
   Title:   Citgo sign and Yawkey way.jpg
   Author:  Lunarsurface
   Source:  https://commons.wikimedia.org/wiki/File:Citgo_sign_and_Yawkey_way.jpg
   License: CC BY-SA 3.0, https://creativecommons.org/licenses/by-sa/3.0
-  Changes: resized, re-encoded as WebP
+  Changes: resized, re-encoded as WebP, embedded in SVG wrapper
 
-Beacon Hill - /images/neighborhoods/beacon-hill.webp
+Beacon Hill - /images/neighborhoods/beacon-hill.svg
   Title:   Acorn Street, Beacon Hill, Boston.jpg
   Author:  R Boed
   Source:  https://commons.wikimedia.org/wiki/File:Acorn_Street,_Beacon_Hill,_Boston.jpg
   License: CC BY 2.0, https://creativecommons.org/licenses/by/2.0
-  Changes: resized, re-encoded as WebP
+  Changes: resized, re-encoded as WebP, embedded in SVG wrapper
 
-Downtown - /images/neighborhoods/downtown.webp
+Downtown - /images/neighborhoods/downtown.svg
   Title:   Faneuil Hall Market Place, Boston July 2010 - panoramio.jpg
   Author:  joefrogger
   Source:  https://commons.wikimedia.org/wiki/File:Faneuil_Hall_Market_Place,_Boston_July_2010_-_panoramio.jpg
   License: CC BY 3.0, https://creativecommons.org/licenses/by/3.0
-  Changes: resized, re-encoded as WebP
+  Changes: resized, re-encoded as WebP, embedded in SVG wrapper
