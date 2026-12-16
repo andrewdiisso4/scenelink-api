@@ -57,6 +57,14 @@
 .sln-success-copy{margin:0;color:var(--sln-mute)}
 .sln-success-copy strong{color:var(--sln-gold);font-weight:700}
 .sl-footer .slf-hp,.sln .slf-hp{position:absolute!important;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden}
+/* Home polish 2026-12-16: the honeypot stays in the form (bots still fill and submit it) but is
+   fully invisible. Its 1px clip box let the styled text input (about 30x50px, dark fill, border,
+   rounded corners) paint outside the box in some browsers, showing as a small dark pill at the
+   left edge of the email field. Clip the wrapper and hide every descendant. */
+.sl-footer .slf-hp,.sln .slf-hp{clip:rect(0 0 0 0)!important;clip-path:inset(50%)!important;opacity:0!important;visibility:hidden!important;pointer-events:none!important;border:0!important;margin:0!important;padding:0!important}
+.sl-footer .slf-hp *,.sln .slf-hp *{visibility:hidden!important;opacity:0!important;pointer-events:none!important}
+/* Hide Safari's in-field autofill / contacts button decoration on the newsletter email input. */
+.sln .sl-newsletter-fields input::-webkit-contacts-auto-fill-button,.sln .sl-newsletter-fields input::-webkit-credentials-auto-fill-button{visibility:hidden!important;display:none!important;pointer-events:none!important;position:absolute!important;right:0!important}
 
 /* main grid */
 .sl-footer .slf-main{display:grid;grid-template-columns:minmax(220px,1.05fr) 3fr;gap:48px;padding:8px 0 36px}

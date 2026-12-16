@@ -17,7 +17,13 @@ function clean(row){
 test('owner DTO removes internal review fields without changing editable values or the stored row',()=>{
  const before=JSON.parse(JSON.stringify(venue));clean(businessVenue(venue));assert.deepEqual(venue,before);
  assert.equal(businessVenue(null),null);assert.equal(businessVenue(undefined),null);
- assert.deepEqual(businessVenue({name:'Legacy venue',price_level:3}),{name:'Legacy venue',price_level:3,field_provenance:{},reviewed_fields:[]});
+ assert.deepEqual(businessVenue({name:'Legacy venue',price_level:3}),{name:'Legacy venue',price_level:3,field_provenance:{},reviewed_fields:[],display_photo:null});
+});
+test('owner DTO shows the consumer photo but never a paid Google proxy URL',()=>{
+ assert.deepEqual(businessVenue({name:'Photo venue',image_url:'https://images.example.com/front.jpg'}).display_photo,{url:'https://images.example.com/front.jpg',credit:null});
+ const proxied=businessVenue({name:'Proxy venue',google_photo_names:['places/x/photos/y'],photo_source:'google_live'});
+ assert(!proxied.display_photo||!String(proxied.display_photo.url).startsWith('/api/photo'));
+ assert.equal(businessVenue({name:'No photo'}).display_photo,null);
 });
 test('every business venue response sanitizes a sentinel driver row, including create/add and projected routes',async()=>{
  // Isolated route-response contract test. No database, authentication provider,

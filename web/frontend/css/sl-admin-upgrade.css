@@ -87,3 +87,20 @@ body.ap-collapsed .sidebar-logo{padding-top:14px}
 .admin-sidebar{padding-top:6px}
 .ae-drawer label.ae-inline{display:flex!important;flex-direction:row!important;align-items:center;gap:10px;font-size:14px;color:var(--ap-text,#f4efe4);margin:6px 0;text-transform:none;letter-spacing:0}
 .ae-drawer label.ae-inline input{width:18px;height:18px;margin:0;accent-color:var(--ap-gold,#e3bc54)}
+
+/* Admin roles (2026-12-16): distinct role badges, title chips and the role-change confirm dialog. */
+.chip.role-admin{color:#1a1406;background:linear-gradient(135deg,#f2d17b,#d4a93c);border-color:#f2d17b;font-weight:700}
+.chip.role-moderator{color:#9cc4ff;border-color:rgba(111,178,255,.55);background:rgba(111,178,255,.12);font-weight:600}
+.chip.role-business{color:#7fe0b0;border-color:rgba(95,211,154,.5);background:rgba(95,211,154,.1);font-weight:600}
+.chip.role-user{color:var(--ap-muted,#a39c8c)}
+.chip.title-chip{color:#f2d17b;border-color:rgba(227,188,84,.35);white-space:nowrap}
+.chip.title-override{border-style:dashed}
+.ae-role-now{display:flex;align-items:center;gap:8px}
+.ae-confirm-overlay{position:fixed;inset:0;z-index:2147483001;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(4,4,3,.55);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.ae-confirm{width:min(440px,100%);padding:22px 22px 18px;border-radius:18px;border:1px solid rgba(227,188,84,.35);background:rgba(22,20,16,.92);box-shadow:0 24px 60px rgba(0,0,0,.55);color:#f4efe4}
+.ae-confirm h3{margin:0 0 8px;font-size:1.1rem;color:#f2d17b}
+.ae-confirm p{margin:0 0 18px;line-height:1.5;color:#d8d1c2}
+.ae-confirm-actions{display:flex;justify-content:flex-end;gap:10px}
+body.ap-moderator .sidebar-section{display:none}
+body.ap-moderator .sidebar-nav a[hidden],body.ap-moderator .sidebar-nav [hidden]{display:none!important}
+.chip.test-pill{color:#f0b450;border-color:rgba(240,180,80,.5);background:rgba(240,180,80,.1);font-size:.68rem;padding:1px 6px;letter-spacing:.02em;vertical-align:middle}

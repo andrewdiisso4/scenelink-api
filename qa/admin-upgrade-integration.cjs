@@ -241,4 +241,88 @@ module.exports = async function ({ api, pool, check, crypto, req }) {
     const audit = await api('GET', '/admin/audit?target_type=business_user', undefined, T);
     assert(audit.entries.filter(e => [claimId, rejectId].includes(e.target_id)).length >= 2);
   });
+
+  // ── Admin roles and the Users panel title column (2026-12-16) ──
+  const legend = (await api('GET', '/admin/titles', undefined, T)).titles.find(x => x.name === 'Local Legend');
+  await check('admin roles: the Users list returns each member title, and a saved title shows there and on the public profile', async () => {
+    const before = await api('GET', '/admin/users?search=' + encodeURIComponent(member.username), undefined, T);
+    const row = before.users.find(u => u.id === member.id);
+    assert(row && 'title' in row, 'list rows carry title');
+    const saved = await api('PUT', '/admin/users/' + member.id + '/title', { title_id: legend.id }, T);
+    assert.equal(saved.title.name, 'Local Legend');
+    const after = await api('GET', '/admin/users?search=' + encodeURIComponent(member.username), undefined, T);
+    const updated = after.users.find(u => u.id === member.id);
+    assert.equal(updated.title.name, 'Local Legend'); assert.equal(updated.title.source, 'override');
+    const pub = await api('GET', '/users/' + member.id, undefined, null);
+    assert.equal(pub.title && pub.title.name, 'Local Legend');
+    await api('PUT', '/admin/users/' + member.id + '/title', { title_id: null }, T);
+  });
+
+  const mod = await user('mod');
+  const target = await user('target');
+  const roleOf = async id => (await pool.query('SELECT role FROM users WHERE id = $1', [id])).rows[0].role;
+  await check('admin roles: only admins change roles; a reason is required; changes are audited and apply on the next request', async () => {
+    await api('PUT', '/admin/users/' + mod.id + '/role', { role: 'moderator', reason: 'Joins moderation' }, member.token, 403);
+    await api('PUT', '/admin/users/' + mod.id + '/role', { role: 'moderator', reason: 'Joins moderation' }, null, 401);
+    await api('PUT', '/admin/users/' + mod.id + '/role', { role: 'moderator' }, T, 400);
+    await api('PUT', '/admin/users/' + mod.id + '/role', { role: 'moderator', reason: '   ' }, T, 400);
+    await api('PUT', '/admin/users/' + mod.id + '/role', { role: 'owner', reason: 'bad role' }, T, 400);
+    const changed = await api('PUT', '/admin/users/' + mod.id + '/role', { role: 'moderator', reason: 'Joins moderation' }, T);
+    assert.equal(changed.role, 'moderator'); assert.equal(changed.previous_role, 'user');
+    assert.equal((await api('GET', '/auth/me', undefined, mod.token)).user.role, 'moderator', 'same session sees the new role');
+    const log = await api('GET', '/admin/users/' + mod.id + '/detail', undefined, T);
+    const entry = log.audit.find(e => e.action === 'user.role_change');
+    assert(entry, 'role change is in admin history');
+    assert.deepEqual([entry.details.from, entry.details.to, entry.details.reason], ['user', 'moderator', 'Joins moderation']);
+    for (const role of ['business', 'user']) {
+      await api('PUT', '/admin/users/' + target.id + '/role', { role, reason: 'Role test ' + role }, T);
+      assert.equal(await roleOf(target.id), role);
+    }
+    const biz = await api('GET', '/admin/users?role=business', undefined, T);
+    assert(biz.users.some(u => u.id === target.id) === false);
+    await api('PUT', '/admin/users/' + target.id + '/role', { role: 'business', reason: 'Venue owner' }, T);
+    assert((await api('GET', '/admin/users?role=business', undefined, T)).users.some(u => u.id === target.id));
+    assert(!(await api('GET', '/admin/users?role=user', undefined, T)).users.some(u => u.id === target.id));
+    assert((await api('GET', '/admin/users?role=moderator', undefined, T)).users.every(u => u.role === 'moderator'));
+  });
+
+  await check('admin roles: admins cannot change their own role and the last admin cannot be demoted', async () => {
+    const self = await api('PUT', '/admin/users/' + admin.id + '/role', { role: 'user', reason: 'self' }, T, 403);
+    assert.match(self.error, /your own role/);
+    const others = (await pool.query("SELECT id FROM users WHERE role = 'admin' AND id <> $1", [admin.id])).rows.map(r => r.id);
+    const second = await user('second', 'admin');
+    const adminCount = async () => (await pool.query("SELECT count(*)::int AS n FROM users WHERE role = 'admin'")).rows[0].n;
+    try {
+      for (const id of others) await pool.query("UPDATE users SET role = 'user' WHERE id = $1", [id]);
+      // Two admins: second may demote admin.
+      await api('PUT', '/admin/users/' + admin.id + '/role', { role: 'user', reason: 'rotate admins' }, second.token);
+      assert.equal(await adminCount(), 1);
+      // second is now the only admin and cannot demote itself.
+      const last = await api('PUT', '/admin/users/' + second.id + '/role', { role: 'user', reason: 'remove last' }, second.token, 403);
+      assert.match(last.error, /your own role/);
+      assert.equal(await roleOf(second.id), 'admin');
+      // Suspended or not, the sole remaining admin stays an admin.
+      await pool.query("UPDATE users SET role = 'admin' WHERE id = $1", [admin.id]);
+      await api('PUT', '/admin/users/' + second.id + '/role', { role: 'user', reason: 'cleanup' }, T);
+    } finally {
+      await pool.query("UPDATE users SET role = 'admin' WHERE id = $1", [admin.id]);
+      for (const id of others) await pool.query("UPDATE users SET role = 'admin' WHERE id = $1", [id]);
+      await pool.query("UPDATE users SET role = 'user' WHERE id = $1", [second.id]);
+    }
+  });
+
+  await check('admin roles: moderators get moderation routes only and cannot suspend admins or moderators', async () => {
+    assert.equal(await roleOf(mod.id), 'moderator');
+    for (const route of ['/admin/moderation', '/admin/reports', '/admin/users', '/admin/users/' + target.id + '/detail', '/admin/titles']) await api('GET', route, undefined, mod.token, 200);
+    for (const [m, route] of [['GET', '/admin/analytics'], ['GET', '/admin/claims'], ['GET', '/admin/audit'], ['GET', '/admin/imports'], ['GET', '/admin/notes'], ['GET', '/admin/venues/summary'], ['GET', '/admin/contacts'], ['PUT', '/admin/moderation/settings'], ['POST', '/admin/titles'], ['PUT', '/admin/users/' + target.id + '/title'], ['POST', '/admin/users/' + target.id + '/force-signout'], ['PUT', '/admin/users/' + target.id + '/role'], ['DELETE', '/admin/users/' + target.id]]) {
+      await api(m, route, ['GET', 'DELETE'].includes(m) ? undefined : {}, mod.token, 403);
+    }
+    await api('POST', '/admin/users/' + target.id + '/suspend', { reason: 'Spam' }, mod.token);
+    assert.equal((await pool.query('SELECT is_suspended FROM users WHERE id = $1', [target.id])).rows[0].is_suspended, true);
+    await api('POST', '/admin/users/' + target.id + '/unsuspend', { reason: 'Resolved' }, mod.token);
+    await api('POST', '/admin/users/' + admin.id + '/suspend', { reason: 'Nope' }, mod.token, 403);
+    const mod2 = await user('mod2', 'moderator');
+    await api('POST', '/admin/users/' + mod2.id + '/suspend', { reason: 'Nope' }, mod.token, 403);
+    await api('GET', '/admin/moderation', undefined, member.token, 403);
+  });
 };

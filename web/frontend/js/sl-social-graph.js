@@ -176,7 +176,7 @@
       host.innerHTML='<div class="sg-stories-row" role="list" aria-label="Out tonight">'+
         '<button type="button" class="sg-story'+(mine?' has-status':' is-add')+'" role="listitem" data-story="'+(mine?E(mine.id):'add')+'"><span class="sg-ring">'+avatar(me,58)+(mine?'':'<span class="sg-plus" aria-hidden="true">+</span>')+'</span><span class="sg-story-name">'+(mine?'Your night':'Out tonight?')+'</span></button>'+
         others.map(function(x){return '<button type="button" class="sg-story has-status" role="listitem" data-story="'+E(x.id)+'"><span class="sg-ring">'+avatar(x,58)+'</span><span class="sg-story-name">'+E((x.display_name||x.username||'').split(' ')[0])+'</span>'+(x.venue_name?'<span class="sg-story-venue">'+E(x.venue_name)+'</span>':'')+'</button>';}).join('')+
-        (others.length?'':'<p class="sg-stories-hint">When friends share where they are headed tonight, it shows up here for 24 hours.</p>')+'</div>';
+        (others.length?'':'<p class="sg-stories-hint">Friends heading out tonight show up here.</p>')+'</div>';
       host.onclick=function(e){var b=e.target.closest('[data-story]');if(!b)return;if(b.dataset.story==='add')openStatusComposer();else{var x=d.statuses.find(function(s){return s.id===b.dataset.story;});if(x)openStatusViewer(x);}};
     }).catch(function(e){
       host.hidden=false;host.classList.add('sg-stories');
@@ -201,13 +201,14 @@
   }
   function renderSuggestions(){
     var main=document.querySelector('#socialFeed .sf-main');if(!main||!token())return;
-    var host=$('sgSuggest');if(!host){host=document.createElement('section');host.id='sgSuggest';host.className='sg-suggest';host.setAttribute('aria-label','Suggested people');var anchor=$('sfFeedContent');main.insertBefore(host,anchor);}
+    var host=feed.suggest||$('sgSuggest');if(!host){host=document.createElement('section');host.id='sgSuggest';host.className='sg-suggest';host.setAttribute('aria-label','Suggested people');}feed.suggest=host;placeSuggest();
     if(sessionStorage.getItem('sg-suggest-hidden')==='1'){host.hidden=true;return;}
     host.innerHTML='<div class="sg-suggest-head"><h2>Suggested for you</h2><button type="button" class="sg-link" data-hide>Hide</button></div><div class="sg-suggest-row">'+skeleton(3,'sg-skel-tile')+'</div>';
     api('/follows/suggestions?limit=12').then(function(d){
       var list=d.suggestions||[],row=host.querySelector('.sg-suggest-row');
       row.innerHTML=(list.map(function(u){return '<article class="sg-suggest-card"><a href="'+E(profileHref(u))+'">'+avatar(u,64)+'<strong>'+E(name(u))+'</strong><span class="sg-muted sg-small">'+E(u.reason)+'</span></a>'+followButton(u,'','sg-sm')+'</article>';}).join(''))+
         '<article class="sg-suggest-card sg-invite"><span class="sg-av sg-av-letter" style="width:64px;height:64px;font-size:26px"><i class="fas fa-user-plus" aria-hidden="true"></i></span><strong>Invite friends</strong><span class="sg-muted sg-small">SceneLink is better with your crew</span><button type="button" class="sg-follow sg-sm" data-invite>Invite</button></article>';
+      if(!list.length){host.hidden=true;}
     }).catch(function(){host.hidden=true;});
     host.onclick=function(e){if(e.target.closest('[data-hide]')){sessionStorage.setItem('sg-suggest-hidden','1');host.hidden=true;}if(e.target.closest('[data-invite]'))invite();};
   }
@@ -228,6 +229,14 @@
     actions.querySelector('[data-act="rank"]').addEventListener('click',function(){openRank();});
     actions.querySelector('[data-act="tonight"]').addEventListener('click',openStatusComposer);
   }
+  // Suggestions sit inside the feed after the third card, the way large social apps interleave them.
+  function placeSuggest(){
+    var host=feed.suggest,content=$('sfFeedContent');if(!host||!content||!token())return;
+    var cards=content.querySelectorAll(':scope > .sf-card');
+    if(!cards.length){if(host.parentNode)host.remove();return;}
+    var target=cards[Math.min(2,cards.length-1)];
+    if(host.previousElementSibling!==target||host.parentNode!==content)target.after(host);
+  }
   function decorateCards(){
     var content=$('sfFeedContent');if(!content)return;
     content.querySelectorAll('.sf-card:not([data-sg])').forEach(function(card){
@@ -241,10 +250,7 @@
         var body=card.querySelector('div[style*="flex:1"]')||card;body.appendChild(foot);}
       else bar.insertBefore(btn,bar.querySelector('.sf-report'));
     });
-    // Empty state: add invite + rank calls to action once.
-    var empty=$('sfEmptyCheckin');if(empty&&!empty.parentNode.querySelector('[data-sg-empty]')){
-      empty.insertAdjacentHTML('afterend','<div class="sg-empty-ctas" data-sg-empty><button type="button" class="sg-btn" data-sg-empty-rank><i class="fas fa-ranking-star" aria-hidden="true"></i> Rank your first place</button><button type="button" class="sg-btn" data-sg-empty-invite><i class="fas fa-user-plus" aria-hidden="true"></i> Invite friends</button></div>');
-      empty.parentNode.querySelector('[data-sg-empty-rank]').onclick=function(){openRank();};empty.parentNode.querySelector('[data-sg-empty-invite]').onclick=invite;}
+    placeSuggest();
     // Infinite scroll: auto-load the next page when the button scrolls into view.
     var more=$('sfLoadMore');if(more&&!more.dataset.sgObserved&&'IntersectionObserver' in window){more.dataset.sgObserved='1';
       var io=new IntersectionObserver(function(entries){entries.forEach(function(en){if(en.isIntersecting&&!more.disabled){io.disconnect();more.click();}});},{rootMargin:'600px 0px'});io.observe(more);}
@@ -253,7 +259,7 @@
     if(!$('socialFeed'))return;
     enhanceTabs();enhanceComposer();
     var content=$('sfFeedContent');if(content&&!feed.observer){feed.observer=new MutationObserver(decorateCards);feed.observer.observe(content,{childList:true,subtree:true});}
-    var t=token();if(!t){var h=$('sfStories');if(h){h.hidden=true;h.innerHTML='';}var sg=$('sgSuggest');if(sg)sg.remove();return;}
+    var t=token();if(!t){var h=$('sfStories');if(h){h.hidden=true;h.innerHTML='';}var sg=$('sgSuggest');if(sg)sg.remove();feed.suggest=null;return;}
     loadMe().then(function(){renderStatuses();renderSuggestions();decorateCards();});
     clearInterval(feed.statusTimer);feed.statusTimer=setInterval(function(){if(document.visibilityState==='visible'&&token())renderStatuses();},90000);
   }
@@ -264,47 +270,59 @@
   function renderProfile(){
     var host=$('slSocialProfile');if(!host)return;var hero=host.querySelector('.slsp-hero');if(!hero)return;
     var ident=profileIdentifier();if(ident==='me'&&!token())return;
-    var box=$('sgProfile');if(!box){box=document.createElement('section');box.id='sgProfile';box.className='sg-profile';hero.insertAdjacentElement('afterend',box);}
-    box.innerHTML='<div class="sg-stats">'+skeleton(1,'sg-skel-stats')+'</div>';
+    var main=$('pfMain');var box=$('sgProfile');
+    if(!box){box=document.createElement('section');box.id='sgProfile';box.className='sg-profile';if(main)main.insertAdjacentElement('afterbegin',box);else hero.insertAdjacentElement('afterend',box);}
+    var slot=$('pfStats');if(slot&&!slot.firstChild)slot.innerHTML='<div class="sg-stats pf-stats">'+[1,2,3,4,5].map(function(){return '<div class="sg-stat"><span class="pf-skel" style="height:20px;width:34px;display:block;margin:0 auto 6px"></span><span class="pf-skel" style="height:10px;width:52px;display:block;margin:0 auto"></span></div>';}).join('')+'</div>';
+    if(!box.firstChild)box.innerHTML='<div class="sg-tabs pf-tabs"><span class="pf-skel" style="height:18px;width:60%"></span></div><div class="pf-grid">'+skeleton(4,'sg-skel-row')+'</div>';
     var my=++prof.serial;
     Promise.all([loadMe(),api('/profiles/'+encodeURIComponent(ident)+'/summary')]).then(function(r){if(my!==prof.serial||!box.isConnected)return;prof.data=r[1];drawProfile(box,r[1]);})
       .catch(function(e){if(my===prof.serial)box.innerHTML='<p class="sg-error">'+E(errText(e))+'</p>';});
   }
   function stat(n,label,attr){return '<'+(attr?'button type="button" '+attr:'div')+' class="sg-stat"><strong>'+(n==null?'—':E(n))+'</strong><span>'+label+'</span></'+(attr?'button':'div')+'>';}
+  var TABS=[['rankings','Rankings','fa-ranking-star'],['lists','Lists','fa-layer-group'],['visits','Visits','fa-location-dot'],['posts','Posts','fa-border-all']];
   function drawProfile(box,d){
     var u=d.user,isMe=d.is_me;
-    var actions='';
-    if(!isMe&&state.me)actions+=followButton(u,d.follow_status||'','sg-lg')+(d.follows_me?'<span class="sg-badge">Follows you</span>':'');
-    if(isMe)actions+='<button type="button" class="sg-btn sg-primary" data-sg-rank><i class="fas fa-ranking-star" aria-hidden="true"></i> Rank a place</button><button type="button" class="sg-btn" data-sg-invite><i class="fas fa-user-plus" aria-hidden="true"></i> Invite friends</button><button type="button" class="sg-btn" data-sg-copy><i class="fas fa-link" aria-hidden="true"></i> Copy profile link</button>';
     var match='';var m=d.taste_match;
     if(m&&state.me&&!isMe){match=m.score==null?'<p class="sg-match is-pending"><i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i> '+(m.common?'You share '+m.common+' ranked place'+(m.common===1?'':'s')+'. Rank '+(m.needed-m.common)+' more in common to unlock your taste match.':'Rank places you have both been to unlock your taste match.')+'</p>':
       '<p class="sg-match '+(m.score>=70?'is-high':m.score>=40?'is-mid':'is-low')+'"><strong>'+E(m.score)+'%</strong> taste match <span class="sg-muted">· '+E(m.common)+' places in common</span></p>';}
-    var html='<div class="sg-stats">'+stat(d.post_count,'Posts')+stat(d.follower_count,'Followers',d.can_view?'data-sg-people="followers"':'')+stat(d.following_count,'Following',d.can_view?'data-sg-people="following"':'')+stat(d.ranking_count,'Ranked')+stat(d.place_count,'Places')+'</div>'+
-      (actions?'<div class="sg-row sg-profile-actions">'+actions+'</div>':'')+match;
-    if(isMe&&d.pending_requests)html+='<div class="sg-requests" data-sg-requests><h3>Follow requests <span class="sg-badge">'+E(d.pending_requests)+'</span></h3><ul class="sg-people">'+skeleton(1,'sg-skel-row')+'</ul></div>';
-    if(!d.can_view){html+='<div class="sg-locked-card"><i class="fas fa-lock" aria-hidden="true"></i><h3>This account is private</h3><p class="sg-muted">Follow '+E(name(u))+' to see their rankings, visits and posts.</p></div>';box.innerHTML=html;wire(box,d);return;}
-    html+='<div class="sg-tabs" role="tablist" aria-label="Profile content">'+[['rankings','Rankings'],['visits','Visits'],['posts','Posts']].map(function(t){return '<button type="button" role="tab" data-sg-tab="'+t[0]+'" aria-selected="'+(prof.tab===t[0])+'">'+t[1]+'</button>';}).join('')+'</div><div class="sg-tabpanel" data-sg-panel role="tabpanel"></div>';
+    var stats='<div class="sg-stats pf-stats">'+stat(d.post_count,'Posts',d.can_view?'data-sg-tab="posts"':'')+stat(d.follower_count,'Followers',d.can_view?'data-sg-people="followers"':'')+stat(d.following_count,'Following',d.can_view?'data-sg-people="following"':'')+stat(d.ranking_count,'Ranked',d.can_view?'data-sg-tab="rankings"':'')+stat(d.place_count,'Places',d.can_view?'data-sg-tab="visits"':'')+'</div>';
+    var slot=$('pfStats'),ms=$('pfMatch'),fs=$('pfFollowSlot');
+    if(slot){slot.innerHTML=stats;slot.onclick=function(e){handle(e,box,d);};}
+    if(ms)ms.innerHTML=match+(!isMe&&d.follows_me?'<span class="sg-badge pf-follows-you">Follows you</span>':'');
+    if(fs&&!isMe&&state.me)fs.innerHTML=followButton(u,d.follow_status||'','sg-lg pf-btn pf-primary');
+    var html=slot?'':stats+(!isMe&&state.me?'<div class="sg-row sg-profile-actions">'+followButton(u,d.follow_status||'','sg-lg')+'</div>':'')+match;
+    if(isMe&&d.pending_requests)html+='<div class="sg-requests pf-card" data-sg-requests><h3>Follow requests <span class="sg-badge">'+E(d.pending_requests)+'</span></h3><ul class="sg-people">'+skeleton(1,'sg-skel-row')+'</ul></div>';
+    if(!d.can_view){html+='<div class="sg-locked-card pf-card pf-locked"><i class="fas fa-lock" aria-hidden="true"></i><h3>This account is private</h3><p class="sg-muted">Follow '+E(name(u))+' to see their rankings, visits and posts.</p></div>';box.innerHTML=html;wire(box,d);return;}
+    if(!prof.picked){prof.picked=true;if(location.hash==='#rankings')prof.tab='rankings';else if(!d.ranking_count){prof.tab=(d.lists&&d.lists.length)?'lists':(d.posts&&d.posts.length)?'posts':(d.recent_visits&&d.recent_visits.length)?'visits':'rankings';}}
+    html+='<div class="sg-tabs pf-tabs" role="tablist" aria-label="Profile content">'+TABS.map(function(t){return '<button type="button" role="tab" data-sg-tab="'+t[0]+'" aria-selected="'+(prof.tab===t[0])+'"><i class="fas '+t[2]+'" aria-hidden="true"></i><span>'+t[1]+'</span></button>';}).join('')+'</div><div class="sg-tabpanel" data-sg-panel role="tabpanel"></div>';
     box.innerHTML=html;wire(box,d);panel(box,d);
     if(isMe&&d.pending_requests)loadRequests(box);
   }
+  function photoTile(x,size){var ph=x.venue_photo&&C().safeUrl(x.venue_photo.url,true);return ph?'<span class="sg-vtile has-img" style="width:'+(size||44)+'px;height:'+(size||44)+'px" aria-hidden="true"><img src="'+E(ph)+'" alt="" loading="lazy" referrerpolicy="no-referrer"></span>':venueTile(x,size);}
+  function emptyState(icon,title,text,cta){return '<div class="sg-empty pf-empty"><span class="pf-empty-icon"><i class="fas '+icon+'" aria-hidden="true"></i></span><h3>'+title+'</h3><p>'+text+'</p>'+(cta||'')+'</div>';}
   function panel(box,d){
-    var p=box.querySelector('[data-sg-panel]');if(!p)return;var isMe=d.is_me;
+    var p=box.querySelector('[data-sg-panel]');if(!p)return;var isMe=d.is_me,who=E(name(d.user));
     box.querySelectorAll('[data-sg-tab]').forEach(function(b){b.setAttribute('aria-selected',String(b.dataset.sgTab===prof.tab));});
     if(prof.tab==='rankings'){
       p.innerHTML='<ol class="sg-rank-list">'+skeleton(3,'sg-skel-row')+'</ol>';var offset=0;
       var load=function(){api('/rankings/user/'+encodeURIComponent(d.user.id)+'?limit=50&offset='+offset).then(function(r){var ol=p.querySelector('.sg-rank-list');if(!offset)ol.innerHTML='';
-        if(!r.rankings.length&&!offset){p.innerHTML='<div class="sg-empty"><i class="fas fa-ranking-star" aria-hidden="true"></i><p>'+(isMe?'Rank places you have been. Compare two at a time and SceneLink builds your list and scores.':E(name(d.user))+' has not shared any rankings yet.')+'</p>'+(isMe?'<button type="button" class="sg-btn sg-primary" data-sg-rank>Rank your first place</button>':'')+'</div>';return;}
-        ol.insertAdjacentHTML('beforeend',r.rankings.map(function(x){return '<li class="sg-rank-row"><span class="sg-rank-n">'+E(x.rank)+'</span>'+venueTile(x,44)+'<a class="sg-grow" href="'+E(venueHref(x))+'"><strong>'+E(x.venue_name)+'</strong><span class="sg-muted sg-small">'+venueMeta(x)+(isMe&&x.audience!=='public'?' · '+(x.audience==='private'?'only you':'friends'):'')+'</span>'+(x.note?'<span class="sg-rank-note">'+E(x.note)+'</span>':'')+'</a>'+scorePill(x.score,x.tier)+(isMe?'<button type="button" class="sg-icon-btn" data-sg-rerank="'+E(x.venue_id)+'" data-name="'+E(x.venue_name)+'" aria-label="Re-rank '+E(x.venue_name)+'"><i class="fas fa-arrows-up-down" aria-hidden="true"></i></button>':(state.me?'<button type="button" class="sg-icon-btn" data-sg-rerank="'+E(x.venue_id)+'" data-name="'+E(x.venue_name)+'" aria-label="Rank '+E(x.venue_name)+' yourself"><i class="fas fa-plus" aria-hidden="true"></i></button>':''))+'</li>';}).join(''));
-        offset+=r.rankings.length;var more=p.querySelector('[data-more]');if(more)more.remove();if(r.has_more){p.insertAdjacentHTML('beforeend','<button type="button" class="sg-btn" data-more>Show more</button>');p.querySelector('[data-more]').onclick=load;}
+        if(!r.rankings.length&&!offset){p.innerHTML=emptyState('fa-ranking-star',isMe?'Rank your favorite spots':'No rankings yet',isMe?'Compare two places at a time and SceneLink builds your personal top list.':who+' has not shared any rankings yet.',isMe?'<button type="button" class="sg-btn sg-primary pf-btn pf-primary" data-sg-rank>Rank your first place</button>':'');return;}
+        ol.insertAdjacentHTML('beforeend',r.rankings.map(function(x){return '<li class="sg-rank-row"><span class="sg-rank-n">'+E(x.rank)+'</span>'+photoTile(x,52)+'<a class="sg-grow" href="'+E(venueHref(x))+'"><strong>'+E(x.venue_name)+'</strong><span class="sg-muted sg-small">'+venueMeta(x)+(isMe&&x.audience!=='public'?' · '+(x.audience==='private'?'only you':'friends'):'')+'</span>'+(x.note?'<span class="sg-rank-note">'+E(x.note)+'</span>':'')+'</a>'+scorePill(x.score,x.tier)+(isMe?'<button type="button" class="sg-icon-btn" data-sg-rerank="'+E(x.venue_id)+'" data-name="'+E(x.venue_name)+'" aria-label="Re-rank '+E(x.venue_name)+'"><i class="fas fa-arrows-up-down" aria-hidden="true"></i></button>':(state.me?'<button type="button" class="sg-icon-btn" data-sg-rerank="'+E(x.venue_id)+'" data-name="'+E(x.venue_name)+'" aria-label="Rank '+E(x.venue_name)+' yourself"><i class="fas fa-plus" aria-hidden="true"></i></button>':''))+'</li>';}).join(''));
+        offset+=r.rankings.length;var more=p.querySelector('[data-more]');if(more)more.remove();if(r.has_more){p.insertAdjacentHTML('beforeend','<button type="button" class="sg-btn pf-btn" data-more>Show more</button>');p.querySelector('[data-more]').onclick=load;}
+        if(isMe&&!r.has_more&&!p.querySelector('.pf-add-row'))p.insertAdjacentHTML('beforeend','<button type="button" class="pf-add-row" data-sg-rank><i class="fas fa-plus" aria-hidden="true"></i> Rank another place</button>');
       }).catch(function(e){p.innerHTML='<p class="sg-error">'+E(errText(e))+'</p>';});};load();
+    } else if(prof.tab==='lists'){
+      var ls=d.lists||[];var vis=function(v){return v==='public'?'<i class="fas fa-globe" aria-hidden="true"></i> Public':v==='friends'?'<i class="fas fa-user-group" aria-hidden="true"></i> Friends':'<i class="fas fa-lock" aria-hidden="true"></i> Private';};
+      var href=function(l){return l.visibility==='public'&&!isMe?'/lists/'+encodeURIComponent(l.id):'/my-lists?list='+encodeURIComponent(l.id);};
+      p.innerHTML=ls.length||isMe?'<div class="pf-list-grid">'+ls.map(function(l){var c=C().safeUrl(l.cover_url,true),n=Number(l.venue_count)||0;return '<a class="pf-list-card" href="'+E(href(l))+'"><span class="pf-list-cover">'+(c?'<img src="'+E(c)+'" alt="" loading="lazy" referrerpolicy="no-referrer">':'<span class="pf-list-emoji">'+E(l.emoji||'📍')+'</span>')+'</span><span class="pf-list-info"><strong>'+(l.emoji&&c?E(l.emoji)+' ':'')+E(l.name||'List')+'</strong><span>'+E(n+(n===1?' place':' places'))+(isMe?' · '+vis(l.visibility):'')+'</span></span></a>';}).join('')+(isMe?'<a class="pf-list-card pf-list-new" href="/my-lists?new=1"><span class="pf-list-cover"><i class="fas fa-plus" aria-hidden="true"></i></span><span class="pf-list-info"><strong>New list</strong><span>Date nights, brunch, weekend plans</span></span></a>':'')+'</div>':emptyState('fa-layer-group','No lists yet',who+' has not shared any lists with you.');
     } else if(prof.tab==='visits'){
       var v=d.recent_visits||[];
-      p.innerHTML=v.length?'<ul class="sg-visit-list">'+v.map(function(x){return '<li class="sg-visit">'+venueTile(x,44)+'<a class="sg-grow" href="'+E(venueHref(x))+'"><strong>'+E(x.venue_name)+'</strong><span class="sg-muted sg-small">'+venueMeta(x)+' · '+E(ago(x.created_at))+(isMe?' · '+({private:'only you',friends:'friends',public:'public'}[x.audience]||''):'')+'</span>'+(x.note?'<span class="sg-rank-note">'+E(x.note)+'</span>':'')+'</a>'+(state.me?'<button type="button" class="sg-icon-btn" data-sg-rerank="'+E(x.venue_id)+'" data-name="'+E(x.venue_name)+'" aria-label="Rank '+E(x.venue_name)+'"><i class="fas fa-ranking-star" aria-hidden="true"></i></button>':'')+'</li>';}).join('')+'</ul>':
-        '<div class="sg-empty"><i class="fas fa-location-dot" aria-hidden="true"></i><p>'+(isMe?'Log visits from the feed or a venue page. You choose who sees each one.':'No visits shared with you yet.')+'</p></div>';
+      p.innerHTML=v.length?'<ul class="sg-visit-list">'+v.map(function(x){return '<li class="sg-visit">'+photoTile(x,52)+'<a class="sg-grow" href="'+E(venueHref(x))+'"><strong>'+E(x.venue_name)+'</strong><span class="sg-muted sg-small">'+venueMeta(x)+' · '+E(ago(x.created_at))+(isMe?' · '+({private:'only you',friends:'friends',public:'public'}[x.audience]||''):'')+'</span>'+(x.note?'<span class="sg-rank-note">'+E(x.note)+'</span>':'')+'</a>'+(state.me?'<button type="button" class="sg-icon-btn" data-sg-rerank="'+E(x.venue_id)+'" data-name="'+E(x.venue_name)+'" aria-label="Rank '+E(x.venue_name)+'"><i class="fas fa-ranking-star" aria-hidden="true"></i></button>':'')+'</li>';}).join('')+'</ul>':
+        emptyState('fa-location-dot',isMe?'Log where you have been':'No visits yet',isMe?'Log a visit from the feed or any venue page. You choose who sees each one.':'No visits shared with you yet.',isMe?'<a class="sg-btn sg-primary pf-btn pf-primary" href="/social-feed?compose=visit">Log a visit</a>':'');
     } else {
       var ps=d.posts||[];
-      p.innerHTML=ps.length?'<div class="sg-grid">'+ps.map(function(x,i){var img=C().safeUrl(x.thumb_url||x.image_url,false);return '<button type="button" class="sg-tile'+(img?' has-img':'')+'" data-sg-post="'+i+'" aria-label="Open post">'+(img?'<img src="'+E(img)+'" alt="" loading="lazy">':'<span class="sg-tile-text">'+E((x.body||x.venue_name||'').slice(0,120))+'</span>')+'<span class="sg-tile-meta"><i class="fas fa-heart" aria-hidden="true"></i> '+E(x.like_count||0)+' <i class="fas fa-comment" aria-hidden="true"></i> '+E(x.comment_count||0)+'</span></button>';}).join('')+'</div>':
-        '<div class="sg-empty"><i class="fas fa-border-all" aria-hidden="true"></i><p>'+(isMe?'Your posts will show up here.':'No posts shared with you yet.')+'</p>'+(isMe?'<a class="sg-btn sg-primary" href="/social-feed">Create a post</a>':'')+'</div>';
+      p.innerHTML=ps.length?'<div class="sg-grid pf-post-grid">'+ps.map(function(x){var img=C().safeUrl(x.thumb_url||x.image_url,false)||(x.venue_photo&&C().safeUrl(x.venue_photo.url,true));return '<a class="sg-tile pf-tile'+(img?' has-img':'')+'" href="/social-feed?post='+encodeURIComponent(x.id)+'" aria-label="Open post">'+(img?'<img src="'+E(img)+'" alt="" loading="lazy" referrerpolicy="no-referrer">':'')+'<span class="pf-tile-text">'+E((x.body||x.venue_name||'').slice(0,110))+'</span>'+(x.venue_name?'<span class="pf-tile-venue"><i class="fas fa-location-dot" aria-hidden="true"></i> '+E(x.venue_name)+'</span>':'')+'<span class="sg-tile-meta"><i class="fas fa-heart" aria-hidden="true"></i> '+E(x.like_count||0)+' <i class="fas fa-comment" aria-hidden="true"></i> '+E(x.comment_count||0)+'</span></a>';}).join('')+'</div>':
+        emptyState('fa-border-all',isMe?'Share your first post':'No posts yet',isMe?'Post a find, a photo or where you are headed tonight.':'No posts shared with you yet.',isMe?'<a class="sg-btn sg-primary pf-btn pf-primary" href="/social-feed?compose=1">Create a post</a>':'');
     }
   }
   function loadRequests(box){
@@ -312,9 +330,9 @@
     api('/follows/requests').then(function(d){host.innerHTML=d.requests.map(function(u){return '<li class="sg-person"><a href="'+E(profileHref(u))+'" class="sg-person-link">'+avatar(u,40)+'<span class="sg-grow"><strong>'+E(name(u))+'</strong><span class="sg-muted sg-small">@'+E(u.username||'')+'</span></span></a><button type="button" class="sg-btn sg-sm sg-primary" data-sg-req="accept" data-id="'+E(u.id)+'">Confirm</button><button type="button" class="sg-btn sg-sm" data-sg-req="decline" data-id="'+E(u.id)+'">Delete</button></li>';}).join('')||'<p class="sg-muted">No pending requests.</p>';})
       .catch(function(e){host.innerHTML='<p class="sg-error">'+E(errText(e))+'</p>';});
   }
-  function wire(box,d){
-    box.onclick=function(e){
-      var t=e.target.closest('[data-sg-tab]');if(t){prof.tab=t.dataset.sgTab;panel(box,d);return;}
+  function wire(box,d){box.onclick=function(e){handle(e,box,d);};}
+  function handle(e,box,d){
+      var t=e.target.closest('[data-sg-tab]');if(t){prof.tab=t.dataset.sgTab;panel(box,d);if(!box.contains(t)){var tb=box.querySelector('.pf-tabs');if(tb&&tb.scrollIntoView)tb.scrollIntoView({behavior:'smooth',block:'start'});}return;}
       var pp=e.target.closest('[data-sg-people]');if(pp){openPeople(d.user.id,pp.dataset.sgPeople,pp.dataset.sgPeople==='followers'?'Followers':'Following');return;}
       if(e.target.closest('[data-sg-rank]')){openRank();return;}
       var rr=e.target.closest('[data-sg-rerank]');if(rr){openRank({venue_id:rr.dataset.sgRerank,venue_name:rr.dataset.name});return;}
@@ -325,7 +343,6 @@
       var q=e.target.closest('[data-sg-req]');if(q&&!q.disabled){var li=q.closest('li');li.querySelectorAll('button').forEach(function(b){b.disabled=true;});
         api('/follows/requests/'+encodeURIComponent(q.dataset.id)+'/'+q.dataset.sgReq,{method:'POST'}).then(function(){li.classList.add('sg-gone');setTimeout(function(){li.remove();},240);toast(q.dataset.sgReq==='accept'?'Request confirmed.':'Request deleted.');})
           .catch(function(err){li.querySelectorAll('button').forEach(function(b){b.disabled=false;});toast(errText(err),'error');});}
-    };
   }
   document.addEventListener('sg:follow-changed',function(){if($('sgProfile')&&prof.data&&!prof.data.is_me)renderProfile();});
   document.addEventListener('sg:ranked',function(){if($('sgProfile'))setTimeout(renderProfile,50);});
