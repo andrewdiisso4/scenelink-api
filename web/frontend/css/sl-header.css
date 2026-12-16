@@ -293,6 +293,7 @@ html body:has(#slHeader){padding-top:0 !important;margin-top:0 !important}
 /* Minimal pages (sign-in links, account recovery) pad or margin <body>; keep the bar full-bleed. */
 html body[data-sl-auth-open]{margin:0 !important}
 html body.sl-account-entry #slHeader.slh{width:auto;margin:0 -20px 40px}
+@media (max-width:480px){html body.sl-account-entry #slHeader.slh{margin-left:-12px;margin-right:-12px}}
 /* Legacy page shells reserved room for their own fixed headers; the shared header is in flow. */
 body .sl-explore-app>#slHeader.slh{flex:0 0 auto}
 @media (prefers-reduced-motion:reduce){
