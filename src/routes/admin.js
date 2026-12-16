@@ -10,7 +10,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../config/database');
-const { requireAdmin } = require('../middleware/auth');
+const { requireAdmin, requireStaff } = require('../middleware/auth');
 
 // GET /api/admin/stats
 router.get('/stats', requireAdmin, async (req, res) => {
@@ -61,14 +61,22 @@ router.get('/users', requireAdmin, async (req, res) => {
         const term = typeof req.query.search === 'string' ? req.query.search.trim() : '';
         const search = term ? `%${term}%` : null;
 
-        const role = ['admin', 'user'].includes(req.query.role) ? req.query.role : '';
+        const role = ['admin', 'moderator', 'business', 'user'].includes(req.query.role) ? req.query.role : '';
         const status = ['active', 'suspended', 'unverified'].includes(req.query.status) ? req.query.status : '';
+        const test = ['hide', 'only'].includes(req.query.test) ? req.query.test : '';
         const filters = [];
+        // Venue owners are separate business_users accounts; a member counts as business when their role
+        // is 'business' or an active (approved) business account uses the same email.
+        let ownerSQL = "EXISTS (SELECT 1 FROM business_users b WHERE lower(b.email) = lower(users.email) AND b.status = 'active')";
         if (role === 'admin') filters.push("role = 'admin'");
-        if (role === 'user') filters.push("COALESCE(role, 'user') <> 'admin'");
+        if (role === 'moderator') filters.push("role = 'moderator'");
+        if (role === 'business') filters.push("(role = 'business' OR (COALESCE(role, 'user') = 'user' AND " + ownerSQL + "))");
+        if (role === 'user') filters.push("COALESCE(role, 'user') = 'user' AND NOT " + ownerSQL);
         if (status === 'active') filters.push('COALESCE(is_suspended, false) = false');
         if (status === 'suspended') filters.push('is_suspended = true');
         if (status === 'unverified') filters.push('email_verified_at IS NULL');
+        if (test === 'hide') filters.push("NOT COALESCE((to_jsonb(users)->>'is_test_account')::boolean, false)");
+        if (test === 'only') filters.push("COALESCE((to_jsonb(users)->>'is_test_account')::boolean, false)");
         const where = parameter => {
             const parts = search ? [`(email ILIKE ${parameter} OR display_name ILIKE ${parameter} OR username ILIKE ${parameter})`] : [];
             parts.push(...filters);
@@ -78,12 +86,14 @@ router.get('/users', requireAdmin, async (req, res) => {
         };
         const params = search ? [limit, offset, search] : [limit, offset];
 
-        const [usersResult, countResult] = await Promise.all([
+        const runList = () => Promise.all([
             pool.query(
                 `SELECT id, email, display_name, username, avatar_url, neighborhood, role, oauth_provider,
                         is_active, created_at, updated_at, (to_jsonb(users)->>'is_suspended')::boolean AS is_suspended,
                         (SELECT COUNT(*) FROM checkins WHERE user_id = users.id) as checkin_count,
-                        (SELECT COUNT(*) FROM favorites WHERE user_id = users.id) as favorite_count
+                        (SELECT COUNT(*) FROM favorites WHERE user_id = users.id) as favorite_count,
+                        ${ownerSQL} AS venue_owner,
+                        COALESCE((to_jsonb(users)->>'is_test_account')::boolean, false) AS is_test_account
                  FROM users ${where('$3')}
                  ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2`,
                 params
@@ -93,9 +103,30 @@ router.get('/users', requireAdmin, async (req, res) => {
                 search ? [search] : []
             ),
         ]);
+        let usersResult, countResult;
+        try {
+            [usersResult, countResult] = await runList();
+        } catch (err) {
+            // Older databases without business_users: treat nobody as an approved venue owner.
+            if (err.code !== '42P01' || !/business_users/.test(err.message || '')) throw err;
+            ownerSQL = 'false';
+            filters.length = 0;
+            if (role === 'admin') filters.push("role = 'admin'");
+            if (role === 'moderator') filters.push("role = 'moderator'");
+            if (role === 'business') filters.push("role = 'business'");
+            if (role === 'user') filters.push("COALESCE(role, 'user') = 'user'");
+            if (status === 'active') filters.push('COALESCE(is_suspended, false) = false');
+            if (status === 'suspended') filters.push('is_suspended = true');
+            if (status === 'unverified') filters.push('email_verified_at IS NULL');
+            if (test === 'hide') filters.push("NOT COALESCE((to_jsonb(users)->>'is_test_account')::boolean, false)");
+            if (test === 'only') filters.push("COALESCE((to_jsonb(users)->>'is_test_account')::boolean, false)");
+            [usersResult, countResult] = await runList();
+        }
 
+        let titleMap = new Map();
+        try { titleMap = await require('../services/user-titles').forUsers(pool, usersResult.rows.map(u => u.id)); } catch (_) { titleMap = new Map(); }
         res.json({
-            users: usersResult.rows,
+            users: usersResult.rows.map(u => ({ ...u, title: titleMap.get(u.id) || null })),
             total: parseInt(countResult.rows[0].total),
             search_supported: true,
             page,

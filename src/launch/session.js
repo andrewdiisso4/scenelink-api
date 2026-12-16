@@ -53,8 +53,41 @@ function makeAuth({jwt,pool,secret,adminSecret}) {
   function requireAdmin(req,res,next){
     const got=req.headers['x-admin-secret'];
     if(typeof got==='string'&&adminSecret){const a=Buffer.from(got),b=Buffer.from(adminSecret);if(a.length===b.length&&crypto.timingSafeEqual(a,b)){req.admin={via:'secret'};return next();}}
-    return requireAuth(req,res,()=>{if(req.user.role!=='admin')return res.status(403).json({error:'Admin access required'});req.admin={via:'jwt',userId:req.user.id};return next();});
+    return requireAuth(req,res,()=>{if(req.user.role!=='admin'){
+      // Moderators pass only on routes the /api/admin gate (adminGate) allow-listed for them.
+      if(req.user.role==='moderator'&&req.moderatorAllowed===true&&req.staffRole==='moderator')return next();
+      return res.status(403).json({error:'Admin access required'});}
+    req.admin={via:'jwt',userId:req.user.id};return next();});
   }
-  return{generateToken,generateBusinessToken,requireAuth,requireBusinessAuth,optionalAuth,requireAdmin,JWT_SECRET:secret};
+  // Staff = admins and moderators. Moderators reach only the moderation routes, which opt in with
+  // requireStaff; everything else keeps requireAdmin, so a moderator is refused admin-only routes.
+  function requireStaff(req,res,next){
+    const got=req.headers['x-admin-secret'];
+    if(typeof got==='string'&&adminSecret){const a=Buffer.from(got),b=Buffer.from(adminSecret);if(a.length===b.length&&crypto.timingSafeEqual(a,b)){req.admin={via:'secret'};req.staffRole='admin';return next();}}
+    return requireAuth(req,res,()=>{if(req.user.role!=='admin'&&req.user.role!=='moderator')return res.status(403).json({error:'Admin access required'});req.admin={via:'jwt',userId:req.user.id};req.staffRole=req.user.role;return next();});
+  }
+  // Mounted ahead of /api/admin: admins pass through; moderators pass only allow-listed moderation
+  // routes; everyone else falls through to the existing requireAdmin gate unchanged.
+  const MODERATOR_ROUTES=[
+    ['GET',/^\/users\/?$/],['GET',/^\/stats\/?$/],['GET',/^\/users\/directory\/?$/],
+    ['GET',/^\/users\/[0-9a-f-]{36}\/detail\/?$/i],['POST',/^\/users\/[0-9a-f-]{36}\/(suspend|unsuspend)\/?$/i],
+    ['GET',/^\/moderation\/?$/],['POST',/^\/moderation\/(post|review|comment)\/[0-9a-f-]{36}\/?$/i],
+    ['GET',/^\/reports\/?$/],['PATCH',/^\/reports\/[0-9a-f-]{36}\/?$/i],['PATCH',/^\/reviews\/[0-9a-f-]{36}\/?$/i],
+    ['GET',/^\/titles\/?$/],
+  ];
+  function adminGate(req,res,next){
+    const header=req.headers.authorization;
+    if(!header||req.headers['x-admin-secret']!==undefined)return requireAdmin(req,res,next);
+    return requireAuth(req,res,()=>{
+      if(req.user.role==='admin'){req.admin={via:'jwt',userId:req.user.id};req.staffRole='admin';return next();}
+      if(req.user.role==='moderator'){
+        const path=(req.path||'').replace(/\/+$/,'')||'/';
+        if(MODERATOR_ROUTES.some(([m,re])=>m===req.method&&re.test(path))){req.admin={via:'jwt',userId:req.user.id};req.staffRole='moderator';req.moderatorAllowed=true;return next();}
+        return res.status(403).json({error:'Moderators can only use moderation tools',code:'MODERATOR_SCOPE'});
+      }
+      return res.status(403).json({error:'Admin access required'});
+    });
+  }
+  return{generateToken,generateBusinessToken,requireAuth,requireBusinessAuth,optionalAuth,requireAdmin,requireStaff,adminGate,JWT_SECRET:secret};
 }
 module.exports={makeAuth,providerSubjectHash};
