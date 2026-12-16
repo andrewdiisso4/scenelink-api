@@ -1,7 +1,7 @@
 {
   "phase": "release-acceptance",
   "sw_version": "sl-connected-20261216-concierge-v1",
-  "timestamp": "2026-12-16T06:59:05.438136+00:00",
+  "timestamp": "2026-12-16T07:13:30.487395+00:00",
   "status": "versioned_build",
   "requires_paired_backend": true,
   "required_migration": "027_plan_itinerary.sql",
