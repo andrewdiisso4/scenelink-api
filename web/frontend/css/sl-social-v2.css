@@ -159,7 +159,7 @@
 .slsp .pf-locked p{margin:0;color:var(--s2-muted)}
 .slsp .sg-requests.pf-card{margin-bottom:12px}
 /* Friends + settings screens */
-.slsp .pf[data-view=settings] .pf-hero{display:none!important}
+/* Hero stays visible on the Friends and Settings views so the Settings and Friends buttons remain reachable. */
 .slsp .pf-panel{max-width:680px;margin:0 auto}
 .slsp .pf-body:has(+*){}
 .slsp #slspPanelProfile{max-width:none}
