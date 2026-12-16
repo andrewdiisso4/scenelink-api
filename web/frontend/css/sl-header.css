@@ -136,10 +136,10 @@
 #slHeader .slh-search .slus-box:focus-within{background:rgb(255 255 255 / 9%);border-color:rgb(227 188 84 / 55%);box-shadow:0 0 0 4px rgb(227 188 84 / 12%)}
 #slHeader .slh-search .slus-icon{display:grid;place-items:center;width:18px;height:18px;flex:0 0 18px;margin:0;position:static;color:var(--slh-muted);transform:none}
 #slHeader .slh-search .slus-icon svg{width:18px;height:18px}
-#slHeader .slh-search .slus-input{flex:1 1 auto;min-width:0;width:100%;height:38px;margin:0;padding:0;border:0;outline:0;background:transparent;color:var(--slh-text);font:500 14px/1 inherit;box-shadow:none;-webkit-appearance:none;appearance:none}
+#slHeader .slh-search .slus-input{flex:1 1 auto;min-width:0;width:100%;height:38px;margin:0;padding:0;border:0;outline:0;background:transparent;color:var(--slh-text);font-weight:500;font-size:14px;line-height:1;font-family:inherit;box-shadow:none;-webkit-appearance:none;appearance:none}
 #slHeader .slh-search .slus-input::placeholder{color:var(--slh-muted);opacity:1}
 #slHeader .slh-search .slus-input::-webkit-search-cancel-button{display:none}
-#slHeader .slh-search .slus-shortcut{display:inline-flex;align-items:center;height:22px;padding:0 7px;margin:0;border-radius:7px;border:1px solid rgb(255 255 255 / 12%);background:rgb(255 255 255 / 5%);color:var(--slh-muted);font:600 11px/1 inherit;white-space:nowrap;position:static;transform:none}
+#slHeader .slh-search .slus-shortcut{display:inline-flex;align-items:center;height:22px;padding:0 7px;margin:0;border-radius:7px;border:1px solid rgb(255 255 255 / 12%);background:rgb(255 255 255 / 5%);color:var(--slh-muted);font-weight:600;font-size:11px;line-height:1;font-family:inherit;white-space:nowrap;position:static;transform:none}
 #slHeader .slh-search .slus-shortcut{display:none !important}
 #slHeader .slh-search .slus-clear{position:static;width:26px;height:26px;flex:0 0 26px;display:grid;place-items:center;padding:0;border:0;border-radius:999px;background:rgb(255 255 255 / 10%);color:var(--slh-text)}
 #slHeader .slh-search .slus-clear[hidden]{display:none}

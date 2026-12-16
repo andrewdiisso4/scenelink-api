@@ -52,3 +52,17 @@
 .slsp .sl-loyalty-list li:last-child{border-bottom:0}
 @media(max-width:760px){.slsp .sl-loyalty-achievements{grid-template-columns:1fr}}
 .slsp .slsp-title-pill{display:inline-flex;align-items:center;gap:6px;margin:4px 0 0;padding:4px 12px;border-radius:999px;border:1px solid #6a5c35;background:#e2c56614;color:var(--sp-gold);font-size:13px;font-weight:700;letter-spacing:.02em}
+
+/* Lists on the profile: photo-cover cards, two up on phones */
+.slsp .slsp-lists h2{margin:0}
+.slsp .slsp-lists .slsp-end{margin-bottom:14px}
+.slsp .slsp-link{font-weight:650;font-size:14px}
+.slsp .slsp-listgrid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px}
+.slsp .slsp-listcard{display:grid;gap:4px;color:#f4f4f7;text-decoration:none}
+.slsp .slsp-listcard:hover{text-decoration:none}
+.slsp .slsp-listcard:hover .slsp-listname{color:var(--sp-gold)}
+.slsp .slsp-listcover{display:grid;place-items:center;aspect-ratio:4/3;border-radius:14px;overflow:hidden;background:linear-gradient(135deg,#2a2f3a,#1d2129);border:1px solid #ffffff10;font-size:34px;margin-bottom:6px}
+.slsp .slsp-listcover img{width:100%;height:100%;object-fit:cover;display:block}
+.slsp .slsp-listname{font-weight:700;font-size:15px;line-height:1.3;overflow-wrap:anywhere}
+.slsp .slsp-listmeta{font-size:12.5px;color:var(--sp-muted)}
+@media (max-width:640px){.slsp .slsp-listgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}}
