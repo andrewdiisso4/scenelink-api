@@ -143,3 +143,14 @@ body { background: var(--sl-bg); }
 .sl-phase8-card-grid{grid-template-columns:repeat(4,minmax(0,1fr));}
 @media(max-width:1100px){.sl-phase8-card-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
 @media(max-width:760px){.sl-phase8-card-grid{grid-template-columns:1fr;}}
+
+/* Home: real neighborhood photos behind the "Browse by neighborhood" cards (home polish 2026-12-16).
+   Photos: Wikimedia Commons, see /neighborhood-photo-credits.txt. Card size is unchanged. */
+.sl-phase8-neighborhood-card--photo{position:relative;isolation:isolate;overflow:hidden;background:#14120c;}
+.sl-phase8-neighborhood-card--photo>.sl-phase8-neighborhood-photo{position:absolute;inset:0;width:100%;height:100%;max-width:none;object-fit:cover;object-position:center;display:block;z-index:-2;border-radius:inherit;}
+.sl-phase8-neighborhood-card--photo::after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;background:linear-gradient(to bottom,rgba(6,6,5,.12) 0%,rgba(6,6,5,.38) 42%,rgba(6,6,5,.82) 78%,rgba(6,6,5,.94) 100%);}
+.sl-phase8-neighborhood-card--photo strong{position:relative;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.65);}
+.sl-phase8-neighborhood-card--photo span{position:relative;color:rgba(255,255,255,.9);text-shadow:0 1px 3px rgba(0,0,0,.65);}
+.sl-phase8-neighborhood-card--photo:hover,.sl-phase8-neighborhood-card--photo:focus-visible{border-color:rgba(212,175,55,.55);}
+.sl-phase8-neighborhood-credit{margin:14px 2px 0;font-size:12px;line-height:1.4;color:var(--sl-muted,#a8a29a);text-align:right;}
+.sl-phase8-neighborhood-credit a{color:inherit;text-decoration:underline;text-underline-offset:2px;}
