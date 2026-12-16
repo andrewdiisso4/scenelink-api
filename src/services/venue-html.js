@@ -1,10 +1,11 @@
 'use strict';
 
 const {publicPhoto} = require('./venue-helpers');
+const {friendlyHours, friendlyPhone} = require('./venue-format');
 const siteChrome = require('./site-chrome.json');
 const ORIGIN = 'https://scenelink.app';
 // Frontend asset revision; web/frontend-tools/finalize.py keeps it in sync with the Netlify build.
-const ASSET_TAG = 'connected-20261216-release-v1';
+const ASSET_TAG = 'connected-20261216-audit-v1';
 
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -118,8 +119,8 @@ function renderVenuePage(venue) {
   // Show the details we have as cards; list the ones we don't in one quiet line instead of empty boxes.
   const factList = [
     fact('address', 'Address', [venue.address, venue.city, venue.state, venue.zip_code].filter(Boolean).join(', '), addressEvidence, located ? mapLink : ''),
-    fact('hours', 'Hours', venue.hours_display, hoursEvidence),
-    fact('phone', 'Phone', venue.phone, phoneEvidence, venue.phone ? 'tel:' + String(venue.phone).replace(/[^0-9+]/g, '') : ''),
+    fact('hours', 'Hours', friendlyHours(venue.hours_display), hoursEvidence),
+    fact('phone', 'Phone', friendlyPhone(venue.phone), phoneEvidence, venue.phone ? 'tel:' + String(venue.phone).replace(/[^0-9+]/g, '') : ''),
     fact('price', 'Price', price, priceEvidence),
     fact('website', 'Website', website ? (hostOf(website) || website) : '', reviewed(venue, 'website'), website),
     fact('reservation', 'Reservations', reservation ? (hostOf(reservation) || 'Reserve') : '', reviewed(venue, 'reservation_url'), reservation)

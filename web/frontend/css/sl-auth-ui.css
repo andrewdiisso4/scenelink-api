@@ -495,3 +495,28 @@ html[data-sl-design] body .sl-auth-password .sl-auth-input { margin-top: 0; padd
 @media (prefers-reduced-motion: reduce) {
   .sl-auth-overlay, .sl-auth-modal, .sl-auth-overlay * { animation: none !important; transition: none !important; }
 }
+
+/* Signup finished: swap the filled form for a welcome with next steps. */
+.sl-auth-welcome-mode .sl-auth-tabs,
+.sl-auth-welcome-mode [data-sl-oauth-slot],
+.sl-auth-welcome-mode [data-oauth-cancel],
+.sl-auth-welcome-mode #slSignupForm .sl-auth-field,
+.sl-auth-welcome-mode #slSignupForm .sl-auth-row,
+.sl-auth-welcome-mode #slSignupForm .sl-auth-username-hint,
+.sl-auth-welcome-mode #slSignupForm > .sl-auth-submit,
+.sl-auth-welcome-mode #slSignupForm .sl-auth-terms{display:none !important}
+.sl-auth-welcome{display:grid;gap:14px;margin:4px 0 6px}
+.sl-auth-welcome-copy{margin:0;color:rgba(255,255,255,.78);font-size:.95rem;line-height:1.5;text-align:center}
+.sl-auth-welcome-copy strong{color:#fff;word-break:break-all}
+.sl-auth-welcome-actions{display:grid;gap:10px}
+.sl-auth-welcome-primary{display:flex;align-items:center;justify-content:center;text-decoration:none;min-height:48px}
+.sl-auth-welcome-secondary{display:flex;align-items:center;justify-content:center;min-height:46px;border-radius:14px;border:1px solid rgba(255,255,255,.16);color:#fff;text-decoration:none;font-weight:650}
+.sl-auth-welcome-secondary:hover,.sl-auth-welcome-secondary:focus-visible{border-color:rgba(232,190,82,.6)}
+/* /login and /signup: the page behind the modal is a branded card, not bare HTML. */
+body[data-sl-auth-open] main{max-width:440px;margin:56px auto;padding:32px 24px;border-radius:22px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);text-align:center;color:#f4f1ea;font-family:inherit}
+body[data-sl-auth-open] main h1{margin:0 0 10px;font-size:1.6rem;line-height:1.2}
+body[data-sl-auth-open] main p{margin:0 0 18px;color:rgba(255,255,255,.72);line-height:1.5}
+body[data-sl-auth-open] main p:last-child{display:flex;gap:10px;justify-content:center;margin:0}
+body[data-sl-auth-open] main [data-sl-auth-action]{display:inline-flex;align-items:center;justify-content:center;min-height:46px;min-width:120px;padding:0 20px;border-radius:14px;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}
+body[data-sl-auth-open] main button[data-sl-auth-action]{background:linear-gradient(135deg,#e8be52,#d4a43a);color:#15130f;border:0}
+body[data-sl-auth-open] main a[data-sl-auth-action]{color:#fff;border:1px solid rgba(255,255,255,.2)}
