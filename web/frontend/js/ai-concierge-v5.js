@@ -1855,12 +1855,13 @@
             clearTimeout(focusTimer);
             clearChoice();
             if (draftStore) draftStore.clear();
-            if (opener && opener.isConnected) { try { opener.focus(); } catch(_){} }
             panel.classList.remove('slc-panel-visible');
             panel.hidden = true;
             fab.classList.remove('slc-fab-open');
             fab.setAttribute('aria-expanded','false');
             document.body.classList.remove('slc-open');
+            // Restore focus after the launcher is visible again (it is hidden while the panel is open).
+            if (opener && opener.isConnected) { try { opener.focus(); } catch(_){} }
             panel.style.transform = '';
             panel.classList.remove('slc-dragging');
             // Force-clear any inline style leftover so fab is clickable next time
