@@ -159,7 +159,7 @@
 .slsp .pf-locked p{margin:0;color:var(--s2-muted)}
 .slsp .sg-requests.pf-card{margin-bottom:12px}
 /* Friends + settings screens */
-.slsp .pf[data-view=friends] .pf-hero,.slsp .pf[data-view=settings] .pf-hero{display:none!important}
+.slsp .pf[data-view=settings] .pf-hero{display:none!important}
 .slsp .pf-panel{max-width:680px;margin:0 auto}
 .slsp .pf-body:has(+*){}
 .slsp #slspPanelProfile{max-width:none}
@@ -537,3 +537,11 @@ html[data-sl-design] body .slsp .slsp-photo-hit p{margin:0;color:var(--s2-gold)!
 .slsp .pf-nav-row .pf-chev{font-size:12px;color:var(--s2-dim)}
 .slsp a.pf-nav-row[href="/events#my-rsvps"]::before{content:"\f274";font-family:"Font Awesome 6 Free";font-weight:900;width:18px;color:var(--s2-gold)}
 .slsp a.pf-nav-row[href="/events#my-rsvps"]::after{content:"\f054";font-family:"Font Awesome 6 Free";font-weight:900;margin-left:auto;font-size:12px;color:var(--s2-dim)}
+
+.slsp .pf-actions>.pf-follow-slot{display:inline-flex}
+.slsp .pf-actions>.pf-follow-slot>.sg-follow{width:100%}
+@media(max-width:640px){
+ .slsp .pf-actions{flex-wrap:wrap!important}
+ .slsp .pf-actions>:not(.pf-icon-btn):not(.pf-more){flex:1 1 auto!important;min-width:max-content}
+ .slsp .pf-actions .pf-btn,.slsp .pf-actions>.pf-follow-slot>.sg-follow{padding:0 12px!important}
+}

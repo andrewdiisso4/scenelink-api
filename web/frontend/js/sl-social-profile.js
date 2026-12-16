@@ -55,7 +55,7 @@
     return '<div class="pf-cover' + (url ? ' has-img' : '') + '" aria-hidden="true">' + (url ? '<img src="' + E(url) + '" alt="" referrerpolicy="no-referrer">' : '<svg class="pf-cover-art" viewBox="0 0 1200 240" preserveAspectRatio="xMidYMax slice"><path d="M0 240V196h60v-30h30v30h40v-60h24v-28h12v28h24v90h40v-44h50v-70h10v-26h8v26h10v70h40v54h50v-110l30-24 30 24v110h40v-40h60v40h30v-80h20v-40h6v40h20v80h50v-50h70v50h40v-120l46-30v150h40v-64h50v64h60v-36h70v36h50v-90h24v90h56V240z" fill="currentColor"/></svg>') + '</div>';
   }
   function moreMenu(u, extra) {
-    return '<details class="pf-more"><summary class="pf-icon-btn" aria-label="More options"><i class="fas fa-ellipsis" aria-hidden="true"></i></summary><div class="pf-menu" role="menu">' + (extra || '') + action('mute','Mute',u.id,null,' role="menuitem"') + action('block','Block',u.id,null,' role="menuitem" class="slsp-danger"') + action('report','Report',u.id,null,' role="menuitem" class="slsp-danger"') + '</div></details>';
+    return '<details class="pf-more"><summary class="pf-icon-btn" aria-label="More options"><i class="fas fa-ellipsis" aria-hidden="true"></i></summary><div class="pf-menu" role="menu">' + (extra || '') + action('mute','Mute',u.id,null,' role="menuitem"') + action('report','Report',u.id,null,' role="menuitem" class="slsp-danger"') + '</div></details>';
   }
   function heroRelationship(u, rel, message, request) {
     let main = '', menu = '';
@@ -65,7 +65,7 @@
     else main += action('request','Add friend',u.id,null,' class="pf-btn"');
     if (message) main += '<a class="pf-btn" href="/messages?to=' + encodeURIComponent(u.id) + '">Message</a>';
     else if (request) main += '<a class="pf-btn" href="/messages?to=' + encodeURIComponent(u.id) + '">Message</a>';
-    return main + moreMenu(u, menu);
+    return main + moreMenu(u, menu) + action('block','Block',u.id,null,' class="pf-btn pf-block-btn slsp-danger"');
   }
   function renderHero() {
     const u = state.user, p = state.public || {}, own = state.own, show = own || p.can_view === true;
