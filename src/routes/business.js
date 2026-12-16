@@ -1080,7 +1080,7 @@ router.post('/upgrade-interest', contactLimiter, async (req, res) => {
                     to: cleanEmail,
                     subject: 'We got your SceneLink Business upgrade request',
                     html: `<div style="font-family:sans-serif;max-width:520px;padding:24px;background:#0d0d0d;color:#fff;border-radius:12px">
-                        <h2 style="color:#D4AF37;margin:0 0 12px">Thanks — we'll be in touch.</h2>
+                        <h2 style="color:#D4AF37;margin:0 0 12px">Thanks, we'll be in touch.</h2>
                         <p style="color:#ccc;line-height:1.6">Our business team will review your request and reach out within 1–2 business days. In the meantime, you can keep using your current SceneLink Business account at <a href="https://scenelink.app/business.html" style="color:#D4AF37">scenelink.app/business.html</a>.</p>
                       </div>`,
                 });

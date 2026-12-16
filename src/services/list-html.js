@@ -42,7 +42,8 @@ function renderListPage(list) {
   const url = ORIGIN + '/lists/' + encodeURIComponent(list.id);
   const photos = venues.map(photoFor);
   const coverPhotos = photos.filter(Boolean).slice(0, 4);
-  const title = (list.emoji ? list.emoji + ' ' : '') + list.name + ' · a SceneLink list by ' + owner;
+  // Tab title: "<List name> | SceneLink" (the owner stays in the description).
+  const title = list.name + ' | SceneLink';
   const places = venues.length + (venues.length === 1 ? ' place' : ' places');
   const hoods = [...new Set(venues.map(v => v.neighborhood).filter(Boolean))].slice(0, 3);
   const description = list.description ? String(list.description).slice(0, 180) : places + ' in Boston' + (hoods.length ? ' — ' + hoods.join(', ') : '') + '. Save the list and share it with friends on SceneLink.';

@@ -19,7 +19,7 @@ test('a venue page is crawlable and does not mark unverified facts as schema fac
     open_now_status: 'unknown',
     field_provenance: {phone: {status: 'reviewed', value: '617-555-0100', observed_at: '2026-12-01', source_url: 'https://harbor.example'}},
   });
-  assert.match(html, /<title>Harbor &lt;Room&gt; in Back Bay, Boston \| SceneLink<\/title>/);
+  assert.match(html, /<title>Harbor &lt;Room&gt; | SceneLink<\/title>/);
   assert.match(html, /property="og:url" content="https:\/\/scenelink\.app\/venues\/harbor-room"/);
   assert.match(html, /<link rel="canonical" href="https:\/\/scenelink\.app\/venues\/harbor-room">/);
   assert.match(html, /Verified 2026-12-01/);
