@@ -147,9 +147,9 @@
       Math.abs(Number(v.lat)-p.lat)>0.000001 || Math.abs(Number(v.lng)-p.lng)>0.000001) return null;
     return Object.assign({},p);
   }
-  // Website, Wikimedia Commons and Mapillary street-view photos come only in photo_credit
+  // Website, Wikimedia Commons, Creative Commons Flickr and Mapillary street-view photos come only in photo_credit
   // and are always rendered with that credit plus a report link.
-  const creditedKinds = {venue_website: true, wikimedia_commons: true, mapillary: true};
+  const creditedKinds = {venue_website: true, wikimedia_commons: true, flickr_cc: true, mapillary: true};
   function creditedPhoto(v) {
     const c = v && v.photo_credit;
     if (!c || typeof c !== 'object' || v.is_active === false || !creditedKinds[c.kind]) return null;
@@ -167,7 +167,7 @@
     const report = p.credited ? ' · <a href="'+esc(p.report_url)+'">Report photo</a>' : '';
     if (p.kind === 'venue_website') return 'Photo via ' + link(p.source, 'venue website') + report;
     if (p.kind === 'mapillary') return 'Street view © ' + link(p.source, 'Mapillary contributors') + ', ' + link(p.licenseUrl || 'https://creativecommons.org/licenses/by-sa/4.0/', 'CC BY-SA 4.0') + report;
-    return 'Photo: ' + link(p.source, (p.title || 'Wikimedia Commons file') + ' by ' + p.author) + ' · ' + (p.licenseUrl ? link(p.licenseUrl, p.license) : esc(p.license)) + (p.credited ? ' (Wikimedia Commons)' : '') + report;
+    return 'Photo: ' + link(p.source, (p.title || (p.kind === 'flickr_cc' ? 'Flickr photo' : 'Wikimedia Commons file')) + ' by ' + p.author) + ' · ' + (p.licenseUrl ? link(p.licenseUrl, p.license) : esc(p.license)) + (p.credited ? (p.kind === 'flickr_cc' ? ' (Flickr)' : ' (Wikimedia Commons)') : '') + report;
   }
   // Opt-in rendering only: never leak a licensed URL into uncredited saved-card DTOs.
   function licensedPhotoMarkup(v) {
