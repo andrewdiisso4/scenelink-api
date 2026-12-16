@@ -6,6 +6,7 @@
 (function () {
   'use strict';
   var API_BASE = (window.SL_CONFIG && window.SL_CONFIG.API_BASE_URL) || '/api';
+  var STORE_KEY = 'sl_newsletter_subscribed';
   var EMAIL = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}$/i;
 
   function forms() {
@@ -18,6 +19,43 @@
     status.textContent = msg || '';
     status.classList.toggle('is-ok', ok === true);
     status.classList.toggle('is-error', ok === false);
+  }
+  // Remember (on this device only, no address stored) that the visitor has
+  // already joined, so later pages thank them instead of asking again.
+  function rememberSubscribed() {
+    try { window.localStorage.setItem(STORE_KEY, JSON.stringify({at: new Date().toISOString()})); } catch (_) {}
+  }
+  function isSubscribed() {
+    try { return !!window.localStorage.getItem(STORE_KEY); } catch (_) { return false; }
+  }
+  function showOnList(form) {
+    var section = form.closest('.sln') || form.parentNode;
+    if (!section || section.getAttribute('data-sl-newsletter-onlist') === '1') return;
+    section.setAttribute('data-sl-newsletter-onlist', '1');
+    section.classList.add('sln--onlist');
+    form.hidden = true;
+    form.style.setProperty('display', 'none', 'important');
+    var note = document.createElement('p');
+    note.className = 'sln-onlist';
+    note.setAttribute('role', 'status');
+    note.innerHTML = '<span class="sln-onlist-check" aria-hidden="true">✓</span> <strong>You’re on the list.</strong> <span class="sln-onlist-copy">Boston picks will land in your inbox.</span>';
+    section.appendChild(note);
+  }
+  function arrangePage() {
+    var all = forms();
+    // The home page already has the big newsletter band, so the footer strip
+    // would ask twice on one screen. Other pages keep the footer strip.
+    var homeBand = all.some(function (f) { return f.getAttribute('data-sl-newsletter-source') === 'home-band'; });
+    all.forEach(function (f) {
+      var source = f.getAttribute('data-sl-newsletter-source') || 'footer';
+      var inFooter = source === 'footer' && !!f.closest('footer');
+      if (inFooter && homeBand) {
+        var strip = f.closest('.sln');
+        if (strip) { strip.hidden = true; strip.setAttribute('data-sl-newsletter-suppressed', 'home'); }
+        return;
+      }
+      if (inFooter && isSubscribed()) showOnList(f);
+    });
   }
   function validEmail(value) {
     return !!value && value.length <= 254 && EMAIL.test(value);
@@ -75,6 +113,7 @@
         if (!result || result.ok !== true) throw new Error('Your subscription was not confirmed. Please try again.');
         var message = result.message || 'If confirmation is needed, check your inbox for a link to join.';
         setStatus(form, message, true);
+        rememberSubscribed();
         if (input.value.trim() === email) {
           input.value = '';
           var shown = form.querySelector('[data-sl-newsletter-success-email]');
@@ -94,7 +133,8 @@
       });
     });
   }
-  function boot() { forms().forEach(wire); }
+  function boot() { forms().forEach(wire); arrangePage(); }
+  window.SLNewsletter = {isSubscribed: isSubscribed, storeKey: STORE_KEY};
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
 })();

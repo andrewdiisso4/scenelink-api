@@ -56,7 +56,7 @@ function slEsc(value){return window.SLConnected.esc(value);}
                         (window.SLConnected.safeUrl(v.website)
                             ? '<button class="sl-rp-website" data-id="'+slEsc(v.id)+'" data-url="'+slEsc(window.SLConnected.safeUrl(v.website))+'"><i class="fas fa-globe"></i> Venue website (info)</button>'
                             : '') +
-                        '<button class="'+heartClass+'" data-id="'+slEsc(v.id)+'"><i class="'+heartIcon+'"></i></button>' +
+                        '<button class="'+heartClass+'" data-id="'+slEsc(v.id)+'" aria-label="'+(saved?'Saved: ':'Save ')+slEsc(name)+'" aria-pressed="'+(saved?'true':'false')+'"><i class="'+heartIcon+'" aria-hidden="true"></i></button>' +
                     '</div>' +
                 '</div>' +
             '</div>';

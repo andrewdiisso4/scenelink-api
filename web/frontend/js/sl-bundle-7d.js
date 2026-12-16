@@ -1278,6 +1278,53 @@ if (typeof module !== 'undefined' && module.exports) {
     });
   }
 
+  // After an email signup the account exists and the person is signed in.
+  // Replace the filled-in form with a clear "you're in" moment and next steps
+  // (top apps never leave a finished form on screen).
+  function safeNext(){
+    try {
+      var next = new URLSearchParams(window.location.search).get('next') || '';
+      if (/^\/(?!\/)[^\s\\]*$/.test(next) && !/^\/(login|signup)(\.html)?(\?|$)/.test(next)) return next;
+    } catch (e) {}
+    return '';
+  }
+  function showWelcome(user, email){
+    if (!overlay) return;
+    var name = (user && (user.display_name || user.username)) || '';
+    var first = String(name).trim().split(/\s+/)[0] || '';
+    var title = overlay.querySelector('[data-sl-title]');
+    var sub = overlay.querySelector('[data-sl-sub]');
+    if (title) title.textContent = first ? 'You’re in, ' + first + '!' : 'You’re in!';
+    if (sub) sub.textContent = 'Your SceneLink account is ready.';
+    var box = overlay.querySelector('[data-sl-welcome]');
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'sl-auth-welcome';
+      box.setAttribute('data-sl-welcome', '');
+      var form = overlay.querySelector('#slSignupForm');
+      var anchor = form && form.querySelector('[data-resend-verification]');
+      if (anchor) form.insertBefore(box, anchor); else if (form) form.appendChild(box);
+    }
+    var onAuthPage = /^\/(login|signup)(\.html)?$/.test(window.location.pathname);
+    var explore = safeNext() || (onAuthPage ? '/explore' : '');
+    box.innerHTML = '<p class="sl-auth-welcome-copy">We sent a confirmation link to <strong data-sl-welcome-email></strong>. Confirm it to post, comment and message friends. You can start exploring right now.</p>' +
+      '<div class="sl-auth-welcome-actions">' +
+      (explore ? '<a class="sl-auth-submit sl-auth-welcome-primary" href="' + explore.replace(/"/g, '&quot;') + '">Start exploring</a>' : '<button type="button" class="sl-auth-submit sl-auth-welcome-primary" data-welcome-close>Start exploring</button>') +
+      '<a class="sl-auth-welcome-secondary" href="/profile">Set up your profile</a>' +
+      '</div>';
+    var strong = box.querySelector('[data-sl-welcome-email]');
+    if (strong) strong.textContent = email || 'your email';
+    var closeBtn = box.querySelector('[data-welcome-close]');
+    if (closeBtn) closeBtn.addEventListener('click', close);
+    overlay.classList.add('sl-auth-welcome-mode');
+  }
+  function hideWelcome(){
+    if (!overlay) return;
+    overlay.classList.remove('sl-auth-welcome-mode');
+    var box = overlay.querySelector('[data-sl-welcome]');
+    if (box) box.parentNode.removeChild(box);
+  }
+
   function hideVerificationResend(){
     if (!overlay) return;
     var button = overlay.querySelector('[data-resend-verification]');
@@ -1410,6 +1457,7 @@ if (typeof module !== 'undefined' && module.exports) {
       if (user && user.email_verified === false) {
         setMessage('success', 'Check your inbox to confirm your email.');
         showVerificationResend(user);
+        showWelcome(user, payload.email);
         return;
       }
       setMessage('success', 'Welcome to SceneLink, ' + (user.display_name || user.username) + '!');
@@ -1461,6 +1509,7 @@ if (typeof module !== 'undefined' && module.exports) {
       previousOverflow = document.body.style.overflow;
     }
     setMessage();
+    hideWelcome();
     switchTab(tab || 'login');
     overlay.classList.add('open');
     isolateBackground();
@@ -1478,6 +1527,7 @@ if (typeof module !== 'undefined' && module.exports) {
     resetRecovery();
     resetOAuth();
     hideVerificationResend();
+    hideWelcome();
     overlay.classList.remove('open');
     restoreBackground();
     overlay.querySelectorAll('[name="password"]').forEach(function(input){ input.value = ''; input.type = 'password'; });
@@ -5307,6 +5357,69 @@ if (typeof module !== 'undefined' && module.exports) {
 /* One canonical venue detail on every page. API data is escaped; newer navigation wins. */
 (function () {
   'use strict';
+  /* venue-format (kept identical to src/services/venue-format.js) */
+  // Friendly hours and phone text. Listings often store OpenStreetMap syntax
+  // ("Mo-Fr 06:30-14:00; Sa 10:00-02:00"); people read "Mon–Fri 6:30 AM–2 PM".
+  // Anything that does not parse cleanly is shown exactly as stored.
+  const SL_DAY_NAMES = {Mo: 'Mon', Tu: 'Tue', We: 'Wed', Th: 'Thu', Fr: 'Fri', Sa: 'Sat', Su: 'Sun', PH: 'Holidays'};
+  function slClock(t) {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(t);
+    if (!m) return null;
+    let h = Number(m[1]); const min = m[2];
+    if (h > 48 || Number(min) > 59) return null;
+    h = h % 24;
+    if (h === 0 && min === '00') return 'Midnight';
+    if (h === 12 && min === '00') return 'Noon';
+    const suffix = h < 12 ? 'AM' : 'PM';
+    const h12 = h % 12 === 0 ? 12 : h % 12;
+    return h12 + (min === '00' ? '' : ':' + min) + ' ' + suffix;
+  }
+  function slDays(spec) {
+    const parts = spec.split(',');
+    const out = [];
+    for (const part of parts) {
+      const m = /^(Mo|Tu|We|Th|Fr|Sa|Su|PH)(?:-(Mo|Tu|We|Th|Fr|Sa|Su))?$/.exec(part.trim());
+      if (!m) return null;
+      out.push(m[1] === 'Mo' && m[2] === 'Su' ? 'Daily' : SL_DAY_NAMES[m[1]] + (m[2] ? '–' + SL_DAY_NAMES[m[2]] : ''));
+    }
+    return out.join(', ');
+  }
+  function friendlyHours(raw) {
+    const text = String(raw == null ? '' : raw).trim();
+    if (!text) return text;
+    if (/^24\/7$/.test(text)) return 'Open 24 hours';
+    // Split into "<days> <times>" rules on ";" or before each new day token.
+    const rules = text.split(/;\s*|\s+(?=(?:Mo|Tu|We|Th|Fr|Sa|Su|PH)(?:[-,]|\s))/).map(s => s.trim()).filter(Boolean);
+    const out = [];
+    for (const rule of rules) {
+      const m = /^((?:Mo|Tu|We|Th|Fr|Sa|Su|PH)(?:[-,](?:Mo|Tu|We|Th|Fr|Sa|Su|PH))*)\s+(.+)$/.exec(rule);
+      if (!m) return text;
+      const days = slDays(m[1]);
+      if (!days) return text;
+      if (/^off$|^closed$/i.test(m[2])) { out.push(days + ' Closed'); continue; }
+      const spans = [];
+      for (const span of m[2].split(/\s*,\s*/)) {
+        const t = /^(\d{1,2}:\d{2})-(\d{1,2}:\d{2})\+?$/.exec(span);
+        if (!t) return text;
+        const a = slClock(t[1]), b = slClock(t[2]);
+        if (!a || !b) return text;
+        spans.push(a + '–' + b);
+      }
+      out.push(days + ' ' + spans.join(', '));
+    }
+    return out.join(' · ');
+  }
+  function friendlyPhone(raw) {
+    const text = String(raw == null ? '' : raw).trim();
+    const digits = text.replace(/[^0-9]/g, '');
+    const us = digits.length === 11 && digits[0] === '1' ? digits.slice(1) : digits.length === 10 && !/^\+/.test(text) ? digits : '';
+    if (us && /^[2-9]\d{2}[2-9]\d{6}$/.test(us)) return '(' + us.slice(0, 3) + ') ' + us.slice(3, 6) + '-' + us.slice(6);
+    return text;
+  }
+  window.SLVenueFormat = {friendlyHours: friendlyHours, friendlyPhone: friendlyPhone};
+
+  
+  
   let overlay, generation = 0, previousFocus, previousOverflow, openedId;
   const C = () => window.SLConnected, E = value => C().esc(value);
   const visits = new Map(), uuidShape = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -5572,7 +5685,7 @@ if (typeof module !== 'undefined' && module.exports) {
       (photo && photo.credited ? '<p class="sl-photo-credit">' + window.SLVenueData.photoCreditHtml(photo) + '</p>' : '') +
       (photo && !photo.credited ? '<p class="sl-photo-credit">Photo: <a href="' + E(photo.source) + '" target="_blank" rel="noopener noreferrer">' + E(photo.title) + ' by ' + E(photo.author) + '</a> · <a href="' + E(photo.licenseUrl) + '" target="_blank" rel="noopener noreferrer">' + E(photo.license) + '</a><br>Photographed ' + E(photo.date) + '. ' + E(photo.changes) + ' Historical exterior photo, not a current appearance or opening-hours guarantee. This photo is separately licensed; general site rights notices do not restrict its linked license.</p>' : '') +
       '<p>' + E(v.description || 'No venue description has been provided.') + '</p>' +
-      '<dl class="sl-vd-fields">' + field('Address',[v.address,v.city,v.state,v.zip_code].filter(Boolean).join(', '), v, 'address') + field('Hours',v.hours_display, v, 'hours_display') + field('Phone',v.phone, v, 'phone') + field('Price',price, v, 'price_level') + '</dl>' +
+      '<dl class="sl-vd-fields">' + field('Address',[v.address,v.city,v.state,v.zip_code].filter(Boolean).join(', '), v, 'address') + field('Hours',friendlyHours(v.hours_display), v, 'hours_display') + field('Phone',friendlyPhone(v.phone), v, 'phone') + field('Price',price, v, 'price_level') + '</dl>' +
       (v.slug ? '<p><a href="/venues/' + encodeURIComponent(v.slug) + '">Open the shareable venue page</a></p>' : '') +
       '<p class="sl-muted">Open now: ' + E(v.open_now_status === 'open' ? 'Open according to listed hours' : v.open_now_status === 'closed' ? 'Closed according to listed hours' : 'Unknown — listed hours are missing or could not be read') + '.</p>' +
       '<p class="sl-muted">' + E(window.SLVenueData.sourceText(v)) + '</p>' +
