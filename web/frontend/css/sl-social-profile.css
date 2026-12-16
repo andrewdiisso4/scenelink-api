@@ -51,3 +51,4 @@
 .slsp .sl-loyalty-list li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #ffffff0c}
 .slsp .sl-loyalty-list li:last-child{border-bottom:0}
 @media(max-width:760px){.slsp .sl-loyalty-achievements{grid-template-columns:1fr}}
+.slsp .slsp-title-pill{display:inline-flex;align-items:center;gap:6px;margin:4px 0 0;padding:4px 12px;border-radius:999px;border:1px solid #6a5c35;background:#e2c56614;color:var(--sp-gold);font-size:13px;font-weight:700;letter-spacing:.02em}
