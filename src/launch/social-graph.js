@@ -254,6 +254,24 @@ function install({router,pool,auth,write}){
         const saved=await pool.query(`SELECT f.venue_id,v.name AS venue_name,v.slug AS venue_slug,v.neighborhood AS venue_neighborhood FROM favorites f JOIN venues v ON v.id=f.venue_id AND ${VENUE_OK} WHERE f.user_id=$1 ORDER BY f.venue_id LIMIT 12`,[t.id]);
         saved_venues=saved.rows;
       }
+      // Lists the viewer may open: all of your own; someone else's public lists, plus friends-only lists for friends.
+      try{
+      const listRows=(await pool.query(`SELECT l.id,l.name,to_jsonb(l)->>'emoji' AS emoji,
+        COALESCE(NULLIF(to_jsonb(l)->>'visibility',''),CASE WHEN (to_jsonb(l)->>'is_public')::boolean THEN 'public' ELSE 'private' END) AS visibility,
+        (SELECT count(*)::int FROM list_venues lv JOIN venues v ON v.id=lv.venue_id AND ${VENUE_OK} WHERE lv.list_id=l.id) AS venue_count
+        FROM lists l WHERE l.user_id=$1 ORDER BY to_jsonb(l)->>'updated_at' DESC NULLS LAST,l.id LIMIT 30`,[t.id])).rows
+        .filter(l=>isMe||l.visibility==='public'||(l.visibility==='friends'&&friend)).slice(0,12);
+      if(listRows.length){
+        const {publicPhoto}=require('../services/venue-helpers');
+        const photos=await pool.query(`SELECT x.list_id,x.vj FROM (SELECT lv.list_id,to_jsonb(v) AS vj,
+            row_number() OVER (PARTITION BY lv.list_id ORDER BY (to_jsonb(lv)->>'position')::int ASC NULLS FIRST,to_jsonb(lv)->>'added_at' DESC NULLS LAST,v.id) AS n
+          FROM list_venues lv JOIN venues v ON v.id=lv.venue_id AND ${VENUE_OK} WHERE lv.list_id=ANY($1::uuid[])) x WHERE x.n<=4`,[listRows.map(l=>l.id)]);
+        const covers=new Map();
+        for(const row of photos.rows){const url=publicPhoto(row.vj).url;if(url&&!covers.has(row.list_id))covers.set(row.list_id,url);}
+        for(const l of listRows)l.cover_url=covers.get(l.id)||null;
+      }
+      out.lists=listRows;
+      }catch(_){out.lists=[];} // older schemas without lists stay usable
       Object.assign(out,counts,{top_rankings:top.rows,recent_visits:visits.rows,saved_venues,posts:grid.rows,taste_match:isMe?null:await matchFor(pool,me,t.id)});
     }
     res.json(out);

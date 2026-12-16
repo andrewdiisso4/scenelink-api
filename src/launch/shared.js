@@ -160,4 +160,4 @@ function wrap(fn) { return async (req,res,next) => {
 }; }
 function noStore(req,res,next) { res.setHeader('Cache-Control','private, no-store'); res.vary('Authorization'); next(); }
 function newId(value) { return value === undefined ? crypto.randomUUID() : id(value, 'client_id'); }
-module.exports = { UUID,HttpError,id,text,integer,audience,like,https,fixtureAccountSQL,reviewAudienceSQL,reviewModerationSQL,reviewReportSQL,actorSQL,friendSQL,followSQL,profileSQL,notMutedSQL,audienceCeilingSQL,engagementVisibleSQL,audienceSQL,postSQL,setPostHiddenColumn,cursor,encodeCursor,page,timeSQL,transaction,lockPair,relation,notify,wrap,noStore,newId };
+module.exports = { commentReportSQL: require('../services/moderation').commentReportSQL, UUID,HttpError,id,text,integer,audience,like,https,fixtureAccountSQL,reviewAudienceSQL,reviewModerationSQL,reviewReportSQL,actorSQL,friendSQL,followSQL,profileSQL,notMutedSQL,audienceCeilingSQL,engagementVisibleSQL,audienceSQL,postSQL,setPostHiddenColumn,cursor,encodeCursor,page,timeSQL,transaction,lockPair,relation,notify,wrap,noStore,newId };
