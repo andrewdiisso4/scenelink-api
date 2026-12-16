@@ -1709,6 +1709,11 @@ if (typeof module !== 'undefined' && module.exports) {
     });
 
     var existing = document.getElementById('sl-user-dropdown');
+    // The shared site header (sl-header.js) owns the account menu on every page that has it.
+    if (document.querySelector && document.querySelector('#slHeader')) {
+      if (existing && existing.remove) existing.remove();
+      return;
+    }
     if (loggedIn && user) {
       if (!existing) {
         injectDropdown(user);
@@ -3214,6 +3219,8 @@ if (typeof module !== 'undefined' && module.exports) {
   'use strict';
   // The canonical integration owns notifications on these pages. Do not mount a second legacy bell.
   if (document.querySelector('script[src*="sl-social-integration-9a.js"]')) return;
+  // The shared site header has its own bell (bound by the social layer).
+  if (document.getElementById('slHeader')) return;
 
   function ready(fn) {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fn);

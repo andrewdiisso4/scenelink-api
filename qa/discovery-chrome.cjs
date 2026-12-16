@@ -31,6 +31,9 @@ const server=http.createServer((req,res)=>{
    const prefix=width+' '+route;
    console.log('CHECK',prefix);
    const search=page.locator('.slus-input'), launcher=page.locator('.sl-concierge-launcher');
+   // The shared header shows search as an icon on phones; open it before checking the field.
+   await page.waitForTimeout(300);
+   if(!(await search.isVisible())&&await page.locator('[data-slh-search-open]').isVisible())await page.locator('[data-slh-search-open]').click();
    const out=await page.evaluate(()=>({view:innerWidth,scroll:document.documentElement.scrollWidth, root:document.querySelector('.sl-universal-search')?.parentElement?.className}));
    await search.waitFor({state:'visible',timeout:6000}); await launcher.waitFor({state:'visible',timeout:6000});
    assert.equal(await launcher.count(),1,prefix);
@@ -58,8 +61,9 @@ const server=http.createServer((req,res)=>{
     await page.locator('.slc-close').click();
     await page.locator('#slConciergePanel').waitFor({state:'hidden',timeout:3000});
     assert.equal(await launcher.evaluate(el=>el===document.activeElement),true);
+    if(!(await search.isVisible())&&await page.locator('[data-slh-search-open]').isVisible())await page.locator('[data-slh-search-open]').click();
     await search.fill('Dinner in Back Bay');
-    await page.locator('.slus-ai').click({timeout:6000});
+    await page.locator('.slh-search .slus-panel [data-slus-ask-ai]').click({timeout:6000});
     await page.locator('#slConciergePanel').waitFor({state:'visible',timeout:6000});
     assert.equal(await page.locator('.slc-input').inputValue(),'Dinner in Back Bay');
     assert.equal(posts.filter(url=>url.includes('concierge')).length,0);

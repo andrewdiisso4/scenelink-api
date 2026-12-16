@@ -97,18 +97,21 @@ async function exercise(page, viewport) {
     return chips && /South End/.test(chips.textContent) && /44/.test(chips.textContent) && !/Empty Lot/.test(chips.textContent);
   });
   assert.equal(await page.locator('#slmSearchMove').isChecked(), !mobile);
-  const navDisplay = await page.locator('#slmNav').evaluate(el => getComputedStyle(el).display);
-  const toggleDisplay = await page.locator('#slmNavToggle').evaluate(el => getComputedStyle(el).display);
+  // The shared site header owns navigation on the map page: primary links on
+  // desktop, a menu button that opens the slide-out menu on phones.
+  const shown = sel => page.locator(sel).first().evaluate(el => { const s = getComputedStyle(el); const r = el.getBoundingClientRect(); return s.display !== 'none' && s.visibility !== 'hidden' && r.width > 0; });
   if (mobile) {
-    assert.equal(navDisplay, 'none');
-    assert.notEqual(toggleDisplay, 'none');
-    await page.locator('#slmNavToggle').click();
-    assert.equal(await page.locator('#slmNav').evaluate(el => getComputedStyle(el).display), 'flex');
+    assert.equal(await shown('#slHeader .slh-nav'), false);
+    assert.equal(await shown('#slHeader [data-slh-menu]'), true);
+    await page.locator('#slHeader [data-slh-menu]').click();
+    await page.waitForSelector('#slhDrawer.is-open');
+    assert.equal(await page.locator('#slHeader [data-slh-menu]').getAttribute('aria-expanded'), 'true');
     await page.keyboard.press('Escape');
-    assert.equal(await page.locator('#slmNav').evaluate(el => getComputedStyle(el).display), 'none');
+    await page.waitForFunction(() => document.getElementById('slhDrawer').hidden);
   } else {
-    assert.notEqual(navDisplay, 'none');
-    assert.equal(toggleDisplay, 'none');
+    assert.equal(await shown('#slHeader .slh-nav'), true);
+    assert.equal(await shown('#slHeader [data-slh-menu]'), false);
+    assert.equal(await page.locator('#slHeader .slh-links a[href="/map"]').getAttribute('aria-current'), 'page');
   }
   await page.waitForFunction(() => window.SLMapExplorer && window.SLMapExplorer.map && window.SLMapExplorer.map());
   await page.evaluate(() => window.SLMapExplorer.map().setZoom(11));

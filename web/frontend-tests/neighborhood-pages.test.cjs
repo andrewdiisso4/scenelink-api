@@ -13,7 +13,7 @@ test('neighborhood hub uses the shared wordmark header and does not clip the foo
   assert.match(css, /footer\.sl-footer[\s\S]*max-width:\s*none/);
   const doc = new JSDOM(read('neighborhoods.html')).window.document;
   assert.equal(doc.documentElement.dataset.slDesign, 'unified');
-  assert.equal(doc.querySelectorAll('header img.sl-brand-wordmark').length, 1);
+  assert.equal(doc.querySelectorAll('header img.sl-brand-wordmark, header img.slh-wordmark').length, 1);
   assert.equal(doc.querySelectorAll('header img.sl-brand-fullmark').length, 0);
   assert.equal(doc.querySelectorAll('footer.sl-footer').length, 1);
   assert.equal(doc.querySelector('h1').textContent, 'Explore Greater Boston by Neighborhood');
@@ -27,7 +27,7 @@ test('neighborhood hub uses the shared wordmark header and does not clip the foo
 test('neighborhood guides keep static slugs and a shared dynamic page', () => {
   for (const file of ['neighborhoods/south-end.html', 'neighborhoods/_slug.html']) {
     const doc = new JSDOM(read(file)).window.document;
-    assert.equal(doc.querySelectorAll('header img.sl-brand-wordmark').length, 1, file);
+    assert.equal(doc.querySelectorAll('header img.sl-brand-wordmark, header img.slh-wordmark').length, 1, file);
     assert.equal(doc.querySelectorAll('header img.sl-brand-fullmark').length, 0, file);
     assert(doc.querySelector('[data-neighborhood-page]'), file);
     assert(doc.getElementById('sl-neighborhood-results'), file);

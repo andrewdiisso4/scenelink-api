@@ -13,7 +13,7 @@
   function avatar(u){var src=u&&u.avatar_url;if(src)return '<img src="'+esc(src)+'" alt="" loading="lazy" decoding="async">';var n=(u&&(u.display_name||u.username))||'?';return esc(n.trim().split(/\s+/).slice(0,2).map(function(x){return x[0]||'';}).join('').toUpperCase()||'?');}
   function installBadges(){ if(!token()) return; api('/social/summary').then(function(s){
       var unread=(Number(s.unread_messages)||0)+(Number(s.unread_notifications)||0)+(Number(s.pending_friend_requests)||0); if(!unread)return;
-      qsa('a[href*="profile"],a[href*="messages"],.nav-profile').slice(0,2).forEach(function(a){ if(a.querySelector('.sl-social-badge'))return; var b=document.createElement('span');b.className='sl-social-badge';b.textContent=unread>9?'9+':String(unread);a.style.position='relative';a.appendChild(b); });
+      qsa('a[href*="profile"],a[href*="messages"],.nav-profile').filter(function(a){return !a.closest('#slHeader,#slhDrawer');}).slice(0,2).forEach(function(a){ if(a.querySelector('.sl-social-badge'))return; var b=document.createElement('span');b.className='sl-social-badge';b.textContent=unread>9?'9+':String(unread);a.style.position='relative';a.appendChild(b); });
     }).catch(function(){}); }
   function renderPost(item){
     var user={display_name:item.display_name,username:item.username,avatar_url:item.avatar_url};

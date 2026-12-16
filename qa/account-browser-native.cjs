@@ -61,7 +61,7 @@ async function shot(p,name,fullPage=false) {
 async function verifyBannerClearance(p) {
   await p.locator('#slVerificationBanner').waitFor();
   await p.evaluate(()=>new Promise(requestAnimationFrame));
-  const bounds=await p.evaluate(()=>({header:document.getElementById('mainHeader').getBoundingClientRect().bottom,banner:document.getElementById('slVerificationBanner').getBoundingClientRect().top}));
+  const bounds=await p.evaluate(()=>({header:(document.getElementById('mainHeader') || document.getElementById('slHeader')).getBoundingClientRect().bottom,banner:document.getElementById('slVerificationBanner').getBoundingClientRect().top}));
   assert(bounds.banner>=bounds.header-1,'Verification prompt clears the shared header: '+JSON.stringify(bounds));
 }
 async function search(p,query) {

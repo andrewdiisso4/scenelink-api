@@ -1,0 +1,315 @@
+/* SceneLink site header (one component on every page).
+   Markup: web/frontend-tools/header.py. Behaviour: js/sl-header.js.
+   Loaded last in <head>; selectors are scoped to .slh / #slhDrawer and use the
+   ID-weight wrapper "#slHeader" where legacy layers style bare header/nav/a. */
+:root{
+  --slh-h:64px;
+  --slh-bg:rgb(13 15 18 / 92%);
+  --slh-bg-glass:rgb(13 15 18 / 68%);
+  --slh-line:rgb(255 255 255 / 8%);
+  --slh-text:#f5f6f7;
+  --slh-muted:#aeb6bf;
+  --slh-gold:#e3bc54;
+  --slh-gold-2:#f2d17b;
+  --slh-gold-deep:#c99a3a;
+  --slh-on-gold:#18150d;
+  --slh-pop:#15191e;
+  --slh-focus:#f4d88e;
+  --slh-ease:cubic-bezier(.2,.8,.2,1);
+  --slh-pad-x:max(clamp(14px,2.6vw,36px), env(safe-area-inset-left,0px));
+  --slh-pad-r:max(clamp(14px,2.6vw,36px), env(safe-area-inset-right,0px));
+}
+@media (min-width:900px){:root{--slh-h:68px}}
+
+/* ---------- shell ---------- */
+#slHeader.slh{
+  all:unset;box-sizing:border-box;display:block;position:sticky;top:0;left:0;right:0;z-index:1200;
+  width:100%;max-width:none;margin:0;transform:none;
+  padding:env(safe-area-inset-top,0px) 0 0;
+  background:var(--slh-bg);color:var(--slh-text);
+  font:500 15px/1.2 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  -webkit-font-smoothing:antialiased;
+  border-bottom:1px solid transparent;
+  transition:background-color .25s var(--slh-ease),border-color .25s var(--slh-ease),box-shadow .25s var(--slh-ease);
+}
+#slHeader.slh.slh--scrolled{
+  background:var(--slh-bg-glass);border-bottom-color:var(--slh-line);
+  box-shadow:0 10px 30px -18px rgb(0 0 0 / 80%);
+}
+@supports ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){
+  #slHeader.slh{-webkit-backdrop-filter:saturate(170%) blur(18px);backdrop-filter:saturate(170%) blur(18px)}
+}
+@supports not ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){
+  #slHeader.slh.slh--scrolled{background:rgb(13 15 18 / 97%)}
+}
+#slHeader.slh *,#slHeader.slh *::before,#slHeader.slh *::after,
+#slhDrawer *,#slhDrawer *::before,#slhDrawer *::after{box-sizing:border-box}
+#slHeader .slh-bar{
+  display:flex;align-items:center;gap:clamp(8px,1.4vw,20px);
+  height:var(--slh-h);max-width:1440px;margin:0 auto;
+  padding:0 var(--slh-pad-r) 0 var(--slh-pad-x);
+}
+#slHeader a,#slhDrawer a{text-decoration:none;color:inherit;background:none;border:0;box-shadow:none}
+#slHeader a::after,#slHeader a::before{content:none}
+#slHeader button,#slhDrawer button{font:inherit;color:inherit;margin:0;cursor:pointer;-webkit-tap-highlight-color:transparent;text-transform:none;letter-spacing:normal;min-width:0;min-height:0;box-shadow:none}
+#slHeader svg.slh-ico,#slhDrawer svg.slh-ico{width:20px;height:20px;flex:0 0 auto;display:block}
+#slHeader [hidden],#slhDrawer[hidden],#slhDrawer [hidden],.slh-scrim[hidden]{display:none !important}
+#slHeader :focus-visible,#slhDrawer :focus-visible{outline:2px solid var(--slh-focus);outline-offset:2px}
+#slHeader .slh-icon:focus-visible,#slhDrawer .slh-icon:focus-visible,#slHeader .slh-avatar-btn:focus-visible{outline-offset:1px;border-radius:999px}
+
+/* skip link */
+#slHeader .slh-skip{position:absolute;left:12px;top:calc(env(safe-area-inset-top,0px) + 10px);z-index:2;padding:10px 14px;border-radius:10px;background:var(--slh-gold);color:var(--slh-on-gold);font-weight:700;clip-path:inset(50%);opacity:0;pointer-events:none}
+#slHeader .slh-skip:focus,#slHeader .slh-skip:focus-visible{clip-path:none;opacity:1;pointer-events:auto}
+
+/* ---------- logo (never cropped: intrinsic aspect ratio, no object-fit tricks) ---------- */
+#slHeader .slh-logo,#slhDrawer .slh-logo{display:inline-flex;flex-direction:column;justify-content:center;gap:4px;flex:0 0 auto;padding:6px 4px;margin:0 6px 0 -4px;border-radius:10px;line-height:1;overflow:visible}
+#slHeader .slh-wordmark,#slhDrawer .slh-wordmark{display:block;height:24px !important;width:auto !important;min-width:0 !important;max-width:none !important;max-height:none !important;position:static !important;opacity:1 !important;aspect-ratio:4968/796;object-fit:contain;margin:0;padding:0;border:0;filter:none;clip-path:none;transform:none;transition:transform .3s var(--slh-ease),filter .3s}
+#slHeader .slh-logo:hover .slh-wordmark{transform:translateY(-1px);filter:drop-shadow(0 4px 14px rgb(227 188 84 / 30%))}
+#slHeader .slh-tagline{display:none;font-size:10.5px;font-weight:500;letter-spacing:.14em;text-transform:uppercase;color:var(--slh-muted);white-space:nowrap}
+@media (min-width:1600px){#slHeader .slh-tagline{display:block}}
+
+/* ---------- primary nav ---------- */
+#slHeader .slh-nav{display:flex;align-items:center;min-width:0;margin:0;padding:0;background:none;border:0;position:static;height:auto;width:auto;box-shadow:none;transform:none}
+#slHeader .slh-links{display:flex;align-items:center;gap:2px;list-style:none;margin:0;padding:0;background:none;border:0}
+#slHeader .slh-links>li{list-style:none;margin:0;padding:0;display:block;position:relative}
+#slHeader .slh-link{
+  position:relative;display:inline-flex;align-items:center;gap:4px;height:38px;padding:0 14px;border-radius:999px;border:0;background:transparent;
+  color:var(--slh-muted);font-size:14.5px;font-weight:550;letter-spacing:-.005em;white-space:nowrap;
+  transition:color .18s,background-color .18s;
+}
+#slHeader .slh-link:hover{color:var(--slh-text);background:rgb(255 255 255 / 6%)}
+#slHeader .slh-link.is-active,#slHeader .slh-link[aria-current="page"]{color:var(--slh-text)}
+#slHeader .slh-link.is-active::after{content:"";position:absolute;left:50%;bottom:3px;width:16px;height:3px;border-radius:3px;transform:translateX(-50%);background:linear-gradient(90deg,var(--slh-gold-2),var(--slh-gold-deep));box-shadow:0 0 12px rgb(227 188 84 / 55%)}
+#slHeader .slh-more-btn .slh-ico{width:16px;height:16px;transition:transform .2s var(--slh-ease)}
+#slHeader .slh-more-btn[aria-expanded="true"]{color:var(--slh-text);background:rgb(255 255 255 / 7%)}
+#slHeader .slh-more-btn[aria-expanded="true"] .slh-ico{transform:rotate(180deg)}
+
+/* ---------- popovers (More, account) ---------- */
+#slHeader .slh-pop{
+  position:absolute;top:calc(100% + 10px);z-index:5;min-width:240px;padding:8px;border-radius:18px;
+  background:var(--slh-pop);border:1px solid rgb(255 255 255 / 9%);
+  box-shadow:0 24px 60px -12px rgb(0 0 0 / 75%),0 0 0 1px rgb(0 0 0 / 30%);
+  transform-origin:top left;animation:slh-pop .18s var(--slh-ease);
+}
+@keyframes slh-pop{from{opacity:0;transform:translateY(-6px) scale(.98)}to{opacity:1;transform:none}}
+#slHeader .slh-more-menu{left:-8px;width:520px}
+#slHeader .slh-tiles{display:grid;grid-template-columns:1fr 1fr;gap:2px}
+#slHeader .slh-tile{display:flex;align-items:flex-start;gap:12px;padding:12px;border-radius:12px;color:var(--slh-text);transition:background-color .15s}
+#slHeader .slh-tile:hover,#slHeader .slh-tile:focus-visible{background:rgb(255 255 255 / 6%)}
+#slHeader .slh-tile-ico{display:grid;place-items:center;width:36px;height:36px;flex:0 0 36px;border-radius:11px;background:rgb(227 188 84 / 10%);color:var(--slh-gold);border:1px solid rgb(227 188 84 / 18%)}
+#slHeader .slh-tile.is-active .slh-tile-ico{background:var(--slh-gold);color:var(--slh-on-gold)}
+#slHeader .slh-tile-copy{display:flex;flex-direction:column;gap:3px;min-width:0}
+#slHeader .slh-tile-title{font-size:14.5px;font-weight:600}
+#slHeader .slh-tile-sub{font-size:12.5px;font-weight:450;color:var(--slh-muted);line-height:1.35}
+#slHeader .slh-pop-foot{display:flex;gap:4px;margin-top:6px;padding:8px 6px 2px;border-top:1px solid var(--slh-line)}
+#slHeader .slh-pop-foot a{padding:6px 10px;border-radius:8px;font-size:13px;color:var(--slh-muted)}
+#slHeader .slh-pop-foot a:hover{color:var(--slh-text);background:rgb(255 255 255 / 6%)}
+
+/* ---------- page tools slot (Explore/Nightlife map-list toggle) ---------- */
+#slHeader .slh-tools{display:flex;align-items:center;min-width:0}
+#slHeader .slh-tools:empty{display:none}
+
+/* ---------- actions ---------- */
+#slHeader .slh-actions{display:flex;align-items:center;gap:8px;margin-left:auto;min-width:0}
+#slHeader .slh-icon{
+  position:relative;display:inline-grid;place-items:center;width:40px;height:40px;flex:0 0 40px;padding:0;border-radius:999px;
+  border:1px solid transparent;background:transparent;color:var(--slh-text);transition:background-color .18s,transform .12s;
+}
+#slHeader .slh-icon:hover,#slhDrawer .slh-icon:hover{background:rgb(255 255 255 / 8%)}
+#slHeader .slh-icon:active,#slHeader .slh-ai:active,#slHeader .slh-signin:active,#slHeader .slh-avatar-btn:active{transform:scale(.95)}
+#slHeader .slh-badge{position:absolute;top:5px;right:4px;min-width:17px;height:17px;padding:0 5px;border-radius:999px;background:var(--slh-gold);color:var(--slh-on-gold);font-size:10.5px;font-weight:800;line-height:17px;text-align:center;box-shadow:0 0 0 2px #0d0f12}
+
+/* search: the shared sitewide search (sl-universal-search.js) mounts in this slot */
+#slHeader .slh-search{position:relative;display:flex;align-items:center;width:clamp(200px,18vw,280px);height:40px;flex:0 1 auto;margin:0;padding:0;background:none;border:0;transition:width .3s var(--slh-ease)}
+#slHeader .slh-search:focus-within{width:clamp(260px,26vw,380px)}
+#slHeader .slh-search-fallback{display:flex;align-items:center;gap:10px;width:100%;height:40px;padding:0 14px;border-radius:999px;background:rgb(255 255 255 / 6%);border:1px solid rgb(255 255 255 / 9%);color:var(--slh-muted);font-size:14px;white-space:nowrap;overflow:hidden}
+#slHeader .slh-search-fallback span{overflow:hidden;text-overflow:ellipsis}
+#slHeader .slh-search-fallback .slh-ico{width:18px;height:18px}
+#slHeader .slh-search.slh-search--ready .slh-search-fallback,#slHeader .slh-search:has(.sl-universal-search) .slh-search-fallback{display:none}
+#slHeader .slh-search-cancel{display:none;order:2}
+#slHeader .slh-search .sl-universal-search{position:relative;display:block;width:100%;max-width:none;min-width:0;height:40px;margin:0;padding:0;flex:1 1 auto;order:0;background:none;border:0}
+#slHeader .slh-search .slus-box{
+  display:flex;align-items:center;gap:8px;width:100%;height:40px;margin:0;padding:0 8px 0 14px;border-radius:999px;
+  background:rgb(255 255 255 / 6%);border:1px solid rgb(255 255 255 / 9%);box-shadow:none;transition:background-color .2s,border-color .2s,box-shadow .2s;
+}
+#slHeader .slh-search .slus-box:hover{background:rgb(255 255 255 / 8%)}
+#slHeader .slh-search .slus-box:focus-within{background:rgb(255 255 255 / 9%);border-color:rgb(227 188 84 / 55%);box-shadow:0 0 0 4px rgb(227 188 84 / 12%)}
+#slHeader .slh-search .slus-icon{display:grid;place-items:center;width:18px;height:18px;flex:0 0 18px;margin:0;position:static;color:var(--slh-muted);transform:none}
+#slHeader .slh-search .slus-icon svg{width:18px;height:18px}
+#slHeader .slh-search .slus-input{flex:1 1 auto;min-width:0;width:100%;height:38px;margin:0;padding:0;border:0;outline:0;background:transparent;color:var(--slh-text);font:500 14px/1 inherit;box-shadow:none;-webkit-appearance:none;appearance:none}
+#slHeader .slh-search .slus-input::placeholder{color:var(--slh-muted);opacity:1}
+#slHeader .slh-search .slus-input::-webkit-search-cancel-button{display:none}
+#slHeader .slh-search .slus-shortcut{display:inline-flex;align-items:center;height:22px;padding:0 7px;margin:0;border-radius:7px;border:1px solid rgb(255 255 255 / 12%);background:rgb(255 255 255 / 5%);color:var(--slh-muted);font:600 11px/1 inherit;white-space:nowrap;position:static;transform:none}
+#slHeader .slh-search .slus-shortcut{display:none !important}
+#slHeader .slh-search .slus-clear{position:static;width:26px;height:26px;flex:0 0 26px;display:grid;place-items:center;padding:0;border:0;border-radius:999px;background:rgb(255 255 255 / 10%);color:var(--slh-text)}
+#slHeader .slh-search .slus-clear[hidden]{display:none}
+#slHeader .slh-search .slus-clear svg{width:14px;height:14px}
+/* One Concierge entry in the header: the button below, not the search's own. */
+#slHeader .slh-search .slus-ai{display:none !important}
+#slHeader .slh-search .slus-panel{top:calc(100% + 10px);left:0;right:auto;width:max(100%,420px);max-width:calc(100vw - 24px)}
+#slHeader .slh-search-btn{display:none}
+
+/* Concierge: subtle, distinctive (gradient hairline + shimmer on hover) */
+#slHeader .slh-ai,#slhDrawer .slh-ai{
+  position:relative;isolation:isolate;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 16px 0 13px;flex:0 0 auto;
+  border-radius:999px;border:1px solid transparent;color:var(--slh-text);font-size:14px;font-weight:600;white-space:nowrap;
+  background:linear-gradient(#17140d,#17140d) padding-box,linear-gradient(120deg,rgb(242 209 123 / 90%),rgb(227 188 84 / 25%) 45%,rgb(242 209 123 / 80%)) border-box;
+  box-shadow:0 0 0 0 rgb(227 188 84 / 0%);transition:box-shadow .25s var(--slh-ease),transform .12s;
+  overflow:hidden;
+}
+#slHeader .slh-ai::before,#slhDrawer .slh-ai::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(100deg,transparent 30%,rgb(242 209 123 / 18%) 50%,transparent 70%);transform:translateX(-120%);transition:transform .7s var(--slh-ease)}
+#slHeader .slh-ai:hover::before,#slhDrawer .slh-ai:hover::before{transform:translateX(120%)}
+#slHeader .slh-ai:hover{box-shadow:0 6px 22px -8px rgb(227 188 84 / 55%)}
+#slHeader .slh-ai-ico,#slhDrawer .slh-ai-ico{width:18px !important;height:18px !important;color:var(--slh-gold)}
+
+/* signed out */
+#slHeader .slh-signin,#slhDrawer .slh-signin{
+  display:inline-flex;align-items:center;justify-content:center;height:40px;padding:0 18px;flex:0 0 auto;border-radius:999px;border:0;
+  background:linear-gradient(180deg,var(--slh-gold-2),var(--slh-gold));color:var(--slh-on-gold);font-size:14px;font-weight:700;white-space:nowrap;
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / 35%),0 6px 18px -8px rgb(227 188 84 / 70%);transition:filter .15s,transform .12s;
+}
+#slHeader .slh-signin:hover,#slhDrawer .slh-signin:hover{filter:brightness(1.06)}
+
+/* signed in */
+#slHeader .slh-account{position:relative;flex:0 0 auto}
+#slHeader .slh-avatar-btn{position:relative;display:grid;place-items:center;width:40px;height:40px;padding:0;border:0;border-radius:999px;background:none;transition:transform .12s}
+.slh-avatar{display:grid;place-items:center;width:36px;height:36px;border-radius:999px;overflow:hidden;flex:0 0 auto;
+  background:linear-gradient(135deg,#f2d17b,#b8862e);color:#1b160b;font-weight:800;font-size:14px;letter-spacing:.02em;
+  box-shadow:0 0 0 2px #0d0f12,0 0 0 3.5px rgb(227 188 84 / 70%);}
+.slh-avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.slh-avatar--lg{width:44px;height:44px;font-size:16px;box-shadow:none}
+#slHeader .slh-avatar-btn[aria-expanded="true"] .slh-avatar{box-shadow:0 0 0 2px #0d0f12,0 0 0 4px var(--slh-gold-2)}
+#slHeader .slh-dot{position:absolute;top:1px;right:1px;width:11px;height:11px;border-radius:999px;background:#ff5a5f;box-shadow:0 0 0 2px #0d0f12;font-size:0;color:transparent;overflow:hidden}
+#slHeader .slh-avatar-btn .slh-admin-badge{position:absolute;left:50%;bottom:-3px;transform:translateX(-50%);padding:0 4px;border-radius:5px;font-size:8px;line-height:11px;box-shadow:0 0 0 2px #0d0f12}
+.slh-admin-badge{display:inline-block;padding:2px 7px;border-radius:6px;background:var(--slh-gold,#e3bc54);color:#18150d;font:800 10px/14px Inter,system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+#slHeader .slh-account-menu{right:-4px;left:auto;width:280px;transform-origin:top right}
+#slHeader .slh-me{display:flex;align-items:center;gap:12px;padding:10px;border-radius:12px;color:var(--slh-text)}
+#slHeader .slh-me:hover{background:rgb(255 255 255 / 6%)}
+.slh-me-copy{display:flex;flex-direction:column;gap:3px;min-width:0}
+.slh-me-name{font-size:15px;font-weight:650;color:var(--slh-text,#f5f6f7);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.slh-me-sub{font-size:12.5px;color:var(--slh-muted,#aeb6bf);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#slHeader .slh-menu-group{padding:6px 0;border-top:1px solid var(--slh-line)}
+#slHeader .slh-menu-item{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;border:0;border-radius:10px;background:none;color:var(--slh-text);font-size:14.5px;font-weight:500;text-align:left}
+#slHeader .slh-menu-item .slh-ico{width:19px;height:19px;color:var(--slh-muted)}
+#slHeader .slh-menu-item:hover,#slHeader .slh-menu-item:focus-visible{background:rgb(255 255 255 / 6%)}
+#slHeader .slh-menu-item:hover .slh-ico{color:var(--slh-gold)}
+.slh-count{margin-left:auto;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--slh-gold,#e3bc54);color:#18150d;font-size:11px;font-weight:800;line-height:20px;text-align:center}
+.slh-count[hidden]{display:none}
+
+#slHeader .slh-menu-btn{display:none}
+
+/* auth state (set before paint by the inline boot, then by sl-header.js) */
+#slHeader[data-slh-auth="in"] .slh-signin{display:none}
+#slHeader[data-slh-auth="in"] .slh-account[hidden]{display:block !important;visibility:hidden}
+
+/* ---------- tablet ---------- */
+@media (max-width:1179px){
+  #slHeader .slh-link{padding:0 11px}
+  #slHeader .slh-ai{width:40px;padding:0}
+  #slHeader .slh-ai .slh-ai-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  #slHeader .slh-search{width:200px}
+  #slHeader .slh-search:focus-within{width:260px}
+}
+@media (max-width:1023px) and (min-width:900px){
+  #slHeader .slh-search{display:none}
+  #slHeader .slh-search-btn{display:inline-grid}
+  #slHeader.slh--searching .slh-search{display:flex}
+}
+
+/* ---------- mobile ---------- */
+@media (max-width:899px){
+  #slHeader .slh-bar{gap:6px}
+  #slHeader .slh-nav,#slHeader .slh-ai{display:none}
+  #slHeader .slh-wordmark{height:22px !important}
+  #slHeader .slh-search{display:none}
+  #slHeader .slh-search-btn{display:inline-grid}
+  #slHeader .slh-actions{gap:2px}
+  #slHeader .slh-signin{height:36px;padding:0 14px;font-size:13.5px;margin:0 4px}
+  #slHeader .slh-menu-btn{display:inline-grid}
+  /* signed in: the avatar opens the drawer, so no separate hamburger */
+  #slHeader[data-slh-auth="in"] .slh-menu-btn{display:none}
+  #slHeader .slh-avatar-btn .slh-admin-badge{display:none !important}
+  /* Explore/Nightlife Map-List switch gets its own slim row under the bar on phones. */
+  #slHeader .slh-bar{flex-wrap:wrap;height:auto;min-height:var(--slh-h)}
+  #slHeader .slh-logo,#slHeader .slh-actions{height:var(--slh-h)}
+  #slHeader .slh-tools{order:9;flex:1 0 100%;justify-content:flex-end;padding:0 0 8px;margin:0}
+  #slHeader .slh-tools:empty{display:none}
+  #slHeader .slh-tools .sl-view-toggle{display:flex;gap:2px;padding:3px;border-radius:999px;background:rgb(255 255 255 / 5%);border:1px solid rgb(255 255 255 / 10%)}
+  #slHeader .slh-tools .sl-view-btn{height:30px;min-height:30px;padding:0 12px;border-radius:999px;font-size:13px}
+}
+@media (max-width:359px){
+  #slHeader [data-slh-auth="out"] .slh-signin,#slHeader[data-slh-auth="out"] .slh-signin{display:none}
+}
+
+/* search mode (icon -> full-width field) */
+#slHeader.slh--searching .slh-search{
+  display:flex;position:absolute;z-index:6;left:var(--slh-pad-x);right:var(--slh-pad-r);top:calc(env(safe-area-inset-top,0px) + (var(--slh-h) - 40px)/2);
+  width:auto;gap:8px;animation:slh-fade .18s var(--slh-ease);
+}
+#slHeader.slh--searching .slh-search-cancel{display:inline-flex;align-items:center;height:40px;padding:0 6px 0 8px;border:0;background:none;color:var(--slh-gold);font-size:14.5px;font-weight:600;white-space:nowrap}
+#slHeader.slh--searching .slh-bar>:not(.slh-actions),#slHeader.slh--searching .slh-actions>:not(.slh-search){visibility:hidden}
+#slHeader.slh--searching .slh-search .slus-panel{left:0;width:100%;max-width:none}
+@keyframes slh-fade{from{opacity:0;transform:scale(.98)}to{opacity:1;transform:none}}
+
+/* ---------- drawer ---------- */
+.slh-scrim{position:fixed;inset:0;z-index:10050;background:rgb(0 0 0 / 55%);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);opacity:0;transition:opacity .25s var(--slh-ease)}
+.slh-scrim.is-open{opacity:1}
+#slhDrawer{
+  position:fixed;top:0;right:0;bottom:0;z-index:10051;display:flex;flex-direction:column;
+  width:min(380px,88vw);height:100vh;height:100dvh;max-height:none;margin:0;
+  padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) 0 0;
+  background:#0f1215;color:var(--slh-text);border-left:1px solid var(--slh-line);
+  box-shadow:-30px 0 60px -20px rgb(0 0 0 / 70%);
+  font:500 15px/1.25 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;
+  transform:translateX(102%);transition:transform .32s var(--slh-ease);overscroll-behavior:contain;
+}
+#slhDrawer.is-open{transform:none}
+#slhDrawer .slh-drawer-head{display:flex;align-items:center;justify-content:space-between;height:64px;padding:0 12px 0 18px;flex:0 0 auto;border-bottom:1px solid var(--slh-line)}
+#slhDrawer .slh-icon{display:inline-grid;place-items:center;width:40px;height:40px;padding:0;border:0;border-radius:999px;background:none;color:var(--slh-text)}
+#slhDrawer .slh-drawer-body{flex:1 1 auto;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:16px 14px calc(24px + env(safe-area-inset-bottom,0px))}
+#slhDrawer .slh-dcard{display:block;padding:16px;border-radius:18px;background:linear-gradient(160deg,rgb(227 188 84 / 14%),rgb(255 255 255 / 3%) 60%);border:1px solid rgb(227 188 84 / 20%);margin-bottom:12px;color:var(--slh-text)}
+#slhDrawer .slh-dcard-title{margin:0 0 4px;font-size:17px;font-weight:700;color:var(--slh-text)}
+#slhDrawer .slh-dcard-sub{margin:0 0 14px;font-size:13.5px;color:var(--slh-muted);line-height:1.4}
+#slhDrawer .slh-dcard-row{display:flex;gap:8px}
+#slhDrawer .slh-signin--block{flex:1 1 0}
+#slhDrawer .slh-ghost{flex:1 1 0;display:inline-flex;align-items:center;justify-content:center;height:40px;border-radius:999px;border:1px solid rgb(255 255 255 / 18%);color:var(--slh-text);font-size:14px;font-weight:600}
+#slhDrawer .slh-dme{display:flex;align-items:center;gap:12px}
+#slhDrawer .slh-dme .slh-admin-badge{margin-left:auto}
+#slhDrawer .slh-ai--block{display:flex;width:100%;height:46px;margin:0 0 8px;font-size:15px}
+#slhDrawer .slh-dnav{display:flex;flex-direction:column;gap:2px}
+#slhDrawer .slh-dhead{margin:14px 10px 6px;font-size:11.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--slh-muted)}
+#slhDrawer .slh-dlink{display:flex;align-items:center;gap:14px;width:100%;min-height:46px;padding:0 12px;border:0;border-radius:12px;background:none;color:var(--slh-text);font-size:15.5px;font-weight:550;text-align:left;transition:background-color .15s}
+#slhDrawer .slh-dlink .slh-ico{width:21px;height:21px;color:var(--slh-muted)}
+#slhDrawer .slh-dlink:hover,#slhDrawer .slh-dlink:active{background:rgb(255 255 255 / 6%)}
+#slhDrawer .slh-dlink.is-active{background:rgb(227 188 84 / 12%);color:var(--slh-gold-2)}
+#slhDrawer .slh-dlink.is-active .slh-ico{color:var(--slh-gold)}
+#slhDrawer .slh-dfoot{display:flex;flex-wrap:wrap;gap:4px 14px;margin:22px 10px 0;padding-top:16px;border-top:1px solid var(--slh-line);font-size:13px}
+#slhDrawer .slh-dfoot a{color:var(--slh-muted)}
+html.slh-lock,html.slh-lock body{overflow:hidden !important}
+
+/* ---------- page integration ---------- */
+/* Legacy pages padded <body> for their old fixed headers; this header is in flow (sticky). */
+html body:has(#slHeader){padding-top:0 !important;margin-top:0 !important}
+/* Minimal pages (sign-in links, account recovery) pad or margin <body>; keep the bar full-bleed. */
+html body[data-sl-auth-open]{margin:0 !important}
+html body.sl-account-entry #slHeader.slh{width:auto;margin:0 -20px 40px}
+@media (max-width:480px){html body.sl-account-entry #slHeader.slh{margin-left:-12px;margin-right:-12px}}
+/* Legacy page shells reserved room for their own fixed headers; the shared header is in flow. */
+body .sl-explore-app>#slHeader.slh{flex:0 0 auto}
+@media (prefers-reduced-motion:reduce){
+  #slHeader *,#slhDrawer,#slhDrawer *,.slh-scrim{animation:none !important;transition:none !important}
+}
+@media print{#slHeader,#slhDrawer,.slh-scrim{display:none !important}}
+
+/* Explore/Nightlife: the Map-List switch shares the desktop row, so the search gives way first. */
+@media (min-width:900px){
+  #slHeader .slh-tools:not(:empty){margin-left:auto}
+  #slHeader .slh-tools:not(:empty) ~ .slh-actions{margin-left:0}
+  #slHeader .slh-tools:not(:empty) ~ .slh-actions .slh-search{width:clamp(150px,15vw,260px);flex-shrink:1}
+  #slHeader .slh-tools:not(:empty) ~ .slh-actions .slh-search:focus-within{width:clamp(200px,20vw,340px)}
+}
+@media (min-width:900px) and (max-width:1179px){
+  #slHeader .slh-tools:not(:empty) ~ .slh-actions .slh-search{display:none}
+  #slHeader .slh-tools:not(:empty) ~ .slh-actions .slh-search-btn{display:inline-grid}
+  #slHeader.slh--searching .slh-tools:not(:empty) ~ .slh-actions .slh-search{display:flex}
+}

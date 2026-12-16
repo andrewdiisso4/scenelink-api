@@ -90,7 +90,7 @@ test('header stays one row without overlap or overflow across pages and widths',
     throw last;
   }
   const layout = () => {
-        const header = document.querySelector('.header-enhanced, .sl-phase8-nav, .sl-explore-header, .slm-header, .slv-header');
+        const header = document.querySelector('#slHeader, .header-enhanced, .sl-phase8-nav, .sl-explore-header, .slm-header, .slv-header');
         if (!header) return {missing: true};
         const shown = el => {
           if (!el || !header.contains(el)) return false;
@@ -115,10 +115,10 @@ test('header stays one row without overlap or overflow across pages and widths',
           }
           return tops.length || 1;
         };
-        const links = [...header.querySelectorAll('.nav-center .nav-link, .sl-header-nav > a, .sl-phase8-links > a, .slm-nav a, .slv-nav a')].filter(shown);
+        const links = [...header.querySelectorAll('.nav-center .nav-link, .sl-header-nav > a, .sl-phase8-links > a, .slm-nav a, .slv-nav a, .slh-links .slh-link')].filter(shown);
         const search = [...header.querySelectorAll('.sl-universal-search')].filter(shown).map(rect);
-        const brand = [...header.querySelectorAll('.nav-left a, .sl-phase8-logo, .sl-nav-logo-link, .slm-brand, .slv-brand')].filter(shown).map(rect);
-        const actionNodes = [...header.querySelectorAll('.nav-right, .sl-phase8-actions, .slm-auth, .sl-directory-auth, .sl-header-auth-btn')].filter(shown).filter((el, _, all) => !all.some(other => other !== el && other.contains(el)));
+        const brand = [...header.querySelectorAll('.nav-left a, .sl-phase8-logo, .sl-nav-logo-link, .slm-brand, .slv-brand, .slh-logo')].filter(shown).map(rect);
+        const actionNodes = [...header.querySelectorAll('.nav-right, .sl-phase8-actions, .slm-auth, .sl-directory-auth, .sl-header-auth-btn, .slh-actions')].filter(shown).filter((el, _, all) => !all.some(other => other !== el && other.contains(el)));
         const actions = actionNodes.map(rect);
         const linkBoxes = links.map(el => Object.assign(rect(el), {lines: lines(el)}));
         let rowSpread = 0;
@@ -160,6 +160,8 @@ test('header stays one row without overlap or overflow across pages and widths',
       const where = width + ' ' + pathname;
       if (report.missing) { failures.push(where + ' has no header'); continue; }
       if (report.overflow > 1) failures.push(where + ' overflows by ' + report.overflow + 'px');
+      if (!report.brand.length) failures.push(where + ' shows no logo');
+      for (const b of report.brand) if (b.l < 0 || b.r > width) failures.push(where + ' logo is cropped (' + Math.round(b.l) + '-' + Math.round(b.r) + ')');
       const wrapped = report.links.filter(link => link.lines > 1).map(link => link.text);
       if (wrapped.length) failures.push(where + ' wraps ' + wrapped.join(', '));
       if (width >= 1024 && report.links.length > 1 && report.rowSpread > 8) {
@@ -175,6 +177,11 @@ test('header stays one row without overlap or overflow across pages and widths',
         for (let j = i + 1; j < parts.length; j++) {
           const [aName, a] = parts[i], [bName, b] = parts[j];
           const sameGroup = aName.split(':')[0] === bName.split(':')[0] && aName.startsWith('link') && bName.startsWith('link');
+          // The shared header keeps search inside its actions group by design.
+          if ((aName === 'search' && bName === 'actions') || (bName === 'search' && aName === 'actions')) {
+            if ((a.l >= b.l - 1 && a.r <= b.r + 1) || (b.l >= a.l - 1 && b.r <= a.r + 1)) continue;
+          }
+
           if (sameGroup) continue;
           if (aName.startsWith('link') && bName.startsWith('link')) continue;
           if (overlap(a, b)) failures.push(where + ' overlap ' + aName + ' × ' + bName);

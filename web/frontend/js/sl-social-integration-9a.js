@@ -64,7 +64,24 @@
   function drawerStatus(text){ var el=document.getElementById('slNotifStatus'); if(el) el.textContent=text || ''; }
 
 
+  // The shared site header (sl-header.js) renders the bell, Messages and avatar itself;
+  // bind the notifications drawer and live badges to it instead of injecting icons.
+  function bindSharedHeader(){
+    var header = document.getElementById('slHeader');
+    if(!header) return false;
+    var bell = header.querySelector('[data-slh-bell]');
+    if(bell && !bell.hasAttribute('data-slh-bound')){
+      bell.setAttribute('data-slh-bound','1');
+      bell.addEventListener('click', function(){ if(social() && social().isLoggedIn()) toggleDrawer(); });
+    }
+    els.notifBadge = header.querySelector('[data-slh-bell-badge]');
+    els.msgBadge = document.querySelector('[data-slh-msg-count]');
+    els.avatar = null;
+    if(/^#notifications$/.test(location.hash) && !els.openedFromHash){ els.openedFromHash = true; setTimeout(openDrawer, 0); }
+    return true;
+  }
   function build(){
+    if(bindSharedHeader()) return;
     var host = actionsHost();
     if(!host || document.getElementById('slHdrSocial')) return;
     injectStyles();
@@ -125,6 +142,7 @@
 
   function setBadge(el, n){
     if(!el) return;
+    if(el.hasAttribute('data-slh-bell-badge') || el.hasAttribute('data-slh-msg-count')){ el.textContent = n>9?'9+':String(n||0); el.hidden = !(n>0); return; }
     if(n>0){ el.textContent = n>9?'9+':String(n); el.classList.add('show'); }
     else { el.classList.remove('show'); }
   }
@@ -275,6 +293,8 @@
     if(stopUnread){ stopUnread(); stopUnread=null; }
     var s=social(); if(s && s.realtime && s.realtime.stop) s.realtime.stop();
     var w=document.getElementById('slHdrSocial'); if(w) w.remove();
+    var hb=document.querySelector('[data-slh-bell-badge]'); if(hb) hb.hidden=true;
+    var hm=document.querySelector('[data-slh-msg-count]'); if(hm) hm.hidden=true;
     if(drawer) drawer.remove(); if(backdrop) backdrop.remove(); drawer=null; backdrop=null; els={}; priorFocus=null;
     if(loginTrigger && loginTrigger.element.isConnected && !(social() && social().isLoggedIn())){
       loginTrigger.element.hidden=false;
