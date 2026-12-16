@@ -79,7 +79,7 @@
     setStat('friends', u.friend_count);
     // generic stat elements by id
     [['profileStatCheckins',u.checkin_count],['profileStatReviews',u.review_count],['profileStatPosts',u.post_count],['profileStatFriends',u.friend_count]].forEach(function(p){ var el=$(p[0]); if(el) el.textContent=String(p[1]||0); });
-    document.title = name + ' — SceneLink';
+    document.title = name + ' | SceneLink';
     // hide edit/settings own-actions, achievements widget
     var own=$('profileOwnActionsRow'); if(own) own.style.display='none';
   }

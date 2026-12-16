@@ -142,6 +142,8 @@
   function wireContact(){
     $all('form[data-sl-contact]').forEach(function(form){
       if (form.__slPhase8Contact) return; form.__slPhase8Contact = true;
+      // The redesigned Contact page owns its own submit handler (contact-page.js).
+      if (form.getAttribute('data-sl-contact-owner') === 'page') return;
       form.addEventListener('submit', async function(e){
         e.preventDefault();
         var fd = new FormData(form);
