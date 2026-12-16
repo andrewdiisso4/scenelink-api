@@ -12,7 +12,9 @@ const LATEST_PHOTO = /^places\/[A-Za-z0-9_-]{10,255}\/photos\/latest$/;
 const PLACE_ID = /^[A-Za-z0-9_-]{10,255}$/;
 let licensedCache;
 // Non-owner photos that may only be shown next to their credit and a report link.
-const CREDITED_PHOTO_KINDS = new Set(['venue_website', 'wikimedia_commons', 'mapillary']);
+const CREDITED_PHOTO_KINDS = new Set(['venue_website', 'wikimedia_commons', 'flickr_cc', 'mapillary']);
+// Licenses a reused Creative Commons Flickr photo may carry: attribution or public domain only (never NC/ND).
+const OPEN_PHOTO_LICENSE = /^(CC BY(-SA)? [1-4]\.0|CC0 1\.0|Public Domain Mark 1\.0)$/;
 
 /** A stored URL is a navigation link, never evidence of inventory or a booking.
  * These helpers do not fetch URLs or claim that a provider currently accepts bookings.
@@ -98,7 +100,7 @@ function licensedPhotoFor(row) {
   if (lat === null || lng === null || Math.abs(lat - photo.lat) > 0.000001 || Math.abs(lng - photo.lng) > 0.000001) return null;
   return photo;
 }
-/** A credited third-party photo (venue website, Wikimedia Commons or Mapillary street view).
+/** A credited third-party photo (venue website, Wikimedia Commons, Creative Commons Flickr photo or Mapillary street view).
  *  Returns null unless the stored credit is complete, so no surface can show it uncredited. */
 function creditedPhotoFor(row) {
   const credit = row && row.photo_credit;
@@ -122,7 +124,8 @@ function creditedPhotoFor(row) {
   const out = {
     kind, url, source_url: source, source,
     credit_text: kind === 'venue_website' ? 'Photo via venue website'
-      : kind === 'mapillary' ? 'Street view © Mapillary contributors, CC BY-SA 4.0' : 'Photo via Wikimedia Commons',
+      : kind === 'mapillary' ? 'Street view © Mapillary contributors, CC BY-SA 4.0'
+      : kind === 'flickr_cc' ? 'Photo via Flickr (Creative Commons)' : 'Photo via Wikimedia Commons',
     street_view: kind === 'mapillary',
     title: text(credit.title) || null,
     author: text(credit.author) || null,
@@ -132,6 +135,8 @@ function creditedPhotoFor(row) {
     report_url: '/contact.html?subject=photo&venue=' + encodeURIComponent(String(row.slug || row.id || '')),
   };
   if (kind !== 'venue_website' && (!out.author || !out.license)) return null;
+  // A Flickr photo is reusable only under an attribution or public-domain license, credited to its flickr.com page.
+  if (kind === 'flickr_cc' && (!OPEN_PHOTO_LICENSE.test(out.license) || !/^https:\/\/(www\.)?flickr\.com\/photos\//.test(source))) return null;
   return out;
 }
 /** SQL select for the stored credit. Reads the column once discoverySchema has seen it

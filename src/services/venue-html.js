@@ -4,7 +4,7 @@ const {publicPhoto} = require('./venue-helpers');
 const siteChrome = require('./site-chrome.json');
 const ORIGIN = 'https://scenelink.app';
 // Frontend asset revision; web/frontend-tools/finalize.py keeps it in sync with the Netlify build.
-const ASSET_TAG = 'connected-20261215-social-photos-v1';
+const ASSET_TAG = 'connected-20261215-photos-phase1-v1';
 
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -75,7 +75,7 @@ function renderVenuePage(venue) {
       ? `<p class="sl-photo-credit">Photo via <a href="${esc(c.source_url)}" rel="noopener noreferrer">venue website</a>${report}</p>`
       : c.kind === 'mapillary'
         ? `<p class="sl-photo-credit">Street view © <a href="${esc(c.source_url)}" rel="noopener noreferrer">Mapillary contributors</a>, <a href="${esc(c.license_url || 'https://creativecommons.org/licenses/by-sa/4.0/')}" rel="noopener noreferrer">CC BY-SA 4.0</a>. Street-level image near this address; it may not show the venue's current appearance.${report}</p>`
-        : `<p class="sl-photo-credit">Photo: <a href="${esc(c.source_url)}" rel="noopener noreferrer">${esc(c.title || 'Wikimedia Commons file')} by ${esc(c.author)}</a> · ${c.license_url ? `<a href="${esc(c.license_url)}" rel="noopener noreferrer">${esc(c.license)}</a>` : esc(c.license)} (via Wikimedia Commons)${report}</p>`)
+        : `<p class="sl-photo-credit">Photo: <a href="${esc(c.source_url)}" rel="noopener noreferrer">${esc(c.title || (c.kind === 'flickr_cc' ? 'Flickr photo' : 'Wikimedia Commons file'))} by ${esc(c.author)}</a> · ${c.license_url ? `<a href="${esc(c.license_url)}" rel="noopener noreferrer">${esc(c.license)}</a>` : esc(c.license)} (via ${c.kind === 'flickr_cc' ? 'Flickr' : 'Wikimedia Commons'})${report}</p>`)
     : photo.licensed && image
     ? `<p class="sl-photo-credit">Photo: <a href="${esc(photo.licensed.source)}" rel="noopener noreferrer">${esc(photo.licensed.title)} by ${esc(photo.licensed.author)}</a> · <a href="${esc(photo.licensed.licenseUrl)}" rel="noopener noreferrer">${esc(photo.licensed.license)}</a>. Photographed ${esc(photo.licensed.date)}. ${esc(photo.licensed.changes)}</p>`
     : '';
