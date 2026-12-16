@@ -69,6 +69,7 @@
   function bindSharedHeader(){
     var header = document.getElementById('slHeader');
     if(!header) return false;
+    injectStyles(); // drawer, backdrop and badge styles are shared with the injected header icons
     var bell = header.querySelector('[data-slh-bell]');
     if(bell && !bell.hasAttribute('data-slh-bound')){
       bell.setAttribute('data-slh-bound','1');

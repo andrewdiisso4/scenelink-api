@@ -580,3 +580,29 @@ html[data-sl-design] body .slsp .slsp-photo-hit p{margin:0;color:var(--s2-gold)!
  .slsp .pf:is([data-view=settings],[data-view=friends]) .pf-hero .pf-actions{flex-wrap:nowrap!important;justify-content:flex-end}
  .slsp .pf:is([data-view=settings],[data-view=friends]) .pf-hero .pf-actions>:not(.pf-icon-btn){flex:0 1 auto!important}
 }
+
+/* ── Concierge button clearance on mobile social views ──
+   The floating Concierge button is 48px wide, 12px from the right edge, so rows keep
+   their right-side controls at least 68px from the viewport edge. */
+@media(max-width:640px){
+ /* Friends / requests / people rows: Message, Accept and similar actions */
+ .slsp .pf-list .slsp-person{padding-right:60px!important}
+ /* Not enough width for avatar + name + actions beside the Concierge button: actions drop to their own line */
+ .slsp .pf-list .slsp-person>.slsp-grow{flex:1 1 120px!important;min-width:120px!important}
+ /* Feed card action row (like, comment, share) */
+ #socialFeed .sf2-card .sf2-actions{padding-right:60px!important}
+ /* Inline comments: the per-comment menu */
+ #socialFeed .sf2-card .sf2-comments{padding-right:56px!important}
+ /* Settings selects and toggles */
+ .slsp #slspPanelSettings .pf-select-row,.slsp #slspPanelSettings .pf-toggle-row,.slsp #slspPanelSettings label.pf-toggle{padding-right:56px!important}
+}
+@media(max-width:640px){
+ /* Feed card menus open leftwards from the card edge; keep them left of the Concierge button */
+ #socialFeed .sf2-card .sf2-menu-pop{right:52px!important}
+ /* Comment composer: the Post button */
+ #socialFeed .sf2-card .sf2-comments .sf2-c-compose{padding-right:56px!important}
+ /* Feed card header: the post "more options" menu */
+ #socialFeed .sf2-card .sf2-head{padding-right:56px!important}
+ /* Profile Lists grid: the right-hand column of list cards */
+ .slsp .pf-list-grid{padding-right:56px!important}
+}
