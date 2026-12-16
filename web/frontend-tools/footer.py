@@ -126,7 +126,7 @@ def full(slim=False):
     return ('<footer class="sl-footer" data-sl-footer="full" data-sl-footer-newsletter="%s" aria-label="SceneLink footer"><div class="slf-wrap">' % kind
       + block
       + '<div class="slf-main"><div class="slf-brand">'
-      + '<a class="slf-logo" href="/" aria-label="SceneLink home"><img loading="lazy" src="/images/brand/scenelink-full.png" alt="SceneLink" class="footer-logo-img sl-brand-fullmark"></a>'
+      + '<a class="slf-logo slf-logo--lockup" href="/" aria-label="SceneLink home — Eat. Drink. Discover."><span class="slf-lockup-art"><img loading="lazy" src="/images/logo-transparent.png" width="500" height="500" alt="SceneLink" class="slf-lockup-img" decoding="async"></span><span class="slf-lockup-tagline">Eat. Drink. Discover.</span></a>'
       + '<p class="slf-tagline">Boston, planned for tonight.</p>'
       + '<p class="slf-desc">Discover restaurants, bars, nightlife and events in Boston, save lists and plan the night with friends.</p>'
       + social() + '</div>'
