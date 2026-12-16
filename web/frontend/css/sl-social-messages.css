@@ -2,3 +2,6 @@
 
 /* Shared SceneLink links in chat */
 .slm-link{color:#D4AF37;text-decoration:underline;word-break:break-all}
+
+/* Mobile: keep the "About messages and privacy" row clear of the floating Concierge button (48px wide, 12px from the right edge). */
+@media(max-width:640px){body[data-sl-social-messages] details.slm-capabilities{margin-right:60px!important}}

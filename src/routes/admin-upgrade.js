@@ -17,7 +17,9 @@ const { availableVenueSQL } = require('../services/venue-helpers');
 const { visibleDiscoveryVenueSQL } = require('../services/venue-duplicate-discovery');
 
 const router = express.Router();
-router.use(requireAdmin);
+// The /api/admin gate (adminGate) already admitted admins, or moderators on allow-listed moderation routes.
+router.use((req, res, next) => (req.moderatorAllowed && req.staffRole === 'moderator') ? next() : requireAdmin(req, res, next));
+const isModerator = req => req.staffRole === 'moderator';
 
 const wrap = fn => async (req, res) => {
   try { await fn(req, res); }
@@ -105,13 +107,16 @@ router.get('/users/:id/detail', wrap(async (req, res) => {
     pool.query('SELECT max(created_at) AS at FROM analytics_events WHERE user_id = $1', [id]).then(r => r.rows[0].at).catch(() => null),
     audit.list(pool, { targetType: 'user', targetId: id, limit: 20 }),
   ]);
-  res.json({ user: u, activity: { checkins, distinct_venues: venues, reviews, posts, favorites, lists, reports_against: reports, last_seen: lastSeen }, badges, title, metrics, audit: history });
+  const owner = await pool.query("SELECT b.status, b.venue_name, v.name AS matched_venue_name, v.slug AS matched_venue_slug FROM business_users b LEFT JOIN venues v ON v.id = b.venue_id WHERE lower(b.email) = lower($1) ORDER BY (b.status = 'active') DESC, b.created_at DESC LIMIT 1", [u.email]).then(r => r.rows[0] || null).catch(() => null);
+  const adminCount = await pool.query("SELECT count(*)::int AS n FROM users WHERE role = 'admin' AND is_active IS TRUE AND COALESCE(is_suspended, false) = false").then(r => r.rows[0].n).catch(() => null);
+  res.json({ user: u, venue_owner: owner, active_admins: adminCount, viewer_role: req.staffRole || 'admin', activity: { checkins, distinct_venues: venues, reviews, posts, favorites, lists, reports_against: reports, last_seen: lastSeen }, badges, title, metrics, audit: history });
 }));
 
 async function guardTarget(db, req, id) {
   const t = (await db.query('SELECT id, role, COALESCE(is_suspended, false) AS is_suspended FROM users WHERE id = $1 FOR UPDATE', [id])).rows[0];
   if (!t) throw new H.HttpError(404, 'User not found');
   if (adminId(req) && adminId(req) === id) throw new H.HttpError(403, 'You cannot change your own account here');
+  if (isModerator(req) && ['admin', 'moderator'].includes(t.role)) throw new H.HttpError(403, 'Moderators cannot suspend or sign out admins or other moderators');
   return t;
 }
 router.post('/users/:id/suspend', wrap(async (req, res) => {
@@ -146,6 +151,36 @@ router.post('/users/:id/force-signout', wrap(async (req, res) => {
   });
   res.json(out);
 }));
+const ROLES = ['user', 'business', 'moderator', 'admin'];
+const ROLE_LABEL = { user: 'Member', business: 'Business', moderator: 'Moderator', admin: 'Admin' };
+// PUT /api/admin/users/:id/role — admins only (moderators never pass the gate for this path).
+router.put('/users/:id/role', requireAdmin, wrap(async (req, res) => {
+  const id = uuidParam(req);
+  const role = req.body && typeof req.body.role === 'string' ? req.body.role.trim().toLowerCase() : '';
+  if (!ROLES.includes(role)) throw new H.HttpError(400, 'Role must be user, business, moderator or admin');
+  const reason = H.text(req.body && req.body.reason, 'reason', 500, { required: true });
+  const actor = adminId(req);
+  const out = await H.transaction(pool, async db => {
+    // Serialize role changes so two admins cannot demote each other at the same moment and leave no admin.
+    await db.query("SELECT pg_advisory_xact_lock(hashtext('scenelink_user_roles'))");
+    const t = (await db.query('SELECT id, role FROM users WHERE id = $1 FOR UPDATE', [id])).rows[0];
+    if (!t) throw new H.HttpError(404, 'User not found');
+    const from = t.role || 'user';
+    if (actor && actor === id && role !== from) throw new H.HttpError(403, 'You cannot change your own role');
+    if (from === role) return { ok: true, role, unchanged: true };
+    if (from === 'admin') {
+      const others = (await db.query("SELECT count(*)::int AS n FROM users WHERE role = 'admin' AND id <> $1", [id])).rows[0].n;
+      if (others < 1) throw new H.HttpError(409, 'This is the last active admin. Make someone else an admin first.');
+    }
+    // Role is read from the database on every request, so the change applies on the member's next request
+    // without signing them out.
+    await db.query('UPDATE users SET role = $2, updated_at = now() WHERE id = $1', [id, role]);
+    await audit.log(db, req, 'user.role_change', 'user', id, { from, to: role, reason });
+    return { ok: true, role, previous_role: from };
+  });
+  res.json(out);
+}));
+
 router.put('/users/:id/title', wrap(async (req, res) => {
   const id = uuidParam(req), raw = req.body ? req.body.title_id : undefined;
   const titleId = raw === null || raw === '' ? null : Number(raw);

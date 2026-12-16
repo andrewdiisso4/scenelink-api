@@ -68,6 +68,23 @@ function install({router,pool,auth,write,authLimit,resetLimit,bcrypt,mailer,env=
       WHERE reset_token=$2 AND reset_token_expires>NOW() AND is_active IS TRUE AND COALESCE(is_suspended,false)=false RETURNING id`,[hash,digest(token)]);
     if(!r.rows.length)throw new H.HttpError(400,'Invalid or expired reset link');res.json({ok:true,message:'Password updated. All prior sessions are revoked. Sign in again.'});
   }));
+  // Download your data: the member's own records only, as JSON. Read-only; never includes password or token hashes.
+  router.get('/auth/account/export',...secured,H.wrap(async(req,res)=>{
+    const me=req.user.id,out={exported_at:new Date().toISOString(),format:'scenelink-account-export-v1'};
+    const acct=await pool.query('SELECT '+SELF+',oauth_provider FROM users WHERE id=$1',[me]);if(!acct.rows.length)throw new H.HttpError(401,'Account unavailable');out.account=acct.rows[0];
+    const parts={posts:'SELECT id,body,venue_id,image_url,audience,created_at FROM posts WHERE user_id=$1 ORDER BY created_at',
+      comments:'SELECT id,post_id,parent_id,body,created_at,edited_at FROM post_comments WHERE user_id=$1 ORDER BY created_at',
+      saved_venues:'SELECT f.venue_id,v.name AS venue_name,f.created_at FROM favorites f LEFT JOIN venues v ON v.id=f.venue_id WHERE f.user_id=$1 ORDER BY f.created_at',
+      lists:"SELECT l.id,l.name,to_jsonb(l)->>'visibility' AS visibility,l.created_at,(SELECT json_agg(lv.venue_id) FROM list_venues lv WHERE lv.list_id=l.id) AS venue_ids FROM lists l WHERE l.user_id=$1 ORDER BY l.created_at",
+      visits:'SELECT c.id,c.venue_id,v.name AS venue_name,c.note,c.audience,c.created_at FROM checkins c LEFT JOIN venues v ON v.id=c.venue_id WHERE c.user_id=$1 ORDER BY c.created_at',
+      rankings:'SELECT r.venue_id,v.name AS venue_name,r.tier,r.score,r.note,r.audience,r.updated_at FROM venue_rankings r LEFT JOIN venues v ON v.id=r.venue_id WHERE r.user_id=$1',
+      reviews:'SELECT id,venue_id,rating,content,created_at FROM reviews WHERE user_id=$1 ORDER BY created_at',
+      friends:"SELECT CASE WHEN f.user_a_id=$1 THEN f.user_b_id ELSE f.user_a_id END AS friend_id,f.status,f.created_at FROM friendships f WHERE f.user_a_id=$1 OR f.user_b_id=$1",
+      following:"SELECT followee_id,status,created_at FROM user_follows WHERE follower_id=$1",
+      blocked:'SELECT blocked_id,created_at FROM user_blocks WHERE blocker_id=$1'};
+    for(const [key,sql] of Object.entries(parts)){try{out[key]=(await pool.query(sql,[me])).rows;}catch(_){out[key]=null;}}
+    res.setHeader('Content-Disposition','attachment; filename="scenelink-data-export.json"');res.json(out);
+  }));
   router.get('/auth/account/deletion',...secured,H.wrap(async(req,res)=>{
     const r=await pool.query('SELECT password_hash,oauth_provider,oauth_id FROM users WHERE id=$1',[req.user.id]);
     if(!r.rows.length)throw new H.HttpError(401,'Account unavailable');

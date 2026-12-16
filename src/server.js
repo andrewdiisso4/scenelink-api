@@ -96,7 +96,7 @@ app.use('/api', require('./launch/router')); // Canonical permission-checked lau
 // All legacy auth endpoints are implemented by launch/router. Do not mount
 // older reset/logout implementations alongside the canonical handlers.
 app.use('/api/auth', require('./routes/oauth')); // Google + Apple OAuth
-app.use('/api/admin', require('./middleware/auth').requireAdmin, require('./launch/shared').noStore);
+app.use('/api/admin', require('./middleware/auth').adminGate, require('./launch/shared').noStore); // Admins, plus moderators on moderation routes only
 app.use('/api/admin', require('./routes/admin')); // Admin dashboard API
 app.use('/api/admin', require('./routes/admin-upgrade')); // Analytics, users, titles, notes, moderation, claims, venue editor, CSV import
 app.use('/api/admin', require('./routes/demo'));  // Demo/reviewer account seed (admin-gated)

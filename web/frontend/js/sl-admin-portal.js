@@ -164,6 +164,19 @@
     goto: section => goto(section),
     reloadVenues: () => loadVenues(),
     reloadUsers: () => loadUsers(),
+    roleChip, titleChip, effectiveRole,
+    // Patch one row in place so a change shows before the list reload returns.
+    updateUserRow(id, patch) {
+      const row = $$('#usersTbody tr[data-user-id]').find(r => r.dataset.userId === id);
+      if (!row) return;
+      if (patch.role !== undefined || patch.venue_owner !== undefined) {
+        if (patch.role !== undefined) row.dataset.role = patch.role || 'user';
+        if (patch.venue_owner !== undefined) row.dataset.venueOwner = patch.venue_owner ? '1' : '';
+        const c = row.querySelector('[data-user-role]');
+        if (c) c.innerHTML = roleChip({ role: row.dataset.role, venue_owner: row.dataset.venueOwner === '1' });
+      }
+      if (patch.title !== undefined) { const c = row.querySelector('[data-user-title]'); if (c) c.innerHTML = titleChip(patch.title); }
+    },
     me: () => state.me,
     isAuthorized: () => Boolean(state.me && authorized)
   };
@@ -183,7 +196,7 @@
         if (err.code === 'ADMIN_SESSION_CHANGED') throw err;
       }
       if (!currentRequest(epoch, token, secret)) throw sessionChanged();
-      if (user && user.role === 'admin') return {user, token, secret};
+      if (user && (user.role === 'admin' || user.role === 'moderator')) return {user, token, secret};
     }
     if (secret) {
       try {
@@ -214,6 +227,14 @@
     $('#sl-admin-deny').style.display = 'flex';
     $('#sl-admin-app').style.display = 'none';
   }
+  const MODERATOR_SECTIONS = ['moderation', 'reports', 'users'];
+  function isModerator() { return Boolean(state.me && state.me.role === 'moderator' && state.me.via !== 'secret'); }
+  function applyModeratorView() {
+    const mod = isModerator();
+    document.body.classList.toggle('ap-moderator', mod);
+    $$('.sidebar-nav a[data-section]').forEach(a => { a.hidden = mod && !MODERATOR_SECTIONS.includes(a.getAttribute('data-section')); });
+    $$('.sidebar-nav .nav-group-label, .sidebar-nav .ap-group').forEach(g => { g.hidden = mod; });
+  }
   function showApp() {
     $('#sl-admin-loading').style.display = 'none';
     $('#sl-admin-gate').style.display = 'none';
@@ -223,7 +244,9 @@
     // Populate sidebar user
     const u = state.me || {};
     const name = u.username || u.email || 'admin';
+    applyModeratorView();
     $('#sbUsername').textContent = name;
+    const roleLabel = document.querySelector('.sidebar-role'); if (roleLabel) roleLabel.textContent = isModerator() ? 'Moderator' : 'Administrator';
     $('#sbAvatar').textContent = (name[0] || 'A').toUpperCase();
   }
 
@@ -273,6 +296,7 @@
 
   // ── Router ───────────────────────────────────
   function goto(section) {
+    if (isModerator() && !MODERATOR_SECTIONS.includes(section)) section = 'moderation';
     if (!state.me || !authorized) return;
     state.section = section;
     $$('.admin-section').forEach(s => s.classList.toggle('active', s.id === `section-${section}`));
@@ -406,6 +430,19 @@
   }
 
   // Users GET uses page and limit, not offset. Old servers omit search_supported.
+  // Role and title badges shared by the Users table and the member drawer.
+  const ROLE_LABELS = { admin: 'Admin', moderator: 'Moderator', business: 'Business', user: 'Member' };
+  function effectiveRole(u) { const r = u.role || 'user'; return r === 'user' && u.venue_owner === true ? 'business' : r; }
+  function roleChip(u) {
+    const r = effectiveRole(u), label = ROLE_LABELS[r] || r;
+    const cls = { admin: 'chip role-admin', moderator: 'chip role-moderator', business: 'chip role-business' }[r] || 'chip role-user';
+    const derived = r === 'business' && (u.role || 'user') !== 'business' ? ' title="Approved venue owner"' : '';
+    return `<span class="${cls}" data-role="${esc(r)}"${derived}>${esc(label)}</span>`;
+  }
+  function titleChip(t) {
+    if (!t || !t.name) return '<span class="text-muted">—</span>';
+    return `<span class="chip title-chip${t.source === 'override' ? ' title-override' : ''}" title="${t.source === 'override' ? 'Set by an admin' : 'Earned'}">${t.icon ? esc(t.icon) + ' ' : ''}${esc(t.name)}</span>`;
+  }
   const _usersState = { page: 1, limit: 25, pages: 0, request: 0, search: '', searchSupported: false };
   function updateUserSearch(supported) {
     _usersState.searchSupported = supported;
@@ -418,13 +455,15 @@
     $('#usersSearch').value = search;
     $('#usersPrev').disabled = $('#usersNext').disabled = true;
     $('#usersCount').textContent = 'Loading…';
-    tbody.innerHTML = '<tr><td colspan="8" class="loading-state"><div class="loading-spinner"></div></td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" class="loading-state"><div class="loading-spinner"></div></td></tr>';
     try {
       const params = new URLSearchParams({page,limit:s.limit});
       if (search) params.set('search',search);
       const role = $('#usersRole') ? $('#usersRole').value : '', status = $('#usersStatus') ? $('#usersStatus').value : '';
       if (role) params.set('role', role);
       if (status) params.set('status', status);
+      const test = $('#usersTest') ? $('#usersTest').value : '';
+      if (test) params.set('test', test);
       const r = await api(`/admin/users?${params}`);
       if (request !== s.request) return;
       if (!Array.isArray(r?.users) || !isCount(r.total) || r.page !== page || r.limit !== s.limit || r.pages !== Math.ceil(Number(r.total) / s.limit) || r.users.length > s.limit) throw Error('User list response was not confirmed.');
@@ -435,12 +474,12 @@
       }
       s.page = page; s.pages = r.pages; s.search = search;
       tbody.innerHTML = r.users.length ? r.users.map(u => `
-        <tr class="ae-row" data-user-id="${esc(u.id || '')}" tabindex="0">
-          <td><strong>${esc(u.display_name || u.username || '—')}</strong>${u.is_suspended === true ? ' <span class="chip bad">Suspended</span>' : ''}</td><td>${esc(u.email || '—')}</td><td class="mono">${esc(u.username || '—')}</td>
-          <td>${u.role === 'admin' ? '<span class="chip gold">admin</span>' : `<span class="chip">${esc(u.role || 'user')}</span>`}</td>
+        <tr class="ae-row" data-user-id="${esc(u.id || '')}" data-role="${esc(u.role || 'user')}" data-venue-owner="${u.venue_owner === true ? '1' : ''}" tabindex="0">
+          <td><strong>${esc(u.display_name || u.username || '—')}</strong>${u.is_suspended === true ? ' <span class="chip bad">Suspended</span>' : ''}${u.is_test_account === true ? ' <span class="chip test-pill" title="Test account">Test</span>' : ''}</td><td>${esc(u.email || '—')}</td><td class="mono">${esc(u.username || '—')}</td>
+          <td data-user-role>${roleChip(u)}</td><td data-user-title>${titleChip(u.title)}</td>
           <td class="num">${fmtNum(u.favorite_count)}</td><td class="num">${fmtNum(u.checkin_count)}</td><td>${esc(fmtDate(u.created_at))}</td>
           <td>${u.id ? '<button type="button" class="btn btn-ghost btn-xs" data-manage-user>Manage</button>' : ''}</td>
-        </tr>`).join('') : '<tr><td colspan="8" class="loading-state">No users on this page.</td></tr>';
+        </tr>`).join('') : '<tr><td colspan="9" class="loading-state">No users on this page.</td></tr>';
       tbody.querySelectorAll('tr[data-user-id]').forEach(row => {
         const open = () => { if (row.dataset.userId && window.SLAdminUpgrade && typeof window.SLAdminUpgrade.openUser === 'function') window.SLAdminUpgrade.openUser(row.dataset.userId); };
         row.addEventListener('click', e => { if (e.target.closest('a') ) return; open(); });
@@ -461,7 +500,7 @@
         return loadUsers(1, '');
       }
       $('#usersCount').textContent = 'User list unavailable';
-      tbody.innerHTML = `<tr><td colspan="8" class="loading-state">Error: ${esc(err.message)}. Use Refresh to try again.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="9" class="loading-state">Error: ${esc(err.message)}. Use Refresh to try again.</td></tr>`;
     }
   }
 
@@ -702,7 +741,7 @@
     $('#venuesNext').addEventListener('click', () => { if (state.venues.page * state.venues.perPage < state.venues.total) loadVenues(state.venues.page + 1); });
     const venuesSearchForm = $('#venuesSearchForm');
     if (venuesSearchForm) venuesSearchForm.addEventListener('submit', e => { e.preventDefault(); state.venues.query = $('#venuesSearch').value.slice(0, 100); loadVenues(1); });
-    ['#usersRole', '#usersStatus'].forEach(sel => { const el = $(sel); if (el) el.addEventListener('change', () => loadUsers(1, _usersState.search)); });
+    ['#usersRole', '#usersStatus', '#usersTest'].forEach(sel => { const el = $(sel); if (el) el.addEventListener('change', () => loadUsers(1, _usersState.search)); });
     const dqRefresh = $('#dqRefresh');
     if (dqRefresh) dqRefresh.addEventListener('click', loadDataQuality);
   }
@@ -856,7 +895,7 @@
   window.addEventListener('sl-auth-changed', event => {
     const token = authToken(), user = event.detail?.user;
     const changed = token !== observedToken;
-    const lostRole = authorized && authorized.user.via !== 'secret' && (!user || user.role !== 'admin' || user.id !== authorized.user.id);
+    const lostRole = authorized && authorized.user.via !== 'secret' && (!user || (user.role !== 'admin' && user.role !== 'moderator') || user.role !== authorized.user.role || user.id !== authorized.user.id);
     observedToken = token;
     if (!changed && !lostRole) return;
     clearAccess();
