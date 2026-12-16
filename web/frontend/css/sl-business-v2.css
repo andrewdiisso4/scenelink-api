@@ -1,0 +1,70 @@
+/* SceneLink business dashboard v2: one surface, one accent, app-style tabs. */
+:root{--b2-surface:#141418;--b2-surface-2:#1c1c22;--b2-line:rgba(255,255,255,.08);--b2-line-2:rgba(255,255,255,.14);--b2-text:#f5f5f7;--b2-muted:#a1a1aa;--b2-dim:#71717a;--b2-gold:#e2c25b;--b2-grad:linear-gradient(135deg,#ecd27a,#c9a227)}
+#bizDashboard .bd-c{max-width:1040px;padding:24px 20px 96px}
+@media(min-width:901px){#bizDashboard .bd-c{padding-top:88px}}
+#bizDashboard .bd-top{margin-bottom:16px;flex-wrap:nowrap}
+#bizDashboard .bd-top h2{font-size:24px;font-weight:750;letter-spacing:-.02em;gap:10px}
+#bizDashboard .bd-top h2 i{font-size:18px}
+html[data-sl-design] body #bizDashboard #bdLogout{min-height:40px!important;padding:0 14px!important;border-radius:999px!important;font-size:13px!important;background:var(--b2-surface)!important;border:1px solid var(--b2-line-2)!important;color:var(--b2-muted)!important;white-space:nowrap}
+@media(max-width:600px){#bizDashboard .bd-c{padding:12px 12px 96px}#bizDashboard .bd-top h2{font-size:20px}html[data-sl-design] body #bizDashboard #bdLogout{font-size:0!important;width:40px;padding:0!important;justify-content:center}html[data-sl-design] body #bizDashboard #bdLogout i{font-size:14px}}
+/* Tabs: underline, sticky, scrollable */
+#bizDashboard .bd-tabs{position:sticky;top:64px;z-index:20;display:flex;gap:4px;padding:0 4px;margin:0 0 20px;border-radius:0;background:rgba(11,11,13,.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--b2-line);overflow-x:auto;scrollbar-width:none}
+#bizDashboard .bd-tabs::-webkit-scrollbar{display:none}
+html[data-sl-design] body #bizDashboard .bd-tab{flex:none;min-height:48px!important;padding:0 14px!important;border:0!important;border-radius:0!important;background:none!important;color:var(--b2-muted)!important;font-size:14px!important;font-weight:650!important;box-shadow:inset 0 -2px 0 transparent!important;white-space:nowrap}
+html[data-sl-design] body #bizDashboard .bd-tab:hover{color:var(--b2-text)!important}
+html[data-sl-design] body #bizDashboard .bd-tab.active{color:var(--b2-text)!important;box-shadow:inset 0 -2px 0 var(--b2-gold)!important}
+#bizDashboard .bd-tab i{margin-right:6px;font-size:12px}
+/* Cards */
+#bizDashboard .bd-card,#bizDashboard .bd-venue,#bizDashboard .bd-chart,#bizDashboard .bd-location{background:var(--b2-surface)!important;border:1px solid var(--b2-line)!important;border-radius:20px!important;padding:20px!important}
+#bizDashboard .bd-card-t,#bizDashboard .bd-card h3{font-size:15px!important;font-weight:700!important;color:var(--b2-text)!important;text-transform:none!important;letter-spacing:0!important;margin:0 0 14px!important}
+/* Venue hero */
+#bizDashboard .bd-venue{display:flex;gap:20px;align-items:center;margin-bottom:16px}
+#bizDashboard .bd-venue-ic{width:112px;height:112px;flex:none;border-radius:16px;overflow:hidden;background:linear-gradient(135deg,#2a2416,#17161b);font-size:30px;position:relative}
+#bizDashboard .bd-venue-ic img{width:100%;height:100%;object-fit:cover;display:block}
+#bizDashboard .bd-venue-n{font-size:22px;font-weight:750;letter-spacing:-.01em}
+#bizDashboard .bd-venue-m{font-size:14px;color:var(--b2-muted);text-transform:capitalize}
+#bizDashboard .bd-venue-r{font-size:13px!important;color:var(--b2-muted)!important;font-weight:600;margin-top:6px}
+#bizDashboard .bd-venue-tier{margin-top:8px;border-radius:999px;padding:3px 10px;font-size:12px}
+#bizDashboard .bd-venue-credit{display:block;margin-top:6px;font-size:11px;color:var(--b2-dim)}
+html[data-sl-design] body #bizDashboard .bd-venue :is(a.bd-b,button.bd-b){min-height:40px!important;padding:0 16px!important;border-radius:999px!important;font-size:13.5px!important;display:inline-flex;align-items:center;gap:6px}
+@media(max-width:600px){
+ #bizDashboard .bd-venue{flex-direction:column;align-items:stretch;padding:0!important;overflow:hidden;gap:0;text-align:left!important}
+ #bizDashboard .bd-venue-ic{width:100%;height:168px;border-radius:0}
+ #bizDashboard .bd-venue>div:last-child{padding:16px}
+ #bizDashboard .bd-venue>div:last-child>div[style*="display:flex"]{justify-content:flex-start!important}
+}
+/* Stats */
+#bizDashboard .bd-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
+#bizDashboard .bd-grid>div{background:var(--b2-surface-2);border-radius:14px;padding:14px 16px;min-width:0}
+#bizDashboard .bd-grid>div>span{display:block;font-size:12.5px;color:var(--b2-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#bizDashboard .bd-grid .bd-card-v{font-size:28px;font-weight:750;margin:6px 0 0}
+@media(max-width:700px){#bizDashboard .bd-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#bizDashboard #bdStatsStatus,#bizDashboard #bdAnalEmpty{font-size:13px;color:var(--b2-dim);margin:4px 0 10px}
+html[data-sl-design] body #bizDashboard #bdStatsRetry{min-height:36px!important;padding:0 14px!important;border-radius:999px!important;font-size:13px!important;background:none!important;border:1px solid var(--b2-line-2)!important;color:var(--b2-muted)!important}
+/* Forms */
+#bizDashboard .bd-form-label{font-size:13px;color:var(--b2-muted);font-weight:600}
+html[data-sl-design] body #bizDashboard :is(.bd-form-input,.bd-form-select,.bd-form-textarea){border-radius:12px!important;background:#0f0f12!important;border:1px solid var(--b2-line-2)!important}
+@media(max-width:600px){#bizDashboard .bd-form-row{grid-template-columns:1fr!important}}
+html[data-sl-design] body #bizDashboard #bdSaveListing{position:sticky;bottom:84px;z-index:10;min-height:48px!important;border-radius:999px!important;padding:0 24px!important;box-shadow:0 10px 30px rgba(0,0,0,.45)!important}
+@media(min-width:901px){html[data-sl-design] body #bizDashboard #bdSaveListing{bottom:24px}}
+/* Analytics range + photos */
+html[data-sl-design] body #bizDashboard .bd-range-btn{min-height:36px!important;border-radius:999px!important;padding:0 14px!important;border:1px solid var(--b2-line-2)!important;background:none!important;color:var(--b2-muted)!important}
+html[data-sl-design] body #bizDashboard .bd-range-btn.active{background:var(--b2-surface-2)!important;color:var(--b2-text)!important;border-color:var(--b2-gold)!important}
+#bizDashboard .bd-photos{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+#bizDashboard .bd-photo{border-radius:14px}
+#bizDashboard .bd-photo-del{display:flex;width:32px;height:32px}
+#bizDashboard table{font-size:13px}
+#bizDashboard .bd-location{margin-bottom:16px}
+
+html[data-sl-design] body #bizDashboard .bd-tab:focus:not(:focus-visible){outline:none!important}
+#bizDashboard .bd-anal-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 14px}
+#bizDashboard .bd-anal-head h3{margin:0;font-size:18px;font-weight:750;color:var(--b2-text)}
+#bizDashboard .bd-anal-sub{margin:2px 0 0;font-size:13px;color:var(--b2-muted)}
+#bizDashboard .bd-seg{display:flex;gap:2px;padding:3px;border-radius:999px;background:var(--b2-surface);border:1px solid var(--b2-line)}
+html[data-sl-design] body #bizDashboard .bd-seg .bd-range-btn{min-height:34px!important;border:0!important;padding:0 12px!important;white-space:nowrap;font-size:13px!important}
+html[data-sl-design] body #bizDashboard .bd-seg .bd-range-btn.active{background:var(--b2-surface-2)!important;box-shadow:inset 0 0 0 1px var(--b2-line-2)!important;border:0!important}
+#bizDashboard #bdAnalGrid .bd-card{padding:16px!important;border-radius:16px!important}
+#bizDashboard #bdAnalGrid .bd-card-t{font-size:12.5px!important;font-weight:600!important;color:var(--b2-muted)!important;margin:0 0 6px!important}
+#bizDashboard #bdAnalGrid .bd-card-v{font-size:28px;color:var(--b2-text)!important}
+@media(max-width:600px){#bizDashboard .bd-seg{width:100%}#bizDashboard .bd-seg .bd-range-btn{flex:1}}
+html[data-sl-design] body #bizDashboard #bdReviewSort{min-height:36px!important;padding:0 30px 0 12px!important;border-radius:999px!important;font-size:13px!important}

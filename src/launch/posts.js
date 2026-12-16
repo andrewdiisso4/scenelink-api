@@ -54,6 +54,37 @@ async function imageFor(db,me,url) {
   const r=await db.query("SELECT url,thumb_url FROM media_assets WHERE owner_id=$1 AND url=$2 AND kind='post' LIMIT 1",[me,url]);
   if(!r.rows.length)throw new H.HttpError(400,'Upload this image to your account first');return{url:r.rows[0].url,thumb:r.rows[0].thumb_url};
 }
+
+// Feed cards show the venue's own real photo (same rules as venue pages, including the admin
+// cover/suppress choice). Google-proxied photos are skipped so the feed never adds Places spend.
+async function attachVenuePhotos(db,items){
+  const list=(items||[]).filter(Boolean);const ids=[...new Set(list.map(x=>x.venue_id).filter(Boolean))];
+  if(!ids.length)return items;
+  let rows=[];try{rows=(await db.query('SELECT * FROM venues WHERE id=ANY($1::uuid[])',[ids])).rows;}catch(_){return items;}
+  const {publicPhoto}=require('../services/venue-helpers');const map=new Map();
+  for(const v of rows){let p=null;try{p=publicPhoto(v);}catch(_){}
+    if(!p||!p.url||!p.has_real_photo||p.url.startsWith('/api/photo'))continue;
+    let credit=null;const c=p.credited,l=p.licensed;
+    if(c&&c.kind==='website')credit={text:'Photo via venue website',href:c.source_url};
+    else if(c)credit={text:'Photo: '+(c.author?c.author:(c.kind==='flickr_cc'?'Flickr':'Wikimedia Commons'))+(c.license?' · '+c.license:''),href:c.source_url};
+    else if(l)credit={text:'Photo: '+(l.author||'licensed photo'),href:l.source||null};
+    map.set(v.id,{url:p.url,credit});}
+  for(const x of list){if(x.venue_id&&map.has(x.venue_id))x.venue_photo=map.get(x.venue_id);}
+  return items;
+}
+const MENTION=/(^|[^A-Za-z0-9_@])@([A-Za-z0-9_.]{2,30})/g;
+function mentionHandles(body){const out=new Set();let m;MENTION.lastIndex=0;while((m=MENTION.exec(String(body||'')))&&out.size<10)out.add(m[2].replace(/\.+$/,'').toLowerCase());return [...out].filter(Boolean);}
+// Notify @mentioned members who can actually see the post. Never the author, never across a block.
+async function notifyMentions(db,me,pid,body,skip=[],extra={}){
+  const handles=mentionHandles(body);if(!handles.length)return 0;
+  // Demo, reviewer and flagged QA/test accounts (users.is_test_account) never receive mentions.
+  const r=await db.query('SELECT u.id FROM users u WHERE lower(u.username)=ANY($1::text[]) AND u.id<>$2 AND u.is_active IS TRUE AND NOT '+H.fixtureAccountSQL('u'),[handles,me]);let sent=0;
+  for(const row of r.rows){if(skip.includes(row.id))continue;
+    try{await visiblePost(db,row.id,pid);}catch(_){continue;}
+    const blocked=await db.query('SELECT 1 FROM user_blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1)',[me,row.id]);if(blocked.rows.length)continue;
+    await H.notify(db,row.id,me,'mention','post',pid,{post_id:pid,...extra});sent++;}
+  return sent;
+}
 function install({router,pool,auth,write}) {
   const moderation=require('../services/moderation');
   router.use(async(req,res,next)=>{try{await moderation.refreshThreshold(pool);}catch(_){}next();});
@@ -63,12 +94,12 @@ function install({router,pool,auth,write}) {
     const scope=req.query.scope||'all';if(!['all','friends','following'].includes(scope))throw new H.HttpError(400,'Unknown feed scope');if(scope!=='all'&&!me)throw new H.HttpError(401,'Sign in to view friends');
     if(postsOnly&&!uid)throw new H.HttpError(400,'user_id required');
     const key=postsOnly?'profile:'+uid:'feed:'+scope,cur=H.cursor(req.query.cursor,key);
-    const r=await pool.query(feedSQL(),[me,uid,scope!=='all',postsOnly,cur?.t||null,cur?.i||null,cur?.k||null,limit+1,scope==='following']);const result=H.page(r.rows,limit,key);
+    const r=await pool.query(feedSQL(),[me,uid,scope!=='all',postsOnly,cur?.t||null,cur?.i||null,cur?.k||null,limit+1,scope==='following']);const result=H.page(r.rows,limit,key);await attachVenuePhotos(pool,result.items);
     res.json(postsOnly?{posts:result.items,has_more:result.has_more,next_cursor:result.next_cursor}:{...result,total:result.items.length});
   }
   router.get('/posts/feed',...publicRead,H.wrap((req,res)=>feed(req,res)));
   router.get('/posts',...publicRead,H.wrap((req,res)=>feed(req,res,true)));
-  router.get('/posts/:postId',...publicRead,H.wrap(async(req,res)=>res.json({post:await visiblePost(pool,req.user?.id||null,H.id(req.params.postId,'post'))})));
+  router.get('/posts/:postId',...publicRead,H.wrap(async(req,res)=>{const post=await visiblePost(pool,req.user?.id||null,H.id(req.params.postId,'post'));await attachVenuePhotos(pool,[post]);res.json({post});}));
   router.post('/posts',...secured,write,H.wrap(async(req,res)=>{
     const me=req.user.id,b=req.body||{},body=H.text(b.body,'post',2000),vid=b.venue_id?H.id(b.venue_id,'venue'):null,pid=H.newId(b.client_id),aud=H.audience(b.audience);
     if(!body&&!vid&&!b.image_url)throw new H.HttpError(400,'Write a post or attach a venue or image');
@@ -79,8 +110,9 @@ function install({router,pool,auth,write}) {
         VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(id) DO NOTHING RETURNING id`,[pid,me,body||null,vid,image.url,image.thumb,aud,aud==='public']);
       const row=await visiblePost(db,me,pid);
       if(row.user_id!==me||String(row.body||'')!==body||(row.venue_id||null)!==vid||(row.image_url||null)!==image.url||row.audience!==aud)throw new H.HttpError(409,'This submission ID belongs to another post');
+      if(ins.rows.length&&body)await notifyMentions(db,me,pid,body);
       return{...row,replayed:!ins.rows.length};
-    });res.status(post.replayed?200:201).json({post});
+    });await attachVenuePhotos(pool,[post]);res.status(post.replayed?200:201).json({post});
   }));
   router.delete('/posts/:postId',...secured,write,H.wrap(async(req,res)=>{
     const pid=H.id(req.params.postId,'post');const r=await pool.query('DELETE FROM posts WHERE id=$1 AND user_id=$2 RETURNING id',[pid,req.user.id]);if(!r.rows.length)throw new H.HttpError(404,'Post unavailable');res.json({removed:true,id:pid});
@@ -119,7 +151,10 @@ function install({router,pool,auth,write}) {
       if(!c||c.user_id!==me||c.post_id!==pid||c.body!==body||(c.parent_id||null)!==parent)throw new H.HttpError(409,'Conflicting comment submission');
       await db.query('UPDATE posts SET comment_count=(SELECT count(*) FROM post_comments WHERE post_id=$1) WHERE id=$1',[pid]);
       const counts=await db.query(`SELECT count(*)::int AS comment_count FROM post_comments pc WHERE pc.post_id=$2 AND ${H.engagementVisibleSQL('pc.user_id')} AND ${H.commentReportSQL('pc')}`,[me,pid]);
-      if(ins.rows.length)await H.notify(db,p.user_id,me,'post_comment','post',pid,{comment_id:cid});return{comment:c,comment_count:counts.rows[0].comment_count,replayed:!ins.rows.length};
+      if(ins.rows.length){await H.notify(db,p.user_id,me,'post_comment','post',pid,{comment_id:cid,post_id:pid});
+        let replyTo=null;if(parent){const pa=await db.query('SELECT user_id FROM post_comments WHERE id=$1',[parent]);replyTo=pa.rows[0]&&pa.rows[0].user_id;
+          if(replyTo&&replyTo!==p.user_id)await H.notify(db,replyTo,me,'comment_reply','post',pid,{comment_id:cid,post_id:pid});}
+        await notifyMentions(db,me,pid,body,[p.user_id,replyTo].filter(Boolean),{comment_id:cid});}return{comment:c,comment_count:counts.rows[0].comment_count,replayed:!ins.rows.length};
     });res.status(result.replayed?200:201).json(result);
   }));
   router.delete('/posts/:postId/comments/:commentId',...secured,write,H.wrap(async(req,res)=>{
@@ -197,4 +232,4 @@ function install({router,pool,auth,write}) {
       ORDER BY c.created_at DESC,c.id DESC LIMIT 20`,[me,v.rows[0].id]);res.json({checkins:r.rows,activity:r.rows.map(c=>({...c,kind:'checkin'})),friends:r.rows.filter(c=>c.is_friend),venue_id:v.rows[0].id});
   }));
 }
-module.exports={install,feedSQL,visiblePost,imageFor};
+module.exports={install,feedSQL,visiblePost,imageFor,attachVenuePhotos,mentionHandles,notifyMentions};
