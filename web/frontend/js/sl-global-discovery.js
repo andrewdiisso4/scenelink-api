@@ -8,7 +8,7 @@
   'use strict';
   if (window.__SL_GLOBAL_DISCOVERY__) return;
   window.__SL_GLOBAL_DISCOVERY__ = true;
-  var TAG = 'connected-20261216-concierge-v1';
+  var TAG = 'connected-20261216-admin-concierge-v1';
   var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   function $(s, r) { return (r || document).querySelector(s); }
   function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -25,6 +25,9 @@
     if ($$('link[rel=stylesheet]').some(function (l) { return (l.getAttribute('href') || '').split('?')[0].replace(/^\//, '') === bare.replace(/^\//, ''); })) return;
     var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; document.head.appendChild(l);
   }
+
+  // First-party analytics (POST /api/events/track). Skipped on the admin portal.
+  if (!/^\/admin(\.html)?$/.test(location.pathname)) loadScript('/js/sl-track.js?v=' + TAG).catch(function () {});
 
   // ---------- page context ----------
   function pageContext() {

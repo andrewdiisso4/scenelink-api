@@ -61,13 +61,27 @@ router.get('/users', requireAdmin, async (req, res) => {
         const term = typeof req.query.search === 'string' ? req.query.search.trim() : '';
         const search = term ? `%${term}%` : null;
 
-        const where = parameter => search ? `WHERE email ILIKE ${parameter} OR display_name ILIKE ${parameter} OR username ILIKE ${parameter}` : '';
+        const role = ['admin', 'user'].includes(req.query.role) ? req.query.role : '';
+        const status = ['active', 'suspended', 'unverified'].includes(req.query.status) ? req.query.status : '';
+        const filters = [];
+        if (role === 'admin') filters.push("role = 'admin'");
+        if (role === 'user') filters.push("COALESCE(role, 'user') <> 'admin'");
+        if (status === 'active') filters.push('COALESCE(is_suspended, false) = false');
+        if (status === 'suspended') filters.push('is_suspended = true');
+        if (status === 'unverified') filters.push('email_verified_at IS NULL');
+        const where = parameter => {
+            const parts = search ? [`(email ILIKE ${parameter} OR display_name ILIKE ${parameter} OR username ILIKE ${parameter})`] : [];
+            parts.push(...filters);
+            if (!parts.length) return '';
+            if (search && !filters.length) return `WHERE email ILIKE ${parameter} OR display_name ILIKE ${parameter} OR username ILIKE ${parameter}`;
+            return 'WHERE ' + parts.join(' AND ');
+        };
         const params = search ? [limit, offset, search] : [limit, offset];
 
         const [usersResult, countResult] = await Promise.all([
             pool.query(
                 `SELECT id, email, display_name, username, avatar_url, neighborhood, role, oauth_provider,
-                        is_active, created_at, updated_at,
+                        is_active, created_at, updated_at, (to_jsonb(users)->>'is_suspended')::boolean AS is_suspended,
                         (SELECT COUNT(*) FROM checkins WHERE user_id = users.id) as checkin_count,
                         (SELECT COUNT(*) FROM favorites WHERE user_id = users.id) as favorite_count
                  FROM users ${where('$3')}
@@ -207,11 +221,13 @@ router.get('/venues/list', requireAdmin, async (req, res) => {
         const params = [limit, offset];
         let where = '1=1';
         if (q) {
-            params.push('%' + q + '%');
-            where = `(LOWER(name) LIKE LOWER($${params.length}) OR LOWER(neighborhood) LIKE LOWER($${params.length}))`;
+            params.push('%' + String(q).slice(0, 100).replace(/[\\%_]/g, '\\$&') + '%');
+            where = `(name ILIKE $${params.length} OR neighborhood ILIKE $${params.length})`;
         }
         const rows = await pool.query(
-            `SELECT id, name, neighborhood, type, cuisine, rating, image_url AS image, website, featured AS is_featured, trending AS is_trending, is_active, created_at
+            `SELECT id, name, neighborhood, type, cuisine, rating, image_url AS image, website, featured AS is_featured, trending AS is_trending, is_active, created_at,
+                    (to_jsonb(venues)->>'hidden_at') IS NOT NULL AS is_hidden,
+                    COALESCE(to_jsonb(venues)->'duplicate_review'->>'status', '') = 'reviewed_duplicate' AS is_duplicate
              FROM venues
              WHERE ${where}
              ORDER BY created_at DESC

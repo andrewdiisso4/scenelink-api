@@ -11,7 +11,7 @@ module.exports = async function ({api, pool, check, crypto, req, root, base}) {
   assert.equal(process.env.NODE_ENV, 'test');
   const frontend = path.join(root, 'web/frontend');
   const html = fs.readFileSync(path.join(frontend, 'admin.html'), 'utf8');
-  const scripts = ['js/sl-auth-core.js', 'js/sl-admin-portal.js'];
+  const scripts = ['js/sl-auth-core.js', 'js/sl-admin-portal.js', 'js/sl-admin-upgrade.js'];
   for (const script of scripts) assert(html.includes(script), 'Acceptance must use the shipped admin script: ' + script);
   const scriptSources = Object.fromEntries(scripts.map(script => [script, fs.readFileSync(path.join(frontend, script), 'utf8')]));
   const sourceFiles = ['web/frontend/admin.html', ...scripts.map(script => 'web/frontend/' + script),
@@ -74,7 +74,7 @@ module.exports = async function ({api, pool, check, crypto, req, root, base}) {
       const call = {path: url.pathname, query: Object.fromEntries(url.searchParams), method,
         bearer: authorization ? /^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(authorization) : false,
         secretHeader: headers.has('x-admin-secret')};
-      if (method === 'PATCH') call.body = JSON.parse(options.body);
+      if (method === 'PATCH' || method === 'POST') call.body = options.body ? JSON.parse(options.body) : null;
       calls.push(call); audit.push(call);
       const request = fetch(url.href, {...options, redirect: 'error'}).then(response => {
         call.status = response.status;
@@ -121,15 +121,20 @@ module.exports = async function ({api, pool, check, crypto, req, root, base}) {
     const row = [...p.$('#venuesTbody').querySelectorAll('tr')].find(row => row.textContent.includes(venueName));
     assert(row, 'Synthetic venue must be visible in admin inventory');
     row.querySelector('[data-edit-index]').click();
-    assert(p.$('#venueModal').classList.contains('open'));
-    assert(p.$('#venueModalBody').textContent.includes('Active: No'));
+    await until(() => p.$('#venueEditorTitle') && p.$('#venueEditorTitle').textContent.includes(venueName) && p.$('#venueEditor [data-field=featured]'), 'venue editor loaded');
+    assert.equal(p.$('#venueEditor').hidden, false);
+    assert(p.$('#venueEditor').textContent.includes('Inactive'));
   }
   async function saveFlag(p, name, value) {
     await openFixtureVenue(p);
-    p.$('[data-venue-flag="' + name + '"]').checked = value;
-    p.click('#venueModalSave');
-    await until(() => !p.$('#venueModal').classList.contains('open'), 'confirmed ' + name + ' save');
+    p.$('#venueEditor [data-tab=visibility]').click();
+    const box = p.$('#venueEditor [data-field="' + name + '"]');
+    box.checked = value; box.dispatchEvent(new p.w.Event('change', {bubbles: true}));
+    p.$('#venueEditor [data-review]').click();
+    p.$('#venueEditor [data-confirm]').click();
+    await until(() => p.calls.some(call => call.path === '/api/admin/venues/' + venueId + '/visibility' && call.body && call.body[name] === value && call.status === 200) && !p.$('#venueEditor .ae-confirm'), 'confirmed ' + name + ' save');
     await settle(p);
+    p.w.document.dispatchEvent(new p.w.KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
     const actual = (await pool.query('SELECT featured,trending,is_active FROM venues WHERE id=$1', [venueId])).rows[0];
     assert.equal(actual[name], value);
     assert.equal(actual.is_active, false, 'Admin flag acceptance must not activate its fixture');
@@ -145,7 +150,7 @@ module.exports = async function ({api, pool, check, crypto, req, root, base}) {
       token = p.w.SLAuth.token();
       assert.equal(p.w.SLAuth.user().id, admin.id);
       assert(p.calls.some(call => call.path === '/api/auth/login' && call.status === 200));
-      assert(p.calls.some(call => call.path === '/api/admin/venues/summary' && call.status === 200));
+      assert(p.calls.some(call => call.path === '/api/admin/data-quality' && call.status === 200));
       assert(p.calls.filter(call => call.path.startsWith('/api/admin/')).every(call => call.bearer && !call.secretHeader));
     });
     await check('admin DOM: native user search covers all three identity fields and both pages', async () => {
@@ -175,19 +180,23 @@ module.exports = async function ({api, pool, check, crypto, req, root, base}) {
       assert.deepEqual(await saveFlag(p, 'trending', true), {featured: true, trending: true, is_active: false});
       const fresh = await page({token});
       await openFixtureVenue(fresh);
-      assert.equal(fresh.$('[data-venue-flag="featured"]').checked, true);
-      assert.equal(fresh.$('[data-venue-flag="trending"]').checked, true);
-      fresh.click('#venueModalCancel');
+      assert.equal(fresh.$('#venueEditor [data-field="featured"]').checked, true);
+      assert.equal(fresh.$('#venueEditor [data-field="trending"]').checked, true);
+      fresh.w.document.dispatchEvent(new fresh.w.KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
       await saveFlag(fresh, 'featured', false);
       assert.deepEqual(await saveFlag(fresh, 'trending', false), {featured: false, trending: false, is_active: false});
       fresh.w.close();
-      const writes = audit.filter(call => call.method === 'PATCH');
+      const writes = audit.filter(call => call.method === 'POST' && call.path.startsWith('/api/admin/'));
+      const flagPath = '/api/admin/venues/' + venueId + '/visibility';
       assert.deepEqual(writes.map(({path, body, status}) => ({path, body, status})), [
-        {path: '/api/admin/venues/' + venueId, body: {featured: true}, status: 200},
-        {path: '/api/admin/venues/' + venueId, body: {trending: true}, status: 200},
-        {path: '/api/admin/venues/' + venueId, body: {featured: false}, status: 200},
-        {path: '/api/admin/venues/' + venueId, body: {trending: false}, status: 200}
+        {path: flagPath, body: {featured: true}, status: 200},
+        {path: flagPath, body: {trending: true}, status: 200},
+        {path: flagPath, body: {featured: false}, status: 200},
+        {path: flagPath, body: {trending: false}, status: 200}
       ]);
+      const provenance = (await pool.query('SELECT field_provenance FROM venues WHERE id=$1', [venueId])).rows[0].field_provenance;
+      assert.equal(provenance.featured.status, 'admin_edited');
+      assert.equal((await pool.query("SELECT count(*)::int n FROM admin_audit_log WHERE target_type='venue' AND target_id=$1 AND action IN ('venue.featured','venue.trending')", [venueId])).rows[0].n, 4);
     });
     await check('admin DOM: a member with a forged cached admin role is denied by current session state', async () => {
       const login = await api('POST', '/auth/login', {email: member.email, password});
@@ -241,7 +250,7 @@ module.exports = async function ({api, pool, check, crypto, req, root, base}) {
     });
     assert(audit.filter(call => call.method !== 'GET').every(call =>
       ['/api/auth/login', '/api/auth/logout'].includes(call.path) ||
-      call.path === '/api/admin/venues/' + venueId && call.method === 'PATCH'));
+      call.path === '/api/admin/venues/' + venueId + '/visibility' && call.method === 'POST'));
     assert.deepEqual(Object.fromEntries(sourceFiles.map(file => [file, digest(file)])), sourceSha256,
       'Admin acceptance sources changed during the run; rerun the final candidate');
     console.log('ADMIN_DOM_EVIDENCE ' + JSON.stringify({

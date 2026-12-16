@@ -14,7 +14,7 @@
   // ── State ────────────────────────────────────
   const state = {
     section: 'overview',
-    venues: { page: 1, perPage: 25, total: 0, request: 0 },
+    venues: { page: 1, perPage: 25, total: 0, request: 0, query: '' },
     me: null
   };
 
@@ -87,17 +87,14 @@
     _usersState.pages = 0;
     _usersState.search = '';
     qualityRead++;
-    venueDraft = null;
-    venueSavePending = false;
     _evState.list = [];
     $('#sl-admin-app').style.display = 'none';
-    $('#venueModal').classList.remove('open');
-    $('#venueModalBody').textContent = '';
-    $('#venueModalSave').disabled = false;
+    if (window.SLAdminUpgrade && typeof window.SLAdminUpgrade.reset === 'function') window.SLAdminUpgrade.reset();
     closeEventModal();
     $$('#eventModal input, #eventModal textarea').forEach(e => { e.value = ''; e.checked = false; });
     $$('[data-admin-stat]').forEach(e => e.remove());
-    $$('#sl-admin-app tbody, #sl-admin-app .stat-value, #sl-admin-app .stat-sub').forEach(e => { e.textContent = ''; });
+    $$('#sl-admin-app tbody, #sl-admin-app .stat-value, #sl-admin-app .stat-sub:not([data-keep])').forEach(e => { e.textContent = ''; });
+    $$('#sl-admin-app .stat-sub[data-keep] span[id]').forEach(e => { e.textContent = '—'; });
     ['venuesCount', 'usersCount', 'contactsCount', 'businessCount', 'eventsCount', 'sb-users-count', 'sb-contacts-count', 'sbUsername', 'sbAvatar', 'apiStatusBody', 'evVenueResults', 'toastStack'].forEach(id => {
       const e = document.getElementById(id); if (e) e.textContent = '';
     });
@@ -158,6 +155,18 @@
     }
     return data;
   }
+
+  // Shared with sl-admin-upgrade.js (analytics, moderation, claims, titles, notes, venue editor, CSV import).
+  const sectionHooks = Object.create(null);
+  window.SLAdminPortal = {
+    api, toast, esc, fmtNum, fmtDate, isCount,
+    onSection(name, fn) { if (typeof fn === 'function') sectionHooks[name] = fn; },
+    goto: section => goto(section),
+    reloadVenues: () => loadVenues(),
+    reloadUsers: () => loadUsers(),
+    me: () => state.me,
+    isAuthorized: () => Boolean(state.me && authorized)
+  };
 
   // ── Auth gate ────────────────────────────────
   async function ensureAdmin(epoch) {
@@ -272,11 +281,15 @@
     const titles = {
       'overview': ['Overview', 'SceneLink operations dashboard'],
       'venues': ['Venues', 'Browse, filter, and edit venues'],
-      'csv-import': ['CSV Import', 'Unavailable in this admin build'],
-      'osm-import': ['OSM Import', 'Unavailable in this admin build'],
-      'import-history': ['Import History', 'Published audit history is unavailable'],
-      'data-quality': ['Data Quality', 'Identify and fix data issues'],
-      'users': ['Users', 'Registered users (read-only)'],
+      'analytics': ['Analytics', 'Active users, searches, saves and click-throughs'],
+      'csv-import': ['CSV Import', 'Staged venue import with preview and rollback'],
+      'import-history': ['Import History', 'Every CSV import, with rollback'],
+      'data-quality': ['Data Quality', 'Visible versus total, and what is missing'],
+      'claims': ['Venue Claims', 'Approve or reject business ownership claims'],
+      'moderation': ['Moderation', 'Reported posts, photos and reviews'],
+      'titles': ['User Titles', 'The member title ladder'],
+      'notes': ['Shift Notes', 'Team hand-off log'],
+      'users': ['Users', 'Search, filter and manage members'],
       'contacts': ['Contact Messages', 'Inbound messages from the contact form'],
       'reports': ['Reports', 'Member reports waiting for a decision'],
       'business': ['Business Accounts', 'Claimed venue owner accounts'],
@@ -298,6 +311,7 @@
     if (section === 'business') loadBusiness();
     if (section === 'events') loadEvents();
     if (section === 'api-status') loadApiStatus();
+    if (sectionHooks[section]) { try { sectionHooks[section](); } catch (err) { console.warn('[admin] section load failed', section, err && err.message); } }
 
     if (window.innerWidth < 900) $('#adminSidebar').classList.remove('open');
   }
@@ -305,47 +319,60 @@
   // ── Overview ─────────────────────────────────
   async function loadOverview() {
     try {
-      const s = await api('/admin/venues/summary');
+      const s = await api('/admin/data-quality');
       $('#stat-total').textContent = fmtNum(s.total);
-      $('#stat-total-sub').textContent = 'Admin inventory count';
-      $('#stat-active').textContent = fmtNum(s.active);
-      $('#stat-no-web').textContent = fmtNum(s.missing_website);
-      $('#stat-no-coords').textContent = fmtNum(s.missing_coords);
-      $('#stat-osm').textContent = fmtNum(s.osm ?? s.osm_count);
-      const avgQ = s.avg_quality != null ? s.avg_quality : (s.avg_quality_score != null ? s.avg_quality_score : null);
-      $('#stat-quality').textContent = avgQ != null && avgQ > 0 ? Math.round(avgQ) : '—';
-
-      $('#sourcesTbody').innerHTML = '<tr><td colspan="5" class="loading-state">Source breakdown unavailable in the current API.</td></tr>';
+      $('#stat-total-sub').textContent = 'All rows, including hidden';
+      $('#stat-visible').textContent = fmtNum(s.visible);
+      $('#stat-active').textContent = fmtNum(s.total - s.inactive);
+      $('#stat-hidden').textContent = fmtNum(s.hidden);
+      $('#stat-no-photo').textContent = fmtNum(s.no_photo_visible);
+      $('#stat-no-web').textContent = fmtNum(s.missing_website_visible);
+      const label = k => ({venue_website:'Venue website', flickr_cc:'Flickr (Creative Commons)', wikimedia_commons:'Wikimedia Commons', mapillary:'Mapillary street view', google_live:'Google (live)', stored_or_none:'Stored image or none'})[k] || k;
+      const rows = Array.isArray(s.photo_sources_visible) ? s.photo_sources_visible : [];
+      $('#sourcesTbody').innerHTML = rows.length ? rows.map(r => '<tr><td>' + esc(label(r.source)) + '</td><td class="num">' + fmtNum(r.n) + '</td></tr>').join('') : '<tr><td colspan="2" class="loading-state">No visible venues yet.</td></tr>';
     } catch (err) {
       if (err.code === 'ADMIN_SESSION_CHANGED') return;
       toast('Failed to load overview: ' + err.message, 'error');
-      $('#sourcesTbody').innerHTML = `<tr><td colspan="5" class="loading-state">Error: ${esc(err.message)}</td></tr>`;
+      $('#sourcesTbody').innerHTML = '<tr><td colspan="2" class="loading-state">Error: ' + esc(err.message) + '</td></tr>';
     }
   }
 
-  // ── Venues ───────────────────────────────────
+  // ── Venues ───────────────────────────────────  // ── Venues ───────────────────────────────────
   async function loadVenues(page = state.venues.page) {
     const s = state.venues, request = ++s.request, tbody = $('#venuesTbody');
     $('#venuesPrev').disabled = $('#venuesNext').disabled = true;
     $('#venuesCount').textContent = 'Loading…';
-    tbody.innerHTML = '<tr><td colspan="6" class="loading-state"><div class="loading-spinner"></div></td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5" class="loading-state"><div class="loading-spinner"></div></td></tr>';
     const offset = (page - 1) * s.perPage;
+    const q = (s.query || '').trim();
     try {
-      const data = await api(`/admin/venues/list?limit=${s.perPage}&offset=${offset}`);
+      const data = await api(`/admin/venues/list?limit=${s.perPage}&offset=${offset}` + (q ? '&q=' + encodeURIComponent(q) : ''));
       if (request !== s.request) return;
       if (!Array.isArray(data?.venues) || !isCount(data.total) || data.offset !== offset || data.limit !== s.perPage || data.venues.length > s.perPage) throw Error('Venue list response was not confirmed.');
       const venues = data.venues;
       s.total = Number(data.total); s.page = page;
       tbody.innerHTML = venues.length ? venues.map((v, i) => {
         const website = safeWebLink(v.website);
-        const active = v.is_active === true ? '<span class="chip good">yes</span>' : v.is_active === false ? '<span class="chip bad">no</span>' : '—';
-        return `<tr>
+        const chips = [];
+        if (v.is_hidden === true) chips.push('<span class="chip bad" title="Hidden from the site"><i class="fas fa-eye-slash" aria-hidden="true"></i> Hidden</span>');
+        else if (v.is_active === true) chips.push('<span class="chip good" title="Active"><i class="fas fa-circle-check" aria-hidden="true"></i> Live</span>');
+        else if (v.is_active === false) chips.push('<span class="chip bad">Inactive</span>');
+        if (v.is_duplicate === true) chips.push('<span class="chip warn">Duplicate</span>');
+        if (v.is_featured === true) chips.push('<span class="chip gold">Featured</span>');
+        if (v.is_trending === true) chips.push('<span class="chip blue">Trending</span>');
+        return `<tr class="ae-row" data-venue-index="${i}" tabindex="0" aria-label="Edit ${esc(v.name)}">
           <td><strong>${esc(v.name)}</strong><div class="text-muted">${esc(v.neighborhood || '—')}</div></td>
-          <td>${esc(v.type || '—')}</td><td>${v.is_featured === true ? 'Yes' : v.is_featured === false ? 'No' : '—'}</td><td>${v.is_trending === true ? 'Yes' : v.is_trending === false ? 'No' : '—'}</td>
-          <td>${website ? `<a href="${esc(website)}" target="_blank" rel="noopener noreferrer">Website ↗</a>` : '—'}</td>
-          <td>${active} <button type="button" class="btn btn-ghost btn-xs" data-edit-index="${i}" aria-label="Edit venue flags"><i class="fas fa-pen"></i></button></td></tr>`;
-      }).join('') : '<tr><td colspan="6" class="loading-state">No venues on this page.</td></tr>';
-      tbody.querySelectorAll('[data-edit-index]').forEach(b => b.addEventListener('click', () => openVenueModal(venues[Number(b.dataset.editIndex)])));
+          <td>${esc(v.type || '—')}</td>
+          <td><div class="ae-chips">${chips.join('') || '—'}</div></td>
+          <td>${website ? `<a href="${esc(website)}" target="_blank" rel="noopener noreferrer" class="ae-ext">Website ↗</a>` : '<span class="text-muted">—</span>'}</td>
+          <td class="ae-col-edit"><button type="button" class="btn btn-secondary btn-sm ae-edit-btn" data-edit-index="${i}" aria-label="Edit ${esc(v.name)}"><i class="fas fa-pen" aria-hidden="true"></i> Edit</button></td></tr>`;
+      }).join('') : '<tr><td colspan="5" class="loading-state">No venues match.</td></tr>';
+      const openEditor = v => { if (v && window.SLAdminUpgrade && typeof window.SLAdminUpgrade.openVenueEditor === 'function') window.SLAdminUpgrade.openVenueEditor(v.id); };
+      tbody.querySelectorAll('[data-edit-index]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); openEditor(venues[Number(b.dataset.editIndex)]); }));
+      tbody.querySelectorAll('tr[data-venue-index]').forEach(row => {
+        row.addEventListener('click', e => { if (e.target.closest('a,button')) return; openEditor(venues[Number(row.dataset.venueIndex)]); });
+        row.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === row) { e.preventDefault(); openEditor(venues[Number(row.dataset.venueIndex)]); } });
+      });
       const end = offset + venues.length;
       $('#venuesCount').textContent = venues.length ? `Showing ${offset + 1}–${end} of ${fmtNum(s.total)}` : 'No results on this page';
       $('#venuesPrev').disabled = page <= 1;
@@ -354,69 +381,24 @@
       if (err.code === 'ADMIN_SESSION_CHANGED') return;
       if (request !== s.request) return;
       $('#venuesCount').textContent = 'Venue list unavailable';
-      tbody.innerHTML = `<tr><td colspan="6" class="loading-state">Error: ${esc(err.message)}. Use Refresh to try again.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="5" class="loading-state">Error: ${esc(err.message)}. Use Refresh to try again.</td></tr>`;
     }
   }
 
-  // Use the admin row even for inactive venues; public venue details intentionally exclude them.
-  let venueDraft = null, venueSavePending = false;
-  function closeVenueModal() {
-    if (venueSavePending) return;
-    venueDraft = null;
-    $('#venueModal').classList.remove('open');
-  }
-  function openVenueModal(venue) {
-    if (venueSavePending || !venue || typeof venue.id !== 'string' || !venue.id) return;
-    const {id, is_featured, is_trending} = venue;
-    if (typeof is_featured !== 'boolean' || typeof is_trending !== 'boolean') { toast('Live venue flags could not be verified. Refresh the venue list first.', 'error'); return; }
-    venueDraft = {id, featured:is_featured, trending:is_trending};
-    $('#venueModalBody').innerHTML = `<h3>${esc(venue.name)}</h3><p class="text-muted">Only Featured and Trending are editable here. Venue facts, activation and source approvals use a separate review process.</p>
-      <p>Type: ${esc(venue.type || '—')} · Neighborhood: ${esc(venue.neighborhood || '—')} · Active: ${venue.is_active === true ? 'Yes' : venue.is_active === false ? 'No' : 'Unavailable'}</p>
-      <label><input type="checkbox" data-venue-flag="featured" ${is_featured ? 'checked' : ''}> Featured</label>
-      <label><input type="checkbox" data-venue-flag="trending" ${is_trending ? 'checked' : ''}> Trending</label>`;
-    $('#venueModal').classList.add('open');
-  }
+  // Venue facts, photos, visibility and duplicates are edited in the venue editor (sl-admin-upgrade.js).
 
-  async function saveVenueModal() {
-    if (!state.me || !venueDraft || venueSavePending) return;
-    const epoch = accessEpoch, entry = venueDraft, data = {}, controls = [];
-    for (const field of ['featured','trending']) {
-      const el = $(`#venueModalBody [data-venue-flag="${field}"]`);
-      if (!el) return;
-      controls.push(el);
-      if (el.checked !== entry[field]) data[field] = el.checked;
-    }
-    if (!Object.keys(data).length) { toast('No venue flag changes to save.', 'info'); return; }
-    const save = $('#venueModalSave');
-    venueSavePending = true; save.disabled = true; controls.forEach(el => el.disabled = true);
-    try {
-      const result = await api(`/admin/venues/${encodeURIComponent(entry.id)}`, { method: 'PATCH', body: data });
-      const returned = result?.venue;
-      if (returned?.id !== entry.id || Object.keys(data).some(key => returned[key] !== data[key])) throw Error('The API did not confirm the selected flags. Refresh to verify before retrying.');
-      toast('Venue flags updated.', 'success');
-      venueDraft = null;
-      $('#venueModal').classList.remove('open');
-      loadVenues();
-    } catch (err) {
-      if (err.code === 'ADMIN_SESSION_CHANGED') return;
-      toast('Save not confirmed: ' + err.message, 'error');
-    } finally {
-      if (epoch === accessEpoch) { venueSavePending = false; save.disabled = false; controls.forEach(el => el.disabled = false); }
-    }
-  }
-
-  // Only the three documented summary fields are available. No inferred quality scores, source labels or coordinates.
+  // Visible = active, not hidden, not closed, not a reviewed duplicate (the public-site rule).
   let qualityRead = 0;
   async function loadDataQuality() {
     const read = ++qualityRead;
-    const fields = [['dq-no-image','missing_image'],['dq-no-website','missing_website'],['dq-no-nhood','missing_neighborhood']];
-    fields.forEach(([id]) => { document.getElementById(id).textContent = '—'; });
+    const fields = [['dq-visible','visible'],['dq-total','total'],['dq-hidden','hidden'],['dq-dupes','duplicates'],['dq-no-photo','no_photo_visible'],['dq-no-photo-total','no_photo_total'],['dq-no-image','missing_image_url_visible'],['dq-no-image-total','missing_image_url_total'],['dq-no-website','missing_website_visible'],['dq-no-website-total','missing_website_total'],['dq-no-nhood','missing_neighborhood_visible'],['dq-no-nhood-total','missing_neighborhood_total']];
+    fields.forEach(([id]) => { const e = document.getElementById(id); if (e) e.textContent = '—'; });
     $('#dq-status').textContent = 'Loading catalog summary…';
     try {
-      const summary = await api('/admin/venues/summary');
+      const summary = await api('/admin/data-quality');
       if (read !== qualityRead) return;
-      fields.forEach(([id,key]) => { document.getElementById(id).textContent = fmtNum(summary?.[key]); });
-      $('#dq-status').textContent = 'Catalog totals reported by the current API. Quality scores, detailed issue filters and source review are unavailable here.';
+      fields.forEach(([id,key]) => { const e = document.getElementById(id); if (e) e.textContent = fmtNum(summary?.[key]); });
+      $('#dq-status').textContent = 'Live counts. A venue has a photo when it has a usable stored image or cover, or a photo from its website, Flickr (CC), Wikimedia Commons, Mapillary or Google.';
     } catch (err) {
       if (err.code === 'ADMIN_SESSION_CHANGED') return;
       if (read === qualityRead) $('#dq-status').textContent = 'Catalog summary unavailable: ' + err.message;
@@ -436,10 +418,13 @@
     $('#usersSearch').value = search;
     $('#usersPrev').disabled = $('#usersNext').disabled = true;
     $('#usersCount').textContent = 'Loading…';
-    tbody.innerHTML = '<tr><td colspan="7" class="loading-state"><div class="loading-spinner"></div></td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" class="loading-state"><div class="loading-spinner"></div></td></tr>';
     try {
       const params = new URLSearchParams({page,limit:s.limit});
       if (search) params.set('search',search);
+      const role = $('#usersRole') ? $('#usersRole').value : '', status = $('#usersStatus') ? $('#usersStatus').value : '';
+      if (role) params.set('role', role);
+      if (status) params.set('status', status);
       const r = await api(`/admin/users?${params}`);
       if (request !== s.request) return;
       if (!Array.isArray(r?.users) || !isCount(r.total) || r.page !== page || r.limit !== s.limit || r.pages !== Math.ceil(Number(r.total) / s.limit) || r.users.length > s.limit) throw Error('User list response was not confirmed.');
@@ -450,11 +435,17 @@
       }
       s.page = page; s.pages = r.pages; s.search = search;
       tbody.innerHTML = r.users.length ? r.users.map(u => `
-        <tr>
-          <td><strong>${esc(u.display_name || u.username || '—')}</strong></td><td>${esc(u.email || '—')}</td><td class="mono">${esc(u.username || '—')}</td>
+        <tr class="ae-row" data-user-id="${esc(u.id || '')}" tabindex="0">
+          <td><strong>${esc(u.display_name || u.username || '—')}</strong>${u.is_suspended === true ? ' <span class="chip bad">Suspended</span>' : ''}</td><td>${esc(u.email || '—')}</td><td class="mono">${esc(u.username || '—')}</td>
           <td>${u.role === 'admin' ? '<span class="chip gold">admin</span>' : `<span class="chip">${esc(u.role || 'user')}</span>`}</td>
           <td class="num">${fmtNum(u.favorite_count)}</td><td class="num">${fmtNum(u.checkin_count)}</td><td>${esc(fmtDate(u.created_at))}</td>
-        </tr>`).join('') : '<tr><td colspan="7" class="loading-state">No users on this page.</td></tr>';
+          <td>${u.id ? '<button type="button" class="btn btn-ghost btn-xs" data-manage-user>Manage</button>' : ''}</td>
+        </tr>`).join('') : '<tr><td colspan="8" class="loading-state">No users on this page.</td></tr>';
+      tbody.querySelectorAll('tr[data-user-id]').forEach(row => {
+        const open = () => { if (row.dataset.userId && window.SLAdminUpgrade && typeof window.SLAdminUpgrade.openUser === 'function') window.SLAdminUpgrade.openUser(row.dataset.userId); };
+        row.addEventListener('click', e => { if (e.target.closest('a') ) return; open(); });
+        row.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === row) { e.preventDefault(); open(); } });
+      });
       const offset = (page - 1) * s.limit;
       $('#usersCount').textContent = r.users.length ? `Showing ${offset + 1}–${offset + r.users.length} of ${fmtNum(r.total)} users` : 'No results on this page';
       $('#usersPrev').disabled = page <= 1;
@@ -470,7 +461,7 @@
         return loadUsers(1, '');
       }
       $('#usersCount').textContent = 'User list unavailable';
-      tbody.innerHTML = `<tr><td colspan="7" class="loading-state">Error: ${esc(err.message)}. Use Refresh to try again.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" class="loading-state">Error: ${esc(err.message)}. Use Refresh to try again.</td></tr>`;
     }
   }
 
@@ -585,7 +576,7 @@
         healthResponse = await fetch(`${API}/health`, {cache:'no-store'});
         h = await healthResponse.json();
       } catch (_) { /* Unconfirmed health is unknown, never a successful check. */ }
-      const s = await api('/admin/venues/summary').catch(() => null);
+      const [s, q] = await Promise.all([api('/admin/venues/summary').catch(() => null), api('/admin/data-quality').catch(() => null)]);
       if (epoch !== accessEpoch) return;
       const apiStatus = (healthResponse && !healthResponse.ok) || h?.status === 'error' ? 'ERROR'
         : healthResponse?.ok && h?.status === 'ok' ? 'ONLINE' : 'UNKNOWN';
@@ -597,7 +588,7 @@
         <div class="stats-grid">
           <div class="stat-card"><div class="stat-label">API</div><div class="stat-value" style="color:${statusColor(apiStatus)};font-size:18px">${apiStatus}</div><div class="stat-sub">${esc(API)}</div></div>
           <div class="stat-card"><div class="stat-label">DB</div><div class="stat-value" style="color:${statusColor(dbStatus)};font-size:18px">${dbStatus}</div><div class="stat-sub">PostgreSQL</div></div>
-          <div class="stat-card"><div class="stat-label">Venues</div><div class="stat-value">${s ? fmtNum(s.total) : '—'}</div><div class="stat-sub">in database</div></div>
+          <div class="stat-card" id="apiVenueCard"><div class="stat-label">Venues</div><div class="stat-value">${q ? fmtNum(q.visible) : '—'}</div><div class="stat-sub">visible on site · ${q ? fmtNum(q.total) : (s ? fmtNum(s.total) : '—')} in database</div></div>
         </div>
         <div class="panel" style="margin-top:16px">
           <div class="panel-title">Health payload</div>
@@ -709,9 +700,11 @@
 
     $('#venuesPrev').addEventListener('click', () => { if (state.venues.page > 1) loadVenues(state.venues.page - 1); });
     $('#venuesNext').addEventListener('click', () => { if (state.venues.page * state.venues.perPage < state.venues.total) loadVenues(state.venues.page + 1); });
-    $('#venueModalClose').addEventListener('click', closeVenueModal);
-    $('#venueModalCancel').addEventListener('click', closeVenueModal);
-    $('#venueModalSave').addEventListener('click', saveVenueModal);
+    const venuesSearchForm = $('#venuesSearchForm');
+    if (venuesSearchForm) venuesSearchForm.addEventListener('submit', e => { e.preventDefault(); state.venues.query = $('#venuesSearch').value.slice(0, 100); loadVenues(1); });
+    ['#usersRole', '#usersStatus'].forEach(sel => { const el = $(sel); if (el) el.addEventListener('change', () => loadUsers(1, _usersState.search)); });
+    const dqRefresh = $('#dqRefresh');
+    if (dqRefresh) dqRefresh.addEventListener('click', loadDataQuality);
   }
 
   // \u2500\u2500 Events Curation \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500

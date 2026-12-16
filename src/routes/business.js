@@ -42,6 +42,11 @@ async function ensureBusinessTables() {
         await pool.query(`CREATE INDEX IF NOT EXISTS idx_bu_reset_token ON business_users(reset_token);`);
     } catch (e) { /* ignore */ }
 
+    // Admin claim review (approve/reject) notes. Migration 052 adds the same columns.
+    await pool.query('ALTER TABLE business_users ADD COLUMN IF NOT EXISTS claim_reviewed_at TIMESTAMPTZ');
+    await pool.query('ALTER TABLE business_users ADD COLUMN IF NOT EXISTS claim_reviewed_by UUID');
+    await pool.query('ALTER TABLE business_users ADD COLUMN IF NOT EXISTS claim_review_note TEXT');
+
     // Multi-venue join table (enterprise tier supports many)
     await pool.query(`
         CREATE TABLE IF NOT EXISTS business_venues (

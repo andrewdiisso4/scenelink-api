@@ -43,7 +43,9 @@ function install({router,pool,auth,write}) {
     if(type==='message'){const r=await pool.query('SELECT conversation_id FROM messages WHERE id=$1',[target]);if(!r.rows.length)throw new H.HttpError(404,'Message unavailable');await M.access(pool,me,r.rows[0].conversation_id);}
     if(type==='review'){const r=await pool.query(`SELECT r.id FROM reviews r JOIN users u ON u.id=r.user_id WHERE r.id=$2 AND ${H.profileSQL()}`,[me,target]);if(!r.rows.length)throw new H.HttpError(404,'Review unavailable');}
     const r=await pool.query(`INSERT INTO content_reports(reporter_id,target_type,target_id,reason,details) VALUES($1,$2,$3,$4,$5)
-      ON CONFLICT DO NOTHING RETURNING id,created_at,status`,[me,type,target,reason,details||null]);res.status(r.rows.length?201:200).json(r.rows.length?{report:r.rows[0]}:{already_reported:true});
+      ON CONFLICT DO NOTHING RETURNING id,created_at,status`,[me,type,target,reason,details||null]);
+    if(r.rows.length)await require('../services/moderation').afterReport(pool,type,target);
+    res.status(r.rows.length?201:200).json(r.rows.length?{report:r.rows[0]}:{already_reported:true});
   }));
   // Reject old query-token SSE. The new client uses authenticated, visibility-aware polling.
   // This avoids token-bearing stream URLs and long-lived sessions bypassing revocation.
