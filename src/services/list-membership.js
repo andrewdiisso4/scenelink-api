@@ -3,7 +3,9 @@ const H=require('../launch/shared');
 const MEMBER=`EXISTS(SELECT 1 FROM list_members mine WHERE mine.list_id=l.id AND mine.user_id=$1 AND mine.status='accepted')`;
 const PEERS_VISIBLE=`NOT EXISTS(SELECT 1 FROM list_members peer JOIN users other ON other.id=peer.user_id WHERE peer.list_id=l.id AND peer.status='accepted' AND other.id<>$1 AND NOT ${H.actorSQL('other')})`;
 const SHARED=`(${MEMBER} AND ${H.friendSQL('l.user_id')} AND ${H.actorSQL('u')} AND ${PEERS_VISIBLE})`;
-const READABLE=`(l.user_id=$1 OR ${SHARED} OR (l.is_public IS TRUE AND ${H.profileSQL('u')}))`;
+// Three-way privacy. A NULL visibility (lists created before migration 053) keeps the old boolean meaning.
+const VISIBILITY=`COALESCE(NULLIF(to_jsonb(l)->>'visibility',''),CASE WHEN l.is_public IS TRUE THEN 'public' ELSE 'private' END)`;
+const READABLE=`(l.user_id=$1 OR ${SHARED} OR (${VISIBILITY}='public' AND ${H.profileSQL('u')}) OR (${VISIBILITY}='friends' AND ${H.friendSQL('l.user_id')} AND ${H.actorSQL('u')}))`;
 // Notices are checked again when read. A response/revoke/expiry never leaves a usable invitation.
 const NOTICE=`(n.ref_type IS DISTINCT FROM 'list' OR EXISTS(SELECT 1 FROM lists l JOIN users u ON u.id=l.user_id WHERE l.id=n.ref_id
  AND ${H.actorSQL('u')} AND (l.user_id=$1 OR (${H.friendSQL('l.user_id')} AND EXISTS(SELECT 1 FROM list_members lm
@@ -18,7 +20,7 @@ async function lockPairs(db,id,actor,extra=[]){
 }
 async function head(db,me,id,{ownerOnly=false,write=false}={}){
  const r=await db.query(`SELECT l.*,u.username AS owner_username,u.display_name AS owner_name,u.avatar_url AS owner_avatar_url,
- l.user_id=$1 AS is_owner,${MEMBER} AS can_leave,(l.user_id=$1 OR ${SHARED}) AS can_edit FROM lists l JOIN users u ON u.id=l.user_id
+ ${VISIBILITY} AS visibility,NULLIF(to_jsonb(l)->>'emoji','') AS emoji,l.user_id=$1 AS is_owner,${MEMBER} AS can_leave,(l.user_id=$1 OR ${SHARED}) AS can_edit FROM lists l JOIN users u ON u.id=l.user_id
  WHERE l.id=$2 AND ${ownerOnly?'l.user_id=$1':write?`(l.user_id=$1 OR ${SHARED})`:READABLE}`,[me||null,id]);
  if(!r.rows.length)throw new H.HttpError(404,'List unavailable');
  const x=r.rows[0];return{...x,is_owner:!!x.is_owner,can_edit:!!x.can_edit,owner_id:x.user_id,can_manage:!!x.is_owner,can_add_venues:!!x.can_edit,can_remove_venues:!!x.can_edit};
@@ -37,4 +39,4 @@ async function revokePair(db,a,b){
  await db.query("DELETE FROM notifications WHERE ref_type='list' AND ((user_id=$1 AND actor_id=$2) OR (user_id=$2 AND actor_id=$1))",[a,b]);
  return r.rowCount;
 }
-module.exports={MEMBER,SHARED,READABLE,NOTICE,serialize,lockPairs,head,revision,touch,revokePair};
+module.exports={MEMBER,SHARED,VISIBILITY,READABLE,NOTICE,serialize,lockPairs,head,revision,touch,revokePair};

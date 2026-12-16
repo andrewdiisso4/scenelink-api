@@ -79,11 +79,8 @@
     }
 
     function isSavedVenue(id) {
-        try {
-            if (window.SLState && typeof window.SLState.isFavorite === 'function') return !!window.SLState.isFavorite(id);
-            var saved = JSON.parse(localStorage.getItem('sl_saved_venues') || '{}');
-            return !!saved[id];
-        } catch (_) { return false; }
+        // The account module is the only source of saved state; a local copy can disagree with the server.
+        try { return !!(window.SLVenueActions && window.SLVenueActions.isSaved && window.SLVenueActions.isSaved(id) === true); } catch (_) { return false; }
     }
     function isInPlan(id) {
         try {
@@ -264,37 +261,18 @@
         // Save
         var saveBtn = actionsEl.querySelector('#slCardSaveBtn');
         if (saveBtn) {
-            saveBtn.addEventListener('click', function (e) {
-                e.preventDefault(); e.stopPropagation();
-                if (!requireAuthOrPrompt('save venues')) return;
-                var nowFav = false;
-                if (window.SLState && typeof window.SLState.toggleFavorite === 'function') {
-                    try { nowFav = window.SLState.toggleFavorite(v); } catch (_) {}
-                } else {
-                    try {
-                        var saved = JSON.parse(localStorage.getItem('sl_saved_venues') || '{}');
-                        if (saved[v.id]) { delete saved[v.id]; nowFav = false; }
-                        else { saved[v.id] = { id: v.id, name: v.name, type: v.type || '', time: Date.now() }; nowFav = true; }
-                        localStorage.setItem('sl_saved_venues', JSON.stringify(saved));
-                        window.dispatchEvent(new Event('sl-lists-changed'));
-                    } catch (_) {}
-                }
-                if (nowFav) {
-                    saveBtn.classList.add('saved');
-                    saveBtn.querySelector('i').className = 'fas fa-heart';
-                    saveBtn.title = 'Saved';
-                    toast('💛 Added to favorites');
-                } else {
-                    saveBtn.classList.remove('saved');
-                    saveBtn.querySelector('i').className = 'far fa-heart';
-                    saveBtn.title = 'Save';
-                    toast('Removed from favorites');
-                }
-                // backend sync
-                if (window.SLApi && window.SLApi.isLoggedIn && window.SLApi.isLoggedIn()) {
-                    try { window.SLApi.toggleFavorite(v.id).catch(function () {}); } catch (_) {}
-                }
-            });
+            // One save path for every surface: sl-connected-actions.js handles [data-sl-action="save"]
+            // (optimistic, idempotent POST/DELETE, Undo toast, guest sign-in that resumes the save).
+            // The old handler flipped a localStorage copy and then also called the legacy toggle
+            // endpoint, so one tap could write twice and end up unsaved.
+            saveBtn.setAttribute('data-sl-action', 'save');
+            saveBtn.setAttribute('data-sl-venue-id', v.id);
+            saveBtn.setAttribute('data-sl-venue-name', v.name || '');
+            if (v.slug) saveBtn.setAttribute('data-sl-venue-slug', v.slug);
+            var known = window.SLVenueActions && window.SLVenueActions.isSaved ? window.SLVenueActions.isSaved(v.id) === true : false;
+            saveBtn.setAttribute('aria-pressed', String(known));
+            saveBtn.classList.toggle('saved', known);
+            if (window.SLVenueActions && window.SLVenueActions.syncButtons) window.SLVenueActions.syncButtons();
         }
 
         // Plan Night

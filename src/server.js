@@ -102,11 +102,13 @@ app.use('/api/admin', require('./routes/admin-upgrade')); // Analytics, users, t
 app.use('/api/admin', require('./routes/demo'));  // Demo/reviewer account seed (admin-gated)
 app.use('/api/venues', require('./routes/venues'));
 app.use(require('./routes/venue-pages'));
+app.use(require('./routes/list-pages'));
 // Legacy query-token SSE is intentionally not mounted; canonical /events/stream rejects it.
 app.use('/api/events', require('./routes/events'));
 app.use('/api/activity', require('./routes/activity'));
 app.use('/api/favorites', require('./routes/favorites'));
 app.use('/api/lists', require('./routes/lists'));
+app.use('/api/share', require('./routes/share'));
 app.use('/api/plans', require('./routes/plans'));
 app.use('/api/reviews', require('./routes/reviews'));
 app.use('/api/checkins', require('./routes/checkins'));

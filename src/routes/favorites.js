@@ -5,6 +5,11 @@ const H = require('../launch/shared');
 const Messages = require('../launch/messages');
 const {savedVenue,availableVenueSQL} = require('../services/venue-helpers');
 const router = express.Router();
+// Same photo inputs the venue cards use; publicVenue keeps only displayable, credited or proxied real photos.
+const PHOTO_FIELDS=`to_jsonb(v)->>'thumbnail_url' AS thumbnail_url,to_jsonb(v)->'google_photo_names' AS google_photo_names,
+    to_jsonb(v)->>'google_place_id' AS google_place_id,to_jsonb(v)->>'photo_source' AS photo_source,to_jsonb(v)->'photo_credit' AS photo_credit,
+    to_jsonb(v)->'admin_photo' AS admin_photo,v.cuisine`;
+function favoriteRow(row){const out=savedVenue(row);delete out.google_photo_names;delete out.google_place_id;return out;}
 router.use(H.noStore);
 
 async function lockFavorite(db,userId,venueId) {
@@ -18,9 +23,9 @@ router.get('/',requireAuth,H.wrap(async(req,res)=>{
   const result=await pool.query(`SELECT f.id,f.venue_id,f.created_at,
     v.name AS venue_name,v.slug AS venue_slug,v.type AS venue_type,v.image_url AS venue_image,
     NULL::numeric AS venue_rating,v.neighborhood AS venue_neighborhood,v.price_label AS venue_price,
-    v.source,v.reservation_url,v.opentable_url,v.resy_url,v.website,(${availableVenueSQL('v')}) AS venue_available
+    v.source,v.reservation_url,v.opentable_url,v.resy_url,v.website,(${availableVenueSQL('v')}) AS venue_available,${PHOTO_FIELDS}
     FROM favorites f JOIN venues v ON f.venue_id=v.id WHERE f.user_id=$1 ORDER BY f.created_at DESC,f.id`,[req.user.id]);
-  res.json({favorites:result.rows.map(savedVenue)});
+  res.json({favorites:result.rows.map(favoriteRow)});
 }));
 // Legacy toggle remains supported, but all writes for a user/venue serialize.
 // Prefer the explicit POST/DELETE endpoints for replay-safe network retries.
@@ -31,9 +36,9 @@ router.get('/of/:userId',requireAuth,H.wrap(async(req,res)=>{
   const result=await pool.query(`SELECT f.id,f.venue_id,f.created_at,
     v.name AS venue_name,v.slug AS venue_slug,v.type AS venue_type,v.image_url AS venue_image,
     NULL::numeric AS venue_rating,v.neighborhood AS venue_neighborhood,v.price_label AS venue_price,
-    v.source,v.reservation_url,v.opentable_url,v.resy_url,v.website,(${availableVenueSQL('v')}) AS venue_available
+    v.source,v.reservation_url,v.opentable_url,v.resy_url,v.website,(${availableVenueSQL('v')}) AS venue_available,${PHOTO_FIELDS}
     FROM favorites f JOIN venues v ON f.venue_id=v.id WHERE f.user_id=$1 ORDER BY f.created_at DESC,f.id`,[owner]);
-  res.json({user_id:owner,favorites:result.rows.map(savedVenue)});
+  res.json({user_id:owner,favorites:result.rows.map(favoriteRow)});
 }));
 router.post('/share',requireAuth,H.wrap(async(req,res)=>{
   const me=req.user.id,target=H.id(req.body?.user_id,'friend');

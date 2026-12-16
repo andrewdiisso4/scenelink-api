@@ -328,7 +328,7 @@
     return '<article class="slm-card">' + (mapImg(p.thumbnail_url) ? '<img src="' + esc(mapImg(p.thumbnail_url)) + '" alt="" loading="lazy" onerror="this.remove()">' : '') +
       '<p class="slm-kicker">' + esc(CAT_LABEL[p.category] || 'Venue') + ' · ' + esc(openLabel(p.open_now_status)) + '</p>' +
       '<h3><a href="' + esc(withReturn(p.url)) + '">' + esc(p.name) + '</a></h3><p class="slm-meta">' + esc([p.cuisine, p.neighborhood].filter(Boolean).join(' · ') || 'Boston') + '</p>' +
-      '<p class="slm-actions"><a href="' + esc(withReturn(p.url)) + '">Full details</a><button type="button" data-sl-concierge="' + esc('What pairs well with ' + p.name + ' nearby?') + '">Ask Concierge</button></p></article>';
+      '<p class="slm-actions"><a href="' + esc(withReturn(p.url)) + '">Full details</a>' + saveButton(p) + '<button type="button" data-sl-concierge="' + esc('What pairs well with ' + p.name + ' nearby?') + '">Ask Concierge</button></p></article>';
   }
   function showBubbles() {
     return !!(map && map.getZoom() < CITY_ZOOM && !state.neighborhood && neighborhoods.length);
@@ -482,7 +482,14 @@
       (place ? '<p class="slm-meta">' + esc(place) + '</p>' : '') + times +
       '<p class="slm-actions">' + (details ? '<a class="slm-preview-details" href="' + esc(details) + '">Full details</a>' : '') +
       (directions ? '<a href="' + esc(directions) + '" target="_blank" rel="noopener">Directions</a>' : '') +
+      (p.kind === 'venue' ? saveButton(p) : '') +
       '<button type="button" data-sl-concierge="' + esc(ask) + '">Ask Concierge</button></p></div>';
+  }
+  // Saves go through the shared account module (sl-connected-actions.js), the same as every other surface.
+  function saveButton(p) {
+    if (!p || p.kind !== 'venue' || !p.id) return '';
+    var saved = window.SLVenueActions && window.SLVenueActions.isSaved ? window.SLVenueActions.isSaved(p.id) === true : false;
+    return '<button type="button" class="slm-save" data-sl-action="save" data-sl-venue-id="' + esc(p.id) + '" data-sl-venue-name="' + esc(p.name || '') + '"' + (p.slug ? ' data-sl-venue-slug="' + esc(p.slug) + '"' : '') + ' aria-pressed="' + saved + '"><span aria-hidden="true">♥</span> <span class="sl-btn-label">' + (saved ? 'Saved' : 'Save') + '</span></button>';
   }
   function openPreview(p, initial) {
     if (!p) { if (initial && els.status) els.status.textContent = 'That place has no map location yet.'; return; }
