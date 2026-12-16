@@ -46,7 +46,7 @@
         var css = `
         #sl-ob-overlay {
             position: fixed; inset: 0; z-index: 100000;
-            background: rgba(4,5,7,0.72); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+            background: rgba(4,5,7,0.38); backdrop-filter: blur(5px) saturate(1.2); -webkit-backdrop-filter: blur(5px) saturate(1.2);
             display: flex; align-items: center; justify-content: center;
             padding: 16px; animation: slobFade 0.35s ease;
             font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -56,10 +56,11 @@
         @keyframes slobStep { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: none; } }
         #sl-ob-modal {
             position: relative; width: 100%; max-width: 520px; box-sizing: border-box;
-            background: radial-gradient(120% 70% at 50% -10%, rgba(212,175,55,0.16), transparent 60%), linear-gradient(180deg, #16181c, #0d0f12);
-            border: 1px solid rgba(212,175,55,0.22); border-radius: 22px;
+            background: radial-gradient(120% 60% at 50% -10%, rgba(212,175,55,0.16), transparent 62%), linear-gradient(180deg, rgba(26,28,34,0.62), rgba(9,10,13,0.66));
+            -webkit-backdrop-filter: blur(22px) saturate(1.6); backdrop-filter: blur(22px) saturate(1.6);
+            border: 1px solid rgba(236,206,112,0.34); border-radius: 22px;
             padding: 18px 28px 24px; color: #fff;
-            box-shadow: 0 30px 90px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.05);
+            box-shadow: 0 30px 80px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.05), 0 0 48px rgba(212,175,55,0.12), inset 0 1px 0 rgba(255,255,255,0.16);
             animation: slobRise 0.45s cubic-bezier(.2,.9,.25,1);
             max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain;
         }
@@ -68,7 +69,7 @@
         .sl-ob-progress { flex: 1; display: flex; gap: 6px; }
         .sl-ob-dot { flex: 1; height: 4px; background: rgba(255,255,255,0.1); border-radius: 4px; transition: background 0.3s; }
         .sl-ob-dot.active { background: linear-gradient(90deg, #D4AF37, #f5d670); }
-        .sl-ob-stepcount { font-size: 12px; font-weight: 600; color: rgba(255,255,255,0.45); white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .sl-ob-stepcount { font-size: 12px; font-weight: 600; color: rgba(255,255,255,0.7); white-space: nowrap; font-variant-numeric: tabular-nums; }
         .sl-ob-close {
             flex: none; width: 36px; height: 36px; border-radius: 50%;
             background: rgba(255,255,255,0.06); color: rgba(255,255,255,0.8);
@@ -80,25 +81,23 @@
         .sl-ob-step { display: none; }
         .sl-ob-step.active { display: block; animation: slobStep .3s ease; }
         .sl-ob-mark {
-            width: 72px; height: 72px; margin: 2px auto 14px; border-radius: 22px;
-            display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative;
-            background: radial-gradient(circle at 50% 30%, rgba(212,175,55,0.22), rgba(212,175,55,0.04) 70%);
-            border: 1px solid rgba(212,175,55,0.35); box-shadow: 0 10px 30px rgba(212,175,55,0.15);
+            width: min(300px, 100%); height: auto; margin: 0 auto 10px; position: relative;
+            display: flex; align-items: flex-end; justify-content: center;
+            background: radial-gradient(60% 90% at 50% 100%, rgba(212,175,55,0.16), transparent 75%);
         }
-        .sl-ob-mark .sl-ob-pin { position: relative; width: 40px; height: 52px; overflow: hidden; }
-        .sl-ob-mark .sl-ob-pin img { position: absolute; width: 134px; max-width: none; height: auto; left: -48px; top: -6px; }
-        .sl-ob-mark svg { width: 30px; height: 30px; fill: none; stroke: #e7c65a; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+        .sl-ob-mark svg { display: block; width: 100%; height: auto; fill: none; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 6px rgba(231,198,90,0.28)); }
         .sl-ob-title {
             font-size: 26px; line-height: 1.15; font-weight: 800; text-align: center;
             margin: 0 0 8px; letter-spacing: -0.02em;
             background: linear-gradient(135deg, #fff 30%, #e7c65a);
             -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
         }
-        .sl-ob-sub { font-size: 15px; color: rgba(255,255,255,0.68); text-align: center; margin: 0 auto 20px; line-height: 1.5; max-width: 400px; }
+        .sl-ob-sub { font-size: 15px; color: rgba(255,255,255,0.82); text-align: center; margin: 0 auto 20px; line-height: 1.5; max-width: 400px; }
         .sl-ob-feature-list { list-style: none; padding: 0; margin: 0 0 14px; display: grid; gap: 8px; }
         .sl-ob-feature-list li {
             display: flex; align-items: center; gap: 14px; padding: 12px 14px;
-            border-radius: 14px; background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.06);
+            border-radius: 14px; background: linear-gradient(180deg, rgba(255,255,255,0.075), rgba(255,255,255,0.03)); border: 1px solid rgba(255,255,255,0.11);
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.07);
         }
         .sl-ob-ico {
             flex: none; width: 38px; height: 38px; border-radius: 11px;
@@ -109,8 +108,8 @@
         .sl-ob-ico svg { width: 19px; height: 19px; fill: none; stroke: #f0d06a; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
         .sl-ob-feat { min-width: 0; }
         .sl-ob-feat strong { display: block; font-size: 15px; font-weight: 700; color: #fff; line-height: 1.3; }
-        .sl-ob-feat span { display: block; font-size: 13px; color: rgba(255,255,255,0.6); line-height: 1.4; margin-top: 1px; }
-        .sl-ob-fine { font-size: 11.5px; line-height: 1.45; color: rgba(255,255,255,0.4); text-align: center; margin: 0; }
+        .sl-ob-feat span { display: block; font-size: 13px; color: rgba(255,255,255,0.78); line-height: 1.4; margin-top: 1px; }
+        .sl-ob-fine { font-size: 11.5px; line-height: 1.45; color: rgba(255,255,255,0.68); text-align: center; margin: 0; }
         .sl-ob-section-title { font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #D4AF37; margin: 16px 0 10px; }
         .sl-ob-section-title:first-of-type { margin-top: 0; }
         .sl-ob-chips { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -133,9 +132,9 @@
         .sl-ob-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
         .sl-ob-btn-primary { background: linear-gradient(135deg, #e7c65a, #c9a02c); color: #15120a; box-shadow: 0 8px 22px rgba(212,175,55,0.28); }
         .sl-ob-btn-primary:hover { transform: translateY(-1px); box-shadow: 0 10px 26px rgba(212,175,55,0.38); }
-        .sl-ob-btn-ghost { background: transparent; color: rgba(255,255,255,0.6); padding-left: 10px; padding-right: 10px; }
+        .sl-ob-btn-ghost { background: transparent; color: rgba(255,255,255,0.8); padding-left: 10px; padding-right: 10px; }
         .sl-ob-btn-ghost:hover { color: #fff; }
-        .sl-ob-notif-box { background: rgba(212,175,55,0.07); border: 1px solid rgba(212,175,55,0.2); border-radius: 14px; padding: 16px; }
+        .sl-ob-notif-box { background: linear-gradient(180deg, rgba(212,175,55,0.10), rgba(212,175,55,0.04)); border: 1px solid rgba(212,175,55,0.2); border-radius: 14px; padding: 16px; }
         .sl-ob-notif-box strong { display: block; color: #fff; font-size: 14px; margin-bottom: 10px; }
         .sl-ob-notif-box ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
         .sl-ob-notif-box li { display: flex; align-items: center; gap: 10px; font-size: 14px; color: rgba(255,255,255,0.8); }
@@ -144,9 +143,7 @@
             #sl-ob-overlay { padding: 12px; }
             #sl-ob-modal { padding: 14px 18px 18px; border-radius: 20px; max-height: calc(100dvh - 24px); }
             .sl-ob-top { margin-bottom: 12px; margin-right: -6px; }
-            .sl-ob-mark { width: 60px; height: 60px; border-radius: 18px; margin-bottom: 10px; }
-            .sl-ob-mark .sl-ob-pin { width: 34px; height: 44px; }
-            .sl-ob-mark .sl-ob-pin img { width: 113px; left: -40px; top: -5px; }
+            .sl-ob-mark { width: min(250px, 100%); margin-bottom: 8px; }
             .sl-ob-title { font-size: 23px; }
             .sl-ob-sub { font-size: 14px; margin-bottom: 14px; }
             .sl-ob-feature-list { gap: 6px; margin-bottom: 10px; }
@@ -159,7 +156,7 @@
             .sl-ob-btn { min-height: 44px; padding: 11px 18px; font-size: 14.5px; }
         }
         @media (max-width: 480px) and (max-height: 760px) {
-            .sl-ob-step--chips .sl-ob-mark { display: none; }
+            .sl-ob-step--chips .sl-ob-mark { width: 200px; margin-bottom: 4px; }
             .sl-ob-step--chips .sl-ob-sub { margin-bottom: 12px; }
             .sl-ob-chips { gap: 6px; }
             .sl-ob-chip { min-height: 34px; padding: 6px 11px; }
@@ -174,7 +171,7 @@
         }
         /* The design-system button reset (44px, square radius, surface fill) is for page buttons; keep the
            onboarding chips as pills (36px still meets touch-target guidance) and the ghost actions flat. */
-        html body #sl-ob-modal .sl-ob-chip { min-height: 36px !important; border-radius: 999px !important; border: 1px solid rgba(255,255,255,0.1); background-color: rgba(255,255,255,0.045); font-size: 13.5px; }
+        html body #sl-ob-modal .sl-ob-chip { min-height: 36px !important; border-radius: 999px !important; border: 1px solid rgba(255,255,255,0.16); background-color: rgba(255,255,255,0.07); font-size: 13.5px; }
         html body #sl-ob-modal .sl-ob-chip.selected { border-color: rgba(212,175,55,0.65); background-color: rgba(212,175,55,0.16); }
         html body #sl-ob-modal .sl-ob-close { border-radius: 50% !important; min-height: 36px !important; background-color: rgba(255,255,255,0.06); }
         html body #sl-ob-modal .sl-ob-btn-ghost { background: transparent !important; border-color: transparent !important; }
@@ -183,10 +180,20 @@
             html body #sl-ob-modal .sl-ob-chip { min-height: 34px !important; font-size: 13px; }
         }
         @media (max-width: 480px) and (max-height: 600px) {
-            .sl-ob-mark { display: none; }
+            .sl-ob-mark { width: 140px; margin-bottom: 4px; }
+            .sl-ob-step--chips .sl-ob-mark { display: none; }
             .sl-ob-top { margin-bottom: 10px; }
             .sl-ob-step--chips .sl-ob-sub { display: none; }
             .sl-ob-feature-list li { padding: 8px 12px; }
+        }
+        /* Solid fallback where frosted glass (backdrop-filter) is unavailable. */
+        @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+            #sl-ob-overlay { background: rgba(4,5,7,0.72); }
+            #sl-ob-modal { background: radial-gradient(120% 70% at 50% -10%, rgba(212,175,55,0.16), transparent 60%), linear-gradient(180deg, #16181c, #0d0f12); }
+        }
+        @media (prefers-reduced-transparency: reduce) {
+            #sl-ob-overlay { background: rgba(4,5,7,0.72); }
+            #sl-ob-modal { background: radial-gradient(120% 70% at 50% -10%, rgba(212,175,55,0.16), transparent 60%), linear-gradient(180deg, #16181c, #0d0f12); -webkit-backdrop-filter: none; backdrop-filter: none; }
         }
         @media (prefers-reduced-motion: reduce) { #sl-ob-overlay, #sl-ob-modal, .sl-ob-step.active { animation: none; } }
         `;
@@ -209,6 +216,32 @@
     var VIBES = ['Date Night', 'Cocktail Bar', 'Rooftop', 'Live Music', 'Nightclub', 'Casual', 'Fine Dining', 'Brunch', 'Sports Bar', 'Hidden Gem'];
     var NEIGHBORHOODS = ['Back Bay', 'South End', 'North End', 'Seaport', 'Downtown', 'Cambridge', 'Beacon Hill', 'Fort Point', 'Fenway', 'Somerville'];
 
+    // Hand-drawn line-art Boston skyline (Custom House clock tower, 200 Clarendon / Hancock,
+    // Prudential, and the Zakim Bridge) in SceneLink gold. Inline SVG: no image request.
+    var SKYLINE = '<div class="sl-ob-mark" aria-hidden="true"><svg viewBox="0 0 300 92" focusable="false">'
+        + '<g fill="none" stroke="#e7c65a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'
+        + '<path d="M4 84h292" stroke-opacity=".9"/>'
+        + '<path d="M30 89h26M120 89h34M214 89h28" stroke-opacity=".35" stroke-width="1.2"/>'
+        + '<path d="M8 84V66h14v-6h12v24"/><path d="M34 84V58h16v26"/>'
+        + '<path d="M38 64h8M38 70h8M38 76h8" stroke-width="1" stroke-opacity=".55"/>'
+        + '<path d="M54 84V40h18v44"/><path d="M52 40h22v-9H52z"/><path d="M55 31l8-11 8 11"/><path d="M63 20v-5"/>'
+        + '<circle cx="63" cy="35.5" r="2.4" stroke-width="1.2"/>'
+        + '<path d="M58 48h10M58 56h10M58 64h10M58 72h10" stroke-width="1" stroke-opacity=".55"/>'
+        + '<path d="M76 84V52h12v-5h10v37"/>'
+        + '<path d="M102 84V14h26v70"/><path d="M115 14V84" stroke-width="1" stroke-opacity=".5"/>'
+        + '<path d="M106 24h18M106 34h18M106 44h18M106 54h18M106 64h18M106 74h18" stroke-width=".9" stroke-opacity=".45"/>'
+        + '<path d="M132 84V24h22v60"/><path d="M132 30h22M136 24v-4h14v4"/><path d="M143 20v-6"/>'
+        + '<path d="M137 36v42M143 36v42M149 36v42" stroke-width=".9" stroke-opacity=".45"/>'
+        + '<path d="M158 84V46h14v38"/><path d="M162 53h6M162 60h6M162 67h6M162 74h6" stroke-width=".9" stroke-opacity=".5"/>'
+        + '<path d="M172 84V58h10v26"/>'
+        + '<path d="M184 81c16-5 78-5 112 0" stroke-width="1.8"/>'
+        + '<path d="M212 84V50l-5 34M212 50l5 34"/><path d="M212 50V12"/>'
+        + '<path d="M212 16l-22 64M212 22l-15 58M212 28l-8 52M212 16l24 63M212 22l18 58M212 28l11 52" stroke-width="1" stroke-opacity=".8"/>'
+        + '<path d="M268 84V54l-5 30M268 54l5 30"/><path d="M268 54V20"/>'
+        + '<path d="M268 24l-18 56M268 30l-12 50M268 24l20 56M268 30l14 50" stroke-width="1" stroke-opacity=".8"/>'
+        + '<path d="M212 12V8M268 20v-4"/>'
+        + '</g></svg></div>';
+
     function render(){
         var dots = state.step;
         var html = `
@@ -226,7 +259,7 @@
 
             <!-- Step 0: Welcome -->
             <div class="sl-ob-step ${state.step===0?'active':''}">
-                <div class="sl-ob-mark"><span class="sl-ob-pin"><img src="/images/logo-transparent.png" alt="" width="134" height="134" decoding="async"></span></div>
+                ${SKYLINE}
                 <h2 class="sl-ob-title" id="slObTitle0">Welcome to SceneLink</h2>
                 <p class="sl-ob-sub">Find your next favorite spot in Boston, then plan the night with friends.</p>
                 <ul class="sl-ob-feature-list">
@@ -244,7 +277,7 @@
 
             <!-- Step 1: Preferences -->
             <div class="sl-ob-step sl-ob-step--chips ${state.step===1?'active':''}">
-                <div class="sl-ob-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6z"/></svg></div>
+                ${SKYLINE}
                 <h2 class="sl-ob-title" id="slObTitle1">What are you into?</h2>
                 <p class="sl-ob-sub">Pick a few to tailor your picks. Change them anytime.</p>
                 <div class="sl-ob-section-title">Cuisines</div>
@@ -263,7 +296,7 @@
 
             <!-- Step 2: Neighborhoods -->
             <div class="sl-ob-step sl-ob-step--chips ${state.step===2?'active':''}">
-                <div class="sl-ob-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg></div>
+                ${SKYLINE}
                 <h2 class="sl-ob-title" id="slObTitle2">Where do you go out?</h2>
                 <p class="sl-ob-sub">Choose the neighborhoods you love. We'll show them first.</p>
                 <div class="sl-ob-chips" data-group="neighborhoods">
@@ -277,7 +310,7 @@
 
             <!-- Step 3: Notifications -->
             <div class="sl-ob-step ${state.step===3?'active':''}">
-                <div class="sl-ob-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg></div>
+                ${SKYLINE}
                 <h2 class="sl-ob-title" id="slObTitle3">Stay in the loop</h2>
                 <p class="sl-ob-sub">Get a heads-up when friends reach out. You can turn it off anytime.</p>
                 <div class="sl-ob-notif-box">
