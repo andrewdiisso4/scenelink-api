@@ -1338,3 +1338,6 @@ html[data-sl-design] body:has(#slspEdit:not([hidden])) :is(.sl-concierge-launche
   html body :is(.about-grid,.bz-features,.contact-grid,.legal-document)>*{min-width:0;max-width:100%}
   html body :is(.about-main,.contact-card,.contact-form-card,.document-section,.bz-feat){overflow-wrap:anywhere}
 }
+
+/* Screen-reader-only headings for map-first pages. */
+.sl-sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}

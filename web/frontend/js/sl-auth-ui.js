@@ -491,6 +491,53 @@
     });
   }
 
+  // After an email signup the account exists and the person is signed in.
+  // Replace the filled-in form with a clear "you're in" moment and next steps
+  // (top apps never leave a finished form on screen).
+  function safeNext(){
+    try {
+      var next = new URLSearchParams(window.location.search).get('next') || '';
+      if (/^\/(?!\/)[^\s\\]*$/.test(next) && !/^\/(login|signup)(\.html)?(\?|$)/.test(next)) return next;
+    } catch (e) {}
+    return '';
+  }
+  function showWelcome(user, email){
+    if (!overlay) return;
+    var name = (user && (user.display_name || user.username)) || '';
+    var first = String(name).trim().split(/\s+/)[0] || '';
+    var title = overlay.querySelector('[data-sl-title]');
+    var sub = overlay.querySelector('[data-sl-sub]');
+    if (title) title.textContent = first ? 'You’re in, ' + first + '!' : 'You’re in!';
+    if (sub) sub.textContent = 'Your SceneLink account is ready.';
+    var box = overlay.querySelector('[data-sl-welcome]');
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'sl-auth-welcome';
+      box.setAttribute('data-sl-welcome', '');
+      var form = overlay.querySelector('#slSignupForm');
+      var anchor = form && form.querySelector('[data-resend-verification]');
+      if (anchor) form.insertBefore(box, anchor); else if (form) form.appendChild(box);
+    }
+    var onAuthPage = /^\/(login|signup)(\.html)?$/.test(window.location.pathname);
+    var explore = safeNext() || (onAuthPage ? '/explore' : '');
+    box.innerHTML = '<p class="sl-auth-welcome-copy">We sent a confirmation link to <strong data-sl-welcome-email></strong>. Confirm it to post, comment and message friends. You can start exploring right now.</p>' +
+      '<div class="sl-auth-welcome-actions">' +
+      (explore ? '<a class="sl-auth-submit sl-auth-welcome-primary" href="' + explore.replace(/"/g, '&quot;') + '">Start exploring</a>' : '<button type="button" class="sl-auth-submit sl-auth-welcome-primary" data-welcome-close>Start exploring</button>') +
+      '<a class="sl-auth-welcome-secondary" href="/profile">Set up your profile</a>' +
+      '</div>';
+    var strong = box.querySelector('[data-sl-welcome-email]');
+    if (strong) strong.textContent = email || 'your email';
+    var closeBtn = box.querySelector('[data-welcome-close]');
+    if (closeBtn) closeBtn.addEventListener('click', close);
+    overlay.classList.add('sl-auth-welcome-mode');
+  }
+  function hideWelcome(){
+    if (!overlay) return;
+    overlay.classList.remove('sl-auth-welcome-mode');
+    var box = overlay.querySelector('[data-sl-welcome]');
+    if (box) box.parentNode.removeChild(box);
+  }
+
   function hideVerificationResend(){
     if (!overlay) return;
     var button = overlay.querySelector('[data-resend-verification]');
@@ -623,6 +670,7 @@
       if (user && user.email_verified === false) {
         setMessage('success', 'Check your inbox to confirm your email.');
         showVerificationResend(user);
+        showWelcome(user, payload.email);
         return;
       }
       setMessage('success', 'Welcome to SceneLink, ' + (user.display_name || user.username) + '!');
@@ -674,6 +722,7 @@
       previousOverflow = document.body.style.overflow;
     }
     setMessage();
+    hideWelcome();
     switchTab(tab || 'login');
     overlay.classList.add('open');
     isolateBackground();
@@ -691,6 +740,7 @@
     resetRecovery();
     resetOAuth();
     hideVerificationResend();
+    hideWelcome();
     overlay.classList.remove('open');
     restoreBackground();
     overlay.querySelectorAll('[name="password"]').forEach(function(input){ input.value = ''; input.type = 'password'; });

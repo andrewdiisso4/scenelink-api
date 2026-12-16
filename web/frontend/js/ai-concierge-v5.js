@@ -863,11 +863,20 @@
             window.location.href = '/map?picks=' + encodeURIComponent(keys.join(','));
         }
 
+        // Directory fallback descriptions are often just "italian · North End";
+        // repeating the meta line under itself looks broken, so skip it.
+        function sameAsMeta(desc, meta) {
+            var norm = function (t) { return String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); };
+            var d = norm(desc), m = norm(meta.join(' '));
+            return !d || d === m || (d.length <= 60 && m.indexOf(d) !== -1);
+        }
         function richVenueCard(v) {
             var licensed = window.SLVenueData && window.SLVenueData.licensedPhotoMarkup ? window.SLVenueData.licensedPhotoMarkup(v) : '';
             var img = v.image_url || (v.image_urls && v.image_urls[0]) || '';
             var url = v.url || (v.slug ? '/venues/' + encodeURIComponent(v.slug) : '');
-            var meta = [v.cuisine || v.category || v.type, v.neighborhood, v.price_label, v.distance_mi != null ? (v.distance_mi < 0.1 ? 'Under 0.1 mi' : v.distance_mi.toFixed(1) + ' mi') : ''].filter(Boolean);
+            var kind = v.cuisine || v.category || v.type || '';
+            if (kind && kind === kind.toLowerCase()) kind = kind.replace(/(^|[\s/-])([a-z])/g, function (m, pre, ch) { return pre + ch.toUpperCase(); });
+            var meta = [kind, v.neighborhood, v.price_label, v.distance_mi != null ? (v.distance_mi < 0.1 ? 'Under 0.1 mi' : v.distance_mi.toFixed(1) + ' mi') : ''].filter(Boolean);
             var open = v.open_status === 'open' ? '<span class="slc-vc-badge slc-vc-open">Open now</span>' : v.open_status === 'closed' ? '<span class="slc-vc-badge">Closed now</span>' : '';
             var score = v.community && v.community.score != null ? '<span class="slc-vc-score" title="Average of ' + v.community.rankings + ' public SceneLink rankings"><span aria-hidden="true">★</span> ' + Number(v.community.score).toFixed(1) + '<small> · ' + v.community.rankings + ' rankings</small></span>' : '';
             var photo = licensed ? '<div class="slc-vc-photo slc-vc-licensed">' + licensed + open + '</div>'
@@ -876,8 +885,8 @@
                 '<div class="slc-vc-body">' +
                     '<div class="slc-vc-top">' + (url ? '<a class="slc-vc-name" href="' + safeAttr(url) + '">' + escHtmlC(v.name) + '</a>' : '<span class="slc-vc-name">' + escHtmlC(v.name) + '</span>') + score + '</div>' +
                     '<div class="slc-vc-meta">' + escHtmlC(meta.join(' · ')) + '</div>' +
-                    (v.short_desc ? '<div class="slc-vc-desc">' + escHtmlC(v.short_desc) + '</div>' : '') +
-                    (v.hours_display ? '<div class="slc-vc-hours">' + escHtmlC(v.hours_display) + '</div>' : '') +
+                    (v.short_desc && !sameAsMeta(v.short_desc, meta) ? '<div class="slc-vc-desc">' + escHtmlC(v.short_desc) + '</div>' : '') +
+                    (v.hours_display ? '<div class="slc-vc-hours">' + escHtmlC(window.SLVenueFormat ? window.SLVenueFormat.friendlyHours(v.hours_display) : v.hours_display) + '</div>' : '') +
                 '</div>' +
                     '<div class="slc-vc-actions">' +
                         (url ? '<a class="slc-act slc-act-primary" href="' + safeAttr(url) + '">View</a>' : '') +

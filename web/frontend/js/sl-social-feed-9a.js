@@ -604,8 +604,8 @@
     var nm=c.display_name||c.username||'SceneLink member';
     var actions='<div class="sf-comment-actions sf2-c-actions"><time title="'+esc(fullDate(c.created_at))+'">'+timeAgo(c.created_at)+'</time>'+(c.edited_at?'<span>Edited</span>':'');
     if(STATE.me){
-      actions+='<button type="button" class="sf-comment-like'+(c.liked_by_me?' is-on':'')+'" data-id="'+esc(c.id)+'">'+(c.liked_by_me?'Liked':'Like')+' '+(c.like_count||0)+'</button>';
-      if(!nested) actions+='<button type="button" class="sf-comment-reply" data-id="'+esc(c.id)+'" data-name="'+esc(nm)+'">Reply</button>';
+      actions+='<button type="button" class="sf-comment-like'+(c.liked_by_me?' is-on':'')+'" data-id="'+esc(c.id)+'">'+(c.liked_by_me?'Liked':'Like')+((c.like_count||0)>0?' · '+c.like_count:'')+'</button>';
+      if(!nested) actions+='<button type="button" class="sf-comment-reply" data-id="'+esc(c.id)+'" data-name="'+esc(nm)+'" data-username="'+esc(c.username||'')+'">Reply</button>';
     }
     var menu='';
     if(mine){
@@ -659,7 +659,7 @@
         var target=box.isConnected?box:document.querySelector('.sf-comments[data-id="'+cssEsc(x.id)+'"]');
         if(!target||!target.querySelector('.sf-comment-input')){unlock();return;}
         if(r.ok){
-          if(inp.isConnected&&inp.value===submitted){inp.value='';inp.placeholder='Write a comment…';}
+          if(inp.isConnected&&inp.value===submitted){inp.value='';inp.placeholder='Add a comment…';}
           if(editing)STATE.editComment=null; if(parent)STATE.replyTo=null;
           commentStatus('Comment saved. Refreshing comments…',target);
           social().getComments(x.id).then(forSession(function(rr){
@@ -687,7 +687,7 @@
         var remove=e.target.closest('.sf-comment-delete');
         var like=e.target.closest('.sf-comment-like');
         if(report){ if(!STATE.me) return askSignIn(); openReport('comment', report.getAttribute('data-id')); return; }
-        if(reply){ STATE.replyTo={id:reply.getAttribute('data-id'),postId:x.id}; STATE.editComment=null; inp.placeholder='Reply to '+reply.getAttribute('data-name'); inp.focus(); return; }
+        if(reply){ STATE.replyTo={id:reply.getAttribute('data-id'),postId:x.id}; STATE.editComment=null; inp.placeholder='Reply to '+reply.getAttribute('data-name'); var handle=reply.getAttribute('data-username'); if(handle&&STATE.me&&handle!==STATE.me.username&&inp.value.indexOf('@'+handle)===-1){ inp.value='@'+handle+' '+inp.value.replace(/^\s+/,''); } inp.focus(); try{ inp.setSelectionRange(inp.value.length,inp.value.length); }catch(_){} return; }
         if(edit){ STATE.editComment={id:edit.getAttribute('data-id'),postId:x.id,revision:Number(edit.getAttribute('data-revision'))||1}; STATE.replyTo=null; var bodyEl=edit.closest('.sf-comment').querySelector('.sf-comment-body'); inp.value=bodyEl?bodyEl.textContent:''; inp.placeholder='Edit your comment…'; inp.focus(); return; }
         if(remove){
           if(!window.confirm('Delete this comment?')) return;
@@ -695,7 +695,7 @@
           return;
         }
         if(like){
-          social().likeComment(x.id, like.getAttribute('data-id')).then(forSession(function(r){ if(r.ok&&r.data){ like.textContent=(r.data.liked?'Liked':'Like')+' '+(r.data.like_count||0); like.style.color=r.data.liked?'#D4AF37':'rgba(255,255,255,.45)'; } else toast(r.error||'Could not update this like.'); }));
+          social().likeComment(x.id, like.getAttribute('data-id')).then(forSession(function(r){ if(r.ok&&r.data){ like.textContent=(r.data.liked?'Liked':'Like')+((r.data.like_count||0)>0?' · '+r.data.like_count:''); like.style.color=r.data.liked?'#D4AF37':'rgba(255,255,255,.45)'; } else toast(r.error||'Could not update this like.'); }));
           return;
         }
         if(!person) return;
