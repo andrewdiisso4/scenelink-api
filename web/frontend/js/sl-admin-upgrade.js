@@ -126,37 +126,102 @@
     $('[data-close]', d).addEventListener('click', function () { hideDrawer(true); });
     Promise.all([api('/admin/users/' + encodeURIComponent(id) + '/detail'), getTitles().catch(function () { return []; })]).then(function (res) { renderUser(d, res[0], res[1]); }).catch(function (err) { var b = $('.ae-dbody', d); if (!b) return; b.innerHTML = empty('Could not load this member: ' + err.message); fail(err); });
   }
+  var ROLE_ORDER = ['user', 'business', 'moderator', 'admin'];
+  var ROLE_NAMES = { user: 'Member (user)', business: 'Business (venue owner)', moderator: 'Moderator', admin: 'Admin' };
+  var ROLE_HELP = {
+    user: 'A regular member account.',
+    business: 'Marks this member as a venue owner. Venue access itself is approved through Venue Claims; this label does not grant admin tools.',
+    moderator: 'Can use the moderation queue, reports and review hiding, and suspend members. Cannot change roles, titles or admin settings.',
+    admin: 'Full admin portal access, including role changes and settings.'
+  };
+  function roleCard(r, u, self, me) {
+    var viewerModerator = P.me && P.me() && P.me().role === "moderator";
+    var current = u.role || 'user';
+    var owner = r.venue_owner;
+    var html = '<div class="ae-card" style="margin-top:12px" id="udRoleCard"><h3>Role</h3>';
+    html += '<p class="ae-role-now">Current role: ' + (P.roleChip ? P.roleChip({ role: current, venue_owner: !!(owner && owner.status === 'active') }) : esc(current)) + '</p>';
+    if (owner) html += '<p class="text-muted">Business account for ' + esc(owner.matched_venue_name || owner.venue_name || 'a venue') + ': ' + esc(owner.status || 'unknown') + (owner.status === 'active' ? ' (approved venue owner)' : '') + '.</p>';
+    if (viewerModerator) return html + '<p class="text-muted">Only admins can change roles.</p></div>';
+    if (self) return html + '<p class="text-muted">This is your account. You cannot change your own role.</p></div>';
+    html += '<div class="ae-form"><label>New role<select class="form-select" id="udRole" aria-label="New role">' + ROLE_ORDER.map(function (x) { return '<option value="' + x + '"' + (x === current ? ' selected' : '') + '>' + esc(ROLE_NAMES[x]) + '</option>'; }).join('') + '</select></label>';
+    html += '<p class="text-muted" id="udRoleHelp">' + esc(ROLE_HELP[current] || '') + '</p>';
+    html += '<label>Reason (required, recorded in the audit log)<textarea class="form-input" id="udRoleReason" rows="2" maxlength="500"></textarea></label>';
+    html += '<div class="flex gap-8"><button type="button" class="btn btn-primary btn-sm" id="udRoleSave">Change role</button></div></div>';
+    if (current === 'admin' && r.active_admins != null && r.active_admins <= 1) html += '<p class="text-muted">This is the last admin, so this role cannot be removed.</p>';
+    return html + '</div>';
+  }
+  function confirmDialog(opts) {
+    return new Promise(function (resolve) {
+      var prev = document.activeElement;
+      var ov = document.createElement('div');
+      ov.className = 'ae-confirm-overlay';
+      ov.innerHTML = '<div class="ae-confirm" role="alertdialog" aria-modal="true" aria-labelledby="aeConfirmTitle" aria-describedby="aeConfirmText"><h3 id="aeConfirmTitle">' + esc(opts.title) + '</h3><p id="aeConfirmText">' + esc(opts.text) + '</p><div class="ae-confirm-actions"><button type="button" class="btn btn-secondary btn-sm" data-cancel>Cancel</button><button type="button" class="btn ' + (opts.danger ? 'btn-danger' : 'btn-primary') + ' btn-sm" data-ok>' + esc(opts.ok || 'Confirm') + '</button></div></div>';
+      function done(v) { ov.remove(); document.removeEventListener('keydown', key, true); if (prev && prev.focus) try { prev.focus(); } catch (_) {} resolve(v); }
+      function key(e) { if (e.key === 'Escape') { e.stopPropagation(); done(false); } }
+      ov.addEventListener('click', function (e) { if (e.target === ov || e.target.closest('[data-cancel]')) done(false); else if (e.target.closest('[data-ok]')) done(true); });
+      document.addEventListener('keydown', key, true);
+      document.body.appendChild(ov);
+      ov.querySelector('[data-ok]').focus();
+    });
+  }
   function renderUser(d, r, titles) {
     var u = r.user, a = r.activity || {}, me = P.me && P.me();
     var self = me && me.id === u.id;
-    var chips = '<span class="chip ' + (u.role === 'admin' ? 'gold' : '') + '">' + esc(u.role || 'user') + '</span>' + (u.is_suspended ? ' <span class="chip bad">Suspended</span>' : ' <span class="chip good">Active</span>') + (u.email_verified_at ? '' : ' <span class="chip warn">Email unverified</span>');
+    var chips = (P.roleChip ? P.roleChip({ role: u.role, venue_owner: !!(r.venue_owner && r.venue_owner.status === 'active') }) : '<span class="chip">' + esc(u.role || 'user') + '</span>') + (r.title ? ' <span class="chip title-chip' + (r.title.source === 'override' ? ' title-override' : '') + '" data-drawer-title>' + esc((r.title.icon ? r.title.icon + ' ' : '') + r.title.name) + '</span>' : '') + (u.is_suspended ? ' <span class="chip bad">Suspended</span>' : ' <span class="chip good">Active</span>') + (u.email_verified_at ? '' : ' <span class="chip warn">Email unverified</span>');
     var stat = function (v, l) { return '<div class="ae-kpi"><b>' + (v == null ? '—' : fmtNum(v)) + '</b><span>' + esc(l) + '</span></div>'; };
     var html = '<div class="ae-dhead"><div><h2 id="userDrawerTitle">' + esc(userName(u)) + '</h2><div class="text-muted">' + esc(u.email || '') + (u.username ? ' · @' + esc(u.username) : '') + '</div><div class="ae-chips" style="margin-top:8px">' + chips + '</div></div><button type="button" class="btn btn-ghost btn-sm ae-close" data-close aria-label="Close">✕</button></div><div class="ae-dbody">';
     html += '<div class="ae-kpis">' + stat(a.checkins, 'Check-ins') + stat(a.distinct_venues, 'Venues visited') + stat(a.reviews, 'Reviews') + stat(a.posts, 'Posts') + stat(a.favorites, 'Saved venues') + stat(a.reports_against, 'Reports against') + '</div>';
     html += '<p class="text-muted" style="margin-top:10px">Joined ' + when(u.created_at) + (a.last_seen ? ' · last active ' + when(a.last_seen) : '') + '</p>';
-    html += '<div class="ae-card" style="margin-top:12px"><h3>Title</h3><p>' + (r.title ? esc((r.title.icon || '') + ' ' + r.title.name) + ' <span class="text-muted">(' + (r.title.source === 'override' ? 'set by an admin' : 'earned') + ')</span>' : '<span class="text-muted">No title</span>') + '</p><div class="filter-bar"><select class="form-select" id="udTitle" aria-label="Title override"><option value="">Automatic (earned)</option>' + titles.map(function (t) { return '<option value="' + t.id + '"' + (Number(u.title_override_id) === Number(t.id) ? ' selected' : '') + '>' + esc((t.icon || '') + ' ' + t.name) + '</option>'; }).join('') + '</select><button type="button" class="btn btn-secondary btn-sm" id="udTitleSave">Save title</button></div></div>';
+    html += '<div class="ae-card" style="margin-top:12px"><h3>Title</h3><p>' + (r.title ? esc((r.title.icon || '') + ' ' + r.title.name) + ' <span class="text-muted">(' + (r.title.source === 'override' ? 'set by an admin' : 'earned') + ')</span>' : '<span class="text-muted">No title</span>') + '</p>' + (P.me && P.me() && P.me().role === "moderator" ? '' : '<div class="filter-bar"><select class="form-select" id="udTitle" aria-label="Title override"><option value="">Automatic (earned)</option>' + titles.map(function (t) { return '<option value="' + t.id + '"' + (Number(u.title_override_id) === Number(t.id) ? ' selected' : '') + '>' + esc((t.icon || '') + ' ' + t.name) + '</option>'; }).join('') + '</select><button type="button" class="btn btn-secondary btn-sm" id="udTitleSave">Save title</button></div>') + '</div>';
+    html += roleCard(r, u, self, me);
     html += '<div class="ae-card" style="margin-top:12px"><h3>Badges</h3>' + ((r.badges || []).length ? '<div class="ae-chips">' + r.badges.map(function (b) { return '<span class="chip gold" title="Granted ' + esc(when(b.granted_at)) + '">' + esc(b.badge) + '</span>'; }).join('') + '</div>' : '<p class="text-muted">No badges.</p>') + '</div>';
+    var isMod = !!(me && me.role === 'moderator');
+    var signoutBtn = isMod ? '' : '<button type="button" class="btn btn-secondary btn-sm" id="udSignout">Force sign-out</button>';
     html += '<div class="ae-card" style="margin-top:12px"><h3>Account access</h3>';
-    if (self) html += '<p class="text-muted">This is your account. Suspension and sign-out actions are disabled for yourself.</p>';
-    else if (u.role === 'admin') html += '<p class="text-muted">Admins cannot be suspended here. Remove admin access first.</p><button type="button" class="btn btn-secondary btn-sm" id="udSignout">Force sign-out</button>';
-    else if (u.is_suspended) html += '<p>Suspended ' + when(u.suspended_at) + '. Reason: ' + esc(u.suspended_reason || '—') + '</p><div class="ae-form"><label>Note for unsuspending (optional)<input class="form-input" id="udReason" maxlength="500"></label><div class="flex gap-8"><button type="button" class="btn btn-primary btn-sm" id="udUnsuspend">Unsuspend</button><button type="button" class="btn btn-secondary btn-sm" id="udSignout">Force sign-out</button></div></div>';
-    else html += '<div class="ae-form"><label>Reason (required, recorded in the audit log)<textarea class="form-input" id="udReason" rows="2" maxlength="500"></textarea></label><p class="text-muted">Suspension blocks sign-in and posting and ends every active session.</p><div class="flex gap-8"><button type="button" class="btn btn-danger btn-sm" id="udSuspend">Suspend</button><button type="button" class="btn btn-secondary btn-sm" id="udSignout">Force sign-out</button></div></div>';
+    if (isMod && !self && ['admin', 'moderator'].includes(u.role)) html += '<p class="text-muted">Moderators cannot suspend admins or other moderators.</p>';
+    else if (self) html += '<p class="text-muted">This is your account. Suspension and sign-out actions are disabled for yourself.</p>';
+    else if (u.role === 'admin') html += '<p class="text-muted">Admins cannot be suspended here. Remove admin access first.</p>' + signoutBtn + '';
+    else if (u.is_suspended) html += '<p>Suspended ' + when(u.suspended_at) + '. Reason: ' + esc(u.suspended_reason || '—') + '</p><div class="ae-form"><label>Note for unsuspending (optional)<input class="form-input" id="udReason" maxlength="500"></label><div class="flex gap-8"><button type="button" class="btn btn-primary btn-sm" id="udUnsuspend">Unsuspend</button>' + signoutBtn + '</div></div>';
+    else html += '<div class="ae-form"><label>Reason (required, recorded in the audit log)<textarea class="form-input" id="udReason" rows="2" maxlength="500"></textarea></label><p class="text-muted">Suspension blocks sign-in and posting and ends every active session.</p><div class="flex gap-8"><button type="button" class="btn btn-danger btn-sm" id="udSuspend">Suspend</button>' + signoutBtn + '</div></div>';
     html += '</div><div class="ae-card" style="margin-top:12px"><h3>Admin history</h3>' + auditList(r.audit) + '</div></div>';
     d.innerHTML = html;
     $('[data-close]', d).addEventListener('click', function () { hideDrawer(true); });
     var act = function (path, body, msg, ask) {
       if (ask && !window.confirm(ask)) return;
-      api('/admin/users/' + encodeURIComponent(u.id) + path, { method: path === '/title' ? 'PUT' : 'POST', body: body }).then(function () { toast(msg, 'success'); openUser(u.id); if (P.reloadUsers) P.reloadUsers(); }).catch(function (e) { fail(e); });
+      api('/admin/users/' + encodeURIComponent(u.id) + path, { method: path === '/title' ? 'PUT' : 'POST', body: body }).then(function (res) {
+        toast(msg, 'success');
+        if (path === '/title' && P.updateUserRow) P.updateUserRow(u.id, { title: res && res.title ? res.title : null });
+        openUser(u.id); if (P.reloadUsers) P.reloadUsers();
+      }).catch(function (e) { fail(e); });
     };
     var b;
     if ((b = $('#udTitleSave', d))) b.addEventListener('click', function () { var v = $('#udTitle', d).value; act('/title', { title_id: v ? Number(v) : null }, 'Title saved'); });
+    var roleSel = $('#udRole', d);
+    if (roleSel) {
+      roleSel.addEventListener('change', function () { var h = $('#udRoleHelp', d); if (h) h.textContent = ROLE_HELP[roleSel.value] || ''; });
+      $('#udRoleSave', d).addEventListener('click', function () {
+        var next = roleSel.value, reason = $('#udRoleReason', d).value.trim(), current = u.role || 'user';
+        if (next === current) { toast('Choose a different role first', 'error'); return; }
+        if (!reason) { toast('Add a reason before changing the role', 'error'); $('#udRoleReason', d).focus(); return; }
+        var go = function () {
+          api('/admin/users/' + encodeURIComponent(u.id) + '/role', { method: 'PUT', body: { role: next, reason: reason } }).then(function (res) {
+            toast(userName(u) + ' is now ' + (ROLE_NAMES[res.role] || res.role), 'success');
+            if (P.updateUserRow) P.updateUserRow(u.id, { role: res.role });
+            openUser(u.id); if (P.reloadUsers) P.reloadUsers();
+          }).catch(function (e) { fail(e); });
+        };
+        if (next === 'admin' || next === 'moderator') {
+          confirmDialog({ title: next === 'admin' ? 'Make ' + userName(u) + ' an admin?' : 'Make ' + userName(u) + ' a moderator?', text: next === 'admin' ? 'Admins can manage every part of the admin portal, including changing roles and settings. Only continue if you trust this member.' : 'Moderators can review reports, hide or remove posts, comments and reviews, and suspend members. They cannot change roles or admin settings.', ok: next === 'admin' ? 'Grant admin' : 'Grant moderator', danger: next === 'admin' }).then(function (ok) { if (ok) go(); });
+        } else go();
+      });
+    }
     if ((b = $('#udSuspend', d))) b.addEventListener('click', function () { var reason = $('#udReason', d).value.trim(); if (!reason) { toast('Add a reason before suspending', 'error'); $('#udReason', d).focus(); return; } act('/suspend', { reason: reason }, 'Member suspended', 'Suspend ' + userName(u) + '? They will be signed out and cannot sign in or post.'); });
     if ((b = $('#udUnsuspend', d))) b.addEventListener('click', function () { act('/unsuspend', { reason: $('#udReason', d).value.trim() || null }, 'Member unsuspended', 'Unsuspend ' + userName(u) + '?'); });
     if ((b = $('#udSignout', d))) b.addEventListener('click', function () { act('/force-signout', {}, 'Sessions ended', 'Sign ' + userName(u) + ' out of every device?'); });
   }
   function auditList(rows) {
     if (!rows || !rows.length) return '<p class="text-muted">No admin actions recorded yet.</p>';
-    return '<ul class="ae-list ae-hist">' + rows.map(function (e) { var det = e.details && (e.details.reason || e.details.note) ? ' · ' + esc(e.details.reason || e.details.note) : ''; return '<li><span><b>' + esc(e.action) + '</b>' + det + '<br><span class="text-muted">' + esc(e.admin_name || e.admin_email || e.admin_via || 'admin') + '</span></span><span class="text-muted">' + when(e.created_at) + '</span></li>'; }).join('') + '</ul>';
+    return '<ul class="ae-list ae-hist">' + rows.map(function (e) { var det = e.details && (e.details.reason || e.details.note) ? ' · ' + esc(e.details.reason || e.details.note) : ''; if (e.action === 'user.role_change' && e.details) det = ' · ' + esc((e.details.from || 'user') + ' → ' + (e.details.to || '')) + det; return '<li><span><b>' + esc(e.action) + '</b>' + det + '<br><span class="text-muted">' + esc(e.admin_name || e.admin_email || e.admin_via || 'admin') + '</span></span><span class="text-muted">' + when(e.created_at) + '</span></li>'; }).join('') + '</ul>';
   }
 
   // ── User titles ──
