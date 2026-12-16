@@ -64,6 +64,15 @@
 .sl-footer .slf-logo img,
 .sl-footer img.footer-logo-img,
 .sl-footer img.sl-brand-fullmark{display:block!important;height:38px!important;width:38px!important;max-width:38px!important;max-height:38px!important;min-height:0!important;object-fit:contain!important;border-radius:8px}
+/* Footer brand lockup: the existing transparent pin + gold wordmark asset
+   (/images/logo-transparent.png, 500x500 with clear padding). The art box clips to the pin and
+   wordmark only (x 69-443, y 22-316); the baked-in tagline is cropped away and replaced by
+   real text, so nothing is cut off. Visible art is 180px wide on desktop, 140px on phones. */
+.sl-footer .slf-logo.slf-logo--lockup{display:inline-flex;flex-direction:column;align-items:center;gap:6px;width:180px;max-width:100%;min-height:0;text-decoration:none}
+.sl-footer .slf-logo.slf-logo--lockup .slf-lockup-art{display:block;position:relative;overflow:hidden;width:100%;aspect-ratio:374 / 294}
+.sl-footer .slf-logo.slf-logo--lockup img.slf-lockup-img{position:absolute!important;left:-18.4492%!important;top:-5.8824%!important;display:block!important;width:133.6898%!important;height:auto!important;max-width:none!important;max-height:none!important;min-height:0!important;margin:0!important;border-radius:0!important;background:none!important}
+.sl-footer .slf-logo.slf-logo--lockup .slf-lockup-tagline{display:block;font-size:11px;font-weight:600;line-height:1.3;letter-spacing:.2em;text-transform:uppercase;color:#d9d4c8;white-space:nowrap;padding-left:.2em}
+.sl-footer .slf-logo.slf-logo--lockup:focus-visible{outline:3px solid #e3bc54;outline-offset:4px;border-radius:8px}
 .sl-footer .slf-tagline{margin:12px 0 6px;font-size:1.05rem;font-weight:650;color:var(--slf-fg)}
 .sl-footer .slf-desc{margin:0 0 16px;max-width:34ch;color:var(--slf-mute);font-size:.92rem}
 .sl-footer .slf-social{display:flex;gap:10px;flex-wrap:wrap}
@@ -110,6 +119,12 @@
   .sl-footer .slf-main{gap:18px;padding-bottom:12px}
   .sl-footer .slf-brand{display:grid;grid-template-columns:auto 1fr;column-gap:12px;align-items:center}
   .sl-footer .slf-logo{grid-row:1 / span 2}
+  .sl-footer .slf-brand{display:flex;flex-direction:column;align-items:center;text-align:center}
+  .sl-footer .slf-logo.slf-logo--lockup{width:140px;margin:0 auto}
+  .sl-footer .slf-logo.slf-logo--lockup .slf-lockup-tagline{font-size:10px;letter-spacing:.16em;padding-left:.16em}
+  .sl-footer .slf-tagline{margin:10px 0 4px}
+  .sl-footer .slf-desc{max-width:40ch;margin-left:auto;margin-right:auto}
+  .sl-footer .slf-social{justify-content:center}
   .sl-footer .slf-tagline{margin:0}
   .sl-footer .slf-desc,.sl-footer .slf-social{grid-column:1 / -1}
   .sl-footer .slf-cols{grid-template-columns:1fr 1fr;gap:10px 20px;border-top:1px solid var(--slf-line);padding-top:16px}
