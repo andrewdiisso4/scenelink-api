@@ -14,7 +14,7 @@
     banner.style.marginTop = Math.max(0, Math.ceil(layoutHeader.getBoundingClientRect().bottom - start)) + 'px';
   }
   function placeBanner() {
-    layoutHeader = document.getElementById('mainHeader');
+    layoutHeader = document.getElementById('mainHeader') || document.getElementById('slHeader');
     if (!layoutHeader || layoutHeader.parentNode !== document.body) {
       layoutHeader = null; document.body.prepend(banner); return;
     }
