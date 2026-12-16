@@ -232,6 +232,7 @@ function install({router,pool,auth,write}){
     const out={user:{id:t.id,username:t.username,display_name:t.display_name,avatar_url:t.avatar_url,is_private:t.is_private},is_me:isMe,can_view:t.can_view,...c};
     const rankFlag=await pool.query(`SELECT COALESCE((to_jsonb(u)->>'show_ranks')::boolean, true) AS show_ranks FROM users u WHERE id=$1`,[t.id]);
     if(isMe||t.can_view&&rankFlag.rows[0].show_ranks!==false)out.ranks=await Ranks.forUser(pool,t.id);
+    if(isMe||t.can_view)out.title=await require('../services/user-titles').forUser(pool,t.id).catch(()=>null);
     if(t.can_view){
       const counts=(await pool.query(`SELECT
         (SELECT count(*)::int FROM venue_rankings r JOIN venues v ON v.id=r.venue_id AND ${VENUE_OK} WHERE r.user_id=$2 AND ${visibleRanking('r')}) AS ranking_count,

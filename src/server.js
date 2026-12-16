@@ -91,12 +91,14 @@ app.get('/api/health', async (req, res) => {
 });
 
 // ==================== API ROUTES ====================
+app.use('/api/events/track', require('./routes/events-track')); // First-party product analytics (before the launch router's /events guard)
 app.use('/api', require('./launch/router')); // Canonical permission-checked launch routes
 // All legacy auth endpoints are implemented by launch/router. Do not mount
 // older reset/logout implementations alongside the canonical handlers.
 app.use('/api/auth', require('./routes/oauth')); // Google + Apple OAuth
 app.use('/api/admin', require('./middleware/auth').requireAdmin, require('./launch/shared').noStore);
 app.use('/api/admin', require('./routes/admin')); // Admin dashboard API
+app.use('/api/admin', require('./routes/admin-upgrade')); // Analytics, users, titles, notes, moderation, claims, venue editor, CSV import
 app.use('/api/admin', require('./routes/demo'));  // Demo/reviewer account seed (admin-gated)
 app.use('/api/venues', require('./routes/venues'));
 app.use(require('./routes/venue-pages'));
@@ -245,6 +247,8 @@ async function initDatabase() {
     await pool.query(schema);
     console.log('✅ Database schema initialized');
     await applySqlMigrations();
+    const postHidden = await pool.query("SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'posts' AND column_name = 'hidden_at'");
+    require('./launch/shared').setPostHiddenColumn(postHidden.rows.length > 0);
     const seeded = await require('./services/neighborhoods').seed(pool);
     console.log(`✅ Neighborhoods seeded: ${seeded.upserted}`);
     const areas = await require('./services/concierge-areas').refresh(pool);

@@ -18,11 +18,13 @@ function install({router,pool,auth,write}) {
     const messageRequest=!!me&&!isMe&&!canMessage&&user.allow_messages==='friends';
     const achievements=user.can_view&&(isMe||user.show_achievements)?Achievements.publicView(await Achievements.summary(pool,user.id)):null;
     delete user.allow_messages;delete user.show_achievements;
-    res.json({user,is_me:isMe,can_view:user.can_view,can_message:canMessage,message_request:messageRequest,friendship_status:relationship,achievements});
+    const title=user.can_view||isMe?await require('../services/user-titles').forUser(pool,user.id).catch(()=>null):null;
+    res.json({user,is_me:isMe,can_view:user.can_view,can_message:canMessage,message_request:messageRequest,friendship_status:relationship,achievements,title});
   });
   router.get('/users/me',...secured,H.wrap(async(req,res)=>{
     const r=await pool.query('SELECT '+require('./identity').SELF+' FROM users WHERE id=$1',[req.user.id]);
-    if(!r.rows.length)throw new H.HttpError(401,'Account unavailable');res.json({user:r.rows[0]});
+    if(!r.rows.length)throw new H.HttpError(401,'Account unavailable');
+    const title=await require('../services/user-titles').forUser(pool,req.user.id).catch(()=>null);res.json({user:r.rows[0],title});
   }));
   router.get('/users/me/achievements',...secured,H.wrap(async(req,res)=>res.json(await Achievements.summary(pool,req.user.id))));
   router.get('/users/me/ranks',...secured,H.wrap(async(req,res)=>res.json(await require('./ranks').forUser(pool,req.user.id))));

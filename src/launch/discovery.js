@@ -28,7 +28,7 @@ function listSQL(detail, schema) {
   const provenance = schema && schema.field_provenance ? 'v.field_provenance' : PROVENANCE_SQL;
   const card = CARD.split(PROVENANCE_SQL).join(provenance);
   // Credited photos (venue website, Wikimedia Commons, Mapillary) travel with their credit.
-  const credit = `, ${photoCreditSQL('v', schema)}, v.photo_source`;
+  const credit = `, ${photoCreditSQL('v', schema)}, v.photo_source, ${schema && schema.admin_photo ? 'v.admin_photo' : 'NULL::jsonb'} AS admin_photo`;
   return (detail ? card + DETAIL_EXTRA : `${card}, v.hours_json, v.hours_display`) + credit;
 }
 function present(row, detail, at) {
