@@ -388,7 +388,7 @@
 
             case 'help':
                 return {
-                    text: "I can help you find:<br>• <strong>Restaurants</strong> — by cuisine, vibe, or neighborhood<br>• <strong>Bars & Nightlife</strong> — cocktail bars, rooftops, clubs<br>• <strong>Events</strong> — what's on tonight or this week<br>• <strong>Plans</strong> — date night, group dinner, bar crawl ideas<br><br>Try asking: \"Italian in the North End\" or \"rooftop bars with views\".",
+                    text: "I can help you find:<br>• <strong>Restaurants</strong> — by cuisine, vibe, or neighborhood<br>• <strong>Bars & Nightlife</strong> — cocktail bars, rooftops, clubs<br>• <strong>Events</strong> — events tonight or this week<br>• <strong>Plans</strong> — date night, group dinner, bar crawl ideas<br><br>Try asking: \"Italian in the North End\" or \"rooftop bars with views\".",
                     quickActions: ['Tonight', 'Date night', 'Rooftops', 'Happy hour']
                 };
 
@@ -467,7 +467,7 @@
 
             default:
                 return {
-                    text: "I'd love to help! Try asking me about cuisines (\"Italian food\"), neighborhoods (\"South End\"), vibes (\"date night\"), or times (\"what's on tonight\").",
+                    text: "I'd love to help! Try asking me about cuisines (\"Italian food\"), neighborhoods (\"South End\"), vibes (\"date night\"), or times (\"events tonight\").",
                     quickActions: ['Tonight', 'Date night', 'North End', 'Rooftops']
                 };
         }

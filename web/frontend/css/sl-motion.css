@@ -1,0 +1,51 @@
+/* SceneLink motion tokens + shared micro-animations (launch v1).
+   Rules: transform/opacity only, nothing over 300ms, never delays content, all off under prefers-reduced-motion.
+   Press, pop and hover-lift run in js/sl-motion.js through the Web Animations API on the independent
+   scale/translate properties, so they never override a component's own transform or transition. */
+:root{
+  --sl-dur-press:120ms;--sl-dur-fast:150ms;--sl-dur-base:200ms;--sl-dur-sheet:240ms;--sl-dur-max:300ms;
+  --sl-ease-out:cubic-bezier(.2,.8,.2,1);--sl-ease-in:cubic-bezier(.4,0,1,1);--sl-ease-spring:cubic-bezier(.34,1.56,.64,1);
+  --sl-press-scale:.97;--sl-press-dim:.88;--sl-pop-scale:1.14;--sl-lift:-2px;
+  --sl-radius-sm:10px;--sl-radius-card:16px;--sl-radius-lg:20px;--sl-radius-pill:999px;
+  --sl-skel-base:#171c22;--sl-skel-hi:rgba(255,255,255,.06);
+  --sl-gold:#e3bc54;--sl-gold-2:#f4d88e;--sl-ink:#0b0d10;
+}
+/* Shimmer skeletons. Fixed sizes reserve the final layout, so replacing them causes no shift. */
+.sl-skel{position:relative;overflow:hidden;background:var(--sl-skel-base);border-radius:var(--sl-radius-sm);isolation:isolate}
+.sl-skel::after{content:"";position:absolute;inset:0;transform:translateX(-100%);background:linear-gradient(90deg,transparent,var(--sl-skel-hi),transparent);animation:sl-shimmer 1.2s var(--sl-ease-out) infinite}
+.sl-skel-card{display:flex;flex-direction:column;gap:10px;padding:0;border-radius:var(--sl-radius-card);background:#11151a;border:1px solid #1f262d;overflow:hidden}
+.sl-skel-card .sl-skel--media{aspect-ratio:16/10;border-radius:0}
+.sl-skel-card .sl-skel--line{height:12px;margin:0 14px}
+.sl-skel-card .sl-skel--line:last-child{margin-bottom:14px;width:55%}
+.sl-skel-row{display:flex;gap:12px;align-items:center;padding:12px 0}
+.sl-skel-row .sl-skel--thumb{width:64px;height:64px;flex:none;border-radius:12px}
+.sl-skel-row .sl-skel--lines{flex:1;display:grid;gap:8px}
+.sl-skel-row .sl-skel--line{height:12px}
+.sl-skel-row .sl-skel--line+.sl-skel--line{width:60%}
+.sl-skel-num{display:inline-block;width:3.2ch;height:.9em;vertical-align:-.08em;border-radius:6px}
+@keyframes sl-shimmer{to{transform:translateX(100%)}}
+/* Image fade-in over a reserved placeholder (no CLS: the box keeps its size while loading). */
+img.sl-fade{opacity:0;transition:opacity var(--sl-dur-base) var(--sl-ease-out)}
+img.sl-fade.is-loaded{opacity:1}
+.sl-img-wrap{background:linear-gradient(145deg,#1d222a,#151a20)}
+/* Sheets, panels and modals: slide + fade in. */
+@keyframes sl-sheet-in{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+@keyframes sl-sheet-out{from{opacity:1;transform:none}to{opacity:0;transform:translateY(18px)}}
+@keyframes sl-fade-in{from{opacity:0}to{opacity:1}}
+@keyframes sl-pop-in{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
+.sl-anim-sheet{animation:sl-sheet-in var(--sl-dur-sheet) var(--sl-ease-out) both}
+.sl-anim-sheet-out{animation:sl-sheet-out var(--sl-dur-base) var(--sl-ease-in) both}
+.sl-anim-fade{animation:sl-fade-in var(--sl-dur-base) var(--sl-ease-out) both}
+.sl-anim-pop{animation:sl-pop-in var(--sl-dur-base) var(--sl-ease-out) both}
+:where(.sl-sk-sheet,.sl-sk-modal,.slm-preview:not([hidden]),.sl-modal:not([hidden]),.slml-sheet[open]){animation:sl-sheet-in var(--sl-dur-sheet) var(--sl-ease-out) both}
+:where(.sl-sk-backdrop,.slml-backdrop){animation:sl-fade-in var(--sl-dur-base) var(--sl-ease-out) both}
+/* Toast used for confirmations when a page has none. */
+.sl-toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:5000;max-width:min(92vw,420px);padding:11px 16px;border-radius:14px;background:#1d232a;color:#f5f6f7;border:1px solid #39424c;box-shadow:0 12px 32px rgba(0,0,0,.45);font:600 14px/1.35 Inter,system-ui,sans-serif;animation:sl-sheet-in var(--sl-dur-sheet) var(--sl-ease-out) both}
+.sl-toast a{color:var(--sl-gold);margin-left:8px}
+.sl-toast.is-leaving{animation:sl-sheet-out var(--sl-dur-base) var(--sl-ease-in) both}
+@media (prefers-reduced-motion:reduce){
+  .sl-skel::after{animation:none;display:none}
+  img.sl-fade{transition:none;opacity:1}
+  .sl-anim-sheet,.sl-anim-sheet-out,.sl-anim-fade,.sl-anim-pop,.sl-toast,.sl-toast.is-leaving,
+  :where(.sl-sk-sheet,.sl-sk-modal,.slm-preview,.sl-modal,.slml-sheet,.sl-sk-backdrop,.slml-backdrop){animation:none!important}
+}

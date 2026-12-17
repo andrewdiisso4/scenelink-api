@@ -1,4 +1,4 @@
-/* SceneLink Tonight: what's on tonight in Boston, from real GET endpoints only.
+/* SceneLink Tonight: events happening tonight in Boston, from real GET endpoints only.
    Data: /api/events?date=<today ET> and /api/venues?open_now=1&sort=curated (via SLVenueData.list).
    No counts, hours, prices or photos are invented: a field shows only when the API has it. */
 (function () {
