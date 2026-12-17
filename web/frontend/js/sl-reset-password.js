@@ -5,6 +5,7 @@
   var endpoint = business ? '/api/business/reset-password' : '/api/auth/reset-password';
   var token = '';
   var safeUrl = false;
+  var initialHref = window.location.hash + window.location.search;
   try {
     var fragment = new URLSearchParams(window.location.hash.replace(/^#/, ''));
     var query = new URLSearchParams(window.location.search);
@@ -59,9 +60,46 @@
         button.setAttribute('aria-pressed', String(show));
       });
     });
+    var requestForm = document.getElementById('requestForm');
+    function showRequest(note, kind) {
+      // No usable token: offer the "email me a link" step instead of a dead password form.
+      if (!requestForm) { disabled(true); message(note || 'This reset link is missing or invalid. Return to SceneLink and request a new password reset link.', 'error'); return; }
+      form.hidden = true; requestForm.hidden = false;
+      var title = document.getElementById('accountTitle'), intro = document.getElementById('accountIntro');
+      if (title) title.textContent = 'Reset your password';
+      if (intro) intro.textContent = 'Enter the email on your SceneLink account and we’ll send you a link to choose a new password.';
+      message(note || '', kind || '');
+    }
+    if (requestForm) {
+      var reqEmail = document.getElementById('requestEmail'), reqBtn = document.getElementById('requestSubmit'), sending = false;
+      requestForm.addEventListener('submit', async function (event) {
+        event.preventDefault();
+        if (sending) return;
+        var value = String(reqEmail.value || '').trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value)) { message('Enter the email address on your account.', 'error'); reqEmail.focus(); return; }
+        sending = true; reqBtn.disabled = true; reqEmail.disabled = true; reqBtn.textContent = 'Sending…';
+        message('Sending your reset link…');
+        try {
+          var result = await requestJSON(business ? '/api/business/forgot-password' : '/api/auth/forgot-password', { email: value });
+          var status = result.response.status;
+          if (result.response.ok) {
+            requestForm.hidden = true;
+            message('Check your inbox. If ' + value + ' has a SceneLink account, a reset link is on its way. It expires in 1 hour. Not there? Check spam, or contact us.', 'success');
+            return;
+          }
+          if (status === 429) message('Too many reset requests. Please wait a few minutes and try again.', 'error');
+          else if (status === 503) message('Password reset email is temporarily unavailable. Please try again later or contact info@scenelink.app.', 'error');
+          else message((result.body && result.body.error) || 'We couldn’t send a reset link. Please try again.', 'error');
+        } catch (_) {
+          message('Unable to reach SceneLink. Check your connection and try again.', 'error');
+        } finally {
+          sending = false; reqBtn.disabled = false; reqEmail.disabled = false; reqBtn.textContent = 'Email me a reset link';
+        }
+      });
+    }
     if (!token || !safeUrl) {
       disabled(true);
-      message('This reset link is missing or invalid. Return to SceneLink and request a new password reset link.', 'error');
+      showRequest(token === '' && /token=/.test(String(initialHref)) ? 'That reset link is invalid or incomplete. Request a new one below.' : '');
       return;
     }
     disabled(false);
@@ -79,7 +117,7 @@
         var result = await requestJSON(endpoint, { token: token, password: password.value });
         var response = result.response;
         if (!response.ok) {
-          if (response.status === 400) message('The reset link is invalid, expired, or currently unavailable. Request a new reset link from SceneLink.', 'error');
+          if (response.status === 400) { token = ''; showRequest('That reset link is invalid or has expired. Request a new one below.', 'error'); return; }
           else if (response.status === 429) message('Too many attempts. Please wait before trying again.', 'error');
           else message('Password reset is temporarily unavailable. Please try again later.', 'error');
           return;
