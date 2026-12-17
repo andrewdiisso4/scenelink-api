@@ -1,0 +1,66 @@
+/* SceneLink search (js/sl-search.js): dropdown panel on wide screens, full-screen sheet on phones.
+   Overlay only (fixed/absolute), so opening it never shifts the page. */
+.sls[hidden] { display: none !important; }
+.sls { --sls-bg: #12161a; --sls-line: #2a323a; --sls-text: #f5f6f7; --sls-muted: #9aa5b1; --sls-gold: #e3bc54; font-family: inherit; color: var(--sls-text); }
+html.sls-locked, html.sls-locked body { overflow: hidden !important; }
+html.sls-locked body { position: fixed; left: 0; right: 0; width: 100%; }
+.sls-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; margin: -1px; }
+.sls-scrim { display: none; }
+/* Desktop / tablet: large dropdown under the hero field */
+.sls--panel { position: absolute; top: var(--sls-top, 120px); left: var(--sls-left, 20px); width: var(--sls-width, 620px); z-index: 1200; }
+.sls--panel .sls-bar { display: none; }
+.sls--panel .sls-sheet { background: var(--sls-bg); border: 1px solid var(--sls-line); border-radius: 18px; box-shadow: 0 28px 80px rgb(0 0 0 / 55%); overflow: hidden; }
+.sls--panel .sls-body { max-height: min(560px, calc(100vh - 160px)); overflow-y: auto; overscroll-behavior: contain; padding: 8px 0 6px; }
+/* Phones: full-screen sheet */
+.sls--sheet { position: fixed; inset: 0; z-index: 2147483000; }
+.sls--sheet .sls-sheet { position: absolute; inset: 0; display: flex; flex-direction: column; background: #0c0f12; padding-top: env(safe-area-inset-top); animation: slsUp .18s ease-out; }
+@keyframes slsUp { from { transform: translateY(16px); opacity: .6; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .sls--sheet .sls-sheet { animation: none; } }
+.sls-bar { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--sls-line); flex: 0 0 auto; }
+.sls-field { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 6px 0 14px; border-radius: 14px; background: #1a2026; border: 1px solid var(--sls-gold); }
+.sls-field > i { color: var(--sls-gold); font-size: 15px; }
+.sls-input { flex: 1; min-width: 0; height: 100%; border: 0 !important; outline: 0; background: transparent !important; color: var(--sls-text); font: inherit; font-size: 16px !important; box-shadow: none !important; padding: 0 !important; -webkit-appearance: none; appearance: none; }
+.sls-input::-webkit-search-cancel-button, .sls-input::-webkit-search-decoration { -webkit-appearance: none; display: none; }
+.sls-input::placeholder { color: #7f8a96; }
+.sls-clear { flex: 0 0 auto; width: 36px; height: 36px; border-radius: 50%; border: 0; background: #2a323a; color: var(--sls-text); display: grid; place-items: center; cursor: pointer; }
+.sls-cancel { flex: 0 0 auto; border: 0; background: none; color: var(--sls-gold); font: inherit; font-weight: 600; font-size: 15px; min-height: 44px; padding: 0 4px; cursor: pointer; }
+.sls--sheet .sls-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 6px 0 calc(24px + env(safe-area-inset-bottom)); }
+.sls-sec { padding: 6px 0; }
+.sls-sec + .sls-sec { border-top: 1px solid #1d242b; }
+.sls-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 18px 6px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--sls-muted); }
+.sls-clearall { border: 0; background: none; color: var(--sls-gold); font: inherit; font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; cursor: pointer; min-height: 32px; }
+.sls-opt { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 18px; color: var(--sls-text); text-decoration: none; cursor: pointer; }
+.sls-opt:hover, .sls-opt.is-active { background: #1b2228; }
+.sls-opt.is-active { box-shadow: inset 3px 0 0 var(--sls-gold); }
+.sls-thumb { flex: 0 0 44px; width: 44px; height: 44px; border-radius: 12px; overflow: hidden; background: #1d242b; }
+.sls-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sls-thumb--icon { display: grid; place-items: center; color: var(--sls-gold); font-size: 16px; background: rgb(227 188 84 / 10%); border: 1px solid rgb(227 188 84 / 22%); box-sizing: border-box; }
+.sls-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.sls-name { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sls-name mark { background: none; color: var(--sls-gold); font-weight: 800; }
+.sls-sub { font-size: 12.5px; color: var(--sls-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: none; }
+.sls-go { color: #5b6672; font-size: 12px; }
+.sls-remove { flex: 0 0 auto; width: 36px; height: 36px; border: 0; border-radius: 50%; background: none; color: var(--sls-muted); cursor: pointer; }
+.sls-remove:hover { background: #2a323a; color: var(--sls-text); }
+.sls-chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 18px 10px; }
+.sls-chip { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--sls-line); background: #171c21; color: var(--sls-text); font-size: 13.5px; font-weight: 600; text-decoration: none; }
+.sls-chip i { color: var(--sls-gold); font-size: 12px; }
+.sls-chip:hover { border-color: var(--sls-gold); }
+.sls-skel { display: flex; align-items: center; gap: 12px; padding: 8px 18px; min-height: 56px; box-sizing: border-box; }
+.sls-skel > span:first-child { width: 44px; height: 44px; border-radius: 12px; }
+.sls-skel > span:last-child { flex: 1; display: flex; flex-direction: column; gap: 7px; }
+.sls-skel b { display: block; height: 10px; border-radius: 5px; width: 62%; }
+.sls-skel b + b { width: 38%; height: 8px; }
+.sls-skel > span:first-child, .sls-skel b { background: linear-gradient(100deg, #1b2127 30%, #262e36 50%, #1b2127 70%); background-size: 200% 100%; animation: slsShimmer 1.2s ease-in-out infinite; }
+@keyframes slsShimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.sls-empty { padding: 22px 18px 8px; color: var(--sls-muted); }
+.sls-empty p { margin: 0 0 8px; }
+.sls-empty .sls-chips { padding: 8px 0 4px; }
+.sls-empty-title { color: var(--sls-text); font-weight: 700; font-size: 16px; }
+.sls-retry { margin-top: 6px; min-height: 40px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--sls-gold); background: none; color: var(--sls-gold); font: inherit; font-weight: 600; cursor: pointer; }
+.sls-all .sls-name { color: var(--sls-gold); }
+.sls-sec--all { padding: 4px 0 2px; }
+
+/* The field wrapper carries the focus ring; suppress the sitewide input ring so it is not drawn twice. */
+html body .sls .sls-field .sls-input:focus, html body .sls .sls-field .sls-input:focus-visible { outline: none !important; box-shadow: none !important; border: 0 !important; }
+.sls-field:focus-within { box-shadow: 0 0 0 3px rgba(232,192,90,.22); }

@@ -243,6 +243,11 @@
   function wireSearch(){
     var form = $('#phase8SearchForm');
     if (!form) return;
+    $all('[data-phase8-query]').forEach(function(btn){
+      btn.addEventListener('click', function(){ window.location.href = '/explore.html?q=' + encodeURIComponent(btn.getAttribute('data-phase8-query') || btn.textContent || ''); });
+    });
+    // js/sl-search.js owns forms marked data-sl-search (typeahead, sheet, submit and clear).
+    if (form.hasAttribute('data-sl-search')) return;
     var input = $('#phase8SearchInput');
     var clear = form.querySelector('.sl-phase8-search-clear');
     function syncClear(){ if (clear) clear.hidden = !(input && String(input.value || '').length); }
@@ -257,9 +262,6 @@
       e.preventDefault();
       var q = (input || {}).value || '';
       window.location.href = '/explore.html' + (q.trim() ? '?q=' + encodeURIComponent(q.trim()) : '');
-    });
-    $all('[data-phase8-query]').forEach(function(btn){
-      btn.addEventListener('click', function(){ window.location.href = '/explore.html?q=' + encodeURIComponent(btn.getAttribute('data-phase8-query') || btn.textContent || ''); });
     });
   }
   function setStatus(form, msg, ok){

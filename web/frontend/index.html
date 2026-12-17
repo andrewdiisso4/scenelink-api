@@ -58,6 +58,7 @@
 <link rel="stylesheet" href="/css/sl-footer.css?v=connected-20261216-home-v2">
   <link rel="stylesheet" href="/css/sl-header.css?v=connected-20261216-home-v2" data-slh-css>
   <link rel="stylesheet" href="/css/sl-home-v2.css?v=connected-20261216-home-v2">
+  <link rel="stylesheet" href="/css/sl-search.css?v=connected-20261216-home-v2">
   <link rel="stylesheet" href="/css/sl-design-system.css?v=connected-20261216-home-v2">
   <script>try{if((localStorage.getItem('sl_jwt_token')||localStorage.getItem('sl_auth_token')))document.documentElement.classList.add('sl-home-member')}catch(e){}</script>
 <script src="/js/sl-header.js?v=connected-20261216-home-v2" defer data-slh-js></script>
@@ -74,7 +75,7 @@
           <script>(function(){try{var u=JSON.parse(localStorage.getItem('sl_user')||localStorage.getItem('sl_auth_user')||'null');var n=u&&String(u.display_name||u.username||'').trim().split(/\s+/)[0];var s=document.querySelector('[data-hv2-name]');if(n&&s)s.textContent=', '+n.slice(0,24);}catch(e){}})();</script>
           <p class="sl-phase8-subhead"><span class="hv2-guest">Find restaurants, bars and events across Boston, save your favorites and plan the night with friends, or let the Concierge plan it for you.</span><span class="hv2-member">Your lists, plans and what’s on in Boston, all in one place.</span></p>
           <div class="sl-phase8-search-card hv2-search">
-        <form id="phase8SearchForm" class="sl-phase8-search-row" role="search">
+        <form id="phase8SearchForm" class="sl-phase8-search-row" role="search" data-sl-search="home" action="/explore">
           <div class="sl-phase8-search-field">
             <input id="phase8SearchInput" type="search" placeholder="Search restaurants, bars, neighborhoods, or vibes" autocomplete="off" aria-label="Search SceneLink" enterkeyhint="search">
             <button type="button" class="sl-phase8-search-clear" hidden aria-label="Clear search"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
@@ -285,5 +286,6 @@
 <script src="/js/sl-global-discovery.js?v=connected-20261216-home-v2" defer></script>
 <script src="/js/sl-footer.js?v=connected-20261216-home-v2" defer></script>
 <script src="/js/sl-newsletter-form.js?v=connected-20261216-home-v2" defer></script>
+<script src="/js/sl-search.js?v=connected-20261216-home-v2" defer></script>
 </body>
 </html>
