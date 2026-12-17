@@ -1,0 +1,99 @@
+/* Shared social shell (Feed, Inbox, Friends, My profile, Settings). Loaded last before the design system on
+   social-feed.html, messages.html and profile.html so every tab has the same tab bar, width and title row. */
+:root { --sls-w: 1100px; --sls-gold: #e3bc54; --sls-line: rgba(255,255,255,.09); --sls-surface: #111214; --sls-muted: #9aa3ad; }
+
+/* One tab bar: same markup, style, width and position on every tab. */
+body nav.sl-community-nav {
+  position: sticky !important; top: var(--slh-h, 64px) !important; z-index: 40 !important;
+  display: grid !important; grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: 0 !important;
+  width: min(var(--sls-w), calc(100% - 32px)) !important; max-width: none !important; margin: 16px auto 0 !important; padding: 4px !important;
+  border-radius: 14px !important; border: 1px solid var(--sls-line) !important; background: rgba(13,14,16,.92) !important;
+  -webkit-backdrop-filter: saturate(160%) blur(14px); backdrop-filter: saturate(160%) blur(14px); box-shadow: 0 8px 24px rgba(0,0,0,.35) !important;
+}
+body nav.sl-community-nav a {
+  position: relative !important; display: flex !important; flex-direction: row !important; align-items: center !important; justify-content: center !important; gap: 8px !important;
+  min-height: 46px !important; padding: 0 10px !important; border: 0 !important; border-radius: 10px !important; background: transparent !important; box-shadow: none !important;
+  color: var(--sls-muted) !important; font-size: 14.5px !important; font-weight: 700 !important; line-height: 1.2 !important; text-decoration: none !important; white-space: nowrap !important;
+}
+body nav.sl-community-nav a svg { display: block !important; width: 19px !important; height: 19px !important; flex: none !important; }
+body nav.sl-community-nav a:hover { color: #f5f6f7 !important; background: rgba(255,255,255,.04) !important; }
+body nav.sl-community-nav a[aria-current="page"] { color: var(--sls-gold) !important; background: rgba(227,188,84,.10) !important; }
+body nav.sl-community-nav a[aria-current="page"]::after { content: "" !important; position: absolute !important; left: 22% !important; right: 22% !important; bottom: 2px !important; height: 3px !important; border-radius: 3px !important; background: var(--sls-gold) !important; }
+body nav.sl-community-nav a:focus-visible { outline: 2px solid var(--sls-gold) !important; outline-offset: -2px !important; }
+
+/* Same content width under the tab bar. */
+body nav.sl-community-nav + main#slSocialWorkspace,
+body nav.sl-community-nav + main#slMessagesWorkspace,
+body nav.sl-community-nav + main#slSocialProfile { width: min(var(--sls-w), calc(100% - 32px)) !important; max-width: none !important; margin: 0 auto !important; padding: 20px 0 56px !important; box-sizing: border-box; }
+
+/* Same title row on every tab: title left, actions right. */
+.sl-social-title, #slMessagesWorkspace .slm-heading, #slSocialProfile .pf-panel-head {
+  display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 12px !important;
+  margin: 4px 0 16px !important; padding: 0 !important; min-height: 44px; border: 0 !important; background: none !important;
+}
+.sl-social-title h1, #slMessagesWorkspace .slm-heading h1, #slSocialProfile .pf-panel-head h2 { margin: 0 !important; font-size: clamp(1.5rem, 2.4vw, 1.9rem) !important; letter-spacing: -.02em !important; line-height: 1.15 !important; color: #f5f6f7 !important; flex: 1 1 auto; }
+#slSocialProfile .pf-panel-head { justify-content: flex-start !important; }
+#slSocialProfile .pf-panel-head .pf-icon-btn, .sl-social-iconbtn {
+  display: inline-grid !important; place-items: center !important; width: 44px !important; height: 44px !important; flex: 0 0 44px !important; border-radius: 12px !important;
+  border: 1px solid var(--sls-line) !important; background: var(--sls-surface) !important; color: #f5f6f7 !important; text-decoration: none !important;
+}
+.sl-social-iconbtn:hover, #slSocialProfile .pf-panel-head .pf-icon-btn:hover { border-color: rgba(227,188,84,.5) !important; color: var(--sls-gold) !important; }
+
+/* Friends and Settings: no empty strip. The profile header is hidden; the panel's own title row leads. */
+.slsp .pf:is([data-view=settings],[data-view=friends]) .pf-hero,
+.slsp .pf:is([data-view=settings],[data-view=friends]) > .pf-toast-line:empty { display: none !important; }
+/* Own profile actions stay inside the profile header (avatar row). */
+.slsp .pf[data-view=profile] .pf-hero .pf-actions, .slsp .pf:not([data-view]) .pf-hero .pf-actions { display: flex !important; flex-wrap: wrap !important; gap: 8px !important; align-items: center !important; }
+
+/* Settings: iOS-style grouped list. */
+#slSocialProfile #slspPanelSettings { max-width: 720px; margin: 0 auto; }
+#slSocialProfile #slspPanelSettings .pf-group { margin: 0 0 22px !important; }
+#slSocialProfile #slspPanelSettings .pf-group-title { margin: 0 0 8px 14px !important; font-size: 12px !important; letter-spacing: .1em !important; text-transform: uppercase !important; color: var(--sls-muted) !important; font-weight: 800 !important; }
+#slSocialProfile #slspPanelSettings .pf-list { border-radius: 16px !important; overflow: hidden !important; border: 1px solid var(--sls-line) !important; background: var(--sls-surface) !important; }
+#slSocialProfile #slspPanelSettings .pf-list > * { border-radius: 0 !important; border: 0 !important; border-bottom: 1px solid var(--sls-line) !important; margin: 0 !important; background: transparent !important; }
+#slSocialProfile #slspPanelSettings .pf-list > *:last-child { border-bottom: 0 !important; }
+
+/* Friends: search first, then cards. */
+#slSocialProfile #slspPanelFriends .pf-search { margin-bottom: 18px !important; }
+
+/* Inbox: two panes on desktop, a clear empty state. */
+#slMessagesWorkspace .slm-empty--hero { display: grid; justify-items: center; text-align: center; gap: 10px; padding: 48px 20px; }
+#slMessagesWorkspace .slm-empty--hero h2 { margin: 0; font-size: 1.3rem; }
+#slMessagesWorkspace .slm-empty--hero p { margin: 0; color: var(--sls-muted); }
+#slMessagesWorkspace .slm-empty-ico { width: 64px; height: 64px; border-radius: 20px; display: grid; place-items: center; background: rgba(227,188,84,.12); color: var(--sls-gold); font-size: 26px; }
+#slMessagesWorkspace .slm-center { justify-content: center; flex-wrap: wrap; gap: 10px; }
+#slMessagesWorkspace .slm-capabilities { margin-top: 16px; }
+
+@media (max-width: 720px) {
+  body nav.sl-community-nav { width: 100% !important; margin: 0 !important; border-radius: 0 !important; border-left: 0 !important; border-right: 0 !important; border-top: 0 !important; padding: 2px 4px !important; box-shadow: none !important; }
+  body nav.sl-community-nav a { flex-direction: column !important; gap: 3px !important; min-height: 54px !important; font-size: 11.5px !important; padding: 0 2px !important; }
+  body nav.sl-community-nav a svg { display: block !important; width: 21px !important; height: 21px !important; }
+  body nav.sl-community-nav a[aria-current="page"] { background: transparent !important; }
+  body nav.sl-community-nav a[aria-current="page"]::after { bottom: 0 !important; left: 28% !important; right: 28% !important; }
+  body nav.sl-community-nav + main#slSocialWorkspace,
+  body nav.sl-community-nav + main#slMessagesWorkspace,
+  body nav.sl-community-nav + main#slSocialProfile { width: calc(100% - 24px) !important; padding: 14px 0 96px !important; }
+}
+
+/* Hold space while the tab loads so the footer does not jump (CLS). */
+body nav.sl-community-nav + main#slSocialWorkspace,
+body nav.sl-community-nav + main#slMessagesWorkspace,
+body nav.sl-community-nav + main#slSocialProfile { min-height: calc(100vh - var(--slh-h, 64px) - 60px); }
+html body nav.sl-community-nav a, html body nav.sl-community-nav a[aria-current="page"] { box-shadow: none !important; outline: 0; }
+html body nav.sl-community-nav a:focus-visible { outline: 2px solid var(--sls-gold) !important; }
+/* Feed: reserve the "Out tonight" row so the composer and posts do not jump when it loads (signed-in feed only). */
+#socialFeed #sfStories { min-height: 115px; box-sizing: border-box; }
+#socialFeed #sfStories[hidden] { display: block !important; visibility: hidden; }
+/* Settings: hold the Account group's usual height only while it loads. */
+#slSocialProfile #pfAccount:has(> .slsp-status:only-child) { min-height: 293px; }
+@media (max-width: 720px) { #slSocialProfile #pfAccount:has(> .slsp-status:only-child) { min-height: 430px; } }
+/* Other member's profile on phones: Follow + Add friend on one row, Message / more / Block on the next. Nothing clips. */
+@media (max-width: 720px) {
+  .slsp .pf[data-own="false"] .pf-hero .pf-actions { display: flex !important; flex-wrap: wrap !important; gap: 8px !important; width: 100% !important; }
+  .slsp .pf[data-own="false"] .pf-hero .pf-actions > * { flex: 1 1 auto !important; min-width: 0 !important; }
+  .slsp .pf[data-own="false"] .pf-hero .pf-actions > :nth-child(-n+2) { flex: 1 1 calc(50% - 4px) !important; }
+  .slsp .pf[data-own="false"] .pf-hero .pf-actions .pf-follow-slot > * { width: 100% !important; }
+  .slsp .pf[data-own="false"] .pf-hero .pf-actions :is(.pf-btn, .pf-follow-slot button) { min-height: 44px !important; padding-inline: 10px !important; white-space: nowrap !important; justify-content: center !important; }
+  .slsp .pf[data-own="false"] .pf-hero .pf-head { flex-wrap: wrap !important; }
+}
+@media (max-width: 720px) { .slsp .pf[data-own="false"] .pf-hero .pf-actions > details.pf-more { flex: 0 0 48px !important; } .slsp .pf[data-own="false"] .pf-hero .pf-actions > details.pf-more > summary { width: 48px !important; height: 44px !important; } }

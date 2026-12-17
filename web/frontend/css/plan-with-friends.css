@@ -854,3 +854,5 @@
         border-radius: 16px 16px 0 0;
     }
 }
+/* Hold the page height while plans load so the footer does not jump (CLS). */
+#slConnectedPlans { min-height: calc(100vh - 64px); }
