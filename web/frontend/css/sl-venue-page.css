@@ -88,3 +88,12 @@ html body.sl-venue-page button.sl-concierge-launcher{font:750 13px/1.35 Inter,-a
   .slv-cta .slv-ask{width:100%}
   .slv-hero img{aspect-ratio:4/3;border-radius:14px}
 }
+
+/* launch-v1: verification stays visible but quiet; dark venue map; neighborhood link. */
+.slv-badge:not(.slv-badge--ok){background:none;border:0;padding:0 0 0 2px;min-height:0;font-size:11px;font-weight:500;color:#7d868f}
+.slv-note{font-size:12px;color:#7d868f}
+.slv-map .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.86) contrast(.92) saturate(.6)}
+.slv-map .leaflet-container{background:#1a1f24}
+.slv-links{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+.slv-links .slv-more{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid rgba(227,188,84,.45);color:#f4d88e;text-decoration:none;font-weight:600}
+.slv-links .slv-more:hover{background:rgba(227,188,84,.1)}

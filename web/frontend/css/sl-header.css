@@ -350,3 +350,8 @@ body .sl-explore-app>#slHeader.slh{flex:0 0 auto}
 #slVerificationBanner>.slvb-text,#slVerificationBanner>.slvb-btn,#slVerificationBanner>.slvb-more,#slVerificationBanner>.slvb-close{order:1}
 @media (max-width:420px){#slVerificationBanner .slvb-text{white-space:normal;font-size:12.5px;line-height:1.25}}
 @media (min-width:900px){#slVerificationBanner{top:10px;margin-bottom:10px}}
+
+/* launch-v1 a11y: links inside running text are underlined, not colour-only. */
+main p a:not([class]), main li > a:not([class]):only-child:not(:has(img)) { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+/* launch-v1: street-level photos (Mapillary/Street View) often show a windshield or dashboard at the bottom; frame them higher. */
+img[src*="/api/street-photo/"], img[src*="mapillary"] { object-position: 50% 18% !important; }

@@ -211,6 +211,9 @@
     var count = list.children.length;
     var filtered = role() !== 'all' || !!neighborhood();
     empty.hidden = count > 0;
+    // No reviews at all yet: hide the reviewer/neighborhood filters instead of offering filters over nothing.
+    var filters = document.querySelector('#sldReviews .sld-filters');
+    if (filters) filters.hidden = !filtered && count === 0;
     $('sldEmptyTitle').textContent = filtered ? 'No reviews match these filters yet' : 'Be the first to review';
     $('sldEmptyText').textContent = filtered ? 'Try All reviewers or another neighborhood.' : 'Been somewhere good lately? Share a review from any venue page and it shows up here.';
     $('sldMore').hidden = !cursor;

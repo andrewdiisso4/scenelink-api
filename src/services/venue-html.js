@@ -129,7 +129,8 @@ function renderVenuePage(venue) {
   const missingFacts = factList.filter(html => html.includes('slv-fact--empty')).map(html => /<\/svg>([^<]+)<\/dt>/.exec(html)[1]);
   const missingText = missingFacts.length > 1 ? missingFacts.slice(0, -1).join(', ') + ' and ' + missingFacts[missingFacts.length - 1] : missingFacts.join('');
   const factsHtml = (shownFacts.length ? `<dl class="slv-facts">\n${shownFacts.join('\n')}\n</dl>` : '')
-    + (missingFacts.length ? `<p class="slv-missing">Not listed yet: ${missingText}.</p>` : '');
+    ; // Fields we don't have are simply not shown (no "Not listed yet" line).
+  void missingText;
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -170,11 +171,11 @@ ${imageUrl ? `<figure class="slv-hero"><img src="${esc(imageUrl)}" alt="${esc(al
 <section class="slv-details" aria-labelledby="slvDetailsTitle">
 <h2 id="slvDetailsTitle">Details</h2>
 ${factsHtml}
-<p class="slv-note"><strong>Verified</strong> details match a reviewed source as of the date shown. Others come from public listings, so confirm with ${esc(venue.name)} before you go. Open-now status is ${esc(venue.open_now_status || 'unknown')} from listed hours only.</p>
+<p class="slv-note">Details marked Verified match a reviewed source. Others come from public listings, so check with ${esc(venue.name)} before you go.</p>
 </section>
 ${located ? `<section class="slv-map" aria-labelledby="slvMapTitle"><h2 id="slvMapTitle">Location</h2><div class="sl-minimap" data-sl-minimap data-lat="${esc(lat)}" data-lng="${esc(lng)}" data-label="${esc(venue.name)}" data-kind="venue" role="img" aria-label="${esc('Map showing ' + venue.name)}"></div><p><a href="${esc(mapLink)}">Open on the SceneLink map</a> · <a href="${esc('https://www.openstreetmap.org/?mlat=' + lat + '&mlon=' + lng + '#map=17/' + lat + '/' + lng)}" rel="noopener">OpenStreetMap</a></p></section>` : '<p class="slv-nophoto">No map location is stored for this venue.</p>'}
 <section class="slv-cta"><div><h2>Planning a night out?</h2><p>Ask the Concierge what pairs well with ${esc(venue.name)} nearby.</p></div><button type="button" class="slv-ask" data-sl-concierge="${esc('What should I pair with ' + venue.name + ' nearby?')}">Ask Concierge</button></section>
-<p class="slv-links"><a href="${esc(ORIGIN + '/explore?venue=' + encodeURIComponent(venue.id || venue.slug))}">Open the interactive listing</a></p>
+<p class="slv-links">${venue.neighborhood ? `<a class="slv-more" href="${esc('/explore?neighborhood=' + encodeURIComponent(venue.neighborhood))}">More in ${esc(venue.neighborhood)} →</a>` : ''}<a href="${esc(ORIGIN + '/explore?venue=' + encodeURIComponent(venue.id || venue.slug))}">Open the interactive listing</a></p>
 </main>
 ${siteChrome.footer}
 <script src="/js/config.js?v=${ASSET_TAG}" defer></script>

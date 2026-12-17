@@ -513,3 +513,10 @@ html[data-sl-design] body .sl-auth-password .sl-auth-input { margin-top: 0; padd
 .sl-auth-welcome-secondary{display:flex;align-items:center;justify-content:center;min-height:46px;border-radius:14px;border:1px solid rgba(255,255,255,.16);color:#fff;text-decoration:none;font-weight:650}
 .sl-auth-welcome-secondary:hover,.sl-auth-welcome-secondary:focus-visible{border-color:rgba(232,190,82,.6)}
 /* /login and /signup: the page behind the modal is a branded card, not bare HTML. */
+
+/* launch-v1: Google's button iframe paints an opaque white box when the page is color-scheme: dark. Keep it transparent. */
+.sl-auth-overlay [data-google-host], .sl-auth-overlay [data-google-host] iframe { color-scheme: light; background: transparent !important; }
+.sl-auth-overlay [data-google-host] > div, .sl-auth-overlay [data-google-host] iframe { border-radius: 999px; }
+/* launch-v1: one focus ring on fields (the gold glow), not glow plus outline. */
+.sl-auth-overlay .sl-auth-input:focus-visible { outline: none; }
+.sl-auth-overlay .sl-auth-input:focus { box-shadow: 0 0 0 3px rgba(227, 188, 84, 0.45); }
