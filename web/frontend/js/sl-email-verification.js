@@ -20,7 +20,7 @@
     var request = Promise.resolve().then(function () {
       return fetch(endpoint, {
         method: 'POST', mode: 'same-origin', credentials: 'omit', redirect: 'error',
-        cache: 'no-store', referrerPolicy: 'no-referrer', signal: controller && controller.signal,
+        cache: 'no-store', referrerPolicy: 'same-origin', signal: controller && controller.signal,
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
       });
     }).then(async function (response) {

@@ -29,7 +29,7 @@ for (const page of ['reset-password', 'business-reset-password', 'verify-email']
   test(page + ': success requires a confirmed server response and remains a single explicit operation', async t => {
     const f = await fixture(t, page); assert.equal(f.w.location.hash, ''); assert.equal(f.calls.length, 0);
     f.submit(); f.submit(); await tick(); assert.equal(f.calls.length, 1);
-    assert.equal(f.calls[0].options.credentials, 'omit'); assert.equal(f.calls[0].options.referrerPolicy, 'no-referrer');
+    assert.equal(f.calls[0].options.credentials, 'omit'); assert.equal(f.calls[0].options.referrerPolicy, 'same-origin');
     f.calls[0].resolve({ ok: true, status: 200, json: async () => ({ ok: true }) }); await tick();
     assert.equal(f.status().dataset.kind, 'success'); f.submit(); await tick(); assert.equal(f.calls.length, 1);
   });

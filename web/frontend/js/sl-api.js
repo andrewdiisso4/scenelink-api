@@ -332,9 +332,15 @@
       if (d && d.user) {
         window.SL_USER = d.user;
         window.dispatchEvent(new CustomEvent('sl-auth-ready', { detail:{ user: d.user }}));
-      } else {
-        clearToken();
       }
-    }).catch(function(){ clearToken(); });
+    }).catch(function(err){
+      // Only a rejected token ends the session. Aborted requests (tapping a link while this loads),
+      // timeouts, offline and 5xx keep the user signed in.
+      if (err && err.status === 401) {
+        clearToken();
+        try { localStorage.removeItem('sl_user_cache'); localStorage.removeItem('sl_user'); } catch (_) {}
+        try { window.dispatchEvent(new CustomEvent('sl-auth-changed', { detail: { user: null, authed: false } })); } catch (_) {}
+      }
+    });
   }
 })();
