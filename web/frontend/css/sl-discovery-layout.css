@@ -212,3 +212,21 @@ html[data-sl-layout="discovery-v1"] .sl-rp-card > .sl-dl-tile[data-tone="2"] { b
 html[data-sl-layout="discovery-v1"] .sl-rp-card > .sl-dl-tile[data-tone="3"] { background: radial-gradient(120% 120% at 0% 100%, rgba(226,189,82,.26), rgba(226,189,82,0) 60%), linear-gradient(170deg, #24201b, #121214 70%); }
 html[data-sl-layout="discovery-v1"] .sl-rp-card > .sl-dl-tile i { font-size: 22px; color: #e2bd52; opacity: .9; }
 html[data-sl-layout="discovery-v1"] .sl-rp-card > .sl-dl-tile b { font-size: 15px; font-weight: 800; letter-spacing: .08em; color: #f3e6bf; }
+
+/* ---------- shared header: identical to every other page ----------
+   This layout drives Map/List from the sheet, so the header's Map/List switch is hidden. Hide its slot too
+   (it otherwise leaves an 8px strip under the phone header) and undo the desktop rules that shrink the
+   header search to make room for the switch. */
+html[data-sl-layout="discovery-v1"] #slHeader .slh-tools { display: none !important; }
+@media (min-width: 900px) {
+  html[data-sl-layout="discovery-v1"] #slHeader .slh-tools ~ .slh-actions { margin-left: auto; }
+}
+@media (min-width: 1180px) {
+  html[data-sl-layout="discovery-v1"] #slHeader .slh-tools ~ .slh-actions .slh-search { width: clamp(200px, 18vw, 280px); }
+  html[data-sl-layout="discovery-v1"] #slHeader .slh-tools ~ .slh-actions .slh-search:focus-within { width: clamp(260px, 26vw, 380px); }
+}
+@media (min-width: 1024px) and (max-width: 1179px) {
+  html[data-sl-layout="discovery-v1"] #slHeader .slh-tools ~ .slh-actions .slh-search { display: flex; width: 200px; }
+  html[data-sl-layout="discovery-v1"] #slHeader .slh-tools ~ .slh-actions .slh-search:focus-within { width: 260px; }
+  html[data-sl-layout="discovery-v1"] #slHeader .slh-tools ~ .slh-actions .slh-search-btn { display: none; }
+}

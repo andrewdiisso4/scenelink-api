@@ -123,7 +123,7 @@
       if (seq !== spotSeq) return;
       var ok = lists.filter(Boolean);
       var picked = pickSpots(ok, SPOT_LIMIT);
-      var label = (HOODS.filter(function (h) { return h[0] === spotHood; })[0] || [0, 'Boston'])[1];
+      var label = spotHood === 'all' ? 'Boston' : (HOODS.filter(function (h) { return h[0] === spotHood; })[0] || [0, 'Boston'])[1];
       if (!ok.length) {
         grid.innerHTML = '';
         note.innerHTML = 'Spots could not load right now. <button type="button" class="sld-textbtn" data-spot-retry>Try again</button>';
@@ -131,7 +131,7 @@
       }
       grid.innerHTML = picked.map(spotCard).join('');
       if (picked.length < SPOT_LIMIT) {
-        note.innerHTML = (picked.length ? 'That\u2019s every ' : 'No ') + esc(label) + ' spot with a credited photo so far. <a href="/neighborhoods/' + esc(spotHood === 'all' ? '' : spotHood) + '">Browse every ' + esc(label) + ' venue</a>';
+        note.innerHTML = (picked.length ? 'That\u2019s every ' : 'No ') + esc(label) + ' spot with a credited photo so far. <a href="' + (spotHood === 'all' ? '/explore' : '/neighborhoods/' + esc(spotHood)) + '">Browse every ' + esc(label) + ' venue</a>';
         note.hidden = false;
       }
     });
