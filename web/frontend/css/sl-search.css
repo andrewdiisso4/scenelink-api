@@ -64,3 +64,19 @@ html.sls-locked body { position: fixed; left: 0; right: 0; width: 100%; }
 /* The field wrapper carries the focus ring; suppress the sitewide input ring so it is not drawn twice. */
 html body .sls .sls-field .sls-input:focus, html body .sls .sls-field .sls-input:focus-visible { outline: none !important; box-shadow: none !important; border: 0 !important; }
 .sls-field:focus-within { box-shadow: 0 0 0 3px rgba(232,192,90,.22); }
+
+/* sl-design-system.css paints every input (html[data-sl-design] body :where(input...)) with its own dark fill,
+   which showed as a darker rectangle inside the search pill. The pill is the only field surface. */
+html[data-sl-design] body .sls .sls-field input.sls-input,
+html[data-sl-design] body .sls .sls-field input.sls-input:focus,
+html[data-sl-design] body .sls .sls-field input.sls-input:hover {
+  background: transparent !important; background-color: transparent !important; background-image: none !important;
+  border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
+  -webkit-appearance: none !important; appearance: none !important;
+  min-height: 0 !important; height: 100% !important; padding: 0 !important; margin: 0 !important;
+  -webkit-box-shadow: none !important;
+}
+html[data-sl-design] body .sls .sls-field input.sls-input:-webkit-autofill,
+html[data-sl-design] body .sls .sls-field input.sls-input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--sls-text) !important; -webkit-box-shadow: 0 0 0 1000px transparent inset !important; transition: background-color 9999s;
+}

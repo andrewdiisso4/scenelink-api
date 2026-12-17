@@ -6,6 +6,23 @@ const {reviewedPriceSQL} = require('../services/venue-facts');
 const {isOpenAt, openNowStatus} = require('../services/opening-hours');
 const {expand, venuePredicateSQL, suggest} = require('../services/neighborhoods');
 const {parseQuery, textFilters, textScore, eventRecall, eventWindowSQL, eventMusicSQL, trgmReady, wantsEvents, searchIndexed} = require('../services/ai-search');
+const {searchVector} = require('../services/venue-search-sql');
+// Prefix matching for typeahead: a partial word ("ital", "nept") matches tokens that start with it.
+// Words are reduced to [a-z0-9] before they reach to_tsquery, and every value is bound as a parameter.
+function prefixWords(q) {
+  return String(q || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter(w => w.length >= 2).slice(0, 8);
+}
+function prefixMatchSQL(words, add, vector) {
+  if (!words.length) return null;
+  const vec = vector || searchVector('v');
+  const tsq = words.map(w => w + ':*').join(' & ');
+  return `(${vec} @@ to_tsquery('simple', ${add(tsq)}) OR lower(v.name) LIKE ${add(words.join(' ') + '%')})`;
+}
+function prefixScoreSQL(words, add) {
+  if (!words.length) return null;
+  const phrase = words.join(' ');
+  return `(CASE WHEN lower(v.name) LIKE ${add(phrase + '%')} THEN 400 WHEN lower(COALESCE(v.cuisine,'')) LIKE ${add(phrase + '%')} OR lower(COALESCE(v.type,'')) LIKE ${add(phrase + '%')} OR lower(COALESCE(v.category,'')) LIKE ${add(phrase + '%')} THEN 120 ELSE 0 END)`;
+}
 const NIGHTLIFE = ['bar','nightclub','lounge','cocktail_bar','brewery','beer_hall','dive_bar','rooftop_bar','pub','wine_bar','club','music'];
 const PROVENANCE_SQL = "to_jsonb(v)->'field_provenance'";
 const CARD = `v.id,v.slug,v.name,v.type,v.category,v.cuisine,v.neighborhood,v.neighborhood_slug,v.city,v.state,v.address,v.price_level,v.price_label,${PROVENANCE_SQL} AS field_provenance,
@@ -59,8 +76,24 @@ function build(query = {}, mode = 'all', schema = null, opts = {}) {
   if (parsed && parsed.tokenCount > 12) throw new H.HttpError(400, 'Use at most 12 search words');
   const text = parsed ? textFilters(parsed, add, { trgm: Boolean(opts.trgm), vector: opts.vector }) : null;
   // Any remaining word may match. A vibe or "cheap" never has to appear on the row.
-  if (text && text.where) conditions.push(text.where);
-  if (text) for (const filter of text.filters) if (!conditions.includes(filter)) conditions.push(filter);
+  const prefixes = q ? prefixWords(q) : [];
+  // Built lazily: every add() binds a parameter, and an unused parameter breaks the count query.
+  let prefixSQL = null;
+  const prefix = () => (prefixSQL ||= prefixes.length ? prefixMatchSQL(prefixes, add, opts.vector) : null);
+  // Prefix matching only ever widens the text match; it is ORed with it, never ANDed.
+  // A recognized cuisine or type puts its text match in text.filters, next to any area filter.
+  const isAreaFilter = sql => /neighborhood_slug|neighborhood,''\)\)/.test(sql);
+  if (text && text.where) conditions.push(prefix() ? `(${text.where} OR ${prefixSQL})` : text.where);
+  if (text) {
+    const fresh = text.filters.filter(filter => !conditions.includes(filter));
+    if (prefixes.length && !text.where) {
+      const area = fresh.filter(isAreaFilter), texty = fresh.filter(filter => !isAreaFilter(filter));
+      if (texty.length) conditions.push(`((${texty.join(' AND ')}) OR ${prefix()})`);
+      // Only an area filter (or none): the query carries no free text to complete, so no prefix clause.
+      conditions.push(...area);
+    } else conditions.push(...fresh);
+  } else if (!text && prefix()) conditions.push(prefixSQL);
+
   if (query.city && query.city !== 'all') conditions.push(`v.city ILIKE ${add('%'+H.like(H.text(query.city,'city',80))+'%')}`);
   if (query.cuisine && query.cuisine !== 'all') {
     const cuisine = H.text(query.cuisine,'cuisine',80).toLowerCase();
@@ -102,7 +135,7 @@ function build(query = {}, mode = 'all', schema = null, opts = {}) {
   // Unqualified name order stays the default. A text query ranks by how many
   // real terms match, then by photo and listed rating. Seed flags stay out.
   let order = 'lower(v.name) ASC, v.id ASC';
-  if (q && sort === 'relevance' && parsed) order = '(' + textScore(parsed, add, { trgm: Boolean(opts.trgm) }).join(' + ') + ') DESC, ' + order;
+  if (q && sort === 'relevance' && parsed) { const ps = prefixScoreSQL(prefixes, add); order = '(' + textScore(parsed, add, { trgm: Boolean(opts.trgm) }).concat(ps ? [ps] : []).join(' + ') + ') DESC, ' + order; }
   const sortApplied = sort === 'rating' ? 'name' : sort;
   const understood = parsed ? { venueType: parsed.venueType, nonsense: !parsed.venueType && !parsed.cuisines.length && !parsed.neighborhoods.length && !parsed.keywords.length && !parsed.userVibes.length && !parsed.featureTerms.length } : null;
   return {q,where:whereSql,values,countValues,order,sortApplied,neighborhoodResolved,neighborhoodUnrecognized,understood,parsed: parsed ? {neighborhoods: parsed.neighborhoods, cuisines: parsed.cuisines, venue_type: parsed.venueType, vibes: parsed.userVibes, features: Object.keys(parsed.features).filter(key => parsed.features[key]), price_max: parsed.priceMax, open: parsed.open, keywords: parsed.keywords, source: 'rules'} : null};

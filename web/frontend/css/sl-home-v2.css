@@ -144,3 +144,13 @@ html[data-sl-design] body .sl-phase8-home .sl-phase8-neighborhood-card--photo { 
   .hv2-join-actions .sl-phase8-btn { justify-content: center; }
   html[data-sl-design] body .sl-phase8-section-head { flex-wrap: wrap; gap: 14px; }
 }
+
+/* Phones: keep the three hero stats fully readable and clear of the floating Concierge button (48px, right edge). */
+@media (max-width: 480px) {
+  html[data-sl-design] body .hv2-hero .sl-phase8-proof { padding-right: 56px; gap: 8px !important; }
+  html[data-sl-design] body .hv2-hero .sl-phase8-proof-label { font-size: 9.5px; letter-spacing: .03em; white-space: nowrap; }
+}
+@media (max-width: 374px) {
+  html[data-sl-design] body .hv2-hero .sl-phase8-proof { padding-right: 54px; gap: 6px !important; }
+  html[data-sl-design] body .hv2-hero .sl-phase8-proof-label { font-size: 9px; letter-spacing: .01em; }
+}
