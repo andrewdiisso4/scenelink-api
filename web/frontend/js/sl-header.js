@@ -74,6 +74,8 @@
     var key = [on, name, handle, img, isAdmin].join('|');
     header.setAttribute('data-slh-auth', on ? 'in' : 'out');
     root.classList.toggle('slh-authed', on);
+    // One auth state for the whole page: the home hero's member variant follows the header.
+    root.classList.toggle('sl-home-member', on);
     if (key === lastKey) return;
     lastKey = key;
     $$('[data-slh-signin]', header).forEach(function (el) { el.hidden = on; });

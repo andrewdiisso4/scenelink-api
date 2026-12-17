@@ -189,7 +189,7 @@
       if(!ownsSession(refreshingSession)){ state.loading=false; return null; }
       state.loading = false;
       if (err.status === 401 || err.status === 403) {
-        // token dead → clean logout
+        // token dead → clean logout (GET /auth/me never 403s for an unverified email; network errors keep the session)
         writeToken(null);
         writeCache(null);
         state.user = null;
