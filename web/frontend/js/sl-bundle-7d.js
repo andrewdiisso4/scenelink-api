@@ -1369,7 +1369,7 @@ if (typeof module !== 'undefined' && module.exports) {
     if (note) note.textContent = 'Requesting a verification email…';
     var base = (window.SL_CONFIG && window.SL_CONFIG.API_BASE_URL) || '/api';
     fetch(base + '/auth/verification/request', {
-      method: 'POST', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+      method: 'POST', credentials: 'omit', cache: 'no-store', referrerPolicy: 'same-origin',
       headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + token},
       body: '{}'
     }).then(function(response){

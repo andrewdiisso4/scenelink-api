@@ -58,7 +58,7 @@
     busy = true; button.disabled = true; message('Requesting a verification email…');
     try {
       var response = await fetch('/api/auth/verification/request', {
-        method: 'POST', mode: 'same-origin', credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer',
+        method: 'POST', mode: 'same-origin', credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'same-origin',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token() }, body: '{}'
       });
       if (response.status === 202) { message('If verification is needed, an email has been requested. Check your inbox and spam folder; delivery is not confirmed.'); cooldown(response); }
