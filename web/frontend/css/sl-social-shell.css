@@ -97,3 +97,7 @@ html body nav.sl-community-nav a:focus-visible { outline: 2px solid var(--sls-go
   .slsp .pf[data-own="false"] .pf-hero .pf-head { flex-wrap: wrap !important; }
 }
 @media (max-width: 720px) { .slsp .pf[data-own="false"] .pf-hero .pf-actions > details.pf-more { flex: 0 0 48px !important; } .slsp .pf[data-own="false"] .pf-hero .pf-actions > details.pf-more > summary { width: 48px !important; height: 44px !important; } }
+
+/* Friends title row: Settings gear sits at the right end. */
+#slSocialProfile #slspPanelFriends .pf-panel-head h2 { flex: 1 1 auto; }
+#slSocialProfile .pf-head-gear { margin-left: auto; }
