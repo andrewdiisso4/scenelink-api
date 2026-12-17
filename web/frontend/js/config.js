@@ -27,17 +27,16 @@ const CONFIG = {
 window.SL_CONFIG = {
     API_BASE_URL: '/api',
     GOOGLE_CLIENT_ID: CONFIG.GOOGLE_CLIENT_ID,
-    // Apple Services ID. Set to '' to hide the Apple button entirely,
-    // or leave set to show a polished "Coming soon" state until the
-    // Apple private key is configured on the backend.
+    // Apple Services ID. The Apple button shows only when APPLE_ENABLED is true.
     APPLE_CLIENT_ID: 'app.scenelink.www',
-    // Controls whether the Apple button is clickable.
+    // Off until Sign in with Apple is confirmed end to end (backend APPLE_CLIENT_ID on Render and
+    // the Apple Developer return URL). Set to true to show "Continue with Apple" again.
     // Backend verifies the Apple id_token against Apple JWKS
     // (https://appleid.apple.com/auth/keys) using only APPLE_CLIENT_ID.
     // No TEAM_ID / KEY_ID / PRIVATE_KEY are required on the server for
     // the web id_token flow — those are only required for the native
     // authorization-code exchange flow, which we do not use.
-    APPLE_ENABLED: true
+    APPLE_ENABLED: false
 };
 // Legacy compat
 window.SLConfig = window.SLConfig || {};

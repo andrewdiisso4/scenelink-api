@@ -224,7 +224,7 @@
   #slHeader .slh-search{display:none}
   #slHeader .slh-search-btn{display:inline-grid}
   #slHeader .slh-actions{gap:2px}
-  #slHeader .slh-signin{height:36px;padding:0 14px;font-size:13.5px;margin:0 4px}
+  #slHeader .slh-signin{height:44px;padding:0 16px;font-size:13.5px;margin:0 4px}
   #slHeader .slh-menu-btn{display:inline-grid}
   /* signed in: the avatar opens the drawer, so no separate hamburger */
   #slHeader[data-slh-auth="in"] .slh-menu-btn{display:none}

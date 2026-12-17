@@ -24,6 +24,9 @@
   }
   function open() {
     if (authed()) { leave(); return; }
+    var slot = document.getElementById('slAuthSlot');
+    // The redesigned /login and /signup pages render the forms inline next to the brand panel.
+    if (slot && window.SLAuthUI && typeof window.SLAuthUI.mountInline === 'function') { window.SLAuthUI.mountInline(slot, mode); return; }
     if (window.SLAuthUI && typeof window.SLAuthUI.open === 'function') window.SLAuthUI.open(mode);
   }
   window.addEventListener('sl-auth-changed', function (event) {

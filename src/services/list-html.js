@@ -31,7 +31,7 @@ function shell({title, description, url, image, robots, body, context}) {
     + ['sl-venue-page', 'sl-auth-ui', 'sl-global-discovery', 'sl-footer', 'sl-header', 'sl-save-kit', 'sl-list-page'].map(n => '<link rel="stylesheet" href="/css/' + n + '.css?v=' + ASSET_TAG + '">').join('\n')
     + '\n<script src="/env.js"><\/script>\n</head>\n<body class="sl-venue-page sl-list-share-page">\n'
     + siteChrome.header.replace('/js/sl-header-boot.js', '/js/sl-header-boot.js?v=' + ASSET_TAG) + '\n'
-    + body + '\n' + siteChrome.footerSlim + '\n'
+    + body + '\n' + siteChrome.footer + '\n'
     + ['config', 'sl-api', 'sl-auth-core', 'sl-auth-ui', 'sl-connected-api', 'sl-connected-actions', 'sl-global-discovery', 'sl-newsletter-form', 'sl-footer', 'sl-header'].map(n => '<script src="/js/' + n + '.js?v=' + ASSET_TAG + '" defer><\/script>').join('\n')
     + '\n</body>\n</html>\n';
 }

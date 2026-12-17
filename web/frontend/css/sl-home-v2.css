@@ -128,12 +128,12 @@ html[data-sl-design] body .sl-phase8-home .sl-phase8-neighborhood-card--photo { 
   .hv2-quick { gap: 8px; }
   .hv2-quick a { min-height: 68px; font-size: 12px; border-radius: 14px; }
   /* Rails scroll sideways on phones instead of stacking six tall cards. */
-  html[data-sl-design] body .hv2-rail { display: grid; grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: 78%; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; min-height: 348px; margin: 0 -20px; padding: 0 20px; scroll-padding: 0 20px; }
+  html[data-sl-design] body .hv2-rail { display: grid; grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: 78%; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; min-height: 348px; margin: 0 -14px; padding: 0 14px; scroll-padding: 0 14px; }
   html[data-sl-design] body .hv2-rail::-webkit-scrollbar { display: none; }
   html[data-sl-design] body .hv2-rail > .sl-phase8-venue-card { scroll-snap-align: start; }
-  .hv2-event-rail { grid-auto-columns: 78%; margin: 0 -20px; padding: 0 20px; scroll-padding: 0 20px; }
+  .hv2-event-rail { grid-auto-columns: 78%; margin: 0 -14px; padding: 0 14px; scroll-padding: 0 14px; }
   /* Feature cards become a swipeable carousel on phones. */
-  .hv2-features { display: grid; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 84%; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin: 8px -20px 0; padding: 0 20px 4px; scroll-padding: 0 20px; }
+  .hv2-features { display: grid; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 84%; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin: 8px -14px 0; padding: 0 14px 4px; scroll-padding: 0 14px; }
   .hv2-features::-webkit-scrollbar { display: none; }
   .hv2-feature { grid-template-columns: 1fr; align-content: start; padding: 18px; scroll-snap-align: start; }
   .hv2-feature-copy h3 { margin-top: 12px; }

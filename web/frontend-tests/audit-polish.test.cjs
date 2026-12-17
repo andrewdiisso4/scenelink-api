@@ -19,15 +19,16 @@ function page(file, url, storage) {
   return dom;
 }
 
-test('home shows one newsletter ask: the footer strip is suppressed beside the home band', async () => {
+test('home shows one newsletter ask: the footer strip, with no in-page band', async () => {
   const dom = page('index.html', 'https://scenelink.test/');
   try {
     dom.window.eval(read('js/sl-newsletter-form.js'));
     await tick();
     const strip = dom.window.document.querySelector('footer .sln--footer');
-    assert.equal(strip.hidden, true);
-    assert.equal(dom.window.document.querySelector('[data-sl-newsletter-placement="band"]').hidden, false);
-    assert.match(read('css/sl-footer.css'), /body:has\(form\[data-sl-newsletter-source="home-band"\]\) \.sl-footer \.sln--footer\{display:none\}/);
+    assert.equal(strip.hidden, false);
+    assert.equal(dom.window.document.querySelectorAll('form[data-sl-newsletter]').length, 1);
+    assert.equal(dom.window.document.querySelector('[data-sl-newsletter-placement]'), null);
+    assert.doesNotMatch(read('css/sl-footer.css'), /home-band|sln--band|sln--compact/);
   } finally { dom.window.close(); }
 });
 
@@ -94,7 +95,7 @@ test('/login and /signup send signed-in people on to a safe destination', async 
     assert.deepEqual(replaced, [expected], search);
   }
   const css = read('css/sl-auth-ui.css');
-  assert.match(css, /body\[data-sl-auth-open\] main\{/);
+  assert.match(read('css/sl-auth-page.css'), /\.sl-auth-overlay\.is-inline \{/);
   assert.match(css, /\.sl-auth-welcome-mode #slSignupForm \.sl-auth-field/);
   assert(read('css/sl-bundle-7d.css').includes('.sl-auth-welcome-mode'), 'bundled auth CSS stays in sync');
 });

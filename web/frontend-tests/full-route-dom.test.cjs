@@ -47,6 +47,6 @@ for(const page of ['index','explore','nightlife','tonight','events','plan-with-f
  if(page==='events')assert(w.document.getElementById('eventsGrid').textContent.includes('No reviewed events'));
  if(page==='plan-with-friends')assert(w.document.getElementById('slConnectedPlans').textContent.includes('Make plans together'));
  if(page==='explore'||page==='nightlife')assert(w.document.getElementById('slListCards').textContent.includes('TEST ONLY Venue'));
- if(page==='tonight')assert(w.document.getElementById('slTonightPagination'));
+ if(page==='tonight'){const grid=w.document.getElementById('sltVenueGrid');const ok=grid&&grid.textContent.includes('TEST ONLY Venue')&&w.document.getElementById('sltError').hidden&&!w.document.getElementById('sltVenueGrid').querySelector('.slt-skel');if(!ok)d.window.close();assert(ok,'Tonight renders the open venue from GET data, with no error state');}
  d.window.close();
 });

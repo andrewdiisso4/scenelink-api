@@ -513,10 +513,3 @@ html[data-sl-design] body .sl-auth-password .sl-auth-input { margin-top: 0; padd
 .sl-auth-welcome-secondary{display:flex;align-items:center;justify-content:center;min-height:46px;border-radius:14px;border:1px solid rgba(255,255,255,.16);color:#fff;text-decoration:none;font-weight:650}
 .sl-auth-welcome-secondary:hover,.sl-auth-welcome-secondary:focus-visible{border-color:rgba(232,190,82,.6)}
 /* /login and /signup: the page behind the modal is a branded card, not bare HTML. */
-body[data-sl-auth-open] main{max-width:440px;margin:56px auto;padding:32px 24px;border-radius:22px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);text-align:center;color:#f4f1ea;font-family:inherit}
-body[data-sl-auth-open] main h1{margin:0 0 10px;font-size:1.6rem;line-height:1.2}
-body[data-sl-auth-open] main p{margin:0 0 18px;color:rgba(255,255,255,.72);line-height:1.5}
-body[data-sl-auth-open] main p:last-child{display:flex;gap:10px;justify-content:center;margin:0}
-body[data-sl-auth-open] main [data-sl-auth-action]{display:inline-flex;align-items:center;justify-content:center;min-height:46px;min-width:120px;padding:0 20px;border-radius:14px;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}
-body[data-sl-auth-open] main button[data-sl-auth-action]{background:linear-gradient(135deg,#e8be52,#d4a43a);color:#15130f;border:0}
-body[data-sl-auth-open] main a[data-sl-auth-action]{color:#fff;border:1px solid rgba(255,255,255,.2)}

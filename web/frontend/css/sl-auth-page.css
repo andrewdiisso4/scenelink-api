@@ -1,0 +1,72 @@
+/* Account pages: /signup, /login, /reset-password (Dec 17 2026). A brand panel beside the form on desktop, one column on phones. */
+body.sl-auth-page { background: radial-gradient(900px 520px at 10% 0%, rgba(227,188,84,.14), transparent 70%) no-repeat, radial-gradient(800px 520px at 100% 100%, rgba(124,108,255,.08), transparent 70%) no-repeat, #050506; color: #f5f6f7; }
+.sla { display: block; outline: none; }
+.sla-wrap { width: min(1180px, calc(100% - 32px)); margin: 0 auto; min-height: calc(100vh - 69px); min-height: calc(100svh - 69px); display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(380px, 470px); gap: 56px; align-items: start; padding: 56px 0 64px; }
+.sla-brand { position: relative; min-width: 0; }
+.sla-kicker { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 14px; color: #e3bc54; font-size: 12px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
+.sla-brand h1 { margin: 0 0 14px; font-size: clamp(2.2rem, 4.4vw, 3.5rem); line-height: 1.04; letter-spacing: -.04em; font-weight: 800; }
+.sla-brand h1 em { font-style: normal; color: #e3bc54; }
+.sla-lede { margin: 0 0 26px; max-width: 46ch; color: #c3cad2; font-size: 1.1rem; line-height: 1.55; }
+.sla-points { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; max-width: 620px; }
+.sla-points li { display: flex; gap: 12px; align-items: flex-start; padding: 14px; border-radius: 16px; background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.08); }
+.sla-ico { flex: 0 0 40px; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; background: linear-gradient(160deg, rgba(227,188,84,.28), rgba(227,188,84,.08)); border: 1px solid rgba(227,188,84,.32); color: #f3d783; }
+.sla-ico svg { width: 20px; height: 20px; }
+.sla-points strong { display: block; font-size: .98rem; margin-bottom: 2px; color: #fff; }
+.sla-points span { color: #aeb6bf; font-size: .9rem; line-height: 1.45; }
+/* Illustrative UI (not real data): a plan card and a saved list, drawn with CSS. */
+.sla-art { position: relative; margin-top: 28px; height: 150px; max-width: 620px; }
+.sla-mock { position: absolute; border-radius: 18px; background: linear-gradient(160deg, #17181c, #101114); border: 1px solid rgba(255,255,255,.1); box-shadow: 0 24px 50px rgba(0,0,0,.45); padding: 14px 16px; }
+.sla-mock--plan { left: 0; top: 0; width: 58%; }
+.sla-mock--list { right: 0; top: 26px; width: 44%; border-color: rgba(227,188,84,.35); }
+.sla-mock-title { display: flex; align-items: center; justify-content: space-between; margin: 0 0 10px; font-size: .82rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #e3bc54; }
+.sla-stop { display: flex; align-items: center; gap: 10px; margin: 8px 0 0; font-size: .9rem; color: #e9ecef; }
+.sla-stop b { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: #e3bc54; color: #17130a; font-size: 12px; }
+.sla-bar { display: block; height: 8px; border-radius: 6px; background: rgba(255,255,255,.1); margin-top: 10px; }
+.sla-bar--short { width: 60%; }
+.sla-heart { color: #ff6b81; }
+.sla-panel { min-width: 0; }
+.sla-slot { min-height: 560px; }
+body[data-sl-auth-open="signup"] .sla-slot { min-height: 760px; }
+.sla-fallback { padding: 28px; border-radius: 24px; background: #111214; border: 1px solid rgba(255,255,255,.1); }
+.sla-fallback p { color: #c3cad2; }
+.sla-fallback a { color: #e3bc54; font-weight: 800; }
+
+/* The shared auth forms, rendered inline instead of as a modal. */
+.sl-auth-overlay.is-inline { position: static !important; inset: auto !important; display: block !important; background: none !important; padding: 0 !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; z-index: auto !important; overflow: visible !important; height: auto !important; animation: none !important; opacity: 1 !important; }
+.sl-auth-overlay.is-inline .sl-auth-modal { position: relative !important; max-width: none !important; width: 100% !important; max-height: none !important; overflow: visible !important; margin: 0 !important; transform: none !important; animation: none !important;
+  padding: 32px 30px 26px !important; border-radius: 26px !important; background: linear-gradient(170deg, #15161a, #0e0f12) !important; border: 1px solid rgba(227,188,84,.28) !important; box-shadow: 0 30px 80px rgba(0,0,0,.5) !important; }
+.sl-auth-overlay.is-inline .sl-auth-close { display: none !important; }
+.sl-auth-overlay.is-inline .sl-auth-brand { text-align: left !important; margin-bottom: 18px !important; }
+.sl-auth-overlay.is-inline .sl-auth-brand-logo { display: none !important; }
+.sl-auth-overlay.is-inline .sl-auth-title { font-size: 1.65rem !important; letter-spacing: -.02em; text-align: left !important; }
+.sl-auth-overlay.is-inline .sl-auth-sub { text-align: left !important; }
+.sl-auth-switch { margin: 18px 0 0 !important; text-align: center; color: #b9c1ca !important; font-size: .95rem; }
+.sl-auth-switch .sl-auth-link { display: inline-flex !important; align-items: center; min-height: 44px; padding: 0 4px !important; color: #e3bc54 !important; font-weight: 800 !important; }
+.sl-auth-overlay .sl-auth-input[aria-invalid="true"] { border-color: #ff8f80 !important; box-shadow: 0 0 0 3px rgba(255,143,128,.18) !important; }
+
+/* Reset password: the existing recovery card sits in the panel. */
+.sla--reset .sl-account-card { position: static !important; width: 100% !important; max-width: none !important; margin: 0 !important; transform: none !important; padding: 32px 30px 26px !important; border-radius: 26px !important;
+  background: linear-gradient(170deg, #15161a, #0e0f12) !important; border: 1px solid rgba(227,188,84,.28) !important; box-shadow: 0 30px 80px rgba(0,0,0,.5) !important; text-align: left !important; }
+.sla--reset .sl-account-brand { display: none !important; }
+.sla--reset .sla-slot { min-height: 0; }
+.sla--reset .sl-account-card [role="status"]:empty { display: none; }
+.sla--reset .sl-account-card .sl-account-kicker { display: none; }
+.sla--reset .sl-account-card h1, .sla--reset .sl-account-card h2 { text-align: left; }
+.sla--reset .sl-account-card a { color: #e3bc54; }
+
+@media (max-width: 959px) {
+  .sla-wrap { grid-template-columns: 1fr; gap: 24px; min-height: 0; padding: 22px 0 40px; align-items: start; }
+  .sla-brand { display: contents; }
+  .sla-head { order: 1; }
+  .sla-panel { order: 2; }
+  .sla-points { order: 3; }
+  .sla-brand h1 { font-size: clamp(1.7rem, 7vw, 2.3rem); }
+  .sla-lede { font-size: 1rem; margin-bottom: 16px; }
+  .sla-points { grid-template-columns: 1fr; gap: 10px; }
+  .sla-art { display: none; }
+  .sla-slot { min-height: 540px; }
+  body[data-sl-auth-open="signup"] .sla-slot { min-height: 700px; }
+  .sl-auth-overlay.is-inline .sl-auth-modal, .sla--reset .sl-account-card { padding: 24px 18px 20px !important; border-radius: 22px !important; }
+}
+.sl-auth-overlay.sl-auth-welcome-mode .sl-auth-switch { display: none !important; }
+.sla-slot:has(.sl-auth-welcome-mode) { min-height: 0 !important; }

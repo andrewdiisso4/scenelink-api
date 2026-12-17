@@ -8,67 +8,59 @@ const root = path.resolve(__dirname, '../frontend');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const tick = () => new Promise(resolve => setTimeout(resolve, 30));
 
-test('inline newsletter bands and compact modules sit on the pages that need them', () => {
-  const home = read('index.html');
-  const hoodAt = home.indexOf('Browse by neighborhood.');
-  const bandAt = home.indexOf('data-sl-newsletter-placement="band"');
-  const featureAt = home.indexOf('One app for the whole night out.');
-  // Home order: feature showcase, then neighborhoods, then the newsletter band as the last section of <main>.
-  assert(featureAt > 0 && featureAt < hoodAt && hoodAt < bandAt && bandAt < home.indexOf('</main>'));
-  assert(home.includes('data-sl-newsletter-source="home-band"'));
-  assert(home.includes('data-sl-footer-newsletter="slim"'));
-  assert(home.includes('SCENELINK NEWSLETTER'));
-  assert(home.includes('Boston picks, hidden gems &amp; what’s on.'));
-  assert(!/every thursday/i.test(home));
+// The site-wide footer strip is the only email signup. Pages without any footer are app shells or
+// token landing pages; forms listed here collect an email for an account or a message, not a newsletter.
+const NO_FOOTER = new Set(['admin.html', 'map.html', 'messages.html', 'offline.html', 'newsletter-email.html']);
+const NON_SIGNUP_EMAIL = {'admin.html': ['adminEmail'], 'business.html': ['bzFormLogin', 'bzFormClaim', 'bzFormForgot'], 'contact.html': ['contactForm'], 'reset-password.html': ['requestForm']};
+function htmlPages() {
+  const out = [];
+  (function walk(dir) {
+    for (const entry of fs.readdirSync(dir, {withFileTypes: true})) {
+      if (entry.name.startsWith('.') || entry.name === 'components' || entry.name === 'node_modules') continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full); else if (entry.name.endsWith('.html')) out.push(path.relative(root, full));
+    }
+  })(root);
+  return out.sort();
+}
 
-  const index = read('neighborhoods.html');
-  assert(index.includes('Get neighborhood picks'));
-  assert(index.includes('data-sl-newsletter-source="neighborhood"'));
-  assert(index.indexOf('data-sl-newsletter-placement="band"') < index.indexOf('</main>'));
-
-  for (const [file, label] of [['south-end.html', 'South End'], ['back-bay.html', 'Back Bay'], ['north-end.html', 'North End'], ['seaport.html', 'Seaport'], ['cambridge.html', 'Cambridge'], ['fenway.html', 'Fenway'], ['beacon-hill.html', 'Beacon Hill'], ['downtown.html', 'Downtown']]) {
-    const html = read('neighborhoods/' + file);
-    assert(html.includes('Get ' + label + ' picks'), file);
-    assert(html.includes('data-sl-newsletter-source="neighborhood"'), file);
-    assert(html.includes('/js/sl-newsletter-form.js?'), file);
-    assert(!html.includes('sl-phase8-completion.js'), file);
-    assert(html.includes('data-sl-footer-newsletter="slim"'), file);
+test('the footer strip is the only email signup, and every page with a footer has it', () => {
+  const pages = htmlPages();
+  assert(pages.length >= 35, 'checked ' + pages.length);
+  for (const name of pages) {
+    const doc = new JSDOM(read(name)).window.document;
+    const outside = [...doc.querySelectorAll('[data-sl-newsletter], [data-sl-newsletter-placement], form[data-sl-newsletter-source], .sln')].filter(el => !el.closest('footer'));
+    assert.deepEqual(outside.map(el => el.outerHTML.slice(0, 80)), [], name + ' has a newsletter signup outside the footer');
+    const emailForms = [...doc.querySelectorAll('input[type="email"]')].filter(el => !el.closest('footer')).map(el => (el.closest('form') || {}).id || el.id);
+    assert.deepEqual(emailForms, NON_SIGNUP_EMAIL[name] || [], name + ' has an email field outside the footer');
+    if (NO_FOOTER.has(name)) { assert.equal(doc.querySelector('footer'), null, name); continue; }
+    const strips = doc.querySelectorAll('footer .sln--footer form[data-sl-newsletter-source="footer"]');
+    assert.equal(strips.length, 1, name + ' needs exactly one footer newsletter strip');
+    assert.equal(doc.querySelectorAll('form[data-sl-newsletter]').length, 1, name);
+    assert(/\/?js\/sl-newsletter-form\.js\?/.test(read(name)) || name === 'reset-password.html' || name === 'business-reset-password.html' || name === 'verify-email.html', name + ' loads the footer form script');
   }
-
-  assert(read('events.html').includes('data-sl-newsletter-source="events"'));
-  assert(read('tonight.html').includes('data-sl-newsletter-source="tonight"'));
-  for (const file of ['events.html', 'tonight.html']) {
-    const html = read(file);
-    assert(html.indexOf('data-sl-newsletter-placement="band"') < html.indexOf('<footer'), file);
+  // Server-rendered venue and list pages reuse the same footer, strip included.
+  const chrome = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../src/services/site-chrome.json'), 'utf8'));
+  assert.deepEqual(Object.keys(chrome).filter(k => /footer/i.test(k)), ['footer']);
+  assert.equal(new JSDOM(chrome.footer).window.document.querySelectorAll('.sln--footer form[data-sl-newsletter-source="footer"]').length, 1);
+  for (const file of ['venue-html.js', 'list-html.js']) {
+    const src = fs.readFileSync(path.resolve(__dirname, '../../src/services/' + file), 'utf8');
+    assert(!/venueCompact|footerSlim|newsletter-placement/.test(src), file);
   }
-  for (const file of ['explore.html', 'nightlife.html']) {
-    const html = read(file);
-    const listAt = html.indexOf('id="slListView"');
-    const compactAt = html.indexOf('data-sl-newsletter-placement="compact"');
-    const cardsAt = html.indexOf('id="slListCards"');
-    assert(listAt > 0 && cardsAt < compactAt, file);
-    assert(html.includes('data-sl-newsletter-source="explore-list"'), file);
-    assert(html.includes('data-sl-footer-newsletter="baseline"'), file);
-  }
-  const about = read('about.html');
-  assert(about.includes('data-sl-footer-newsletter="baseline"'));
-  assert(!about.includes('data-sl-newsletter-placement='));
-  assert(!read('reset-password.html').includes('sl-newsletter-form.js'));
+  // No script injects a second signup: the dormant app-badge waitlist popup is not loaded anywhere.
+  for (const name of pages) assert(!read(name).includes('sl-app-waitlist.js'), name);
+  assert(!read('js/sl-bundle-7d-ui.js').includes('js/sl-app-waitlist.js'));
+  assert(!/home-band|sln--band|sln--compact/.test(read('css/sl-footer.css')));
+  assert(!/sl-phase8-newsletter/.test(read('css/sl-phase8-launch.css') + read('css/sl-design-system.css')));
   assert(!fs.existsSync(path.join(root, 'js/sl-newsletter.js')));
-  assert(!read('js/sl-bundle-7d-ui.js').includes('js/sl-newsletter.js'));
   assert(!read('js/venue-details.js').includes('subscribeNewsletter'));
   assert(!read('js/sl-phase8-completion.js').includes('function wireNewsletter'));
-  assert(!read('css/footer-unified.css').includes('footer-newsletter-bar'));
-  const hoodCss = read('css/sl-neighborhood.css');
-  assert(/footer\.sl-footer[\s\S]*max-width:\s*none/.test(hoodCss));
-  assert(!/header\s*,\s*main\s*,\s*footer\{[^}]*max-width:\s*960px/.test(hoodCss));
   const footerCss = read('css/sl-footer.css');
-  assert(/height:\s*38px\s*!important/.test(footerCss));
   assert(/grid-template-columns:\s*1fr 1fr/.test(footerCss));
   assert(/min-height:\s*44px/.test(footerCss));
 });
 
-test('a neighborhood newsletter submit calls subscribe with source neighborhood and does not reload', async () => {
+test('the footer newsletter on a neighborhood page subscribes with source footer and does not reload', async () => {
   const dom = new JSDOM(read('neighborhoods/south-end.html'), {
     url: 'https://scenelink.test/neighborhoods/south-end.html',
     runScripts: 'outside-only',
@@ -82,7 +74,7 @@ test('a neighborhood newsletter submit calls subscribe with source neighborhood 
   try {
     dom.window.eval(read('js/sl-newsletter-form.js'));
     await tick();
-    const form = dom.window.document.querySelector('form[data-sl-newsletter-source="neighborhood"]');
+    const form = dom.window.document.querySelector('footer form[data-sl-newsletter-source="footer"]');
     assert(form);
     const input = form.querySelector('input[type="email"]');
     input.value = 'not-an-email';
@@ -104,7 +96,7 @@ test('a neighborhood newsletter submit calls subscribe with source neighborhood 
     await tick();
     assert.equal(calls.length, 1);
     assert.equal(calls[0].url, '/api/newsletter/subscribe');
-    assert.equal(calls[0].body.source, 'neighborhood');
+    assert.equal(calls[0].body.source, 'footer');
     assert.equal(calls[0].body.email, 'southend@example.invalid');
     assert.equal(calls[0].body.company_website, '');
     assert.equal(dom.window.location.search, '');

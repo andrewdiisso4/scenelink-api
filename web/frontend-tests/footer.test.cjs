@@ -23,7 +23,7 @@ test('every public page carries exactly one shared footer; app shells carry none
   }
 });
 
-test('full footers match within each newsletter density, so a page does not invent its own footer', () => {
+test('every full footer is identical and carries the newsletter strip, so a page does not invent its own footer', () => {
   const groups = new Map();
   for (const name of pages.filter(n => !NONE.has(n) && !COMPACT.has(n))) {
     const footer = footerOf(name)[0];
@@ -31,8 +31,8 @@ test('full footers match within each newsletter density, so a page does not inve
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(footer.outerHTML);
   }
-  assert(groups.get('baseline').length >= 10);
-  assert(groups.get('slim').length >= 8);
+  assert.deepEqual([...groups.keys()], ['strip'], 'every full footer carries the newsletter strip');
+  assert(groups.get('strip').length >= 20);
   for (const [key, html] of groups) assert.equal(new Set(html).size, 1, key);
 });
 
