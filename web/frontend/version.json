@@ -1,7 +1,7 @@
 {
   "phase": "release-acceptance",
-  "sw_version": "sl-connected-20261216-audit-v1",
-  "timestamp": "2026-12-16T23:12:41.512471+00:00",
+  "sw_version": "sl-connected-20261216-sitewide-v1",
+  "timestamp": "2026-12-17T01:19:02.027003+00:00",
   "status": "versioned_build",
   "requires_paired_backend": true,
   "required_migration": "027_plan_itinerary.sql",
@@ -15,6 +15,6 @@
     "pull_request": 40,
     "scope": "administrator authentication and session handling"
   },
-  "admin_controller_cache_key": "connected-20261216-audit-v1",
-  "business_controller_cache_key": "connected-20261216-audit-v1"
+  "admin_controller_cache_key": "connected-20261216-sitewide-v1",
+  "business_controller_cache_key": "connected-20261216-sitewide-v1"
 }
