@@ -355,3 +355,7 @@ body .sl-explore-app>#slHeader.slh{flex:0 0 auto}
 main p a:not([class]), main li > a:not([class]):only-child:not(:has(img)) { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 /* launch-v1: street-level photos (Mapillary/Street View) often show a windshield or dashboard at the bottom; frame them higher. */
 img[src*="/api/street-photo/"], img[src*="mapillary"] { object-position: 50% 18% !important; }
+/* launch-v1: the verify bar floats (fixed) so showing or hiding it never moves the page (CLS). */
+#slVerificationBanner.slvb{position:fixed!important;z-index:9500;left:0;right:0;top:auto!important;bottom:calc(76px + env(safe-area-inset-bottom,0px));margin:0 auto!important;width:min(640px,calc(100% - 20px));box-sizing:border-box;box-shadow:0 14px 34px rgb(0 0 0 / 55%)}
+#slVerificationBanner .slvb-menu{top:auto;bottom:calc(100% + 6px)}
+@media (min-width:900px){#slVerificationBanner.slvb{bottom:20px}}

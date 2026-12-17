@@ -63,3 +63,5 @@ main.sl-connected{min-height:calc(100vh - 160px)}
   #slConnectedLists .sl-lists-tabs{width:100%;justify-content:space-between}
   #slConnectedLists .sl-lists-tabs a{flex:1;justify-content:center;padding:6px 8px}
 }
+/* launch-v1: keep the footer below the fold while lists load (CLS). */
+html body main#slConnectedLists{min-height:calc(100vh - 72px)!important}
