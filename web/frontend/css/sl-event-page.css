@@ -9,11 +9,6 @@ body.sl-event-page{margin:0;background:#0b0d10;color:#f5f6f7;font:16px/1.5 Inter
 .sle-hero img.is-street,.sle-more-media img.is-street{object-position:50% 22%;transform:scale(1.12);transform-origin:50% 0}
 .sle-hero figcaption{position:absolute;left:0;right:0;bottom:0;margin:0;padding:22px 14px 8px;font-size:11px;line-height:1.35;color:#d7dce1;background:linear-gradient(transparent,rgba(0,0,0,.72))}
 .sle-hero figcaption a{color:inherit}
-.sle-tile{display:grid;place-items:center;width:100%;height:100%;color:#1b1608;background:radial-gradient(120% 90% at 20% 10%,#f6dd92 0%,#e3bc54 45%,#b88d22 100%)}
-.sle-tile svg{width:30%;max-width:120px;height:auto;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;opacity:.9}
-.sle-tile--sports{background:radial-gradient(120% 90% at 20% 10%,#f2d98b,#d9ae3f 50%,#8f6a17)}
-.sle-tile--arts{background:radial-gradient(120% 90% at 20% 10%,#f3d6a0,#d8a64e 50%,#9a5f22)}
-.sle-tile--music{background:radial-gradient(120% 90% at 20% 10%,#f8e3a3,#e3bc54 48%,#a47a1b)}
 .sle-tile--sm svg{width:38%}
 .sle-head{margin-top:18px}
 .sle-kicker{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px}
@@ -67,3 +62,10 @@ body.sl-event-page{margin:0;background:#0b0d10;color:#f5f6f7;font:16px/1.5 Inter
   .sle-more{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
 @media (max-width:420px){.sle-cta .sle-btn--primary{flex:1 1 100%}.sle-rsvp{flex:1}.sle-rsvp .sle-btn{flex:1}}
+
+/* Branded fallback tile: gold category icon on a deep gradient with a soft gold glow (matches list cards). */
+.sle-tile{position:relative;display:grid;place-items:center;width:100%;height:100%;color:#e3bc54;background:radial-gradient(90% 70% at 18% 0%,rgb(244 216 142 / 30%),transparent 60%),radial-gradient(70% 60% at 100% 100%,rgb(227 188 84 / 14%),transparent 60%),linear-gradient(150deg,#2a2210,#120f08 72%);overflow:hidden}
+.sle-tile::after{content:"";position:absolute;inset:0;background-image:radial-gradient(rgb(227 188 84 / 10%) 1px,transparent 1.2px);background-size:14px 14px;mask-image:linear-gradient(160deg,#000,transparent 70%);-webkit-mask-image:linear-gradient(160deg,#000,transparent 70%)}
+.sle-tile svg{position:relative;z-index:1;width:26%;max-width:110px;height:auto;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 6px 18px rgb(227 188 84 / 25%))}
+@media (min-width:900px){.sle-hero--tile{aspect-ratio:auto!important;height:280px}}
+.sle-hero--tile{aspect-ratio:2/1}
