@@ -14,9 +14,10 @@ for(const page of ['index','explore','nightlife','tonight','events','plan-with-f
  }
  await new Promise(r=>setTimeout(r,320));
  assert.deepEqual(errors,[],errors.join('\n'));
- if(page==='index')assert(w.document.getElementById('phase8TonightGrid').textContent.includes('TEST ONLY Venue'));
+ // The fixture is in Quincy with no photo, so the Boston-only, photo-required home rail must not feature it.
+ if(page==='index'){const g=w.document.getElementById('phase8TonightGrid');assert(!g.textContent.includes('TEST ONLY Venue'));assert.match(g.textContent,/Browse all Boston venues/);}
  if(page==='index') {
-  assert.equal(w.document.querySelector('#phase8TonightGrid img').getAttribute('src'), '/assets/img/placeholder-venue.svg');
+  assert.equal(w.document.querySelector('#phase8TonightGrid img'), null);
   const section=w.document.getElementById('phase8TonightGrid').closest('section');
   assert.match(section.textContent, /Explore Boston/);
   assert.match(section.textContent, /availability are not verified/);

@@ -13,7 +13,7 @@ const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const pages = [...fs.readdirSync(root).filter(f => f.endsWith('.html')), ...fs.readdirSync(path.join(root, 'neighborhoods')).map(f => 'neighborhoods/' + f)]
   .filter(f => !['offline.html', 'newsletter-email.html'].includes(f));
 const venueHtml = require('../../src/services/venue-html');
-const TAG = 'connected-20261216-audit-v1';
+const TAG = 'connected-20261216-home-v2';
 
 function boot(file, url, {signedIn = false, admin = false} = {}) {
   const dom = new JSDOM(read(file), {url: url || 'https://scenelink.test/' + file.replace(/\.html$/, ''), runScripts: 'outside-only', pretendToBeVisual: true});

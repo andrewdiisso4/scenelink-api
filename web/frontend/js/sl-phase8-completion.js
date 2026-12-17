@@ -26,39 +26,43 @@
   window.SLPhase8 = { api: api };
 
   var VENUE_PLACEHOLDER = '/assets/img/placeholder-venue.svg';
+  // Home featured cards must always show a real photo: if a photo fails to load, the card is removed and the
+  // next reserved Boston venue with a photo takes its place. Never a placeholder or an empty dark box.
   function protectVenuePhotos(grid){
     if (grid.__slVenuePhotoGuard) return;
     grid.__slVenuePhotoGuard = true;
     // Capture catches non-bubbling image errors, including dynamically rendered cards.
     grid.addEventListener('error', function(event){
       var img = event.target;
-      if (!img || img.tagName !== 'IMG' || !img.closest('.sl-phase8-venue-image')) return;
-      img.alt = 'Venue photo unavailable';
-      if (img.getAttribute('src') !== VENUE_PLACEHOLDER) {
-        img.removeAttribute('srcset');
-        img.src = VENUE_PLACEHOLDER;
-      } else if (!img.hidden) {
-        // Even when the local asset fails, keep a readable label rather than a broken icon.
-        img.hidden = true;
-        var label = document.createElement('span');
-        label.textContent = 'Venue photo unavailable';
-        img.parentElement.appendChild(label);
+      if (!img || img.tagName !== 'IMG') return;
+      var card = img.closest('.sl-phase8-venue-card');
+      if (!card || !grid.contains(card) || !(img.closest('.sl-phase8-venue-image') || img.closest('figure'))) return;
+      event.stopImmediatePropagation();
+      var reserve = grid.__slReserve || [];
+      var next = reserve.shift();
+      if (next) {
+        var holder = document.createElement('div');
+        holder.innerHTML = renderVenueCard(next);
+        if (holder.firstChild) card.parentNode.replaceChild(holder.firstChild, card); else card.remove();
+      } else {
+        card.remove();
       }
+      if (!grid.querySelector('.sl-phase8-venue-card')) grid.innerHTML = '<p class="hv2-empty">Venue photos could not load right now. <a href="/explore">Browse all Boston venues</a></p>';
     }, true);
   }
   function venueUrl(v){ return '/explore.html?' + (v.slug ? 'venue=' + encodeURIComponent(v.slug) : 'venue_id=' + encodeURIComponent(v.id || '')); }
   function renderVenueCard(v){
-    var hood = v.neighborhood || v.city || 'Location not provided';
+    var hood = v.neighborhood || v.city || 'Boston';
     var type = v.cuisine || v.category || v.type || 'Venue';
-    var desc = v.short_desc || v.description || 'Confirm details and hours with the venue.';
+    var desc = v.short_desc || v.description || v.address || '';
     var rating = 'Venue details';
-    var licensed = window.SLVenueData.licensedPhotoMarkup ? window.SLVenueData.licensedPhotoMarkup(v) : ''; 
+    var licensed = window.SLVenueData.licensedPhotoMarkup ? window.SLVenueData.licensedPhotoMarkup(v) : '';
     return '<article class="sl-phase8-venue-card" data-sl-venue-id="' + esc(v.id || '') + '">' +
-      (licensed || '<a href="' + esc(venueUrl(v)) + '" class="sl-phase8-venue-image" aria-label="Open ' + esc(v.name) + '"><img src="' + esc(v.thumbnail_url || '/assets/img/placeholder-venue.svg') + '" alt="' + esc(v.thumbnail_url ? v.name : 'Venue photo unavailable') + '" style="width:100%;height:100%;object-fit:cover"></a>') +
+      (licensed || '<a href="' + esc(venueUrl(v)) + '" class="sl-phase8-venue-image" aria-label="Open ' + esc(v.name) + '"><img src="' + esc(v.thumbnail_url) + '" alt="' + esc(v.name || 'Venue photo') + '" style="width:100%;height:100%;object-fit:cover"></a>') +
       '<div class="sl-phase8-venue-body">' +
       '<div class="sl-phase8-venue-meta">' + esc(type) + ' · ' + esc(hood) + '</div>' +
       '<h3 class="sl-phase8-venue-name">' + esc(v.name || 'Boston venue') + '</h3>' +
-      '<p class="sl-phase8-venue-desc">' + esc(desc).slice(0, 145) + '</p>' +
+      (desc ? '<p class="sl-phase8-venue-desc">' + esc(desc).slice(0, 145) + '</p>' : '') +
       '<div class="sl-phase8-venue-actions">' +
       '<a class="sl-phase8-mini-btn" href="' + esc(venueUrl(v)) + '">' + rating + '</a>' +
       '<button type="button" class="sl-phase8-mini-btn gold" data-sl-action="save" data-sl-venue-id="' + esc(v.id || '') + '" data-sl-venue-name="' + esc(v.name || '') + '"><i class="far fa-heart"></i> Save</button>' +
@@ -67,21 +71,144 @@
   function renderSkeleton(grid, n){
     if (!grid) return;
     n = n || 6;
-    grid.innerHTML = Array.from({length:n}).map(function(){ return '<article class="sl-phase8-venue-card"><div class="sl-phase8-venue-image"></div><div class="sl-phase8-venue-body"><div class="sl-phase8-skel-line"></div><div class="sl-phase8-skel-line" style="width:48%"></div><div class="sl-phase8-skel-line" style="width:88%;height:42px;border-radius:10px"></div></div></article>'; }).join('');
+    grid.innerHTML = Array.from({length:n}).map(function(){ return '<article class="sl-phase8-venue-card is-skel" aria-hidden="true"><div class="sl-phase8-venue-image"></div><div class="sl-phase8-venue-body"><div class="sl-phase8-skel-line"></div><div class="sl-phase8-skel-line" style="width:48%"></div><div class="sl-phase8-skel-line" style="width:88%;height:42px;border-radius:10px"></div></div></article>'; }).join('');
+  }
+  // Home rail: City of Boston venues only, each with a real photo. One request per Boston neighborhood, extra
+  // rows requested so client-side filtering still fills the rail; the page offset rotates daily.
+  var HOME_AREAS = ['Back Bay', 'North End', 'Seaport', 'South End', 'Beacon Hill', 'Fenway'];
+  var HOME_LIMIT = 8;
+  // Neighborhood labels that belong to other municipalities, even if a row's city field says Boston.
+  var NON_BOSTON_AREAS = /\b(cambridge|harvard sq(uare)?|kendall( sq(uare)?)?|central sq(uare)?|inman sq(uare)?|porter sq(uare)?|davis sq(uare)?|union sq(uare)?|assembly (row|sq(uare)?)|somerville|brookline|coolidge corner|newton|quincy|malden|medford|everett|chelsea|revere|watertown|waltham|braintree|arlington|lexington|winthrop|milton|dedham|needham|wellesley|belmont|lynn|salem|framingham)\b/i;
+  function isCityOfBoston(v){
+    if (!v || String(v.city || '').trim().toLowerCase() !== 'boston') return false;
+    return !NON_BOSTON_AREAS.test(String(v.neighborhood || '')) && !NON_BOSTON_AREAS.test(String(v.neighborhood_slug || '').replace(/-/g, ' '));
+  }
+  function usableThumb(url){
+    return typeof url === 'string' && url.trim() !== '' && !/placeholder-|unsplash\.com|pexels\.com/i.test(url);
+  }
+  // Photo tiers: 4 = licensed or credited photo of the venue (reviewed registry, Wikimedia, Flickr, venue website);
+  // 3 = credited Mapillary street view;
+  // 2 = other displayable photo URL that needs no provider call; 1 = Places photo proxy (metered: only to fill,
+  // never more than the rail itself shows); 0 = no real photo (never featured).
+  function photoTier(v){
+    if (!v) return 0;
+    try {
+      var lp = window.SLVenueData.licensedPhoto && window.SLVenueData.licensedPhoto(v);
+      // Street-view (Mapillary) credits rank below venue, Wikimedia and reviewed photos of the place itself.
+      if (lp) return (v.photo_credit && v.photo_credit.kind === 'mapillary') || lp.kind === 'mapillary' ? 3 : 4;
+    } catch(_) {}
+    if (v.has_real_photo !== true || !usableThumb(v.thumbnail_url)) return 0;
+    return String(v.thumbnail_url).indexOf('/api/photo?') !== -1 ? 1 : 2;
+  }
+  function homeOffset(){
+    var now = new Date(), start = new Date(now.getFullYear(), 0, 0);
+    var day = Math.floor((now - start) / 86400000);
+    return (day % 6) * 12;
+  }
+  function pickHomeVenues(lists, limit){
+    // Round-robin across neighborhoods; keep only City of Boston venues with a real photo; credited photos
+    // first, at most 2 per neighborhood on the first pass; skip a listing whose name or street address repeats.
+    var seen = {}, mixed = [], areaOf = [], longest = Math.max.apply(null, lists.map(function(l){ return l.length; }).concat([0]));
+    for (var i = 0; i < longest; i++) lists.forEach(function(l, li){
+      var v = l[i]; if (!v) return;
+      var key = v.id != null ? 'id:' + v.id : 'row:' + mixed.length;
+      if (seen[key]) return;
+      seen[key] = true;
+      if (!isCityOfBoston(v) || photoTier(v) === 0) return;
+      mixed.push(v); areaOf.push(li);
+    });
+    var norm = function(s){ return String(s || '').toLowerCase().replace(/[^a-z0-9 ]+/g, '').replace(/\s+/g, ' ').trim(); };
+    var used = {}, perArea = {}, picked = [];
+    function take(tier, cap){
+      mixed.forEach(function(v, idx){
+        if (picked.length >= limit || picked.indexOf(v) !== -1 || photoTier(v) !== tier) return;
+        if (cap && (perArea[areaOf[idx]] || 0) >= cap) return;
+        var nameKey = 'n:' + norm(v.name), addrKey = 'a:' + norm(v.address).split(' ').slice(0, 2).join(' ');
+        if (used[nameKey] || (addrKey.length > 4 && used[addrKey])) return;
+        used[nameKey] = true; if (addrKey.length > 4) used[addrKey] = true;
+        perArea[areaOf[idx]] = (perArea[areaOf[idx]] || 0) + 1;
+        picked.push(v);
+      });
+    }
+    take(4, 2); take(2, 2); take(3, 2); take(4, 0); take(2, 0); take(3, 0); take(1, 2); take(1, 0);
+    return picked;
   }
   async function hydrateHomeVenues(){
     var grid = $('#phase8TonightGrid');
     if (!grid) return;
     protectVenuePhotos(grid);
-    renderSkeleton(grid, 6);
+    renderSkeleton(grid, HOME_LIMIT);
     try {
-      var data = await window.SLVenueData.list({limit:6});
-      var venues = data.venues;
-      if(!venues.length){grid.innerHTML='<p>No venue listings match this selection.</p>';return;}
-      grid.innerHTML = venues.slice(0,6).map(renderVenueCard).join('');
+      var offset = homeOffset();
+      var pages = await Promise.all(HOME_AREAS.map(function(area){
+        return window.SLVenueData.list({limit:24, offset:offset, neighborhood:area}).then(function(d){
+          // A late page can run past the end of a smaller neighborhood; fall back to its first page.
+          if (offset && d && Array.isArray(d.venues) && !d.venues.length) return window.SLVenueData.list({limit:24, neighborhood:area});
+          return d;
+        }).catch(function(){ return null; });
+      }));
+      var lists = pages.filter(function(d){ return d && Array.isArray(d.venues); }).map(function(d){ return d.venues; });
+      if (!lists.length) throw new Error('Venue directory unavailable');
+      // Reserve extras (free-photo tiers only) so a card whose photo fails is replaced, not left empty.
+      var all = pickHomeVenues(lists, HOME_LIMIT + 6);
+      var venues = all.slice(0, HOME_LIMIT);
+      grid.__slReserve = all.slice(HOME_LIMIT).filter(function(v){ return photoTier(v) >= 2; });
+      if (!venues.length) { grid.innerHTML = '<p class="hv2-empty">No Boston venues with photos are available right now. <a href="/explore">Browse all Boston venues</a></p>'; grid.setAttribute('aria-busy', 'false'); return; }
+      grid.innerHTML = venues.map(renderVenueCard).join('');
     } catch (e) {
       grid.innerHTML = '<div style="grid-column:1/-1;border:1px solid rgba(212,175,55,.22);border-radius:18px;padding:22px;color:rgba(255,255,255,.72);background:rgba(255,255,255,.04)">The venue directory could not load in this browser session. <a href="/explore.html" style="color:#D4AF37;font-weight:800">Open Explore</a> to browse Boston venues.</div>';
     }
+    grid.setAttribute('aria-busy', 'false');
+  }
+  window.SLHomeRail = { pick: pickHomeVenues, isCityOfBoston: isCityOfBoston, photoTier: photoTier };
+
+  // Home events rail: real upcoming listings from /api/events, one card per title.
+  var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  var DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  function eventDate(ev){
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(ev && ev.date || ''));
+    if (!m) return null;
+    var t = /^(\d{1,2}):(\d{2})/.exec(String(ev.start_time || ''));
+    return new Date(+m[1], +m[2] - 1, +m[3], t ? +t[1] : 0, t ? +t[2] : 0);
+  }
+  function timeLabel(d, ev){
+    if (!/^\d{1,2}:\d{2}/.test(String(ev.start_time || ''))) return '';
+    var h = d.getHours(), mm = d.getMinutes();
+    return (h % 12 || 12) + (mm ? ':' + String(mm).padStart(2, '0') : '') + ' ' + (h < 12 ? 'AM' : 'PM');
+  }
+  function renderEventCard(item){
+    var ev = item.ev, d = item.d, today = new Date(); today.setHours(0,0,0,0);
+    var diff = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - today) / 86400000);
+    var w = diff === 0 ? 'Today' : diff === 1 ? 'Tmrw' : DAYS[d.getDay()];
+    var cat = String(ev.category || '').replace(/[_-]+/g, ' ');
+    var where = [timeLabel(d, ev), ev.venue_name].filter(Boolean).join(' · ');
+    return '<a class="hv2-event-card" href="/events#event=' + encodeURIComponent(ev.id || '') + '">' +
+      '<span class="hv2-event-date"><span class="m">' + MONTHS[d.getMonth()] + '</span><span class="d">' + d.getDate() + '</span><span class="w">' + w + '</span></span>' +
+      '<span class="hv2-event-body">' + (cat ? '<span class="hv2-event-cat">' + esc(cat) + '</span>' : '') +
+      '<h3>' + esc(ev.title || 'Boston event') + '</h3>' + (where ? '<p>' + esc(where) + '</p>' : '') + '</span></a>';
+  }
+  async function hydrateHomeEvents(){
+    var rail = $('#hv2EventRail');
+    var proof = document.querySelector('[data-sl-proof="events"]');
+    if (!rail && !proof) return;
+    try {
+      var data = await api('/events?limit=40');
+      var list = (data && Array.isArray(data.events)) ? data.events : [];
+      var cutoff = Date.now() - 2 * 3600000, titles = {}, items = [];
+      list.forEach(function(ev){
+        var d = eventDate(ev); if (!d || !ev.id || d.getTime() < cutoff) return;
+        var key = String(ev.title || '').trim().toLowerCase(); if (!key || titles[key]) return;
+        titles[key] = true; items.push({ev: ev, d: d});
+      });
+      items.sort(function(a, b){ return a.d - b.d; });
+      if (proof && data && Number(data.total) > 0) proof.textContent = formatCount(data.total);
+      if (!rail) return;
+      rail.innerHTML = items.length ? items.slice(0, 10).map(renderEventCard).join('') :
+        '<p class="hv2-empty">No upcoming events are listed right now. <a href="/events">Browse events</a></p>';
+    } catch (e) {
+      if (rail) rail.innerHTML = '<p class="hv2-empty">Events could not load right now. <a href="/events">Open events</a></p>';
+    }
+    if (rail) rail.setAttribute('aria-busy', 'false');
   }
   function formatCount(n){
     var value = Number(n);
@@ -248,6 +375,6 @@
     });
     $all('#slRightPanelCount').forEach(function(el){ if (/loading/i.test(el.textContent || '')) el.textContent = 'Finding venues'; });
   }
-  function boot(){ hydrateHomeVenues(); hydrateProof(); wireSearch(); wireContact(); wireBusinessInterest(); wireSaveButtons(); wireMobileNav(); patchInitialPanels(); }
+  function boot(){ hydrateHomeVenues(); hydrateHomeEvents(); hydrateProof(); wireSearch(); wireContact(); wireBusinessInterest(); wireSaveButtons(); wireMobileNav(); patchInitialPanels(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();

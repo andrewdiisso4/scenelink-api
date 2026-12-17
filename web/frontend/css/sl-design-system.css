@@ -310,7 +310,11 @@ html[data-sl-design] body form.sl-newsletter-form {
 }
 html[data-sl-design] body .sl-newsletter-label { display: block; margin-bottom: 8px; font-size: 13px; font-weight: 600; color: var(--sl-ui-text); }
 html[data-sl-design] body .sl-newsletter-fields { display: flex; gap: 8px; align-items: stretch; }
-html[data-sl-design] body .sl-newsletter-fields input { flex: 1 1 0; width: 0 !important; }
+/* The input must never be pinned to width:0. When the fields stack (column flex, <=719px for .sln and <=420px
+   elsewhere) a fixed zero width stops align-items:stretch, so between 421px and 719px (iPhone Plus/Pro Max are
+   428-430px) the input collapsed to its padding box: a ~30x50px dark rounded square at the left edge under the
+   floating "Email address" label, with the real field outline drawn by the wrapper around it. */
+html[data-sl-design] body .sl-newsletter-fields input { flex: 1 1 0; min-width: 0; width: auto !important; }
 html[data-sl-design] body .sl-newsletter-fields button { min-height: 48px !important; padding: 12px 18px !important; flex-shrink: 0; white-space: nowrap; }
 html[data-sl-design] body .sl-newsletter-fields button span { margin-left: 10px; }
 html[data-sl-design] body .sl-newsletter-hint { margin-top: 10px; font-size: 12px !important; line-height: 1.5; color: var(--sl-ui-muted) !important; }
@@ -680,7 +684,9 @@ html[data-sl-design] body .sln .sl-newsletter-fields {
   border-radius: 14px;
   background: rgba(0,0,0,.42);
 }
-html[data-sl-design] body .sln .sl-newsletter-fields input { min-height: 48px !important; font-size: 16px !important; }
+html[data-sl-design] body .sln .sl-newsletter-fields input { min-height: 48px !important; font-size: 16px !important; align-self: stretch; }
+/* Inside the outlined .sln field the input itself is borderless and transparent, so no inner box can show. */
+html[data-sl-design] body .sln .sl-newsletter-fields input[type=email] { background: transparent !important; border: 0 !important; box-shadow: none !important; -webkit-appearance: none; appearance: none; }
 html[data-sl-design] body .sln .sl-newsletter-fields button {
   min-height: 48px !important;
   color: #17130a !important;
@@ -689,6 +695,7 @@ html[data-sl-design] body .sln .sl-newsletter-fields button {
 @media (max-width: 719px) {
   html[data-sl-design] body .sln .sl-newsletter-fields { flex-direction: column !important; }
   html[data-sl-design] body .sln .sl-newsletter-fields button { width: 100% !important; }
+  html[data-sl-design] body .sln .sl-newsletter-fields input[type=email] { width: 100% !important; flex: 0 0 auto; }
 }
 
 /* Header + search polish: one readable search, one Concierge action, one row
