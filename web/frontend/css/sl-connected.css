@@ -13,3 +13,6 @@
 .slp-search{margin-top:1.4rem}.slp-searchrow{display:flex;gap:.5rem;flex-wrap:wrap}.slp-searchrow input{flex:1;min-width:0}.slp-searchrow select{min-width:110px}
 .slp-popadd{display:inline-block;border:0;cursor:pointer;font:inherit;min-height:40px}.slp-share input[readonly]{text-overflow:ellipsis}
 @media (max-width:720px){.slp-has-room .sl-columns>div:nth-child(2){order:-1}.slp-map{height:300px}.slp-searchrow>*{flex:1 1 100%}.slp-tools{display:grid;grid-template-columns:1fr 1fr}.slp-tools button{width:100%}.slp-stops{gap:.6rem}.sl-connected{padding:16px}}
+
+/* My Lists: hold the page height while lists load so the footer never jumps up then down (desktop CLS). */
+main#slConnectedLists{min-height:70vh}

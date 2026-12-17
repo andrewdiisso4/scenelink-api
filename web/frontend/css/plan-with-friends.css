@@ -854,3 +854,10 @@
         border-radius: 16px 16px 0 0;
     }
 }
+/* Hold the page height while plans load so the footer does not jump (CLS). */
+#slConnectedPlans { min-height: calc(100vh - 64px); }
+
+/* Sitewide v1: the reservation note is one compact disclosure instead of a banner above the plans. */
+#slConnectedPlans .sl-notice--compact { padding: 0 14px; margin: 10px 0 14px; font-size: 13.5px; }
+#slConnectedPlans .sl-notice--compact summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 6px; list-style-position: inside; color: inherit; }
+#slConnectedPlans .sl-notice--compact p { margin: 0 0 12px; }
