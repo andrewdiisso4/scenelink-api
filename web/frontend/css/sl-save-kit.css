@@ -86,7 +86,7 @@
 .sl-sk-emoji legend,.sl-sk-privacy legend{padding:0;margin-bottom:6px}
 .sl-sk-emoji label,.sl-sk-privacy label{position:relative;cursor:pointer}
 .sl-sk-emoji input,.sl-sk-privacy input{position:absolute;opacity:0;width:1px;height:1px}
-.sl-sk-emoji span{display:grid;place-items:center;min-width:38px;height:38px;padding:0 6px;border-radius:10px;background:rgb(255 255 255 / 5%);border:1px solid transparent;font-size:19px}
+.sl-sk-emoji span{display:grid;place-items:center;min-width:44px;height:44px;padding:0 6px;border-radius:10px;background:rgb(255 255 255 / 5%);border:1px solid transparent;font-size:19px}
 .sl-sk-emoji .sl-sk-none{font-size:12px;color:var(--sk-mute);font-weight:600}
 .sl-sk-emoji input:checked+span{border-color:var(--sk-gold);background:rgb(227 188 84 / 14%)}
 .sl-sk-emoji input:focus-visible+span,.sl-sk-privacy input:focus-visible+span{outline:2px solid var(--sk-gold);outline-offset:2px}

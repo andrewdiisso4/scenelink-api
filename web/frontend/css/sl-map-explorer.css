@@ -124,3 +124,9 @@
   .slm-preview{left:12px;bottom:12px;width:340px;max-height:calc(100% - 80px)}
 }
 @media (prefers-reduced-motion:reduce){.slm-panel{transition:none}.slm-marker--hot .slmc-pin{transition:none}}
+
+/* Sitewide v1: neighborhood chips wrap instead of scrolling sideways; "More neighborhoods" reveals the rest. */
+.slm-hood-chips{flex-wrap:wrap;overflow-x:visible}
+.slm-hood-chips .slm-chip{min-height:44px}
+.slm-hood-chips .slm-chip-more{border-style:dashed;color:#e3bc54}
+.slm-chip{min-height:44px}
