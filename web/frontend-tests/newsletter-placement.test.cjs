@@ -12,8 +12,9 @@ test('inline newsletter bands and compact modules sit on the pages that need the
   const home = read('index.html');
   const hoodAt = home.indexOf('Browse by neighborhood.');
   const bandAt = home.indexOf('data-sl-newsletter-placement="band"');
-  const featureAt = home.indexOf('Discovery, saving, planning');
-  assert(hoodAt > 0 && hoodAt < bandAt && bandAt < featureAt);
+  const featureAt = home.indexOf('One app for the whole night out.');
+  // Home order: feature showcase, then neighborhoods, then the newsletter band as the last section of <main>.
+  assert(featureAt > 0 && featureAt < hoodAt && hoodAt < bandAt && bandAt < home.indexOf('</main>'));
   assert(home.includes('data-sl-newsletter-source="home-band"'));
   assert(home.includes('data-sl-footer-newsletter="slim"'));
   assert(home.includes('SCENELINK NEWSLETTER'));

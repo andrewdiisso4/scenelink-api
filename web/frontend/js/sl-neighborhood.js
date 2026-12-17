@@ -119,6 +119,8 @@
     var regions = document.getElementById('slNbRegions');
     var grid = document.getElementById('slNbGrid');
     var status = document.getElementById('slNbStatus');
+    // The results area keeps its loading height until the directory answers, so the newsletter band below never jumps.
+    function loaded() { var box = status && status.closest('.sl-nb-results'); if (box) box.removeAttribute('data-sl-loading'); }
     var input = document.getElementById('slNbQuery');
     var timer = setTimeout(function () {
       if (status && !state.areas.length) status.textContent = 'The neighborhood directory did not finish loading. Refresh to try again.';
@@ -193,6 +195,7 @@
 
     getJson('/api/neighborhoods').then(function (data) {
       clearTimeout(timer);
+      loaded();
       state.areas = data && Array.isArray(data.neighborhoods) ? data.neighborhoods : [];
       if (data && Array.isArray(data.regions) && data.regions.length) state.regions = data.regions;
       var totals = data && data.totals || {};
@@ -205,6 +208,7 @@
       renderGrid();
     }).catch(function () {
       clearTimeout(timer);
+      loaded();
       status.textContent = 'Neighborhood directory unavailable. No substitute areas are shown.';
     });
   }

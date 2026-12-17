@@ -41,6 +41,15 @@ function mapApiVenue(v, idx) {
         id: v.id,
         slug: v.slug,
         name: v.name,
+        // Keep the API's photo and place fields so cards can show credited photos and the default order can use them.
+        photo_credit: v.photo_credit || null,
+        photo_source: v.photo_source || null,
+        thumbnail_url: v.thumbnail_url || null,
+        has_real_photo: v.has_real_photo === true,
+        neighborhood: v.neighborhood || null,
+        city: v.city || null,
+        address: v.address || null,
+        is_active: v.is_active,
         type: (v.type || 'Bar') + ' · ' + (v.neighborhood || v.city || 'Location not provided'),
         cat: cat,
         genre: v.genre || '',
@@ -69,6 +78,7 @@ function mapApiVenue(v, idx) {
 var venueLoadError = false, venueLoading=false, venueOffset=0, venueTotal=0, venueMore=false, venueGeneration=0;
 
 /* ── Load venues from API ── */
+var venueCurated=false;
 async function loadVenues(callback, append) {
     var seq=++venueGeneration, offset=append?venueOffset:0;
     venueLoadError=false;venueLoading=true;venueMore=false;
@@ -76,7 +86,20 @@ async function loadVenues(callback, append) {
     showLoadingState();window.dispatchEvent(new Event('sl-venues-changed'));
     try {
         areaSearch.syncURL(Object.assign({},filterState,{q:searchQ,type:activeChip}));
-        var data=await window.SLVenueData.list(Object.assign({mode:'nightlife',limit:100,offset:offset,bbox:areaSearch.bbox(),q:searchQ,type:activeChip},filterState));
+        var nlParams=Object.assign({mode:'nightlife',limit:100,offset:offset,bbox:areaSearch.bbox(),q:searchQ,type:activeChip},filterState);
+        var nlExplicitSort=new URLSearchParams(location.search).get('sort');
+        if(nlExplicitSort)nlParams.sort=nlExplicitSort;
+        // Default browse asks the API for the curated order across the whole catalog (falls back if unsupported).
+        var nlCurated=!nlExplicitSort&&!searchQ&&window.SLDefaultOrder&&window.SLDefaultOrder.serverSort?window.SLDefaultOrder.serverSort():'';
+        if(nlCurated)nlParams.sort=nlCurated;
+        var data;
+        try{data=await window.SLVenueData.list(nlParams);}
+        catch(sortErr){
+            if(!nlCurated||!(sortErr&&(sortErr.status===400||sortErr.statusCode===400)))throw sortErr;
+            window.SLDefaultOrder.markUnsupported();delete nlParams.sort;
+            data=await window.SLVenueData.list(nlParams);
+        }
+        venueCurated=Boolean(data&&data.sort_applied==='curated');
         if(seq!==venueGeneration)return;
         var loaded=data.venues.map(mapApiVenue), seen=new Set(venues.map(v=>v.id));
         venues=venues.concat(loaded.filter(function(v){if(seen.has(v.id))return false;seen.add(v.id);return true;}));
@@ -358,8 +381,29 @@ function updateCrowdIndex(){
 function validMapPoint(v){
     return v && v.lat != null && v.lng != null && String(v.lat).trim() !== '' && String(v.lng).trim() !== '' && Number.isFinite(Number(v.lat)) && Number.isFinite(Number(v.lng)) && Math.abs(Number(v.lat))<=90 && Math.abs(Number(v.lng))<=180;
 }
+function defaultCentralView(){
+    if(mapViewInteracted) return false;
+    if(document.querySelector('#slSearchLoc.is-active,#slLocateBtn.is-active')) return false;
+    if(areaSearch && areaSearch.bbox && areaSearch.bbox()) return false;
+    if(searchQ) return false;
+    if(activeChip && activeChip!=='all') return false;
+    if(false) return false;
+    if(typeof filterState==='object' && filterState && Object.keys(filterState).some(function(k){ return filterState[k] && filterState[k]!=='all'; })) return false;
+    var p=new URLSearchParams(location.search);
+    if(p.get('sort') || p.get('venue') || /^#venue=/.test(location.hash)) return false;
+    return true;
+}
 function fitCurrentResults(){
     if(!map || currentView !== 'map') return;
+    // Default browse: open on central Boston (Back Bay / Downtown / North End) at neighborhood zoom instead of
+    // fitting the whole metro. A search, filter, saved area (bbox), nearby sort or user map move keeps the fit-to-results view.
+    if(defaultCentralView()){
+        map.invalidateSize();
+        var centralZoom = window.innerWidth < 600 ? 13 : 14;
+        map.setView([42.3568,-71.0680], centralZoom, {animate:false});
+        mapViewportEstablished=true;
+        return;
+    }
     var points=filtered.filter(validMapPoint).map(function(v){return [Number(v.lat),Number(v.lng)];});
     if(points.length){
         map.invalidateSize();
@@ -518,6 +562,6 @@ if(document.readyState === 'loading'){
 }
 
 // Expose data for right-side panel sync
-window.__slExploreData = {getStatus:function(){return {total:venueTotal,loading:venueLoading,error:venueLoadError};}, venues: venues, filtered: filtered, markers: markers, getVenues:function(){return venues;},getFiltered:function(){return filtered;},getActiveId: function(){ return activeId; }, showVenue: selectVenue }; // updated after loadVenues
+window.__slExploreData = {getStatus:function(){return {total:venueTotal,loading:venueLoading,error:venueLoadError,curated:venueCurated};}, venues: venues, filtered: filtered, markers: markers, getVenues:function(){return venues;},getFiltered:function(){return filtered;},getActiveId: function(){ return activeId; }, showVenue: selectVenue }; // updated after loadVenues
 
 })();

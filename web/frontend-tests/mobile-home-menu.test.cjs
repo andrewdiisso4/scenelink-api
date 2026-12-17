@@ -30,7 +30,7 @@ test('real homepage menu supports repeated toggles, Escape, link and outside dis
   await new Promise(resolve => w.document.addEventListener('DOMContentLoaded', resolve, { once: true }));
   w.eval(read('js/sl-header.js'));
   w.eval(read('js/sl-phase8d-recovery.js'));
-  w.eval(read('js/sl-phase8-completion.js'));
+  w.eval(read('js/sl-boston.js'));w.eval(read('js/sl-phase8-completion.js'));
   const button = w.document.querySelector('[data-slh-menu]');
   const drawer = w.document.getElementById('slhDrawer');
   const scrim = w.document.querySelector('[data-slh-scrim]');

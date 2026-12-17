@@ -275,6 +275,7 @@ body.sl-nb-page .sl-phase8-nav-inner {
 }
 
 .sl-nb-results { padding: 28px 0 8px; }
+.sl-nb-results[data-sl-loading] { min-height: calc(100vh - 120px); }
 .sl-nb-status { margin: 0 0 16px; color: #b9c1ca; }
 .sl-nb-grid, .sl-nb-venues {
   display: grid;
@@ -490,3 +491,6 @@ body.sl-nb-page .sl-directory-auth a[data-sl-auth-action="signup"]{background:#D
   #slNbMapCanvas { width: min(1180px, calc(100% - 28px)); height: 360px; min-height: 280px; }
   .sl-nb-shot { flex-basis: 180px; }
 }
+
+/* Sitewide v1: "View on Map" links on neighborhood cards meet the 44px tap target. */
+.sl-nb-map { display: inline-flex; align-items: center; min-height: 44px; padding: 0 2px; }

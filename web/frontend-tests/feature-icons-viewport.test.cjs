@@ -1,5 +1,5 @@
 'use strict';
-// Regression: homepage "Launch core" feature tiles must show a dark glyph on the
+// Regression: homepage "How SceneLink works" feature tiles must show a dark glyph on the
 // gold tile (a later polish rule recoloured it gold, leaving blank gold squares),
 // and every static page must declare a device-width viewport so phones do not
 // fall back to a desktop-width layout.

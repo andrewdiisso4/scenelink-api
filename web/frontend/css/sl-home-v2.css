@@ -1,0 +1,156 @@
+/* SceneLink home v2: section order, member/guest views, rails, feature previews and reserved heights.
+   Loaded last on the home page only. Never sets a colour on .sl-phase8-feature-icon (see feature-icons test). */
+.hv2-member, .hv2-member-grid { display: none !important; }
+html.sl-home-member .hv2-guest, html.sl-home-member .hv2-guest-flex, html.sl-home-member .hv2-guest-block { display: none !important; }
+html.sl-home-member .hv2-member { display: inline !important; }
+html.sl-home-member .hv2-member-grid { display: grid !important; }
+
+/* Hero */
+html[data-sl-design] body .hv2-hero .sl-phase8-hero-grid { align-items: center; padding-bottom: 56px; }
+html[data-sl-design] body .hv2-hero .sl-phase8-subhead { max-width: 560px; margin-bottom: 22px; }
+html[data-sl-design] body .hv2-hero .hv2-search { margin: 0 0 18px; padding: 12px; max-width: 620px; border-radius: 18px; }
+html[data-sl-design] body .hv2-hero .hv2-search .sl-phase8-chip-row { margin-top: 10px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; min-height: 36px; }
+html[data-sl-design] body .hv2-hero .hv2-search .sl-phase8-chip-row::-webkit-scrollbar { display: none; }
+html[data-sl-design] body .hv2-hero .hv2-search .sl-phase8-chip { flex: 0 0 auto; white-space: nowrap; }
+html[data-sl-design] body .hv2-hero .sl-phase8-cta-row { margin-bottom: 22px; }
+html[data-sl-design] body .hv2-hero .sl-phase8-proof { margin-top: 8px; max-width: 620px; }
+html[data-sl-design] body .hv2-hero a.sl-phase8-proof-item { color: inherit; text-decoration: none; }
+html[data-sl-design] body .hv2-hero a.sl-phase8-proof-item:hover .sl-phase8-proof-num { color: var(--sl-ui-gold, #e3bc54); }
+html[data-sl-design] body .hv2-hero .sl-phase8-proof-num { min-height: 1em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hv2-quick { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; max-width: 620px; margin: 0 0 22px; }
+.hv2-quick a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 76px; border-radius: 16px; border: 1px solid var(--sl-ui-divider, #303841); background: rgb(25 30 35 / 88%); color: var(--sl-ui-text, #f5f6f7); font-size: 13px; font-weight: 600; text-decoration: none; transition: border-color .15s, background .15s; }
+.hv2-quick a i { color: var(--sl-ui-gold, #e3bc54); font-size: 18px; }
+.hv2-quick a:hover, .hv2-quick a:focus-visible { border-color: var(--sl-ui-gold, #e3bc54); background: rgb(34 41 48 / 95%); }
+
+/* Section rhythm */
+html[data-sl-design] body .sl-phase8-home .sl-phase8-section { padding: 72px 0; }
+html[data-sl-design] body .hv2-center { justify-content: center; text-align: center; }
+html[data-sl-design] body .hv2-center .sl-phase8-section-copy { margin-left: auto; margin-right: auto; }
+
+/* Venue rail: 4-up grid on desktop, swipeable rail on phones. Heights are reserved so hydration never shifts the page. */
+html[data-sl-design] body .hv2-rail { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; min-height: 712px; align-content: start; }
+html[data-sl-design] body .hv2-rail > .sl-phase8-venue-card { min-height: 348px; height: 348px; }
+html[data-sl-design] body .hv2-rail .sl-phase8-venue-image { height: 168px; flex: 0 0 168px; display: block; overflow: hidden; }
+html[data-sl-design] body .hv2-rail figure { margin: 0; height: 168px; flex: 0 0 168px; overflow: hidden; position: relative; background: #0b0d0f; }
+html[data-sl-design] body .hv2-rail figure img { width: 100% !important; height: 100% !important; object-fit: cover !important; }
+html[data-sl-design] body .hv2-rail figure figcaption { position: absolute; left: 0; right: 0; bottom: 0; padding: 4px 8px; font-size: 9px; line-height: 1.3; background: linear-gradient(transparent, rgb(0 0 0 / 80%)); color: rgb(255 255 255 / 80%); max-height: 34px; overflow: hidden; }
+html[data-sl-design] body .hv2-rail figure figcaption a { color: inherit; }
+html[data-sl-design] body .hv2-rail .sl-phase8-venue-body { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 14px 16px 16px; }
+html[data-sl-design] body .hv2-rail .sl-phase8-venue-name { font-size: 17px; line-height: 1.25; margin: 4px 0 6px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; }
+html[data-sl-design] body .hv2-rail .sl-phase8-venue-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html[data-sl-design] body .hv2-rail .sl-phase8-venue-desc { font-size: 13px; line-height: 1.45; margin: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+html[data-sl-design] body .hv2-rail .sl-phase8-venue-actions { margin-top: auto; padding-top: 12px; }
+html[data-sl-design] body .hv2-rail > p, html[data-sl-design] body .hv2-rail > div:not([class]) { grid-column: 1 / -1; }
+
+/* Feature showcase with HTML/CSS previews (illustrations only: no venue names, people or numbers). */
+.hv2-features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-top: 8px; }
+.hv2-feature { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: center; padding: 22px; border-radius: 20px; border: 1px solid var(--sl-ui-divider, #303841); background: linear-gradient(180deg, rgb(25 30 35 / 90%), rgb(16 19 22 / 90%)); }
+.hv2-feature-copy h3 { margin: 14px 0 8px; font-size: 20px; letter-spacing: -.02em; color: var(--sl-ui-text, #f5f6f7); }
+.hv2-feature-copy p { margin: 0 0 14px; color: var(--sl-ui-muted, #b9c1ca); line-height: 1.55; font-size: 14px; }
+html[data-sl-design] body .hv2-feature .sl-phase8-feature-icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; }
+.hv2-link { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: var(--sl-ui-gold, #e3bc54); font: inherit; font-weight: 600; font-size: 14px; cursor: pointer; text-decoration: none; min-height: 44px; }
+.hv2-link:hover { color: var(--sl-ui-gold-hover, #f2d17b); }
+.hv2-link i { font-size: 12px; }
+.hv2-preview { display: flex; justify-content: center; }
+.hv2-phone { width: 100%; max-width: 240px; min-height: 236px; box-sizing: border-box; padding: 14px; border-radius: 22px; background: #0c0f12; border: 1px solid #2a323a; box-shadow: 0 18px 40px rgb(0 0 0 / 35%); display: flex; flex-direction: column; gap: 9px; font-size: 11px; color: var(--sl-ui-text, #f5f6f7); }
+.hv2-phone-bar { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 12px; padding-bottom: 8px; border-bottom: 1px solid #222930; }
+.hv2-phone-bar i { color: var(--sl-ui-gold, #e3bc54); }
+.hv2-bubble { align-self: flex-start; max-width: 86%; padding: 8px 10px; border-radius: 12px 12px 12px 4px; background: #1d242b; color: #dfe3e7; line-height: 1.35; }
+.hv2-bubble--me { align-self: flex-end; border-radius: 12px 12px 4px 12px; background: var(--sl-ui-gold, #e3bc54); color: #18150d; font-weight: 600; }
+.hv2-result, .hv2-rank, .hv2-stop { display: flex; align-items: center; gap: 9px; padding: 7px; border-radius: 12px; background: #151a1f; border: 1px solid #222930; }
+.hv2-thumb, .hv2-avatar { flex: 0 0 auto; width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: linear-gradient(135deg, #2a323a, #1a2026); color: var(--sl-ui-gold, #e3bc54); font-size: 12px; }
+.hv2-avatar { border-radius: 50%; color: #8b96a1; }
+.hv2-lines { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.hv2-lines b { display: block; height: 7px; width: 70%; border-radius: 4px; background: #39434d; }
+.hv2-lines small { color: #8b96a1; font-size: 10px; }
+.hv2-pill { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border-radius: 999px; border: 1px solid #39434d; color: #dfe3e7; font-size: 10px; font-weight: 600; }
+.hv2-pill--gold { background: var(--sl-ui-gold, #e3bc54); border-color: transparent; color: #18150d; }
+.hv2-rank-n { flex: 0 0 auto; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: rgb(227 188 84 / 16%); color: var(--sl-ui-gold, #e3bc54); font-weight: 700; }
+.hv2-rank > i { color: #5b6672; }
+.hv2-chiprow { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; }
+.hv2-stop { background: none; border: 0; padding: 4px 0; }
+.hv2-time { flex: 0 0 52px; color: #8b96a1; font-size: 10px; font-weight: 600; }
+.hv2-dot { flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%; background: var(--sl-ui-gold, #e3bc54); box-shadow: 0 0 0 3px rgb(227 188 84 / 18%); }
+.hv2-avatars { display: flex; }
+.hv2-avatars i { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: #222930; border: 2px solid #0c0f12; color: #8b96a1; font-size: 9px; margin-left: -6px; }
+.hv2-avatars i:first-child { margin-left: 0; }
+.hv2-post-head { display: flex; align-items: center; gap: 9px; }
+.hv2-post-media { flex: 1; min-height: 110px; border-radius: 14px; display: grid; place-items: center; background: radial-gradient(circle at 30% 30%, rgb(227 188 84 / 28%), transparent 55%), linear-gradient(135deg, #1d242b, #11161a); color: var(--sl-ui-gold, #e3bc54); font-size: 22px; }
+.hv2-post-actions { display: flex; gap: 14px; font-size: 14px; color: #b9c1ca; }
+.hv2-post-actions i:last-child { margin-left: auto; }
+.hv2-more { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 18px; }
+.hv2-more a { display: flex; align-items: center; gap: 14px; padding: 16px 18px; min-height: 72px; box-sizing: border-box; border-radius: 16px; border: 1px solid var(--sl-ui-divider, #303841); background: rgb(25 30 35 / 70%); color: var(--sl-ui-text, #f5f6f7); text-decoration: none; }
+.hv2-more a:hover { border-color: var(--sl-ui-gold, #e3bc54); }
+.hv2-more a > i { color: var(--sl-ui-gold, #e3bc54); font-size: 20px; width: 24px; text-align: center; }
+.hv2-more strong { display: block; font-size: 15px; }
+.hv2-more small { color: var(--sl-ui-muted, #b9c1ca); font-size: 13px; }
+.hv2-join { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-top: 28px; padding: 26px 28px; border-radius: 20px; border: 1px solid rgb(227 188 84 / 38%); background: linear-gradient(120deg, rgb(227 188 84 / 14%), rgb(25 30 35 / 80%) 60%); }
+.hv2-join h3 { margin: 0 0 6px; font-size: 22px; letter-spacing: -.02em; color: var(--sl-ui-text, #f5f6f7); }
+.hv2-join p { margin: 0; color: var(--sl-ui-muted, #b9c1ca); }
+.hv2-join-actions { display: flex; gap: 10px; flex: 0 0 auto; }
+
+/* Events rail */
+.hv2-event-rail { display: grid; grid-auto-flow: column; grid-auto-columns: calc((100% - 48px) / 4); gap: 16px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; min-height: 132px; padding-bottom: 2px; }
+.hv2-event-rail::-webkit-scrollbar { display: none; }
+.hv2-event-card { scroll-snap-align: start; display: flex; gap: 14px; align-items: flex-start; height: 132px; box-sizing: border-box; padding: 16px; border-radius: 18px; border: 1px solid var(--sl-ui-divider, #303841); background: rgb(25 30 35 / 88%); color: var(--sl-ui-text, #f5f6f7); text-decoration: none; overflow: hidden; }
+a.hv2-event-card:hover { border-color: var(--sl-ui-gold, #e3bc54); }
+.hv2-event-card.is-skel { background: linear-gradient(100deg, #191e23 30%, #222930 50%, #191e23 70%); background-size: 200% 100%; animation: hv2Shimmer 1.4s ease-in-out infinite; }
+@keyframes hv2Shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .hv2-event-card.is-skel { animation: none; } }
+.hv2-event-date { flex: 0 0 56px; height: 64px; border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgb(227 188 84 / 12%); border: 1px solid rgb(227 188 84 / 30%); line-height: 1.05; }
+.hv2-event-date .m { font-size: 10px; font-weight: 700; letter-spacing: .08em; color: var(--sl-ui-gold, #e3bc54); text-transform: uppercase; }
+.hv2-event-date .d { font-size: 22px; font-weight: 700; }
+.hv2-event-date .w { font-size: 10px; color: var(--sl-ui-muted, #b9c1ca); }
+.hv2-event-body { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.hv2-event-cat { font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--sl-ui-gold, #e3bc54); }
+.hv2-event-body h3 { margin: 0; font-size: 15px; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.hv2-event-body p { margin: 0; font-size: 12px; color: var(--sl-ui-muted, #b9c1ca); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hv2-empty { grid-column: 1 / -1; align-self: center; color: var(--sl-ui-muted, #b9c1ca); margin: 0; }
+.hv2-empty a { color: var(--sl-ui-gold, #e3bc54); font-weight: 600; }
+
+/* Neighborhood grid keeps its reserved photo ratio */
+html[data-sl-design] body .sl-phase8-home .sl-phase8-neighborhood-card--photo { min-height: 132px; }
+
+@media (max-width: 1100px) {
+  .hv2-feature { grid-template-columns: 1fr; }
+  html[data-sl-design] body .hv2-rail { grid-template-columns: repeat(2, minmax(0, 1fr)); min-height: 1440px; }
+  .hv2-event-rail { grid-auto-columns: calc((100% - 32px) / 3); }
+}
+@media (max-width: 760px) {
+  html[data-sl-design] body .sl-phase8-home .sl-phase8-section { padding: 48px 0; }
+  html[data-sl-design] body .hv2-hero .sl-phase8-hero-grid { padding-top: 28px; padding-bottom: 44px; }
+  html[data-sl-design] body .hv2-hero .sl-phase8-cta-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  html[data-sl-design] body .hv2-hero .sl-phase8-cta-row .sl-phase8-btn { width: 100%; padding-left: 10px; padding-right: 10px; justify-content: center; font-size: 14px; }
+  html[data-sl-design] body .hv2-hero .sl-phase8-proof { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 10px; }
+  html[data-sl-design] body .hv2-hero .sl-phase8-proof-num { font-size: 18px; }
+  html[data-sl-design] body .hv2-hero .hv2-search .sl-phase8-search-row { display: flex; gap: 8px; }
+  html[data-sl-design] body .hv2-hero .hv2-search .sl-phase8-search-row > .sl-phase8-btn { flex: 0 0 auto; padding: 0 14px; }
+  .hv2-quick { gap: 8px; }
+  .hv2-quick a { min-height: 68px; font-size: 12px; border-radius: 14px; }
+  /* Rails scroll sideways on phones instead of stacking six tall cards. */
+  html[data-sl-design] body .hv2-rail { display: grid; grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: 78%; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; min-height: 348px; margin: 0 -20px; padding: 0 20px; scroll-padding: 0 20px; }
+  html[data-sl-design] body .hv2-rail::-webkit-scrollbar { display: none; }
+  html[data-sl-design] body .hv2-rail > .sl-phase8-venue-card { scroll-snap-align: start; }
+  .hv2-event-rail { grid-auto-columns: 78%; margin: 0 -20px; padding: 0 20px; scroll-padding: 0 20px; }
+  /* Feature cards become a swipeable carousel on phones. */
+  .hv2-features { display: grid; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 84%; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin: 8px -20px 0; padding: 0 20px 4px; scroll-padding: 0 20px; }
+  .hv2-features::-webkit-scrollbar { display: none; }
+  .hv2-feature { grid-template-columns: 1fr; align-content: start; padding: 18px; scroll-snap-align: start; }
+  .hv2-feature-copy h3 { margin-top: 12px; }
+  .hv2-phone { max-width: none; min-height: 214px; }
+  .hv2-more { grid-template-columns: 1fr; gap: 10px; }
+  .hv2-join { flex-direction: column; align-items: stretch; text-align: left; padding: 22px; }
+  .hv2-join-actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .hv2-join-actions .sl-phase8-btn { justify-content: center; }
+  html[data-sl-design] body .sl-phase8-section-head { flex-wrap: wrap; gap: 14px; }
+}
+
+/* Phones: keep the three hero stats fully readable and clear of the floating Concierge button (48px, right edge). */
+@media (max-width: 480px) {
+  html[data-sl-design] body .hv2-hero .sl-phase8-proof { padding-right: 56px; gap: 8px !important; }
+  html[data-sl-design] body .hv2-hero .sl-phase8-proof-label { font-size: 9.5px; letter-spacing: .03em; white-space: nowrap; }
+}
+@media (max-width: 374px) {
+  html[data-sl-design] body .hv2-hero .sl-phase8-proof { padding-right: 54px; gap: 6px !important; }
+  html[data-sl-design] body .hv2-hero .sl-phase8-proof-label { font-size: 9px; letter-spacing: .01em; }
+}

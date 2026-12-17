@@ -6,6 +6,7 @@ const {parseQuery, eventRecall, eventWindowSQL, eventMusicSQL, searchIndexed}=re
 const {EVENT_TODAY_SQL}=require('../services/event-calendar');
 const {groupEventSlots, collapseRecurring}=require('../services/event-grouping');
 const {safePublicHttps,availableVenueSQL}=require('../services/venue-helpers');
+const {applyReviewedEventCoords}=require('../services/event-venue-coords');
 const SOURCES=new Set(['official_venue','organizer','ticketmaster','eventbrite']);
 const STATUSES=new Set(['going','interested','not_going']);
 function PUBLIC_EVENT(e='e',v='v') {
@@ -34,7 +35,8 @@ const EVENT_COLUMNS=`e.id,e.title,e.description,e.category,e.venue_id,
 function safeURL(value) {
   return safePublicHttps(value);
 }
-function publicEvent(row) {
+function publicEvent(input) {
+  const row=applyReviewedEventCoords(input);
   const event={...row,image_url:safeURL(row.image_url),event_url:safeURL(row.event_url),source_url:safeURL(row.source_url),
     my_rsvp:row.my_rsvp??null,my_rsvp_audience:row.my_rsvp_audience??null,my_rsvp_revision:row.my_rsvp_revision??null,
     attending_count_source:'public_scenelink_rsvps',rsvp_is_reservation:false,booking_status:'not_booked',
