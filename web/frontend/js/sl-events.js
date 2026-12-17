@@ -60,6 +60,23 @@
     if(cat)rows=rows.filter(e=>catOf(e)===cat);
     return rows;
   }
+  // Legacy links (/events?event=<id>, /events#event=<id>) open the dedicated event page.
+  (function(){try{const u=new URL(window.location.href);const id=u.searchParams.get('event')||((/^#event=([0-9a-f-]{36})$/i.exec(u.hash||'')||[])[1]);if(id&&/^[0-9a-f-]{36}$/i.test(id)&&!window.__SL_EVENTS_NO_REDIRECT__){window.location.replace('/events/'+id.toLowerCase());}}catch(_){}})();
+  const TILE_ICONS={
+    music:'<path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>',
+    sports:'<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5.5a2.5 2.5 0 0 0 2.6 3.6M16 6h2.5a2.5 2.5 0 0 1-2.6 3.6M12 13v4M9 20h6M10 17h4v3h-4z"/>',
+    arts:'<path d="M4 5h8v6a4 4 0 0 1-8 0zM12 9h8v6a4 4 0 0 1-8 0"/>',
+    comedy:'<circle cx="12" cy="12" r="8.5"/><path d="M8 14.5c1 1.4 2.4 2 4 2s3-.6 4-2M9 10h.01M15 10h.01"/>',
+    food:'<path d="M7 3v8a2 2 0 0 0 4 0V3M9 11v10M17 3c-1.7 1-2.5 3-2.5 6v3H17v9"/>',
+    event:'<path d="M4 9a2 2 0 0 0 0 4v4h16v-4a2 2 0 0 0 0-4V5H4z"/><path d="M14 5v12" stroke-dasharray="2 2"/>'
+  };
+  function mediaHtml(ev,group,d){
+    const ph=ev.venue_photo&&C.safeUrl(ev.venue_photo.url,true);
+    const kind=TILE_ICONS[ev.tile_kind]?ev.tile_kind:'event';
+    const date=d?'<span class="sle-media-date"><span>'+E(d.toLocaleDateString('en-US',{month:'short'}))+'</span><b>'+d.getDate()+'</b></span>':'';
+    const href=(ev.url&&/^\/events\//.test(ev.url))?ev.url:'/events/'+enc(group.id);
+    return '<a class="sle-media'+(ph?' has-photo':'')+'" href="'+E(href)+'" tabindex="-1" aria-hidden="true">'+(ph?'<img src="'+E(ph)+'" alt="" width="96" height="96" loading="lazy" decoding="async"'+(ev.venue_photo.street_view?' class="is-street"':'')+' onerror="this.remove()">':'')+'<span class="sle-tile sle-tile--'+E(kind)+'"><svg viewBox="0 0 24 24" aria-hidden="true">'+TILE_ICONS[kind]+'</svg></span>'+date+'</a>';
+  }
   function dayLabel(d){if(!d)return 'Date to be announced';const t=todayET();if(d===t)return 'Today';if(d===plusDays(t,1))return 'Tomorrow';return day(d);}
 
   function cardHtml(group){
@@ -83,14 +100,14 @@
       (source?'<p class="sle-fact"><span>Source</span> '+(isTm?'Ticketmaster listing':'Event listing')+(ev.source_reviewed_at?', reviewed '+E(day(String(ev.source_reviewed_at).slice(0,10))):'')+'</p>':'')+
       (ev.venue_id?'<p class="sle-fact"><button type="button" class="sle-link" data-event-venue="'+E(ev.venue_id)+'">Venue details</button></p>':'')):'';
     return '<article class="sle-card'+(selected===group.id?' is-selected':'')+(single?' sle-card--single':'')+'" data-event="'+E(ev.id)+'" data-card="'+E(group.id)+'"'+(located?' data-located':'')+'>'+
-      (d?'<div class="sle-date" aria-hidden="true"><span>'+E(d.toLocaleDateString('en-US',{month:'short'}))+'</span><b>'+d.getDate()+'</b><span>'+E(d.toLocaleDateString('en-US',{weekday:'short'}))+'</span></div>':'<div class="sle-date sle-date--tba" aria-hidden="true"><span>Date</span><b>?</b><span>TBA</span></div>')+
+      (single?(d?'<div class="sle-date" aria-hidden="true"><span>'+E(d.toLocaleDateString('en-US',{month:'short'}))+'</span><b>'+d.getDate()+'</b><span>'+E(d.toLocaleDateString('en-US',{weekday:'short'}))+'</span></div>':'<div class="sle-date sle-date--tba" aria-hidden="true"><span>Date</span><b>?</b><span>TBA</span></div>'):mediaHtml(ev,group,d))+
       '<div class="sle-body">'+
         '<p class="sle-when">'+E([d?day(group.date):'',time].filter(Boolean).join(' · '))+'</p>'+
-        (single?'<h1 class="sle-title">'+E(group.title)+'</h1>':'<h3 class="sle-title"><a href="#event='+enc(group.id)+'">'+E(group.title)+'</a></h3>')+
+        (single?'<h1 class="sle-title">'+E(group.title)+'</h1>':'<h3 class="sle-title"><a href="/events/'+enc(group.id)+'">'+E(group.title)+'</a></h3>')+
         (venue?'<p class="sle-venue"><i class="fas fa-location-dot" aria-hidden="true"></i> '+E(venue)+'</p>':'')+
         '<div class="sle-tags"><span class="sle-tag sle-tag--'+E(k)+'">'+E(catLabel(k))+'</span>'+(count>0?'<span class="sle-tag sle-tag--soft">'+count+' going on SceneLink</span>':'')+(ev.my_rsvp?'<span class="sle-tag sle-tag--mine">Your RSVP: '+E(statuses[ev.my_rsvp]||ev.my_rsvp)+(ev.my_rsvp_audience==='public'?' · public':'')+'</span>':'')+'</div>'+
         extra+
-        '<div class="sle-actions">'+times+ticket+rsvp+(single?'':'<a class="sle-more" href="#event='+enc(group.id)+'" aria-label="Details for '+E(group.title)+'">Details</a>')+'</div>'+
+        '<div class="sle-actions">'+times+ticket+(single?rsvp:'<details class="sle-rsvp-fold"><summary'+(ev.my_rsvp?' class="is-set"':'')+'>'+(ev.my_rsvp?E(statuses[ev.my_rsvp]||'RSVP'):'RSVP')+'</summary>'+rsvp+'</details>')+(single?'':'<a class="sle-more" href="/events/'+enc(group.id)+'" aria-label="Details for '+E(group.title)+'">Details</a>')+'</div>'+
       '</div></article>';
   }
   function noteHtml(){

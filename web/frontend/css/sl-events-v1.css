@@ -167,3 +167,29 @@ html[data-sl-page="events"] main#slConnectedEvents { display: block; min-height:
   main#slConnectedEvents.sle .sle-times select { height: 32px !important; min-height: 32px !important; width: auto !important; max-width: 128px !important; padding: 0 24px 0 10px !important; border-radius: 999px !important; font-size: 13px !important; font-weight: 700 !important; background-color: rgba(255,255,255,.06) !important; border: 1px solid rgba(255,255,255,.14) !important; }
   main#slConnectedEvents.sle .sle-times-n { font-size: 12px !important; white-space: nowrap; }
 }
+
+/* Launch v1: compact image-led event cards (venue photo or branded category tile), folded RSVP. */
+.sle-card:not(.sle-card--single){grid-template-columns:96px minmax(0,1fr)!important;gap:14px!important;align-items:start}
+.sle-media{position:relative;display:block;width:96px;height:96px;border-radius:14px;overflow:hidden;flex:none;background:#14110a}
+.sle-media img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1}
+.sle-media img.is-street{object-position:50% 30%;transform:scale(1.18);transform-origin:50% 25%}
+.sle-tile{position:absolute;inset:0;display:grid;place-items:center;background:radial-gradient(120% 90% at 20% 0%,rgb(244 216 142 / 32%),transparent 55%),linear-gradient(150deg,#2a2210,#14110a 70%);color:#e3bc54}
+.sle-tile svg{width:38px;height:38px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;opacity:.95;margin-bottom:14px}
+.sle-media-date{position:absolute;left:6px;bottom:6px;z-index:2;display:inline-flex;align-items:baseline;gap:4px;padding:3px 7px;border-radius:8px;background:rgb(11 13 16 / 82%);color:#f5f6f7;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+.sle-media-date b{font-size:14px;color:#e3bc54}
+.sle-card:not(.sle-card--single) .sle-tags{margin-top:6px}
+.sle-card:not(.sle-card--single) .sle-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
+.sle-rsvp-fold{position:relative}
+.sle-rsvp-fold>summary{list-style:none;display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:7px 14px;border-radius:999px;border:1px solid #3a434d;background:#161b21;color:#f5f6f7;font-weight:700;font-size:14px;cursor:pointer}
+.sle-rsvp-fold>summary::-webkit-details-marker{display:none}
+.sle-rsvp-fold>summary::after{content:"";width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-2px) rotate(45deg);opacity:.7}
+.sle-rsvp-fold>summary.is-set{border-color:#e3bc54;color:#f4d88e}
+.sle-rsvp-fold[open]>.sle-rsvp{position:absolute;z-index:30;top:calc(100% + 6px);left:0;display:flex;flex-direction:column;min-width:170px;padding:6px;border-radius:14px;background:#1d232a;border:1px solid #39424c;box-shadow:0 14px 34px rgb(0 0 0 / 45%);animation:sl-pop-in var(--sl-dur-base,200ms) var(--sl-ease-out,ease-out) both}
+.sle-rsvp-fold[open]>.sle-rsvp button{justify-content:flex-start;text-align:left;border:0!important;border-radius:10px!important;background:transparent;min-height:40px}
+.sle-rsvp-fold[open]>.sle-rsvp button[aria-pressed=true]{background:rgb(227 188 84 / 14%);color:#f4d88e}
+.sle-rsvp-fold:not([open])>.sle-rsvp{display:none}
+.sle-card:not(.sle-card--single) .sle-primary{min-height:38px;padding:7px 14px;font-size:14px}
+.sle-card:not(.sle-card--single) .sle-more{margin-left:auto}
+@media (max-width:420px){.sle-card:not(.sle-card--single){grid-template-columns:80px minmax(0,1fr)!important;gap:12px!important}.sle-media{width:80px;height:80px}.sle-tile svg{width:32px;height:32px}}
+@media (prefers-reduced-motion:reduce){.sle-rsvp-fold[open]>.sle-rsvp{animation:none}}
+.sle-card:not(.sle-card--single) .sle-more{display:none}
