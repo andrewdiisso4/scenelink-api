@@ -1,4 +1,22 @@
 'use strict';
+
+const SEG='[^/]{1,80}';
+function privateOnly(body){
+  const b=body&&typeof body==='object'?body:{};
+  if(b.is_public===true)return false;
+  return b.visibility===undefined||b.visibility==='private';
+}
+/** Writes an unverified account may make: its own saves and private lists. */
+function unverifiedPrivateSave(method,path,body){
+  if(new RegExp('^/api/favorites/(toggle|'+SEG+')$').test(path)&&!/^\/api\/favorites\/share$/.test(path))return method==='POST'||method==='DELETE';
+  if(path==='/api/lists')return method==='POST'&&privateOnly(body);
+  if(new RegExp('^/api/lists/'+SEG+'/venues$').test(path))return method==='POST';
+  if(new RegExp('^/api/lists/'+SEG+'/venues/'+SEG+'$').test(path))return method==='DELETE';
+  if(new RegExp('^/api/lists/'+SEG+'/order$').test(path))return method==='PUT';
+  if(new RegExp('^/api/lists/'+SEG+'$').test(path))return method==='DELETE'||(method==='PATCH'&&privateOnly(body));
+  return false;
+}
+
 const crypto=require('node:crypto');
 const {UUID}=require('./shared');
 const providerSubjectHash=(provider,subject)=>crypto.createHash('sha256').update(provider+'\u0000'+subject).digest('hex');
@@ -42,7 +60,11 @@ function makeAuth({jwt,pool,secret,adminSecret}) {
       const deletingOwnMessage=req.method==='DELETE'&&/^\/api\/conversations\/[0-9a-f-]{36}\/messages\/[0-9a-f-]{36}$/.test(path);
       const withdrawingListMembership=req.method==='DELETE'&&/^\/api\/lists\/[0-9a-f-]{36}\/members\/[0-9a-f-]{36}$/.test(path);
       const decliningList=req.method==='PUT'&&/^\/api\/lists\/[0-9a-f-]{36}\/invitation$/.test(path)&&req.body?.response==='declined';
-      if(!withdrawingListMembership && !decliningList && !deletingOwnMessage && !withdrawingOwnRsvp && !['/api/auth/verification/request','/api/auth/logout','/api/auth/logout-all','/api/auth/account','/api/users/me/settings','/api/reports','/api/analytics/event','/api/events/track','/api/concierge/chat'].includes(path) && !/^\/api\/users\/[0-9a-f-]{36}\/block$/i.test(path))return res.status(403).json({error:'Verify your email before participating on SceneLink.',code:'EMAIL_VERIFICATION_REQUIRED'});
+      // Private saving is allowed before verification (Andrew, Dec 17 2026): saving venues and making
+      // private lists. Anything other people can see (public/friends lists, invitations, list messages,
+      // shares, posts, connections, messages) still waits for a verified email.
+      const privateSave=unverifiedPrivateSave(req.method,path,req.body);
+      if(!privateSave && !withdrawingListMembership && !decliningList && !deletingOwnMessage && !withdrawingOwnRsvp && !['/api/auth/verification/request','/api/auth/verification/change-email','/api/auth/logout','/api/auth/logout-all','/api/auth/account','/api/users/me/settings','/api/reports','/api/analytics/event','/api/events/track','/api/concierge/chat'].includes(path) && !/^\/api\/users\/[0-9a-f-]{36}\/block$/i.test(path))return res.status(403).json({error:'Verify your email before participating on SceneLink.',code:'EMAIL_VERIFICATION_REQUIRED'});
     }
     req.user=user;req.authTokenHash=tokenHash;req.authExpires=decoded.exp;
     req.authSession={issuedAt:decoded.iat,providerProof:decoded.provider_auth};
@@ -90,4 +112,4 @@ function makeAuth({jwt,pool,secret,adminSecret}) {
   }
   return{generateToken,generateBusinessToken,requireAuth,requireBusinessAuth,optionalAuth,requireAdmin,requireStaff,adminGate,JWT_SECRET:secret};
 }
-module.exports={makeAuth,providerSubjectHash};
+module.exports={makeAuth,providerSubjectHash,unverifiedPrivateSave};
