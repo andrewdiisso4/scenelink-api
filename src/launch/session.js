@@ -63,7 +63,16 @@ function makeAuth({jwt,pool,secret,adminSecret}) {
       // Private saving is allowed before verification (Andrew, Dec 17 2026): saving venues and making
       // private lists. Anything other people can see (public/friends lists, invitations, list messages,
       // shares, posts, connections, messages) still waits for a verified email.
-      const privateSave=unverifiedPrivateSave(req.method,path,req.body);
+      let privateSave=unverifiedPrivateSave(req.method,path,req.body);
+      // Editing a list before verification only covers the account's own private list. A list shared
+      // with other members, or one owned by someone else, is participation and stays gated.
+      const listEdit=privateSave&&path.match(/^\/api\/lists\/([0-9a-f-]{36})(?:\/|$)/);
+      if(listEdit){
+        try{
+          const own=await pool.query("SELECT 1 FROM lists l WHERE l.id=$1 AND l.user_id=$2 AND COALESCE(l.visibility,CASE WHEN l.is_public THEN 'public' ELSE 'private' END)='private' AND NOT EXISTS (SELECT 1 FROM list_members m WHERE m.list_id=l.id AND m.status='accepted')",[listEdit[1],user.id]);
+          privateSave=own.rows.length>0;
+        }catch(_){privateSave=false;}
+      }
       if(!privateSave && !withdrawingListMembership && !decliningList && !deletingOwnMessage && !withdrawingOwnRsvp && !['/api/auth/verification/request','/api/auth/verification/change-email','/api/auth/logout','/api/auth/logout-all','/api/auth/account','/api/users/me/settings','/api/reports','/api/analytics/event','/api/events/track','/api/concierge/chat'].includes(path) && !/^\/api\/users\/[0-9a-f-]{36}\/block$/i.test(path))return res.status(403).json({error:'Verify your email before participating on SceneLink.',code:'EMAIL_VERIFICATION_REQUIRED'});
     }
     req.user=user;req.authTokenHash=tokenHash;req.authExpires=decoded.exp;
