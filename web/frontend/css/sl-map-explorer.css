@@ -186,3 +186,6 @@
 @media (prefers-reduced-motion:reduce){.slm-sheet-open .slm-panel,.slm-mapwrap.is-returning{animation:none}}
 
 .slm-chip[hidden],.slm-pill[hidden],.slm-link[hidden]{display:none!important}
+/* launch-v1: neighborhood chips are one scrolling row at every width and the row is reserved before the list loads (tablet CLS). */
+.slm-hood-chips{min-height:54px;box-sizing:border-box}
+@media (min-width:761px){.slm-hood-chips.slm-scroll{flex-wrap:nowrap!important;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;padding-bottom:6px}}

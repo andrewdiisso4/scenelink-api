@@ -129,18 +129,20 @@
       CATS.filter(c=>counts[c[0]]||cat===c[0]).map(c=>'<button type="button" class="sle-chip" aria-pressed="'+(cat===c[0])+'" data-cat="'+c[0]+'">'+E(c[1])+(counts[c[0]]?' <span class="sle-n">'+counts[c[0]]+'</span>':'')+'</button>').join('')+'</div>';
   }
   function renderChips(){const el=document.getElementById('slEventChips');if(!el)return;const focus=document.activeElement&&el.contains(document.activeElement)?(document.activeElement.dataset.cat!=null?'[data-cat="'+document.activeElement.dataset.cat+'"]':document.activeElement.dataset.date?'[data-date="'+document.activeElement.dataset.date+'"]':document.activeElement.dataset.when!=null?'[data-when="'+document.activeElement.dataset.when+'"]':document.activeElement.id?'#'+document.activeElement.id:''):'';el.innerHTML=chipsHtml();if(focus){const f=el.querySelector(focus);if(f)f.focus();}}
+  // The list shows PAGE cards at a time; the map and counts still use every loaded event.
+  const PAGE=30;let shown=PAGE;
   function render(){
     const grid=document.getElementById('eventsGrid');
     host.classList.toggle('sle--single',!!single);
     if(single){grid.innerHTML=(events.length?events.map(cardHtml).join(''):'<div class="sle-empty"><h2>Event unavailable</h2><p>This listing is past, unpublished or awaiting source review.</p></div>')+'<p class="sle-back"><a href="/events" data-all-events>← All Boston events</a></p>';document.getElementById('slMoreEvents').hidden=true;renderChips();drawMap();return;}
-    const rows=visible();
+    const all=visible(),rows=all.slice(0,shown);
     if(!rows.length){grid.innerHTML=events.length?'<div class="sle-empty"><h2>No reviewed events match</h2><p>Nothing in these filters. Try another date or category.</p><button type="button" class="sle-chip" data-clear-filters>Clear filters</button></div>':'<div class="sle-empty"><h2>No reviewed events match</h2><p>There are no source-reviewed listings for these filters. We do not substitute demo events.</p><a href="/explore">Browse the venue directory</a></div>';}
     else{let html='',last=null;rows.forEach(g=>{const d=g.date||'';if(d!==last){if(last!==null)html+='</div></section>';html+='<section class="sle-day" aria-label="'+E(dayLabel(d))+'"><h2 class="sle-day-h"><span>'+E(dayLabel(d))+'</span>'+(d&&dayLabel(d)!==day(d)?'<small>'+E(day(d))+'</small>':'')+'</h2><div class="sle-day-list">';last=d;}html+=cardHtml(g);});html+='</div></section>';grid.innerHTML=html;}
-    const more=document.getElementById('slMoreEvents');more.hidden=!hasMore||loadingMore;more.disabled=false;
+    const more=document.getElementById('slMoreEvents');more.hidden=!(all.length>shown||(hasMore&&!loadingMore));more.disabled=false;more.textContent=all.length>shown?'Show more events ('+(all.length-shown)+' more)':'Load more events';
     const count=document.getElementById('slEventCount');if(count)count.textContent=rows.length?rows.length+(rows.length===1?' event':' events')+(hasMore?'+':''):'';
     renderChips();drawMap();
   }
-  async function load(append){const seq=++generation;status('Loading reviewed events…');if(!append){events=[];document.getElementById('eventsGrid').innerHTML=skeleton();}try{if(single){let rows=[];try{const one=await C.request('/events/'+enc(single)+'?with_slots=1');if(seq!==generation)return;if(one&&one.event&&one.event.source_review_status==='reviewed'&&one.event.rsvp_is_reservation===false){rows=[one.event];if(one.event.grouped)chosen[one.event.id]=single;}}catch(err){if(seq!==generation)return;if(err.status!==404)throw err;}events=rows;hasMore=false;await coordsReady();render();status('');if(rows[0]){document.title=rows[0].title+' · SceneLink Events';selected=rows[0].id;focusSelected(true);}return;}
+  async function load(append){const seq=++generation;if(!append)shown=PAGE;status('Loading reviewed events…');if(!append){events=[];document.getElementById('eventsGrid').innerHTML=skeleton();}try{if(single){let rows=[];try{const one=await C.request('/events/'+enc(single)+'?with_slots=1');if(seq!==generation)return;if(one&&one.event&&one.event.source_review_status==='reviewed'&&one.event.rsvp_is_reservation===false){rows=[one.event];if(one.event.grouped)chosen[one.event.id]=single;}}catch(err){if(seq!==generation)return;if(err.status!==404)throw err;}events=rows;hasMore=false;await coordsReady();render();status('');if(rows[0]){document.title=rows[0].title+' · SceneLink Events';selected=rows[0].id;focusSelected(true);}return;}
       const page=async off=>{const params=new URLSearchParams({limit:24,offset:off,group:'slots'});if(query)params.set('q',query);if(date)params.set('date',date);const d=await C.request('/events?'+params);if(!Array.isArray(d.events))throw new Error('Invalid events response.');return d;};
       let d=await page(append?events.length:0);if(seq!==generation)return;
       let rows=d.events.filter(e=>e.source_review_status==='reviewed'&&e.rsvp_is_reservation===false),hidden=rows.length!==d.events.length;
@@ -189,14 +191,14 @@
   host.addEventListener('click',async e=>{
     const chip=e.target.closest('button.sle-chip[data-cat],button.sle-chip[data-date],button.sle-chip[data-when],[data-clear-filters]');
     if(chip){if(chip.hasAttribute('data-clear-filters')){cat='';when='';const reload=!!date;date='';syncFilters();if(reload)load();else render();return;}
-      if(chip.dataset.cat!=null){cat=chip.dataset.cat;syncFilters();render();return;}
+      if(chip.dataset.cat!=null){cat=chip.dataset.cat;shown=PAGE;syncFilters();render();return;}
       if(chip.dataset.date){const next=date===chip.dataset.date?'':chip.dataset.date;date=next;when='';leaveSingle();syncFilters();load();return;}
       if(chip.dataset.when!=null){const reload=!!date;when=chip.dataset.when;date='';leaveSingle();syncFilters();if(reload||single)load();else render();return;}}
     const cardEl0=e.target.closest('.sle-card');
     if(cardEl0&&!e.target.closest('a,button,select,label,input')){select(cardEl0.dataset.card,true);return;}
     const b=e.target.closest('button');if(!b)return;
     if(b.id==='slEventsMapToggle'){toggleMap();return;}
-    if(b.matches('[data-show-rsvps]')){await mine();const p=document.getElementById('slMyRSVPs');if(p&&p.scrollIntoView)p.scrollIntoView({block:'nearest'});return;}if(b.id==='slMoreEvents'){b.disabled=true;await load(true);return;}if(b.matches('[data-retry-events]')){await load();return;}if(b.dataset.eventVenue){window.SLVenueDetail.open(b.dataset.eventVenue);return;}
+    if(b.matches('[data-show-rsvps]')){await mine();const p=document.getElementById('slMyRSVPs');if(p&&p.scrollIntoView)p.scrollIntoView({block:'nearest'});return;}if(b.id==='slMoreEvents'){if(visible().length>shown){shown+=PAGE;render();return;}b.disabled=true;await load(true);return;}if(b.matches('[data-retry-events]')){await load();return;}if(b.dataset.eventVenue){window.SLVenueDetail.open(b.dataset.eventVenue);return;}
     if(b.matches('[data-map-close]')){toggleMap(false);return;}
     if(!b.matches('[data-rsvp],[data-remove-rsvp],[data-remove-own]'))return;
     if(!C.token()){status('Sign in to save an RSVP.');if(window.SLAuthUI)window.SLAuthUI.open('login');return;}
