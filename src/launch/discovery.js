@@ -1,6 +1,6 @@
 'use strict';
 const H = require('./shared');
-const {publicVenue,availableVenueSQL,photoCreditSQL} = require('../services/venue-helpers');
+const {publicVenue,availableVenueSQL,photoCreditSQL,licensedPhotoIds} = require('../services/venue-helpers');
 const {visibleDiscoveryVenueSQL, visibleDiscoveryHotSQL, discoverySchema} = require('../services/venue-duplicate-discovery');
 const {reviewedPriceSQL} = require('../services/venue-facts');
 const {isOpenAt, openNowStatus} = require('../services/opening-hours');
@@ -46,6 +46,30 @@ function openInstant(query) {
   const at = new Date(query.at);
   if (!Number.isFinite(at.getTime())) throw new H.HttpError(400, 'Invalid open-now time');
   return at;
+}
+// sort=curated: default browse order for Explore / Nightlife. City of Boston (including its
+// neighborhoods) first, then photo quality from stored photo fields only:
+//   0 Boston + credited/licensed/website/Wikimedia/Flickr photo
+//   1 Boston + Mapillary street view
+//   2 other towns + credited photo
+//   3 other towns + Mapillary street view
+//   4 Google venue photo (after every credited and Mapillary photo; never ranked first)
+//   5 no photo (Boston before other towns inside 4 and 5)
+// then name, then id. Every value is bound; no stored column is changed.
+const BOSTON_CITY_NAMES = ['boston','east boston','dorchester','jamaica plain','allston','south boston','brighton','charlestown','roxbury','mattapan','hyde park','west roxbury','roslindale'];
+function curatedOrderSQL(add, schema) {
+  const boston = 'lower(btrim(COALESCE(v.city, \'\'))) = ANY(' + add(BOSTON_CITY_NAMES) + '::text[])';
+  const source = "COALESCE(v.photo_source, '')";
+  const kind = schema && schema.photo_credit ? "COALESCE(v.photo_credit->>'kind', '')" : "''";
+  const licensedIds = licensedPhotoIds();
+  const licensed = licensedIds.length ? 'v.id = ANY(' + add(licensedIds) + '::uuid[])' : 'FALSE';
+  const credited = '(' + licensed + ' OR ' + source + " IN ('venue_website', 'wikimedia_commons', 'flickr_cc') OR " + kind + " IN ('venue_website', 'wikimedia_commons', 'flickr_cc'))";
+  const mapillary = '(' + source + " = 'mapillary' OR " + kind + " = 'mapillary')";
+  const google = '(' + source + " = 'google_live' OR CASE WHEN jsonb_typeof(v.google_photo_names) = 'array' THEN jsonb_array_length(v.google_photo_names) > 0 ELSE false END)";
+  const tier = 'CASE WHEN ' + credited + ' THEN CASE WHEN ' + boston + ' THEN 0 ELSE 2 END' +
+    ' WHEN ' + mapillary + ' THEN CASE WHEN ' + boston + ' THEN 1 ELSE 3 END' +
+    ' WHEN ' + google + ' THEN 4 ELSE 5 END';
+  return tier + ', CASE WHEN ' + boston + ' THEN 0 ELSE 1 END, lower(v.name) ASC, v.id ASC';
 }
 function build(query = {}, mode = 'all', schema = null, opts = {}) {
   // The to_jsonb predicate stays in source so pre-017 callers keep a readable schema.
@@ -98,11 +122,12 @@ function build(query = {}, mode = 'all', schema = null, opts = {}) {
   // exactly the ones the WHERE clause references.
   const countValues = values.slice();
   const sort = query.sort || (q ? 'relevance' : 'name');
-  if (!['relevance','name','rating'].includes(sort)) throw new H.HttpError(400,'Invalid sort');
+  if (!['relevance','name','rating','curated'].includes(sort)) throw new H.HttpError(400,'Invalid sort');
   // Unqualified name order stays the default. A text query ranks by how many
   // real terms match, then by photo and listed rating. Seed flags stay out.
   let order = 'lower(v.name) ASC, v.id ASC';
   if (q && sort === 'relevance' && parsed) order = '(' + textScore(parsed, add, { trgm: Boolean(opts.trgm) }).join(' + ') + ') DESC, ' + order;
+  if (sort === 'curated') order = curatedOrderSQL(add, schema);
   const sortApplied = sort === 'rating' ? 'name' : sort;
   const understood = parsed ? { venueType: parsed.venueType, nonsense: !parsed.venueType && !parsed.cuisines.length && !parsed.neighborhoods.length && !parsed.keywords.length && !parsed.userVibes.length && !parsed.featureTerms.length } : null;
   return {q,where:whereSql,values,countValues,order,sortApplied,neighborhoodResolved,neighborhoodUnrecognized,understood,parsed: parsed ? {neighborhoods: parsed.neighborhoods, cuisines: parsed.cuisines, venue_type: parsed.venueType, vibes: parsed.userVibes, features: Object.keys(parsed.features).filter(key => parsed.features[key]), price_max: parsed.priceMax, open: parsed.open, keywords: parsed.keywords, source: 'rules'} : null};

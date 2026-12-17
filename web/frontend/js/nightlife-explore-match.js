@@ -78,6 +78,7 @@ function mapApiVenue(v, idx) {
 var venueLoadError = false, venueLoading=false, venueOffset=0, venueTotal=0, venueMore=false, venueGeneration=0;
 
 /* ── Load venues from API ── */
+var venueCurated=false;
 async function loadVenues(callback, append) {
     var seq=++venueGeneration, offset=append?venueOffset:0;
     venueLoadError=false;venueLoading=true;venueMore=false;
@@ -85,7 +86,20 @@ async function loadVenues(callback, append) {
     showLoadingState();window.dispatchEvent(new Event('sl-venues-changed'));
     try {
         areaSearch.syncURL(Object.assign({},filterState,{q:searchQ,type:activeChip}));
-        var data=await window.SLVenueData.list(Object.assign({mode:'nightlife',limit:100,offset:offset,bbox:areaSearch.bbox(),q:searchQ,type:activeChip},filterState));
+        var nlParams=Object.assign({mode:'nightlife',limit:100,offset:offset,bbox:areaSearch.bbox(),q:searchQ,type:activeChip},filterState);
+        var nlExplicitSort=new URLSearchParams(location.search).get('sort');
+        if(nlExplicitSort)nlParams.sort=nlExplicitSort;
+        // Default browse asks the API for the curated order across the whole catalog (falls back if unsupported).
+        var nlCurated=!nlExplicitSort&&!searchQ&&window.SLDefaultOrder&&window.SLDefaultOrder.serverSort?window.SLDefaultOrder.serverSort():'';
+        if(nlCurated)nlParams.sort=nlCurated;
+        var data;
+        try{data=await window.SLVenueData.list(nlParams);}
+        catch(sortErr){
+            if(!nlCurated||!(sortErr&&(sortErr.status===400||sortErr.statusCode===400)))throw sortErr;
+            window.SLDefaultOrder.markUnsupported();delete nlParams.sort;
+            data=await window.SLVenueData.list(nlParams);
+        }
+        venueCurated=Boolean(data&&data.sort_applied==='curated');
         if(seq!==venueGeneration)return;
         var loaded=data.venues.map(mapApiVenue), seen=new Set(venues.map(v=>v.id));
         venues=venues.concat(loaded.filter(function(v){if(seen.has(v.id))return false;seen.add(v.id);return true;}));
@@ -548,6 +562,6 @@ if(document.readyState === 'loading'){
 }
 
 // Expose data for right-side panel sync
-window.__slExploreData = {getStatus:function(){return {total:venueTotal,loading:venueLoading,error:venueLoadError};}, venues: venues, filtered: filtered, markers: markers, getVenues:function(){return venues;},getFiltered:function(){return filtered;},getActiveId: function(){ return activeId; }, showVenue: selectVenue }; // updated after loadVenues
+window.__slExploreData = {getStatus:function(){return {total:venueTotal,loading:venueLoading,error:venueLoadError,curated:venueCurated};}, venues: venues, filtered: filtered, markers: markers, getVenues:function(){return venues;},getFiltered:function(){return filtered;},getActiveId: function(){ return activeId; }, showVenue: selectVenue }; // updated after loadVenues
 
 })();

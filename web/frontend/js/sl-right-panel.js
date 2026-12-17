@@ -69,7 +69,8 @@ function slEsc(value){return window.SLConnected.esc(value);}
             // Default browse (no search, filter, area or explicit sort): good photos first (credited/licensed/website,
             // then Google venue photos, then Mapillary street views, then no photo), then City of Boston before surrounding towns,
             // then name. Otherwise keep the alphabetical order. Signals come only from the API's photo fields.
-            f = window.SLDefaultOrder && window.SLDefaultOrder.active() ? window.SLDefaultOrder.sort(f) :
+            f = window.SLDefaultOrder && window.SLDefaultOrder.active() && !(data.getStatus && data.getStatus().curated) ? window.SLDefaultOrder.sort(f) :
+                (data.getStatus && data.getStatus().curated) ? f.slice() :
                 f.slice().sort(function(a,b){ return String(a.name || '').localeCompare(String(b.name || '')); });
             var html = '';
             for(var i = 0; i < f.length; i++){
