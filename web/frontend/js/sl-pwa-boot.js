@@ -55,10 +55,14 @@
       console.warn('[pwa] SW register failed', e.message);
     });
 
-    // Reload when controller changes (after skipWaiting)
+    // Reload when controller changes (after skipWaiting) — but only when an
+    // older worker was already controlling this page. On a first visit the new
+    // worker claims the page (clients.claim) and reloading there would load
+    // every page twice for new visitors.
     var refreshing = false;
+    var hadController = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener('controllerchange', function () {
-      if (refreshing) return;
+      if (refreshing || !hadController) return;
       refreshing = true;
       location.reload();
     });
