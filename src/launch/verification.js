@@ -34,6 +34,29 @@ function install({router,pool,auth,mailer,env=process.env}){
   await deliverVerification({pool,mailer,env,userId:req.user.id});
   res.status(202).json(GENERIC);
  }));
+ // Unverified accounts can fix a mistyped address: re-enter the password, the new address gets a fresh link.
+ const changeLimit=rateLimit({windowMs:3600000,max:5,standardHeaders:true,legacyHeaders:false,keyGenerator:req=>req.user.id,message:{error:'Too many email changes. Please try later.',code:'VERIFICATION_RATE_LIMITED'}});
+ router.post('/auth/verification/change-email',auth.requireAuth,H.noStore,changeLimit,H.wrap(async(req,res)=>{
+  const bcrypt=require('bcryptjs');
+  const raw=H.text(req.body?.email,'email',254,{required:true}).toLowerCase();
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw))throw new H.HttpError(400,'Enter a valid email');
+  const pw=req.body?.password;
+  await H.transaction(pool,async db=>{
+   const r=await db.query('SELECT id,email,email_verified_at,verified_email,password_hash FROM users WHERE id=$1 FOR UPDATE',[req.user.id]);const u=r.rows[0];
+   if(!u)throw new H.HttpError(401,'Session expired or revoked');
+   if(verified(u))throw new H.HttpError(409,'Your email is already verified. Change it from account settings.','EMAIL_ALREADY_VERIFIED');
+   if(!u.password_hash)throw new H.HttpError(400,'This account signs in with Google or Apple. Contact support to change its email.','PASSWORD_REQUIRED');
+   if(typeof pw!=='string'||!pw.length||Buffer.byteLength(pw)>72||!await bcrypt.compare(pw,u.password_hash))throw new H.HttpError(400,'Password is incorrect','PASSWORD_INCORRECT');
+   if(raw===String(u.email||'').toLowerCase())return;
+   const taken=await db.query('SELECT 1 FROM users WHERE lower(email)=$1 AND id<>$2',[raw,u.id]);
+   if(taken.rows.length)throw new H.HttpError(409,'That email is already used by another account.','EMAIL_TAKEN');
+   await db.query('UPDATE users SET email=$1,updated_at=NOW() WHERE id=$2',[raw,u.id]);
+   await db.query('UPDATE email_verification_tokens SET consumed_at=NOW() WHERE user_id=$1 AND consumed_at IS NULL',[u.id]);
+  });
+  let delivery='sent';
+  try{await deliverVerification({pool,mailer,env,userId:req.user.id});}catch(err){delivery=err&&err.code==='VERIFICATION_RATE_LIMITED'?'rate_limited':'failed';}
+  res.status(202).json({ok:true,email:raw,verification_delivery:delivery});
+ }));
  router.post('/auth/verification/confirm',H.noStore,confirmLimit,H.wrap(async(req,res)=>{
   const raw=req.body?.token;if(typeof raw!=='string'||!/^[a-f0-9]{64}$/.test(raw))throw new H.HttpError(400,'Invalid or expired verification link');
   await H.transaction(pool,async db=>{
