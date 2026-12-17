@@ -412,10 +412,16 @@ if (typeof module !== 'undefined' && module.exports) {
       if (d && d.user) {
         window.SL_USER = d.user;
         window.dispatchEvent(new CustomEvent('sl-auth-ready', { detail:{ user: d.user }}));
-      } else {
-        clearToken();
       }
-    }).catch(function(){ clearToken(); });
+    }).catch(function(err){
+      // Only a rejected token ends the session. Aborted requests (tapping a link while this loads),
+      // timeouts, offline and 5xx keep the user signed in.
+      if (err && err.status === 401) {
+        clearToken();
+        try { localStorage.removeItem('sl_user_cache'); localStorage.removeItem('sl_user'); } catch (_) {}
+        try { window.dispatchEvent(new CustomEvent('sl-auth-changed', { detail: { user: null, authed: false } })); } catch (_) {}
+      }
+    });
   }
 })();
 
@@ -611,7 +617,7 @@ if (typeof module !== 'undefined' && module.exports) {
       if(!ownsSession(refreshingSession)){ state.loading=false; return null; }
       state.loading = false;
       if (err.status === 401 || err.status === 403) {
-        // token dead → clean logout
+        // token dead → clean logout (GET /auth/me never 403s for an unverified email; network errors keep the session)
         writeToken(null);
         writeCache(null);
         state.user = null;
