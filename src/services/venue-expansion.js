@@ -18,6 +18,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const {assignNeighborhood} = require('./neighborhoods');
+const {isEscortListing} = require('./escort-listing-filter');
 
 // ---------------------------------------------------------------- pricing
 // Google Maps Platform list prices, USD per 1,000 billable events, first paid tier,
@@ -353,6 +354,7 @@ function mergeCluster(c) {
 const CORPORATE_NAME = /\b(inc|llc|l\.l\.c|corp|corporation|ltd|development|holdings|group sales|management|enterprises|partners|associates|realty|properties)\.?$|\b(group sales|development|holdings)\b/i;
 /** 'publish' | 'review' | reject reason string. */
 function qualityDecision(v, {includeChains = false, minOvertureConfidence = 0.8} = {}) {
+  if (isEscortListing(v)) return 'reject:escort_service';
   if (v.closed) return 'reject:closed';
   if (!v.area) return 'reject:outside_coverage';
   if (!SCENELINK_TYPES.includes(v.type)) return 'reject:category';
