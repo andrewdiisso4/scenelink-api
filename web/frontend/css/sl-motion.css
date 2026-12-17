@@ -45,8 +45,8 @@ img.sl-fade.is-loaded{opacity:1}
 .sl-toast.is-leaving{animation:sl-sheet-out var(--sl-dur-base) var(--sl-ease-in) both}
 
 /* Concierge button tucks away instead of covering content (js/sl-motion.js). */
-.sl-concierge-launcher,.sl-concierge-fab-v5{transition:opacity var(--sl-dur-base) var(--sl-ease-out),scale var(--sl-dur-base) var(--sl-ease-out)}
-.sl-fab-tucked{opacity:0!important;scale:.6;pointer-events:none!important}
+.sl-concierge-launcher,.sl-concierge-fab-v5{transition:opacity var(--sl-dur-base) var(--sl-ease-out)}
+.sl-fab-tucked{opacity:0!important;pointer-events:none!important}
 @media (prefers-reduced-motion:reduce){
   .sl-concierge-launcher,.sl-concierge-fab-v5{transition:none}
   .sl-skel::after{animation:none;display:none}
