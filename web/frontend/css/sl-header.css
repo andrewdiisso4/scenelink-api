@@ -349,3 +349,4 @@ body .sl-explore-app>#slHeader.slh{flex:0 0 auto}
 #slVerificationBanner{flex-wrap:wrap}
 #slVerificationBanner>.slvb-text,#slVerificationBanner>.slvb-btn,#slVerificationBanner>.slvb-more,#slVerificationBanner>.slvb-close{order:1}
 @media (max-width:420px){#slVerificationBanner .slvb-text{white-space:normal;font-size:12.5px;line-height:1.25}}
+@media (min-width:900px){#slVerificationBanner{top:10px;margin-bottom:10px}}
