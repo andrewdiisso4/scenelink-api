@@ -60,6 +60,23 @@
     if(cat)rows=rows.filter(e=>catOf(e)===cat);
     return rows;
   }
+  // Legacy links (/events?event=<id>, /events#event=<id>) open the dedicated event page.
+  (function(){try{const u=new URL(window.location.href);const id=u.searchParams.get('event')||((/^#event=([0-9a-f-]{36})$/i.exec(u.hash||'')||[])[1]);if(id&&/^[0-9a-f-]{36}$/i.test(id)&&!window.__SL_EVENTS_NO_REDIRECT__){window.location.replace('/events/'+id.toLowerCase());}}catch(_){}})();
+  const TILE_ICONS={
+    music:'<path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>',
+    sports:'<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5.5a2.5 2.5 0 0 0 2.6 3.6M16 6h2.5a2.5 2.5 0 0 1-2.6 3.6M12 13v4M9 20h6M10 17h4v3h-4z"/>',
+    arts:'<path d="M4 5h8v6a4 4 0 0 1-8 0zM12 9h8v6a4 4 0 0 1-8 0"/>',
+    comedy:'<circle cx="12" cy="12" r="8.5"/><path d="M8 14.5c1 1.4 2.4 2 4 2s3-.6 4-2M9 10h.01M15 10h.01"/>',
+    food:'<path d="M7 3v8a2 2 0 0 0 4 0V3M9 11v10M17 3c-1.7 1-2.5 3-2.5 6v3H17v9"/>',
+    event:'<path d="M4 9a2 2 0 0 0 0 4v4h16v-4a2 2 0 0 0 0-4V5H4z"/><path d="M14 5v12" stroke-dasharray="2 2"/>'
+  };
+  function mediaHtml(ev,group,d){
+    const ph=ev.venue_photo&&C.safeUrl(ev.venue_photo.url,true);
+    const kind=TILE_ICONS[ev.tile_kind]?ev.tile_kind:'event';
+    const date=d?'<span class="sle-media-date"><span>'+E(d.toLocaleDateString('en-US',{month:'short'}))+'</span><b>'+d.getDate()+'</b></span>':'';
+    const href=(ev.url&&/^\/events\//.test(ev.url))?ev.url:'/events/'+enc(group.id);
+    return '<a class="sle-media'+(ph?' has-photo':'')+'" href="'+E(href)+'" tabindex="-1" aria-hidden="true">'+(ph?'<img src="'+E(ph)+'" alt="" width="96" height="96" loading="lazy" decoding="async"'+(ev.venue_photo.street_view?' class="is-street"':'')+' onerror="this.remove()">':'')+'<span class="sle-tile sle-tile--'+E(kind)+'"><svg viewBox="0 0 24 24" aria-hidden="true">'+TILE_ICONS[kind]+'</svg></span>'+date+'</a>';
+  }
   function dayLabel(d){if(!d)return 'Date to be announced';const t=todayET();if(d===t)return 'Today';if(d===plusDays(t,1))return 'Tomorrow';return day(d);}
 
   function cardHtml(group){
@@ -83,14 +100,14 @@
       (source?'<p class="sle-fact"><span>Source</span> '+(isTm?'Ticketmaster listing':'Event listing')+(ev.source_reviewed_at?', reviewed '+E(day(String(ev.source_reviewed_at).slice(0,10))):'')+'</p>':'')+
       (ev.venue_id?'<p class="sle-fact"><button type="button" class="sle-link" data-event-venue="'+E(ev.venue_id)+'">Venue details</button></p>':'')):'';
     return '<article class="sle-card'+(selected===group.id?' is-selected':'')+(single?' sle-card--single':'')+'" data-event="'+E(ev.id)+'" data-card="'+E(group.id)+'"'+(located?' data-located':'')+'>'+
-      (d?'<div class="sle-date" aria-hidden="true"><span>'+E(d.toLocaleDateString('en-US',{month:'short'}))+'</span><b>'+d.getDate()+'</b><span>'+E(d.toLocaleDateString('en-US',{weekday:'short'}))+'</span></div>':'<div class="sle-date sle-date--tba" aria-hidden="true"><span>Date</span><b>?</b><span>TBA</span></div>')+
+      (single?(d?'<div class="sle-date" aria-hidden="true"><span>'+E(d.toLocaleDateString('en-US',{month:'short'}))+'</span><b>'+d.getDate()+'</b><span>'+E(d.toLocaleDateString('en-US',{weekday:'short'}))+'</span></div>':'<div class="sle-date sle-date--tba" aria-hidden="true"><span>Date</span><b>?</b><span>TBA</span></div>'):mediaHtml(ev,group,d))+
       '<div class="sle-body">'+
         '<p class="sle-when">'+E([d?day(group.date):'',time].filter(Boolean).join(' · '))+'</p>'+
-        (single?'<h1 class="sle-title">'+E(group.title)+'</h1>':'<h3 class="sle-title"><a href="#event='+enc(group.id)+'">'+E(group.title)+'</a></h3>')+
+        (single?'<h1 class="sle-title">'+E(group.title)+'</h1>':'<h3 class="sle-title"><a href="/events/'+enc(group.id)+'">'+E(group.title)+'</a></h3>')+
         (venue?'<p class="sle-venue"><i class="fas fa-location-dot" aria-hidden="true"></i> '+E(venue)+'</p>':'')+
         '<div class="sle-tags"><span class="sle-tag sle-tag--'+E(k)+'">'+E(catLabel(k))+'</span>'+(count>0?'<span class="sle-tag sle-tag--soft">'+count+' going on SceneLink</span>':'')+(ev.my_rsvp?'<span class="sle-tag sle-tag--mine">Your RSVP: '+E(statuses[ev.my_rsvp]||ev.my_rsvp)+(ev.my_rsvp_audience==='public'?' · public':'')+'</span>':'')+'</div>'+
         extra+
-        '<div class="sle-actions">'+times+ticket+rsvp+(single?'':'<a class="sle-more" href="#event='+enc(group.id)+'" aria-label="Details for '+E(group.title)+'">Details</a>')+'</div>'+
+        '<div class="sle-actions">'+times+ticket+(single?rsvp:'<details class="sle-rsvp-fold"><summary'+(ev.my_rsvp?' class="is-set"':'')+'>'+(ev.my_rsvp?E(statuses[ev.my_rsvp]||'RSVP'):'RSVP')+'</summary>'+rsvp+'</details>')+(single?'':'<a class="sle-more" href="/events/'+enc(group.id)+'" aria-label="Details for '+E(group.title)+'">Details</a>')+'</div>'+
       '</div></article>';
   }
   function noteHtml(){
@@ -112,18 +129,20 @@
       CATS.filter(c=>counts[c[0]]||cat===c[0]).map(c=>'<button type="button" class="sle-chip" aria-pressed="'+(cat===c[0])+'" data-cat="'+c[0]+'">'+E(c[1])+(counts[c[0]]?' <span class="sle-n">'+counts[c[0]]+'</span>':'')+'</button>').join('')+'</div>';
   }
   function renderChips(){const el=document.getElementById('slEventChips');if(!el)return;const focus=document.activeElement&&el.contains(document.activeElement)?(document.activeElement.dataset.cat!=null?'[data-cat="'+document.activeElement.dataset.cat+'"]':document.activeElement.dataset.date?'[data-date="'+document.activeElement.dataset.date+'"]':document.activeElement.dataset.when!=null?'[data-when="'+document.activeElement.dataset.when+'"]':document.activeElement.id?'#'+document.activeElement.id:''):'';el.innerHTML=chipsHtml();if(focus){const f=el.querySelector(focus);if(f)f.focus();}}
+  // The list shows PAGE cards at a time; the map and counts still use every loaded event.
+  const PAGE=30;let shown=PAGE;
   function render(){
     const grid=document.getElementById('eventsGrid');
     host.classList.toggle('sle--single',!!single);
     if(single){grid.innerHTML=(events.length?events.map(cardHtml).join(''):'<div class="sle-empty"><h2>Event unavailable</h2><p>This listing is past, unpublished or awaiting source review.</p></div>')+'<p class="sle-back"><a href="/events" data-all-events>← All Boston events</a></p>';document.getElementById('slMoreEvents').hidden=true;renderChips();drawMap();return;}
-    const rows=visible();
+    const all=visible(),rows=all.slice(0,shown);
     if(!rows.length){grid.innerHTML=events.length?'<div class="sle-empty"><h2>No reviewed events match</h2><p>Nothing in these filters. Try another date or category.</p><button type="button" class="sle-chip" data-clear-filters>Clear filters</button></div>':'<div class="sle-empty"><h2>No reviewed events match</h2><p>There are no source-reviewed listings for these filters. We do not substitute demo events.</p><a href="/explore">Browse the venue directory</a></div>';}
     else{let html='',last=null;rows.forEach(g=>{const d=g.date||'';if(d!==last){if(last!==null)html+='</div></section>';html+='<section class="sle-day" aria-label="'+E(dayLabel(d))+'"><h2 class="sle-day-h"><span>'+E(dayLabel(d))+'</span>'+(d&&dayLabel(d)!==day(d)?'<small>'+E(day(d))+'</small>':'')+'</h2><div class="sle-day-list">';last=d;}html+=cardHtml(g);});html+='</div></section>';grid.innerHTML=html;}
-    const more=document.getElementById('slMoreEvents');more.hidden=!hasMore||loadingMore;more.disabled=false;
+    const more=document.getElementById('slMoreEvents');more.hidden=!(all.length>shown||(hasMore&&!loadingMore));more.disabled=false;more.textContent=all.length>shown?'Show more events ('+(all.length-shown)+' more)':'Load more events';
     const count=document.getElementById('slEventCount');if(count)count.textContent=rows.length?rows.length+(rows.length===1?' event':' events')+(hasMore?'+':''):'';
     renderChips();drawMap();
   }
-  async function load(append){const seq=++generation;status('Loading reviewed events…');if(!append){events=[];document.getElementById('eventsGrid').innerHTML=skeleton();}try{if(single){let rows=[];try{const one=await C.request('/events/'+enc(single)+'?with_slots=1');if(seq!==generation)return;if(one&&one.event&&one.event.source_review_status==='reviewed'&&one.event.rsvp_is_reservation===false){rows=[one.event];if(one.event.grouped)chosen[one.event.id]=single;}}catch(err){if(seq!==generation)return;if(err.status!==404)throw err;}events=rows;hasMore=false;await coordsReady();render();status('');if(rows[0]){document.title=rows[0].title+' · SceneLink Events';selected=rows[0].id;focusSelected(true);}return;}
+  async function load(append){const seq=++generation;if(!append)shown=PAGE;status('Loading reviewed events…');if(!append){events=[];document.getElementById('eventsGrid').innerHTML=skeleton();}try{if(single){let rows=[];try{const one=await C.request('/events/'+enc(single)+'?with_slots=1');if(seq!==generation)return;if(one&&one.event&&one.event.source_review_status==='reviewed'&&one.event.rsvp_is_reservation===false){rows=[one.event];if(one.event.grouped)chosen[one.event.id]=single;}}catch(err){if(seq!==generation)return;if(err.status!==404)throw err;}events=rows;hasMore=false;await coordsReady();render();status('');if(rows[0]){document.title=rows[0].title+' · SceneLink Events';selected=rows[0].id;focusSelected(true);}return;}
       const page=async off=>{const params=new URLSearchParams({limit:24,offset:off,group:'slots'});if(query)params.set('q',query);if(date)params.set('date',date);const d=await C.request('/events?'+params);if(!Array.isArray(d.events))throw new Error('Invalid events response.');return d;};
       let d=await page(append?events.length:0);if(seq!==generation)return;
       let rows=d.events.filter(e=>e.source_review_status==='reviewed'&&e.rsvp_is_reservation===false),hidden=rows.length!==d.events.length;
@@ -150,11 +169,14 @@
 
   // ---------- page skeleton ----------
   host.classList.add('sle');
+  // Keep the pre-rendered title (events.html) so the largest text paint is not replaced after load.
+  const preTitle=host.querySelector('.sle-top > .sle-titlebar');
   host.innerHTML='<div class="sle-top"><div class="sle-titlebar"><div><h1 class="sle-h1">Boston events</h1><p class="sle-sub">Concerts, games, shows and nights out from source-reviewed listings. <a href="#slRsvpNote">RSVP is not a booking.</a></p></div><button type="button" class="sle-mine-btn" data-show-rsvps><i class="fas fa-bookmark" aria-hidden="true"></i> My RSVPs</button></div>'+
     '<form id="slEventFilters" class="sle-search" role="search"><i class="fas fa-search" aria-hidden="true"></i><label for="slEventQuery" class="sl-sr-only">Search events</label><input type="search" id="slEventQuery" maxlength="160" placeholder="Search events, artists, teams or venues" autocomplete="off"><button type="submit">Search</button></form>'+
     '<div id="slEventChips" class="sle-chipbar"></div></div>'+
     '<div class="sle-layout"><div class="sle-listcol"><div class="sle-listhead"><p id="slEventStatus" role="status"></p><span id="slEventCount" class="sle-count"></span><button type="button" class="sle-maptoggle" id="slEventsMapToggle" aria-controls="slEventsMapCol" aria-expanded="false"><i class="fas fa-map" aria-hidden="true"></i> Map</button></div><div id="slMyRSVPs"></div><div id="eventsGrid" class="sle-list"></div><button type="button" id="slMoreEvents" class="sle-chip sle-moreall" hidden>Load more events</button>'+noteHtml()+'</div>'+
     '<div class="sle-mapcol" id="slEventsMapCol"><div class="sle-map" id="slEventsMap" role="region" aria-label="Map of event venues"></div><div class="sle-mapcard" id="slEventsMapCard" hidden></div><p class="sle-map-note" id="slEventsMapNote"></p></div></div>';
+  if(preTitle){const fresh=host.querySelector('.sle-titlebar');const btn=preTitle.querySelector('.sle-mine-btn');if(btn){btn.disabled=false;btn.setAttribute('data-show-rsvps','');}if(fresh)fresh.replaceWith(preTitle);}
   document.getElementById('slEventQuery').value=query;
   try{document.getElementById('slRsvpPublic').checked=localStorage.getItem('sl_rsvp_public_count')==='1';}catch(e){}
   renderChips();
@@ -169,14 +191,14 @@
   host.addEventListener('click',async e=>{
     const chip=e.target.closest('button.sle-chip[data-cat],button.sle-chip[data-date],button.sle-chip[data-when],[data-clear-filters]');
     if(chip){if(chip.hasAttribute('data-clear-filters')){cat='';when='';const reload=!!date;date='';syncFilters();if(reload)load();else render();return;}
-      if(chip.dataset.cat!=null){cat=chip.dataset.cat;syncFilters();render();return;}
+      if(chip.dataset.cat!=null){cat=chip.dataset.cat;shown=PAGE;syncFilters();render();return;}
       if(chip.dataset.date){const next=date===chip.dataset.date?'':chip.dataset.date;date=next;when='';leaveSingle();syncFilters();load();return;}
       if(chip.dataset.when!=null){const reload=!!date;when=chip.dataset.when;date='';leaveSingle();syncFilters();if(reload||single)load();else render();return;}}
     const cardEl0=e.target.closest('.sle-card');
     if(cardEl0&&!e.target.closest('a,button,select,label,input')){select(cardEl0.dataset.card,true);return;}
     const b=e.target.closest('button');if(!b)return;
     if(b.id==='slEventsMapToggle'){toggleMap();return;}
-    if(b.matches('[data-show-rsvps]')){await mine();const p=document.getElementById('slMyRSVPs');if(p&&p.scrollIntoView)p.scrollIntoView({block:'nearest'});return;}if(b.id==='slMoreEvents'){b.disabled=true;await load(true);return;}if(b.matches('[data-retry-events]')){await load();return;}if(b.dataset.eventVenue){window.SLVenueDetail.open(b.dataset.eventVenue);return;}
+    if(b.matches('[data-show-rsvps]')){await mine();const p=document.getElementById('slMyRSVPs');if(p&&p.scrollIntoView)p.scrollIntoView({block:'nearest'});return;}if(b.id==='slMoreEvents'){if(visible().length>shown){shown+=PAGE;render();return;}b.disabled=true;await load(true);return;}if(b.matches('[data-retry-events]')){await load();return;}if(b.dataset.eventVenue){window.SLVenueDetail.open(b.dataset.eventVenue);return;}
     if(b.matches('[data-map-close]')){toggleMap(false);return;}
     if(!b.matches('[data-rsvp],[data-remove-rsvp],[data-remove-own]'))return;
     if(!C.token()){status('Sign in to save an RSVP.');if(window.SLAuthUI)window.SLAuthUI.open('login');return;}

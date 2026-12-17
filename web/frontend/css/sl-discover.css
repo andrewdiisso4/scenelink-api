@@ -157,3 +157,6 @@ body.sl-discover-page main { min-height: 60vh; }
 
 /* Reserve the neighborhood chip row before JS fills it (CLS). */
 #sldHoodChips { min-height: 46px; }
+
+/* launch-v1 */
+#sldReviews .sld-filters[hidden]{display:none!important}

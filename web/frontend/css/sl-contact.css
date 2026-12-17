@@ -120,7 +120,9 @@
 .slk-socials a:hover{border-color:rgba(227,188,84,.5);color:var(--k-gold);}
 
 /* FAQ */
-.slk-faq{padding:8px 0 88px;scroll-margin-top:80px;}
+.slk-faq{padding:8px 0 40px;scroll-margin-top:80px;}
+main.slk + .sl-footer,main.slk ~ .sl-footer{margin-top:0}
+@media (max-width:640px){.slk-faq{padding-bottom:24px}}
 .slk-faq-wrap{max-width:860px;}
 .slk-faq-head{text-align:center;margin-bottom:22px;}
 .slk-faq-head h2{margin:0;font-size:clamp(24px,3vw,32px);letter-spacing:-.015em;color:#fff;}

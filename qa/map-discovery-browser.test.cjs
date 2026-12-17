@@ -169,7 +169,7 @@ async function exercise(page, viewport) {
   await page.waitForURL(/\/map\?/);
   assert.match(decodeURIComponent(page.url()), /neighborhood=south-end/);
   assert.match(page.url(), /focus=venue/);
-  await page.waitForFunction(() => /Viewing:/.test(document.getElementById('slmViewing').textContent || '') && !document.getElementById('slmViewing').hidden);
+  await page.waitForFunction(() => /Viewing/.test(document.getElementById('slmViewing').textContent || '') && !document.getElementById('slmViewing').hidden);
   if (await page.locator('#slmPreview').evaluate(el => !el.hidden)) await page.locator('#slmPreviewClose').click();
   const seen = resolveCalls.length;
   const canvas = await page.locator('#slmCanvas').boundingBox();

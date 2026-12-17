@@ -178,7 +178,7 @@ test('GET /api/map/points returns every located venue and grouped located events
     assert.deepEqual(all.body.events.map(e => [e.title, e.slot_count]), [['The Sports Museum Tour', 3], ['Concert', 1]], 'one pin per grouped card');
     assert.deepEqual(all.body.events[0].slots.map(s => s.event_url), ['https://tm.example/tour0', 'https://tm.example/tour1', 'https://tm.example/tour2']);
     assert.equal(all.body.events_without_coords, 1);
-    assert.equal(all.body.events[0].url, '/events#event=' + all.body.events[0].id);
+    assert.equal(all.body.events[0].url, '/events/' + all.body.events[0].id);
 
     const open = await call(app, '/api/map/points?open_now=1');
     assert.deepEqual(open.body.venues.map(v => v.name), ['Harbor Bar'], 'unknown hours are never shown as open');
@@ -204,6 +204,6 @@ test('sitewide search returns grouped upcoming events next to venues', async () 
     const { searchEvents } = require('../src/launch/discovery');
     const events = await searchEvents({ query: async text => (text.includes('FROM events e') ? { rows } : { rows: [] }) }, '%museum%', 6);
     assert.deepEqual(events.map(e => [e.title, e.slot_count, e.grouped]), [['The Sports Museum Tour', 3, true], ['Concert', 1, false], ['Nowhere Show', 1, false]]);
-    assert.equal(events[0].url, '/events#event=' + events[0].id);
+    assert.equal(events[0].url, '/events/' + events[0].id);
   });
 });

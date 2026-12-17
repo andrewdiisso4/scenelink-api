@@ -482,7 +482,7 @@ function renderList(){
     c.innerHTML = '';
 
     var countEl = document.getElementById('slListCount');
-    if(countEl) countEl.textContent = (venueLoadState.error ? 'Venue service unavailable' : filtered.length + ' of ' + venueLoadState.total + ' matching venues');
+    if(countEl) countEl.textContent = (venueLoadState.error ? 'Venue service unavailable' : filtered.length.toLocaleString('en-US') + ' of ' + Number(venueLoadState.total || 0).toLocaleString('en-US') + ' venues');
 
     if(filtered.length === 0){
         c.innerHTML = '<div style="padding:40px 20px;text-align:center;color:rgba(255,255,255,0.4);">' +

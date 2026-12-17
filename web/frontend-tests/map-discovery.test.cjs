@@ -226,7 +226,7 @@ test('the viewing pill follows /api/neighborhoods/resolve and desktop starts sea
   await tick(500);
   const pill = phone.w.document.getElementById('slmViewing');
   assert.equal(pill.hidden, false);
-  assert.match(pill.textContent, /Viewing:/);
+  assert.match(pill.textContent, /Viewing/);
   assert.match(pill.textContent, /South End/);
   assert.match(phone.w.document.getElementById('slmViewingGuide').textContent, /Open South End guide/);
   assert.equal(phone.w.document.getElementById('slmSearchMove').checked, false);
@@ -291,6 +291,41 @@ test('the compact mobile header keeps a menu control and the map page still list
   assert.match(w.document.getElementById('slmList').textContent, /Photo Bar/);
   assert.match(w.document.getElementById('slmMapNote').textContent, /listed instead/);
   assert.ok(calls.some(u => u.includes('/api/map/points') && u.includes('q=museum')));
-  assert.match(read('map.html'), /Search as I move the map/);
+  assert.match(read('map.html'), /Search as I move/);
   assert.match(read('map.html'), /← Close/);
+});
+
+test('map → list → map toggle keeps filters, restores the map and supports the back button', async t => {
+  const {w, close} = boot();
+  t.after(close);
+  await tick(80);
+  w.document.querySelector('[data-slm-hood="south-end"]').click();
+  await tick(60);
+  const app = w.document.getElementById('slMapApp'), toggle = w.document.getElementById('slmSheetToggle');
+  const search = w.location.search;
+  toggle.click();
+  assert.equal(app.classList.contains('slm-sheet-open'), true);
+  assert.equal(toggle.getAttribute('aria-label'), 'Show map');
+  assert.equal(w.history.state && w.history.state.slmView, 'list');
+  toggle.click();
+  await tick(60);
+  assert.equal(app.classList.contains('slm-sheet-open'), false, 'toggle returns to the map');
+  assert.equal(toggle.getAttribute('aria-label'), 'Show list');
+  assert.equal(w.location.search, search, 'filters are kept');
+  toggle.click();
+  w.history.back();
+  await tick(60);
+  assert.equal(app.classList.contains('slm-sheet-open'), false, 'back button returns to the map');
+  // The toggle sits outside the map overlays so nothing can cover it.
+  assert.equal(toggle.closest('.slm-mapwrap'), null);
+  assert.equal(w.document.querySelector('.slm-mapwrap #slmFit, .slm-mapwrap #slmAskArea, .slm-mapwrap #slmSearchMove'), null);
+});
+
+test('the Map/List toggle is centered without a transform (iOS tap reset it and the click missed)', () => {
+  const css = read('css/sl-map-explorer.css');
+  const rules = [...css.matchAll(/\.slm-sheet-toggle\{([^}]*)\}/g)].map(m => m[1]);
+  const last = rules.filter(r => /position:fixed/.test(r)).pop();
+  assert.ok(last, 'fixed toggle rule');
+  assert.match(last, /transform:none!important/);
+  assert.match(last, /margin:0 auto/);
 });

@@ -118,7 +118,7 @@
     var evItems = [], seenE = {};
     [].concat(uni && Array.isArray(uni.events) ? uni.events : [], Array.isArray(evs) ? evs : []).forEach(function(ev){
       if (!ev || !ev.id) return; var k = String(ev.title || '').toLowerCase(); if (seenE[k]) return; seenE[k] = true;
-      evItems.push({kind:'event', label:ev.title || 'Event', sub:[eventWhen(ev), ev.venue_name].filter(Boolean).join(' · '), href:'/events#event=' + encodeURIComponent(ev.id), icon:'fa-ticket'});
+      evItems.push({kind:'event', label:ev.title || 'Event', sub:[eventWhen(ev), ev.venue_name].filter(Boolean).join(' · '), href:'/events/' + encodeURIComponent(ev.id), icon:'fa-ticket'});
     });
     if (evItems.length) sections.push({title:'Events', items:evItems.slice(0, 4)});
     return sections;

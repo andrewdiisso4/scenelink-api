@@ -148,3 +148,12 @@ html:not([data-sl-design]) body .sl-concierge-launcher svg{width:19px;height:19p
 .sln-onlist-check{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:rgba(232,190,82,.16);color:var(--sln-gold,#e8be52);font-size:.85rem;font-weight:800}
 .sln--onlist form[data-sl-newsletter]{display:none!important}
 .sln .sl-newsletter-fields input[type=email]{box-sizing:border-box;min-width:0;max-width:100%}
+/* launch-v1: compact phone footer. Legal links live once, in the bottom bar. */
+@media (max-width:719px){
+  .sl-footer .slf-logo.slf-logo--lockup{width:112px}
+  .sl-footer .slf-desc{font-size:.86rem;margin-bottom:10px}
+  .sl-footer .slf-cols{gap:4px 20px}
+  .sl-footer .slf-col li a{min-height:40px;font-size:.95rem}
+  .sl-footer .slf-col--legal,.sl-footer .slf-col:has(a[href="/privacy"]):has(a[href="/terms"]):not(:has(a[href="/about"])){display:none}
+  .sl-footer .slf-bottom-inner{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px))}
+}

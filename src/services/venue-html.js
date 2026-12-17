@@ -5,7 +5,7 @@ const {friendlyHours, friendlyPhone} = require('./venue-format');
 const siteChrome = require('./site-chrome.json');
 const ORIGIN = 'https://scenelink.app';
 // Frontend asset revision; web/frontend-tools/finalize.py keeps it in sync with the Netlify build.
-const ASSET_TAG = 'connected-20261217-hotfix-v1';
+const ASSET_TAG = 'connected-20261217-launch-v1';
 
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -129,11 +129,13 @@ function renderVenuePage(venue) {
   const missingFacts = factList.filter(html => html.includes('slv-fact--empty')).map(html => /<\/svg>([^<]+)<\/dt>/.exec(html)[1]);
   const missingText = missingFacts.length > 1 ? missingFacts.slice(0, -1).join(', ') + ' and ' + missingFacts[missingFacts.length - 1] : missingFacts.join('');
   const factsHtml = (shownFacts.length ? `<dl class="slv-facts">\n${shownFacts.join('\n')}\n</dl>` : '')
-    + (missingFacts.length ? `<p class="slv-missing">Not listed yet: ${missingText}.</p>` : '');
+    ; // Fields we don't have are simply not shown (no "Not listed yet" line).
+  void missingText;
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="preload" href="/fonts/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin><style id="sl-font-inter">@font-face{font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;src:url(/fonts/inter-latin-var.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}</style>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}">
@@ -143,8 +145,9 @@ function renderVenuePage(venue) {
 <meta property="og:description" content="${esc(description)}">
 <meta property="og:url" content="${esc(url)}">
 <meta property="og:site_name" content="SceneLink">
-${imageUrl ? `<meta property="og:image" content="${esc(imageUrl)}">` : ''}
-<meta name="twitter:card" content="summary">
+<meta property="og:image" content="${esc(imageUrl || ORIGIN + '/images/og/scenelink-og-1200x630.png')}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="${esc(imageUrl || ORIGIN + '/images/og/scenelink-og-1200x630.png')}">
 <script type="application/ld+json">${jsonLd(schema)}</script>
 <meta name="sl-page-context" content="${esc(context)}">
 <link rel="stylesheet" href="/css/sl-venue-page.css?v=${ASSET_TAG}">
@@ -152,6 +155,7 @@ ${imageUrl ? `<meta property="og:image" content="${esc(imageUrl)}">` : ''}
 <link rel="stylesheet" href="/css/sl-global-discovery.css?v=${ASSET_TAG}">
 <link rel="stylesheet" href="/css/sl-footer.css?v=${ASSET_TAG}">
 <link rel="stylesheet" href="/css/sl-header.css?v=${ASSET_TAG}">
+<link rel="stylesheet" href="/css/sl-motion.css?v=${ASSET_TAG}">
 <link rel="stylesheet" href="/css/sl-save-kit.css?v=${ASSET_TAG}">
 <script src="/env.js"></script>
 </head>
@@ -167,11 +171,11 @@ ${imageUrl ? `<figure class="slv-hero"><img src="${esc(imageUrl)}" alt="${esc(al
 <section class="slv-details" aria-labelledby="slvDetailsTitle">
 <h2 id="slvDetailsTitle">Details</h2>
 ${factsHtml}
-<p class="slv-note"><strong>Verified</strong> details match a reviewed source as of the date shown. Others come from public listings, so confirm with ${esc(venue.name)} before you go. Open-now status is ${esc(venue.open_now_status || 'unknown')} from listed hours only.</p>
+<p class="slv-note">Details marked Verified match a reviewed source. Others come from public listings, so check with ${esc(venue.name)} before you go.</p>
 </section>
 ${located ? `<section class="slv-map" aria-labelledby="slvMapTitle"><h2 id="slvMapTitle">Location</h2><div class="sl-minimap" data-sl-minimap data-lat="${esc(lat)}" data-lng="${esc(lng)}" data-label="${esc(venue.name)}" data-kind="venue" role="img" aria-label="${esc('Map showing ' + venue.name)}"></div><p><a href="${esc(mapLink)}">Open on the SceneLink map</a> · <a href="${esc('https://www.openstreetmap.org/?mlat=' + lat + '&mlon=' + lng + '#map=17/' + lat + '/' + lng)}" rel="noopener">OpenStreetMap</a></p></section>` : '<p class="slv-nophoto">No map location is stored for this venue.</p>'}
 <section class="slv-cta"><div><h2>Planning a night out?</h2><p>Ask the Concierge what pairs well with ${esc(venue.name)} nearby.</p></div><button type="button" class="slv-ask" data-sl-concierge="${esc('What should I pair with ' + venue.name + ' nearby?')}">Ask Concierge</button></section>
-<p class="slv-links"><a href="${esc(ORIGIN + '/explore?venue=' + encodeURIComponent(venue.id || venue.slug))}">Open the interactive listing</a></p>
+<p class="slv-links">${venue.neighborhood ? `<a class="slv-more" href="${esc('/explore?neighborhood=' + encodeURIComponent(venue.neighborhood))}">More in ${esc(venue.neighborhood)} →</a>` : ''}<a href="${esc(ORIGIN + '/explore?venue=' + encodeURIComponent(venue.id || venue.slug))}">Open the interactive listing</a></p>
 </main>
 ${siteChrome.footer}
 <script src="/js/config.js?v=${ASSET_TAG}" defer></script>
@@ -184,6 +188,7 @@ ${siteChrome.footer}
 <script src="/js/sl-newsletter-form.js?v=${ASSET_TAG}" defer></script>
 <script src="/js/sl-footer.js?v=${ASSET_TAG}" defer></script>
 <script src="/js/sl-header.js?v=${ASSET_TAG}" defer></script>
+<script src="/js/sl-motion.js?v=${ASSET_TAG}" defer></script>
 </body>
 </html>
 `;

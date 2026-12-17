@@ -130,7 +130,7 @@ for (const page of ['explore', 'nightlife']) {
       h.w.document.querySelector('[data-cat="bar"]').click(); await tick();
       assert.equal(calls.at(-1).type, 'bar'); assert.equal(calls.at(-1).offset, '0');
       assert.equal(h.w.document.querySelector('.sl-list-card').dataset.id, 'after-first-100');
-      assert.match(h.w.document.getElementById('slListCount').textContent, /1 of 1 matching venues/);
+      assert.match(h.w.document.getElementById('slListCount').textContent, /1 of 1 (matching )?venues/);
       assert.equal(h.fake.state.markers.size, 1);
       h.w.document.getElementById('slFilterBtn').click();
       const form = h.w.document.getElementById('slDiscoveryFilters');
@@ -171,7 +171,7 @@ for (const page of ['explore', 'nightlife']) {
       pending[1].resolve(reply({ venues: [venue('old-page')], total: 2 })); pending[2].resolve(reply({ venues: [venue('old-filter')], total: 1 })); await tick();
       assert.equal(h.w.document.querySelectorAll('.sl-list-card').length, 1);
       assert.equal(h.w.document.querySelector('.sl-list-card').dataset.id, 'newest');
-      assert.match(h.w.document.getElementById('slListCount').textContent, /1 of 1 matching venues/);
+      assert.match(h.w.document.getElementById('slListCount').textContent, /1 of 1 (matching )?venues/);
       assert.equal(h.fake.state.markers.size, 1); assert.deepEqual(h.errors, []);
     } finally { h.dom.window.close(); }
   });
@@ -332,10 +332,10 @@ test('sidebar, list and map counts follow the same server filter and clear stale
   try {
     h.w.eval(read('js/sl-right-panel.js'));
     await new Promise(resolve => setTimeout(resolve, 1100));
-    assert.match(h.w.document.getElementById('slRightPanelCount').textContent, /1 of 25 matching venues/);
+    assert.match(h.w.document.getElementById('slRightPanelCount').textContent, /1 of 25 (matching )?venues/);
     h.w.document.querySelector('[data-cat="bar"]').click(); await tick();
-    assert.match(h.w.document.getElementById('slRightPanelCount').textContent, /1 of 1 matching venues/);
-    assert.match(h.w.document.getElementById('slListCount').textContent, /1 of 1 matching venues/);
+    assert.match(h.w.document.getElementById('slRightPanelCount').textContent, /1 of 1 (matching )?venues/);
+    assert.match(h.w.document.getElementById('slListCount').textContent, /1 of 1 (matching )?venues/);
     assert.match(h.w.document.getElementById('slCrowdCount').textContent, /1 of 1 venues · 0 mapped/);
     assert.equal(h.w.document.querySelector('#slRightPanelCards .sl-rp-card').dataset.venueId, 'filtered');
     assert.equal(h.fake.state.markers.size, 0); assert.deepEqual(h.errors, []);

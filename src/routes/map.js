@@ -14,6 +14,7 @@ const { visibleDiscoveryHotSQL, discoverySchema } = require('../services/venue-d
 const { publicVenueImage } = require('../services/venue-helpers');
 const { openNowStatus, isOpenAt } = require('../services/opening-hours');
 const { PUBLIC_EVENT, publicEvent } = require('../launch/events');
+const { eventVenuePhoto } = require('../services/event-photo');
 const { EVENT_TODAY_SQL } = require('../services/event-calendar');
 const { groupEventSlots } = require('../services/event-grouping');
 const { expand, venuePredicateSQL, bySlug } = require('../services/neighborhoods');
@@ -38,7 +39,8 @@ const MAP_EVENT_COLUMNS = `e.id, e.title, e.category, e.venue_id,
   to_char(e.date,'YYYY-MM-DD') AS date, e.start_time, e.end_time, e.price, e.event_url, e.image_url,
   e.attraction_key, e.event_class,
   COALESCE(v.lat, e.lat) AS lat, COALESCE(v.lng, e.lng) AS lng,
-  CASE WHEN v.lat IS NOT NULL THEN 'venue' WHEN e.lat IS NOT NULL THEN 'provider_venue' ELSE NULL END AS location_source`;
+  CASE WHEN v.lat IS NOT NULL THEN 'venue' WHEN e.lat IS NOT NULL THEN 'provider_venue' ELSE NULL END AS location_source,
+  CASE WHEN v.id IS NOT NULL THEN to_jsonb(v) ELSE NULL END AS venue_photo_row`;
 
 function categoryOf(type, category) {
   const t = String(type || category || '').toLowerCase();
@@ -196,6 +198,8 @@ router.get('/points', optionalAuth, async (req, res) => {
       }
       const r = await pool.query(`SELECT ${MAP_EVENT_COLUMNS} FROM events e LEFT JOIN venues v ON v.id=e.venue_id
         WHERE ${where.join(' AND ')} ORDER BY e.date, e.start_time NULLS LAST, e.id LIMIT 3000`, values);
+      // Map thumbnails follow the map rule (no Google photos): credited, then Mapillary, else the branded tile.
+      const mapPhoto = new Map(r.rows.map(row => [row.id, eventVenuePhoto(row.venue_photo_row, {allowGoogle: false})]));
       const cards = groupEventSlots(r.rows.map(publicEvent));
       out.events_without_coords = 0;
       for (const card of cards) {
@@ -208,7 +212,8 @@ router.get('/points', optionalAuth, async (req, res) => {
           venue_neighborhood: card.venue_neighborhood || null, lat, lng, location_source: card.location_source || null,
           grouped: card.grouped, slot_count: card.slot_count,
           slots: card.slots.map(s => ({ id: s.id, start_time: s.start_time, event_url: s.event_url })),
-          event_url: card.event_url || null, url: '/events#event=' + card.id,
+          event_url: card.event_url || null, url: '/events/' + card.id,
+          thumbnail_url: (mapPhoto.get(card.id) || {}).url || null, tile_kind: card.tile_kind || null,
         });
       }
     }

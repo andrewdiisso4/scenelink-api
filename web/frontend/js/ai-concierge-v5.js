@@ -388,7 +388,7 @@
 
             case 'help':
                 return {
-                    text: "I can help you find:<br>• <strong>Restaurants</strong> — by cuisine, vibe, or neighborhood<br>• <strong>Bars & Nightlife</strong> — cocktail bars, rooftops, clubs<br>• <strong>Events</strong> — what's on tonight or this week<br>• <strong>Plans</strong> — date night, group dinner, bar crawl ideas<br><br>Try asking: \"Italian in the North End\" or \"rooftop bars with views\".",
+                    text: "I can help you find:<br>• <strong>Restaurants</strong> — by cuisine, vibe, or neighborhood<br>• <strong>Bars & Nightlife</strong> — cocktail bars, rooftops, clubs<br>• <strong>Events</strong> — events tonight or this week<br>• <strong>Plans</strong> — date night, group dinner, bar crawl ideas<br><br>Try asking: \"Italian in the North End\" or \"rooftop bars with views\".",
                     quickActions: ['Tonight', 'Date night', 'Rooftops', 'Happy hour']
                 };
 
@@ -467,7 +467,7 @@
 
             default:
                 return {
-                    text: "I'd love to help! Try asking me about cuisines (\"Italian food\"), neighborhoods (\"South End\"), vibes (\"date night\"), or times (\"what's on tonight\").",
+                    text: "I'd love to help! Try asking me about cuisines (\"Italian food\"), neighborhoods (\"South End\"), vibes (\"date night\"), or times (\"events tonight\").",
                     quickActions: ['Tonight', 'Date night', 'North End', 'Rooftops']
                 };
         }
@@ -531,7 +531,7 @@
         var slots = Array.isArray(e.slots) ? e.slots : [];
         if (slots.length > 1) dateStr += ' · ' + slots.length + ' times from ' + clock(slots[0].start_time);
         else if (clock(e.start_time)) dateStr += ' · ' + clock(e.start_time);
-        var links = e.id ? '<div class="slc-venue-actions"><a class="slc-venue-page" href="/events#event=' + encodeURIComponent(e.id) + '">' + (slots.length > 1 ? 'See times' : 'Event page') + '</a>' +
+        var links = e.id ? '<div class="slc-venue-actions"><a class="slc-venue-page" href="/events/' + encodeURIComponent(e.id) + '">' + (slots.length > 1 ? 'See times' : 'Event page') + '</a>' +
             '<a class="slc-venue-page slc-map-link" href="/map?focus=' + encodeURIComponent('event:' + e.id) + '" aria-label="' + safeAttr('Show ' + (e.title || 'event') + ' on the map') + '">Map</a></div>' : '';
         return '<div class="slc-event-card" data-event-id="' + safeAttr(e.id || '') + '">' +
             '<div class="slc-event-img" style="background-image:url(\'' + img + '\')"></div>' +
@@ -794,7 +794,7 @@
                     if (ev.target.closest && ev.target.closest('a,button')) return;
                     var id = card.getAttribute('data-event-id');
                     if (!id) { window.location.href = '/events'; return; }
-                    window.location.href = '/events#event=' + encodeURIComponent(id);
+                    window.location.href = '/events/' + encodeURIComponent(id);
                 });
             });
         }

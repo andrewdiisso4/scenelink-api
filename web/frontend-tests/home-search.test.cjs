@@ -51,7 +51,7 @@ test('buildSections groups venues, neighborhoods, types and events with real dee
   assert.equal(v[1].photo,'','Places proxy photos are never loaded in typeahead');
   assert.equal(v[2].photo,'','no photo means an icon tile, never a placeholder image');
   assert.equal(s.find(x=>x.title==='Neighborhoods').items[0].href,'/neighborhoods/north-end');
-  const ev=s.find(x=>x.title==='Events').items[0];assert.match(ev.href,/^\/events#event=e-1$/);assert.match(ev.sub,/Dec 20/);assert.match(ev.sub,/Fixture Hall/);
+  const ev=s.find(x=>x.title==='Events').items[0];assert.match(ev.href,/^\/events\/e-1$/);assert.match(ev.sub,/Dec 20/);assert.match(ev.sub,/Fixture Hall/);
   const cats=h.w.SLSearch.buildSections('ital',{venues:[]},[]).find(x=>x.title==='Cuisines & types');
   assert.ok(cats&&cats.items.some(i=>i.href==='/explore?cuisine=Italian'||/cuisine=italian/i.test(i.href)),'partial words still suggest a cuisine filter');
  }finally{h.dom.window.close();}

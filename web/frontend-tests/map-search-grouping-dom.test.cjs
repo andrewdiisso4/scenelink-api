@@ -55,7 +55,7 @@ test('sitewide search lists grouped events and offers the map after the Concierg
  w.fetch=async()=>({ok:true,status:200,text:async()=>JSON.stringify({venues:[],users:[],neighborhoods:[],categories:[],events:[{id:'slot-1',title:'The Sports Museum Tour',venue_name:'The Sports Museum',date:'2026-12-10',start_time:'10:00:00',grouped:true,slot_count:3}]})});
  try{w.__SL_PHASE8D_RECOVERY__=true;w.eval(fs.readFileSync(path.join(root,'js/sl-universal-search.js'),'utf8'));await tick(5);
   const input=w.document.querySelector('.slus-input');input.value='museum';input.dispatchEvent(new w.Event('input'));await tick(200);
-  const ev=w.document.querySelector('a.slus-item[href="/events#event=slot-1"]');assert(ev,'event result links to its event page');assert.match(ev.textContent,/Sports Museum Tour/);
+  const ev=w.document.querySelector('a.slus-item[href="/events/slot-1"]');assert(ev,'event result links to its event page');assert.match(ev.textContent,/Sports Museum Tour/);
   assert(w.document.querySelector('a[href="/map?q=museum"]'),'map row');
   const html=w.document.querySelector('.slus-results, [role="listbox"]')?.innerHTML||w.document.body.innerHTML;
   assert(html.indexOf('data-slus-ask-ai')<html.indexOf('/map?q=museum'),'Concierge draft stays first after results');

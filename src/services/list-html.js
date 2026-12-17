@@ -22,17 +22,17 @@ function photoFor(venue) {
   return {url, absolute: url.startsWith('/') ? ORIGIN + url : url, credit, report: c && c.report_url};
 }
 function shell({title, description, url, image, robots, body, context}) {
-  return '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n'
+  return '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<link rel="preload" href="/fonts/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin><style id="sl-font-inter">@font-face{font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;src:url(/fonts/inter-latin-var.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}</style>\n<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n'
     + '<title>' + esc(title) + '</title>\n<meta name="description" content="' + esc(description) + '">\n<meta name="robots" content="' + esc(robots) + '">\n'
     + (url ? '<link rel="canonical" href="' + esc(url) + '">\n<meta property="og:url" content="' + esc(url) + '">\n' : '')
     + '<meta property="og:type" content="website">\n<meta property="og:site_name" content="SceneLink">\n<meta property="og:title" content="' + esc(title) + '">\n<meta property="og:description" content="' + esc(description) + '">\n'
-    + (image ? '<meta property="og:image" content="' + esc(image) + '">\n<meta name="twitter:card" content="summary_large_image">\n<meta name="twitter:image" content="' + esc(image) + '">\n' : '<meta name="twitter:card" content="summary">\n')
+    + (image ? '<meta property="og:image" content="' + esc(image) + '">\n<meta name="twitter:card" content="summary_large_image">\n<meta name="twitter:image" content="' + esc(image) + '">\n' : '<meta property="og:image" content="' + ORIGIN + '/images/og/scenelink-og-1200x630.png">\n<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">\n<meta name="twitter:card" content="summary_large_image">\n<meta name="twitter:image" content="' + ORIGIN + '/images/og/scenelink-og-1200x630.png">\n')
     + (context ? '<meta name="sl-page-context" content="' + esc(JSON.stringify(context)) + '">\n' : '')
-    + ['sl-venue-page', 'sl-auth-ui', 'sl-global-discovery', 'sl-footer', 'sl-header', 'sl-save-kit', 'sl-list-page'].map(n => '<link rel="stylesheet" href="/css/' + n + '.css?v=' + ASSET_TAG + '">').join('\n')
+    + ['sl-venue-page', 'sl-auth-ui', 'sl-global-discovery', 'sl-footer', 'sl-header', 'sl-motion', 'sl-save-kit', 'sl-list-page'].map(n => '<link rel="stylesheet" href="/css/' + n + '.css?v=' + ASSET_TAG + '">').join('\n')
     + '\n<script src="/env.js"><\/script>\n</head>\n<body class="sl-venue-page sl-list-share-page">\n'
     + siteChrome.header.replace('/js/sl-header-boot.js', '/js/sl-header-boot.js?v=' + ASSET_TAG) + '\n'
     + body + '\n' + siteChrome.footer + '\n'
-    + ['config', 'sl-api', 'sl-auth-core', 'sl-auth-ui', 'sl-connected-api', 'sl-connected-actions', 'sl-global-discovery', 'sl-newsletter-form', 'sl-footer', 'sl-header'].map(n => '<script src="/js/' + n + '.js?v=' + ASSET_TAG + '" defer><\/script>').join('\n')
+    + ['config', 'sl-api', 'sl-auth-core', 'sl-auth-ui', 'sl-connected-api', 'sl-connected-actions', 'sl-global-discovery', 'sl-newsletter-form', 'sl-footer', 'sl-header', 'sl-motion'].map(n => '<script src="/js/' + n + '.js?v=' + ASSET_TAG + '" defer><\/script>').join('\n')
     + '\n</body>\n</html>\n';
 }
 const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.8 4.5c2.1 0 3.6 1.2 5.2 3.1 1.6-1.9 3.1-3.1 5.2-3.1 3.8 0 5.9 3.9 4.4 7.3C19.5 16.4 12 21 12 21z"/></svg>';

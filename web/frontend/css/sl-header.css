@@ -313,3 +313,49 @@ body .sl-explore-app>#slHeader.slh{flex:0 0 auto}
   #slHeader .slh-tools:not(:empty) ~ .slh-actions .slh-search-btn{display:inline-grid}
   #slHeader.slh--searching .slh-tools:not(:empty) ~ .slh-actions .slh-search{display:flex}
 }
+
+/* Compact email-verification bar (js/sl-verification-banner.js). One line on phones, never pushes the hero far. */
+.slvb{position:relative;z-index:50;display:flex;flex-wrap:wrap;width:auto;align-items:center;gap:6px 10px;margin:8px 12px 0;padding:6px 8px 6px 14px;border:1px solid rgb(227 188 84 / 45%);border-radius:999px;background:#1a1710;color:#f5f1e6;font:600 13px/1.3 Inter,system-ui,-apple-system,sans-serif;max-width:760px;box-sizing:border-box;animation:sl-sheet-in var(--sl-dur-sheet,240ms) var(--sl-ease-out,ease-out) both}
+@media (min-width:900px){.slvb{margin:10px auto 0}}
+.slvb-text{margin:0;flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:8px}
+.slvb-text::before{content:"";flex:none;width:16px;height:16px;background:currentColor;color:#e3bc54;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='14' rx='2.5'/%3E%3Cpath d='m4 7 8 6 8-6'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='14' rx='2.5'/%3E%3Cpath d='m4 7 8 6 8-6'/%3E%3C/svg%3E") center/contain no-repeat}
+.slvb-status{margin:0;order:9;flex:1 0 100%;font-weight:500;font-size:12.5px;color:#cfd5db;padding:0 0 2px 24px}
+.slvb-status:empty{display:none}
+.slvb-status[data-kind=ok]{color:#9fe0b0}.slvb-status[data-kind=error]{color:#ffb4a6}
+.slvb[data-state=error],.slvb[data-state=ok],.slvb:has(.slvb-form:not([hidden])){border-radius:18px}
+.slvb-btn{flex:none;min-height:32px;padding:6px 14px;border-radius:999px;border:0;background:#e3bc54;color:#18150d;font:inherit;font-weight:750;cursor:pointer}
+.slvb-btn:disabled{opacity:.65;cursor:default}
+.slvb-more,.slvb-close{flex:none;width:32px;height:32px;display:inline-grid;place-items:center;border-radius:999px;border:0;background:transparent;color:#cfd5db;font:700 18px/1 system-ui;cursor:pointer}
+.slvb-more:hover,.slvb-close:hover{background:rgb(255 255 255 / 8%)}
+.slvb-btn:focus-visible,.slvb-more:focus-visible,.slvb-close:focus-visible,.slvb-menu button:focus-visible,.slvb-link:focus-visible{outline:2px solid #f4d88e;outline-offset:2px}
+.slvb-menu{position:absolute;right:40px;top:calc(100% + 6px);z-index:60;min-width:170px;padding:6px;border-radius:14px;background:#1d232a;border:1px solid #39424c;box-shadow:0 14px 34px rgb(0 0 0 / 45%);animation:sl-pop-in var(--sl-dur-base,200ms) var(--sl-ease-out,ease-out) both}
+.slvb-menu[hidden]{display:none}
+.slvb-menu button{display:block;width:100%;text-align:left;padding:10px 12px;border:0;border-radius:10px;background:transparent;color:#f5f6f7;font:inherit;font-weight:600;cursor:pointer}
+.slvb-menu button:hover{background:rgb(255 255 255 / 7%)}
+.slvb-form{order:10;flex:1 0 100%;display:flex;flex-wrap:wrap;gap:8px;padding:4px 0 6px 24px}
+.slvb-form[hidden]{display:none}
+.slvb-form input{flex:1 1 180px;min-height:38px;padding:8px 12px;border-radius:10px;border:1px solid #3a434d;background:#0f1215;color:#f5f6f7;font:500 14px/1.2 Inter,system-ui,sans-serif}
+.slvb-link{border:0;background:none;color:#cfd5db;font:inherit;text-decoration:underline;cursor:pointer}
+@media (max-width:420px){.slvb{margin:6px 8px 0;font-size:12.5px}.slvb-text{font-size:12.5px}}
+@media (prefers-reduced-motion:reduce){.slvb,.slvb-menu{animation:none}}
+
+/* Scope resets: page-level button styles must not resize the bar's controls. */
+#slVerificationBanner button{min-width:0;min-height:0;width:auto;margin:0;box-shadow:none;text-transform:none;letter-spacing:0;line-height:1}
+#slVerificationBanner .slvb-btn{min-height:32px;padding:7px 14px;background:#e3bc54;color:#18150d;border:0;border-radius:999px;font:750 13px/1 Inter,system-ui,sans-serif}
+#slVerificationBanner .slvb-more,#slVerificationBanner .slvb-close{width:30px;height:30px;padding:0;background:transparent;border:0;border-radius:999px;color:#cfd5db;font:700 17px/1 system-ui}
+#slVerificationBanner .slvb-menu button{width:100%;padding:10px 12px;background:transparent;border:0;border-radius:10px;color:#f5f6f7;font:600 14px/1.2 Inter,system-ui,sans-serif;text-align:left}
+#slVerificationBanner .slvb-text{flex:1 1 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;padding-left:24px;position:relative}
+#slVerificationBanner .slvb-text::before{position:absolute;left:0;top:50%;margin-top:-8px}
+#slVerificationBanner{flex-wrap:wrap}
+#slVerificationBanner>.slvb-text,#slVerificationBanner>.slvb-btn,#slVerificationBanner>.slvb-more,#slVerificationBanner>.slvb-close{order:1}
+@media (max-width:420px){#slVerificationBanner .slvb-text{white-space:normal;font-size:12.5px;line-height:1.25}}
+@media (min-width:900px){#slVerificationBanner{top:10px;margin-bottom:10px}}
+
+/* launch-v1 a11y: links inside running text are underlined, not colour-only. */
+main p a:not([class]), main li > a:not([class]):only-child:not(:has(img)) { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+/* launch-v1: street-level photos (Mapillary/Street View) often show a windshield or dashboard at the bottom; frame them higher. */
+img[src*="/api/street-photo/"], img[src*="mapillary"] { object-position: 50% 18% !important; }
+/* launch-v1: the verify bar floats (fixed) so showing or hiding it never moves the page (CLS). */
+#slVerificationBanner.slvb{position:fixed!important;z-index:9500;left:0;right:0;top:auto!important;bottom:calc(76px + env(safe-area-inset-bottom,0px));margin:0 auto!important;width:min(640px,calc(100% - 20px));box-sizing:border-box;box-shadow:0 14px 34px rgb(0 0 0 / 55%)}
+#slVerificationBanner .slvb-menu{top:auto;bottom:calc(100% + 6px)}
+@media (min-width:900px){#slVerificationBanner.slvb{bottom:20px}}

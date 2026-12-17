@@ -16,3 +16,5 @@ The existing finalizer regenerated bundles, execution-cache references, service-
 - Tests used local synthetic responses and existing local dependencies. No live API, account, email, database or provider writes occurred.
 
 Native-browser acceptance is separate and pending coordinator review. Headless Chromium could not start in this runtime because local socket creation was restricted, so no rendered-browser pass is claimed here. A loopback-only fixture outside the source tree is available for supported native-browser validation. No new database integration, mail/OAuth, provider, deployment or production acceptance is claimed by this source increment.
+
+

@@ -265,6 +265,6 @@ async function searchEvents(pool,queryOrPattern,limit) {
     ORDER BY e.date,e.start_time NULLS LAST,e.id LIMIT 300`,values);
   return groupEventSlots(r.rows.map(publicEvent)).slice(0,limit).map(x=>({id:x.id,title:x.title,category:x.category,date:x.date,
     start_time:x.start_time,venue_name:x.venue_name,venue_neighborhood:x.venue_neighborhood,grouped:x.grouped,slot_count:x.slot_count,
-    lat:x.lat==null?null:Number(x.lat),lng:x.lng==null?null:Number(x.lng),url:'/events#event='+x.id}));
+    lat:x.lat==null?null:Number(x.lat),lng:x.lng==null?null:Number(x.lng),url:'/events/'+x.id}));
 }
 module.exports={install,build,CARD,DETAIL,NIGHTLIFE,searchEvents};

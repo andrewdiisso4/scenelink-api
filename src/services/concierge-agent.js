@@ -670,7 +670,7 @@ function cleanSuggestions(list, fallback) {
 function defaultSuggestions({ venues, events, hasLocation }) {
     if (venues.length) return ['Cheaper options', hasLocation ? 'Closest to me' : 'Use my location', 'Open late tonight', 'Show on map'];
     if (events.length) return ['Dinner nearby', 'Something this weekend', 'Show on map'];
-    return ['Date night in the North End', 'Rooftop bars', 'What’s on tonight?', 'Brunch this weekend'];
+    return ['Date night in the North End', 'Rooftop bars', 'What’s happening tonight?', 'Brunch this weekend'];
 }
 
 // ---------------------------------------------------------------- agent loop

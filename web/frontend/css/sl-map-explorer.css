@@ -130,3 +130,67 @@
 .slm-hood-chips .slm-chip{min-height:44px}
 .slm-hood-chips .slm-chip-more{border-style:dashed;color:#e3bc54}
 .slm-chip{min-height:44px}
+
+/* Launch v1 (Dec 17): mobile map layout. One compact top bar (Viewing label + "Search this area"),
+   one right control column (locate, theme; zoom on mouse devices only), single-row chip scrollers,
+   a date chip with a label, and an always-visible Map/List toggle pinned bottom-center. */
+.slm-ico{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.slm-panel-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:8px}
+.slm-panel-head .slm-title{margin:0}
+.slm-panel-head .slm-count{margin:0;font-size:13px;color:#b9c1ca;font-weight:600;text-align:right}
+.slm-topbar{position:absolute;top:10px;left:10px;right:70px;z-index:900;display:flex;gap:8px;align-items:center;pointer-events:none;min-width:0}
+.slm-topbar>*{pointer-events:auto}
+.slm-topbar .slm-viewing{position:static;flex:0 1 auto;min-width:0;max-width:100%;flex-wrap:nowrap;white-space:nowrap;overflow:hidden;min-height:36px;box-sizing:border-box;padding:6px 12px;gap:6px}
+.slm-topbar .slm-viewing strong{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.slm-viewing-k{color:#9aa4ae;font-weight:600}
+.slm-topbar .slm-pill{flex:none;min-height:36px;padding:7px 14px;font-size:13px}
+.slm-scroll{display:flex;flex-wrap:nowrap!important;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;margin-left:-14px;margin-right:-14px;padding:2px 14px;scroll-padding-left:14px;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 24px),transparent)}
+.slm-scroll::-webkit-scrollbar{display:none}
+.slm-scroll>*,.slm-scroll .slm-chip{flex:none;white-space:nowrap}
+.slm-hood-chips.slm-scroll{padding-top:8px}
+.slm-group{display:contents}
+.slm-sep{flex:none;width:1px;align-self:stretch;margin:8px 2px;background:#2b333c}
+.slm-chip{display:inline-flex;align-items:center;gap:6px;min-height:40px;box-sizing:border-box}
+.slm-chip.slm-move{padding:6px 12px;font-weight:500}
+.slm-chip.slm-move input{margin:0}
+.slm-date{position:relative;cursor:pointer;color:#e8eaed}
+.slm-date input{position:absolute;inset:0;width:100%;height:100%;min-height:0;opacity:0;cursor:pointer;border:0;padding:0;margin:0;-webkit-appearance:none;appearance:none}
+.slm-date.is-set{background:#e3bc54;color:#18150d;border-color:#e3bc54;font-weight:600}
+.slm-date:focus-within{outline:3px solid #f4d88e;outline-offset:2px}
+.slm-thumb--empty svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.slm-preview-photo.slm-thumb--empty svg{width:54px;height:54px}
+.slm-thumb--empty[data-cat=event],.slm-thumb--empty[data-tile]{background:radial-gradient(120% 90% at 20% 10%,#f6dd92 0%,#e3bc54 45%,#b88d22 100%);color:#1b1608}
+.slm-sheet-toggle{position:fixed;left:0;right:0;margin:0 auto;width:max-content;bottom:calc(18px + env(safe-area-inset-bottom));transform:none!important;z-index:1150;display:inline-flex;align-items:center;gap:8px;min-height:46px;padding:10px 20px;border-radius:999px;border:0;background:#f5f6f7;color:#0b0d10;font:inherit;font-size:15px;font-weight:750;box-shadow:0 10px 28px rgb(0 0 0 / 45%);cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.slm-sheet-toggle .slm-ico{stroke-width:2.2}
+@media (max-width:760px){
+  .slm-panel{box-sizing:border-box;height:46dvh;max-height:46dvh;flex:none;padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+  .slm-sheet-open .slm-panel{height:auto;max-height:none;flex:1 1 auto;animation:sl-sheet-in var(--sl-dur-sheet,240ms) var(--sl-ease-out,ease-out) both}
+  .slm-sheet-open .slm-mapwrap{position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;z-index:-1}
+  .slm-mapwrap.is-returning{animation:sl-fade-in var(--sl-dur-base,200ms) var(--sl-ease-out,ease-out) both}
+  .slm-ask{display:none}
+  .slm-row{margin-top:6px}
+  .slm-title{font-size:17px}
+  /* The Concierge button sits on the map's bottom-right corner, clear of the chips and the toggle. */
+  body.slm-body .sl-concierge-launcher{bottom:calc(46dvh + 12px)!important}
+  body.slm-body.slm-list-view .sl-concierge-launcher{bottom:calc(18px + env(safe-area-inset-bottom))!important}
+  .slm-canvas .leaflet-bottom.leaflet-right{right:auto;left:0}
+  .slm-canvas .leaflet-control-attribution{border-radius:0 8px 0 0}
+}
+@media (hover:none) and (pointer:coarse){.slm-canvas .leaflet-control-zoom{display:none}}
+@media (min-width:761px){
+  .slm-sheet-toggle{display:none}
+  .slm-topbar{right:78px}
+  .slm-scroll{flex-wrap:wrap!important;overflow:visible;margin-left:0;margin-right:0;padding:2px 0;-webkit-mask-image:none;mask-image:none}
+  .slm-hood-chips.slm-scroll{padding-top:8px}
+}
+@media (prefers-reduced-motion:reduce){.slm-sheet-open .slm-panel,.slm-mapwrap.is-returning{animation:none}}
+
+.slm-chip[hidden],.slm-pill[hidden],.slm-link[hidden]{display:none!important}
+/* launch-v1: neighborhood chips are one scrolling row at every width and the row is reserved before the list loads (tablet CLS). */
+.slm-hood-chips{min-height:54px;box-sizing:border-box}
+@media (min-width:761px){.slm-hood-chips.slm-scroll{flex-wrap:nowrap!important;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;padding-bottom:6px}}
+/* launch-v1: each result row is one card; the open-page chevron sits inside it. */
+.slm-list .slm-item,ul.slm-list>li.slm-item{border:1px solid #2a323a;border-bottom:1px solid #2a323a;border-radius:14px;background:#141a1f;margin:0 0 8px;overflow:hidden}
+.slm-item>.slm-item-main{border:0!important;background:none!important;border-radius:0!important;box-shadow:none!important;padding:10px 6px 10px 10px}
+.slm-item>.slm-item-link{border-left:1px solid #222a31;min-width:44px;padding:0 10px}
+.slm-item--hot,.slm-item--focus{background:#1f2124}
