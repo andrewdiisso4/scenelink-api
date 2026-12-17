@@ -34,10 +34,26 @@
     var c = n && n.counts, v = c && Number(c.venues);
     return Number.isFinite(v) ? v : null;
   }
+  // Branded fallback tile: a category icon on the gradient (never a lone letter).
+  var TILE_ICONS = {
+    music: '<path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>',
+    sports: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.3 4 5.2 4 8.5s-1.4 6.2-4 8.5M12 3.5C9.4 5.8 8 8.7 8 12s1.4 6.2 4 8.5"/>',
+    arts: '<path d="M4 5h8v6a4 4 0 0 1-8 0zM12 9h8v6a4 4 0 0 1-8 0"/>',
+    comedy: '<circle cx="12" cy="12" r="8.5"/><path d="M8 14.5c1 1.4 2.4 2 4 2s3-.6 4-2M9 10h.01M15 10h.01"/>',
+    food: '<path d="M7 3v8a2 2 0 0 0 4 0V3M9 11v10M17 3c-1.7 1-2.5 3-2.5 6v3H17v9"/>',
+    event: '<path d="M4 9a2 2 0 0 0 0 4v4h16v-4a2 2 0 0 0 0-4V5H4z"/>',
+    dining: '<path d="M7 3v8a2 2 0 0 0 4 0V3M9 11v10M17 3c-1.7 1-2.5 3-2.5 6v3H17v9"/>',
+    bars: '<path d="M5 4h14l-7 8zM12 12v8M8 20h8"/>',
+    nightlife: '<path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10z"/>',
+    cafes: '<path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM17 10h1.5a2.5 2.5 0 0 1 0 5H17M8 3v3M12 3v3"/>',
+    other: '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>'
+  };
+  function tileKindFor(p) {
+    if (p.kind === 'event') return TILE_ICONS[p.tile_kind] ? p.tile_kind : 'event';
+    return TILE_ICONS[p.category] ? p.category : 'other';
+  }
   function letterFor(p) {
-    if (p.kind === 'event') return 'E';
-    var label = CAT_LABEL[p.category] || 'Place';
-    return label.slice(0, 1);
+    return '<svg viewBox="0 0 24 24" aria-hidden="true">' + TILE_ICONS[tileKindFor(p)] + '</svg>';
   }
 
   // ---------- state ----------
@@ -106,8 +122,9 @@
     if (els.areaClear) els.areaClear.hidden = !state.bbox;
     if (els.searchMove) els.searchMove.checked = searchMove;
     var hint = '';
-    if (state.category || state.open) hint = 'Category and Open now filter venues, so events are hidden.';
-    else if (state.when || state.date) hint = 'Tonight, weekend and date filter events, so venues are hidden.';
+    if (state.category || state.open) hint = 'Showing places only. Clear the filter to see events too.';
+    else if (state.when || state.date) hint = 'Showing events only. Clear the date to see places too.';
+    updateDateChip();
     if (lastData && lastData.neighborhood_unrecognized && state.neighborhood) hint = (hint ? hint + ' ' : '') + 'No neighborhood matches that name.';
     if (els.hint) els.hint.textContent = hint;
     renderHoods();
@@ -453,7 +470,7 @@
   }
   function thumb(p) {
     var src = mapImg(p.thumbnail_url);
-    var empty = '<span class="slm-thumb slm-thumb--empty" data-cat="' + esc(p.category || p.kind || 'other') + '" aria-hidden="true">' + esc(letterFor(p)) + '</span>';
+    var empty = '<span class="slm-thumb slm-thumb--empty" data-cat="' + esc(p.category || p.kind || 'other') + '" aria-hidden="true">' + letterFor(p) + '</span>';
     if (!src) return empty;
     return '<span class="slm-thumb-wrap">' + empty + '<img class="slm-thumb" src="' + esc(src) + '" alt="" width="56" height="56" loading="lazy" onerror="this.remove()"></span>';
   }
@@ -514,7 +531,7 @@
   function renderPreview(p) {
     if (!els.previewBody) return;
     var src = mapImg(p.thumbnail_url);
-    var photo = '<div class="slm-preview-photo-wrap"><span class="slm-preview-photo slm-thumb--empty" data-cat="' + esc(p.category || p.kind || 'other') + '" aria-hidden="true">' + esc(letterFor(p)) + '</span>' +
+    var photo = '<div class="slm-preview-photo-wrap"><span class="slm-preview-photo slm-thumb--empty" data-cat="' + esc(p.category || p.kind || 'other') + '" aria-hidden="true">' + letterFor(p) + '</span>' +
       (src ? '<img class="slm-preview-photo" src="' + esc(src) + '" alt="" onerror="this.remove()">' : '') + '</div>';
     var title = p.kind === 'event' ? p.title : p.name;
     var kicker = p.kind === 'event'
@@ -573,14 +590,49 @@
     if (!keepFocus) { state.focus = ''; openedFocus = ''; syncUrl(); }
     highlightKey('', false);
   }
-  function setSheet(open) {
+  var ICON_LIST = '<svg class="slm-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>';
+  var ICON_MAP = '<svg class="slm-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4.5 3.5 6.5v13l5.5-2 6 2 5.5-2v-13l-5.5 2z"/><path d="M9 4.5v13M15 6.5v13"/></svg>';
+  function updateDateChip() {
+    var chip = document.getElementById('slmDateChip'), label = document.getElementById('slmDateLabel');
+    if (!chip || !label) return;
+    var v = state.date, text = 'Pick a date';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(v)) {
+      try { text = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(v + 'T12:00:00Z')); } catch (e) { text = v; }
+    }
+    label.textContent = text;
+    chip.classList.toggle('is-set', !!v);
+  }
+  // Map and list are two views of the same filters. The toggle is fixed bottom-center on phones,
+  // outside every map overlay, and the browser back button returns from the list to the map.
+  function setSheet(open, opts) {
+    opts = opts || {};
+    var was = root.classList.contains('slm-sheet-open');
     root.classList.toggle('slm-sheet-open', open);
+    document.body.classList.toggle('slm-list-view', open);
     if (els.sheetToggle) {
       els.sheetToggle.setAttribute('aria-expanded', String(open));
-      els.sheetToggle.textContent = open ? 'Show map' : 'Show list';
+      els.sheetToggle.setAttribute('data-view', open ? 'list' : 'map');
+      els.sheetToggle.setAttribute('aria-label', open ? 'Show map' : 'Show list');
+      els.sheetToggle.innerHTML = open ? ICON_MAP + '<span>Map</span>' : ICON_LIST + '<span>List</span>';
     }
-    if (map) setTimeout(function () { map.invalidateSize(); }, 220);
+    var wrap = els.canvas && els.canvas.parentNode;
+    if (wrap && was && !open && !prefersReduced()) { wrap.classList.remove('is-returning'); void wrap.offsetWidth; wrap.classList.add('is-returning'); }
+    if (open && els.sheet && !opts.keepScroll) els.sheet.scrollTop = 0;
+    if (map) { map.invalidateSize(); setTimeout(function () { if (map) map.invalidateSize(); }, 260); }
   }
+  function toggleView() {
+    var open = !root.classList.contains('slm-sheet-open');
+    if (open) {
+      setSheet(true);
+      try { history.pushState({ slmView: 'list' }, '', location.href); } catch (e) {}
+    } else if (history.state && history.state.slmView === 'list') {
+      history.back();
+    } else setSheet(false);
+  }
+  window.addEventListener('popstate', function (e) {
+    var list = !!(e.state && e.state.slmView === 'list');
+    if (list !== root.classList.contains('slm-sheet-open')) setSheet(list);
+  });
   function bboxNumbers() {
     var b = map.getBounds();
     return [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()];
@@ -648,7 +700,10 @@
     var loader = window.SLLeaflet ? (window.SLMapCore ? window.SLLeaflet.load() : window.SLLeaflet.core()) : Promise.reject(new Error('no loader'));
     loader.then(function (lib) {
       L = lib;
-      map = L.map(els.canvas, { center: BOSTON, zoom: 13, zoomControl: true, attributionControl: true, keyboard: true, tap: true });
+      map = L.map(els.canvas, { center: BOSTON, zoom: 13, zoomControl: false, attributionControl: true, keyboard: true, tap: true });
+      // Zoom buttons join the right-hand control column; touch screens pinch instead.
+      var coarse = false; try { coarse = window.matchMedia('(hover: none) and (pointer: coarse)').matches; } catch (e) {}
+      if (!coarse) L.control.zoom({ position: 'topright' }).addTo(map);
       window.SLMapCore.decorate(L, map, { label: 'Interactive map of Boston venues and events' });
       layer = L.layerGroup().addTo(map);
       if (state.bbox) { var n = state.bbox.split(',').map(Number); programmatic = true; map.fitBounds([[n[0], n[1]], [n[2], n[3]]]); moved = true; }
@@ -748,7 +803,7 @@
     else if (t.id === 'slmAreaClear') { state.bbox = ''; moved = false; }
     else if (t.id === 'slmRetry') { load(); return; }
     else if (t.id === 'slmFit') { state.bbox = ''; state.neighborhood = ''; openedFocus = ''; clearBoundary(); closePreview(true); moved = false; fitAll(); renderControls(); syncUrl(); load(); return; }
-    else if (t.id === 'slmSheetToggle') { setSheet(!root.classList.contains('slm-sheet-open')); return; }
+    else if (t.id === 'slmSheetToggle') { toggleView(); return; }
     else if (t.id === 'slmPreviewClose') { closePreview(false); return; }
     else if (t.id === 'slmAskArea') {
       var area = activeNeighborhoodName();
