@@ -189,3 +189,8 @@
 /* launch-v1: neighborhood chips are one scrolling row at every width and the row is reserved before the list loads (tablet CLS). */
 .slm-hood-chips{min-height:54px;box-sizing:border-box}
 @media (min-width:761px){.slm-hood-chips.slm-scroll{flex-wrap:nowrap!important;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;padding-bottom:6px}}
+/* launch-v1: each result row is one card; the open-page chevron sits inside it. */
+.slm-list .slm-item,ul.slm-list>li.slm-item{border:1px solid #2a323a;border-bottom:1px solid #2a323a;border-radius:14px;background:#141a1f;margin:0 0 8px;overflow:hidden}
+.slm-item>.slm-item-main{border:0!important;background:none!important;border-radius:0!important;box-shadow:none!important;padding:10px 6px 10px 10px}
+.slm-item>.slm-item-link{border-left:1px solid #222a31;min-width:44px;padding:0 10px}
+.slm-item--hot,.slm-item--focus{background:#1f2124}
