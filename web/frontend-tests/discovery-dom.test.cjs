@@ -10,7 +10,7 @@ function leaflet() {
   const state = { maps: 0, markers: new Set(), tileOptions: null, zooms: 0, bounds: [], pans: [], cameraEvents: [] };
   const events = {}, tileEvents = {};
   state.viewport = [42.3,-71.2,42.4,-71]; state.move = () => events.moveend && events.moveend(); state.tileFail = () => tileEvents.tileerror();
-  const map = { on(name, fn) { events[name] = fn; }, getBounds() { const b = state.viewport; return {getSouth:()=>b[0],getWest:()=>b[1],getNorth:()=>b[2],getEast:()=>b[3]}; }, removeLayer: marker => state.markers.delete(marker), invalidateSize() { state.cameraEvents.push('resize'); }, fitBounds(points) { state.cameraEvents.push('fit'); state.bounds.push(points.map(point => Array.from(point))); }, panTo(point) { state.cameraEvents.push('pan'); state.pans.push(Array.from(point)); }, setView() {}, remove() {}, zoomIn() { state.zooms++; }, zoomOut() {} };
+  const map = { on(name, fn) { events[name] = fn; }, getBounds() { const b = state.viewport; return {getSouth:()=>b[0],getWest:()=>b[1],getNorth:()=>b[2],getEast:()=>b[3]}; }, removeLayer: marker => state.markers.delete(marker), invalidateSize() { state.cameraEvents.push('resize'); }, fitBounds(points) { state.cameraEvents.push('fit'); state.bounds.push(points.map(point => Array.from(point))); }, panTo(point) { state.cameraEvents.push('pan'); state.pans.push(Array.from(point)); }, setView(point, zoom) { state.cameraEvents.push('view'); (state.views = state.views || []).push([Array.from(point), zoom]); }, remove() {}, zoomIn() { state.zooms++; }, zoomOut() {} };
   const L = {
     map() { state.maps++; return map; },
     tileLayer(url, options) { state.tileUrl = url; state.tileOptions = options; return { addTo() { return this; }, on(name, fn) { tileEvents[name] = fn; return this; }, redraw() { state.redraws = (state.redraws || 0) + 1; } }; },
@@ -60,12 +60,14 @@ for (const page of ['explore', 'nightlife']) {
       assert(h.w.document.getElementById('slListView').classList.contains('active'));
       assert.equal(h.fake.state.bounds.length, 0);
       h.w.document.querySelector('[data-view="map"]').click(); await tick();
-      assert.deepEqual(JSON.parse(JSON.stringify(h.fake.state.bounds)), [[[42.2529, -71.0023]]]);
-      const fitted = h.fake.state.cameraEvents.indexOf('fit');
+      // Default browse (no search/filter/area) now opens centered on central Boston at neighborhood zoom, not fitted to results.
+      assert.deepEqual(JSON.parse(JSON.stringify(h.fake.state.bounds)), []);
+      assert.deepEqual(JSON.parse(JSON.stringify(h.fake.state.views)), [[[42.3568, -71.068], 14]]);
+      const fitted = h.fake.state.cameraEvents.indexOf('view');
       assert.equal(h.fake.state.cameraEvents[fitted - 1], 'resize');
       h.w.document.getElementById('slMapCanvas').dispatchEvent(new h.w.Event('pointerdown'));
       h.w.document.querySelector('[data-view="list"]').click(); h.w.document.querySelector('[data-view="map"]').click(); await tick();
-      assert.equal(h.fake.state.bounds.length, 1, 'returning to Map respects an established or manually moved camera');
+      assert.equal(h.fake.state.views.length, 1, 'returning to Map respects an established or manually moved camera');
       assert.deepEqual(h.errors, []);
     } finally { h.dom.window.close(); }
   });

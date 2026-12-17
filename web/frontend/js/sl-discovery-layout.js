@@ -134,15 +134,42 @@
 
   // ---------- cards: credited photos fit a square thumbnail (credit line stays visible) ----------
   var cardsEl = document.getElementById('slRightPanelCards');
+  function hashTone(str) { var h = 0; for (var k = 0; k < str.length; k++) h = (h * 31 + str.charCodeAt(k)) >>> 0; return h % 4; }
   function tidyCards() {
     if (!cardsEl) return;
     cardsEl.querySelectorAll('.sl-rp-card img[data-sl-licensed-photo][style]').forEach(function (img) { img.removeAttribute('style'); });
     cardsEl.querySelectorAll('.sl-rp-card[style]').forEach(function (c) { c.removeAttribute('style'); });
     // Display-only tidy: no "Location not provided" filler, and "cocktail_bar" reads as "cocktail bar".
     cardsEl.querySelectorAll('.sl-rp-card-meta:not([data-dl])').forEach(function (m) { m.setAttribute('data-dl', '1'); if (/^s*Location not provideds*$/i.test(m.textContent)) m.classList.add('sl-dl-hidden'); });
+    // Photo-less cards: replace the dark placeholder box with a branded tile (type icon + initials on a gradient).
+    cardsEl.querySelectorAll('.sl-rp-card').forEach(function (card) {
+      var img = card.querySelector(':scope > img.sl-rp-card-img');
+      var tile = card.querySelector(':scope > .sl-dl-tile');
+      var noPhoto = img && (/placeholder-venue\.svg/.test(img.getAttribute('src') || '') || img.hidden);
+      if (noPhoto && !tile) {
+        var nameEl = card.querySelector('.sl-rp-card-name'), typeEl = card.querySelector('.sl-rp-card-type');
+        var name = nameEl ? nameEl.textContent.trim() : '';
+        var type = (typeEl ? typeEl.textContent : '').trim().toLowerCase().replace(/_/g, ' ');
+        var words = name.replace(/[^\p{L}\p{N} ]+/gu, ' ').trim().split(/\s+/).filter(Boolean);
+        var initials = words.slice(0, 2).map(function (w) { return w.charAt(0).toUpperCase(); }).join('') || 'SL';
+        var icons = { restaurant: 'fa-utensils', cafe: 'fa-mug-hot', bakery: 'fa-bread-slice', dessert: 'fa-ice-cream', bar: 'fa-martini-glass', cocktail_bar: 'fa-martini-glass-citrus', 'cocktail bar': 'fa-martini-glass-citrus', pub: 'fa-beer-mug-empty', brewery: 'fa-beer-mug-empty', wine_bar: 'fa-wine-glass', 'wine bar': 'fa-wine-glass', lounge: 'fa-couch', nightclub: 'fa-compact-disc', club: 'fa-compact-disc', music: 'fa-music', entertainment: 'fa-masks-theater' };
+        var rawType = (typeEl ? typeEl.textContent : '').trim().toLowerCase().split(' · ')[0].trim();
+        var icon = icons[rawType] || icons[rawType.replace(/_/g, ' ')] || icons[rawType.replace(/ /g, '_')] || 'fa-location-dot';
+        tile = document.createElement('div');
+        tile.className = 'sl-dl-tile';
+        tile.setAttribute('aria-hidden', 'true');
+        tile.setAttribute('data-tone', String(hashTone(name)));
+        var i = document.createElement('i'); i.className = 'fas ' + icon;
+        var b = document.createElement('b'); b.textContent = initials;
+        tile.appendChild(i); tile.appendChild(b);
+        img.hidden = true;
+        card.insertBefore(tile, img);
+      } else if (tile && img && !noPhoto) { tile.remove(); img.hidden = false; }
+    });
     cardsEl.querySelectorAll('.sl-rp-card-type:not([data-dl])').forEach(function (t) { t.setAttribute('data-dl', '1'); if (t.children.length === 0 && /_/.test(t.textContent)) t.textContent = t.textContent.replace(/_/g, ' '); });
   }
   if (cardsEl && window.MutationObserver) new MutationObserver(tidyCards).observe(cardsEl, { childList: true, subtree: true });
+  if (cardsEl) tidyCards();
 
   // ---------- selection sync (map pin <-> list card) ----------
   var lastActive = null;

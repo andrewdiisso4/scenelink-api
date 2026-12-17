@@ -41,6 +41,15 @@ function mapApiVenue(v, idx) {
         id: v.id,
         slug: v.slug,
         name: v.name,
+        // Keep the API's photo and place fields so cards can show credited photos and the default order can use them.
+        photo_credit: v.photo_credit || null,
+        photo_source: v.photo_source || null,
+        thumbnail_url: v.thumbnail_url || null,
+        has_real_photo: v.has_real_photo === true,
+        neighborhood: v.neighborhood || null,
+        city: v.city || null,
+        address: v.address || null,
+        is_active: v.is_active,
         type: (v.type || 'Bar') + ' · ' + (v.neighborhood || v.city || 'Location not provided'),
         cat: cat,
         genre: v.genre || '',
@@ -358,8 +367,29 @@ function updateCrowdIndex(){
 function validMapPoint(v){
     return v && v.lat != null && v.lng != null && String(v.lat).trim() !== '' && String(v.lng).trim() !== '' && Number.isFinite(Number(v.lat)) && Number.isFinite(Number(v.lng)) && Math.abs(Number(v.lat))<=90 && Math.abs(Number(v.lng))<=180;
 }
+function defaultCentralView(){
+    if(mapViewInteracted) return false;
+    if(document.querySelector('#slSearchLoc.is-active,#slLocateBtn.is-active')) return false;
+    if(areaSearch && areaSearch.bbox && areaSearch.bbox()) return false;
+    if(searchQ) return false;
+    if(activeChip && activeChip!=='all') return false;
+    if(false) return false;
+    if(typeof filterState==='object' && filterState && Object.keys(filterState).some(function(k){ return filterState[k] && filterState[k]!=='all'; })) return false;
+    var p=new URLSearchParams(location.search);
+    if(p.get('sort') || p.get('venue') || /^#venue=/.test(location.hash)) return false;
+    return true;
+}
 function fitCurrentResults(){
     if(!map || currentView !== 'map') return;
+    // Default browse: open on central Boston (Back Bay / Downtown / North End) at neighborhood zoom instead of
+    // fitting the whole metro. A search, filter, saved area (bbox), nearby sort or user map move keeps the fit-to-results view.
+    if(defaultCentralView()){
+        map.invalidateSize();
+        var centralZoom = window.innerWidth < 600 ? 13 : 14;
+        map.setView([42.3568,-71.0680], centralZoom, {animate:false});
+        mapViewportEstablished=true;
+        return;
+    }
     var points=filtered.filter(validMapPoint).map(function(v){return [Number(v.lat),Number(v.lng)];});
     if(points.length){
         map.invalidateSize();

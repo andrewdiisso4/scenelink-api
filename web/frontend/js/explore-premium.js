@@ -406,8 +406,29 @@ function setupMapControls(){
 function validMapPoint(v){
     return v && v.lat != null && v.lng != null && String(v.lat).trim() !== '' && String(v.lng).trim() !== '' && Number.isFinite(Number(v.lat)) && Number.isFinite(Number(v.lng)) && Math.abs(Number(v.lat))<=90 && Math.abs(Number(v.lng))<=180;
 }
+function defaultCentralView(){
+    if(mapViewInteracted) return false;
+    if(document.querySelector('#slSearchLoc.is-active,#slLocateBtn.is-active')) return false;
+    if(areaSearch && areaSearch.bbox && areaSearch.bbox()) return false;
+    if(searchQ) return false;
+    if(activeChip && activeChip!=='all') return false;
+    if((typeof activeCuisine!=='undefined' && activeCuisine && activeCuisine!=='all') || false) return false;
+    if(typeof filterState==='object' && filterState && Object.keys(filterState).some(function(k){ return filterState[k] && filterState[k]!=='all'; })) return false;
+    var p=new URLSearchParams(location.search);
+    if(p.get('sort') || p.get('venue') || /^#venue=/.test(location.hash)) return false;
+    return true;
+}
 function fitCurrentResults(){
     if(!map || currentView !== 'map') return;
+    // Default browse: open on central Boston (Back Bay / Downtown / North End) at neighborhood zoom instead of
+    // fitting the whole metro. A search, filter, saved area (bbox), nearby sort or user map move keeps the fit-to-results view.
+    if(defaultCentralView()){
+        map.invalidateSize();
+        var centralZoom = window.innerWidth < 600 ? 13 : 14;
+        map.setView([42.3568,-71.0680], centralZoom, {animate:false});
+        mapViewportEstablished=true;
+        return;
+    }
     var points=filtered.filter(validMapPoint).map(function(v){return [Number(v.lat),Number(v.lng)];});
     if(points.length){
         map.invalidateSize();

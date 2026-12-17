@@ -203,3 +203,12 @@ html[data-sl-layout="discovery-v1"] #slVenueWrap .sl-venue-close { top: 10px !im
 }
 /* Nightlife: hold the "Events tonight" strip's height before the script inserts it (no CLS). */
 html[data-sl-layout="discovery-v1"][data-sl-page="nightlife"]:not(.sl-dl-has-strip) #slRightPanelCards { margin-top: 142px !important; }
+
+/* Photo-less cards: branded tile (type icon + initials) instead of the dark placeholder box. */
+html[data-sl-layout="discovery-v1"] .sl-rp-card > img.sl-rp-card-img[hidden] { display: none !important; }
+html[data-sl-layout="discovery-v1"] .sl-rp-card > .sl-dl-tile { grid-area: thumb !important; width: 96px; height: 96px; border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; position: relative; overflow: hidden; border: 1px solid rgba(226,189,82,.22); background: radial-gradient(120% 120% at 20% 0%, rgba(226,189,82,.28), rgba(226,189,82,0) 60%), linear-gradient(150deg, #23201a, #121215 70%); }
+html[data-sl-layout="discovery-v1"] .sl-rp-card > .sl-dl-tile[data-tone="1"] { background: radial-gradient(120% 120% at 80% 0%, rgba(226,189,82,.24), rgba(226,189,82,0) 60%), linear-gradient(160deg, #1f1c22, #111114 70%); }
+html[data-sl-layout="discovery-v1"] .sl-rp-card > .sl-dl-tile[data-tone="2"] { background: radial-gradient(120% 120% at 50% 100%, rgba(226,189,82,.22), rgba(226,189,82,0) 65%), linear-gradient(140deg, #1c2024, #101013 70%); }
+html[data-sl-layout="discovery-v1"] .sl-rp-card > .sl-dl-tile[data-tone="3"] { background: radial-gradient(120% 120% at 0% 100%, rgba(226,189,82,.26), rgba(226,189,82,0) 60%), linear-gradient(170deg, #24201b, #121214 70%); }
+html[data-sl-layout="discovery-v1"] .sl-rp-card > .sl-dl-tile i { font-size: 22px; color: #e2bd52; opacity: .9; }
+html[data-sl-layout="discovery-v1"] .sl-rp-card > .sl-dl-tile b { font-size: 15px; font-weight: 800; letter-spacing: .08em; color: #f3e6bf; }
