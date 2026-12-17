@@ -6,7 +6,8 @@
  * Topics: general, support, business, press, privacy, report, photo. Topic-specific details
  * (venue, link, business role, privacy request type) are stored as a short header inside the
  * message text, so no schema change is needed.
- * Spam protection: per-IP rate limit (contactLimiter), a honeypot field, and a minimum fill time.
+ * Spam protection: per-IP rate limit (contactLimiter), a honeypot field, a minimum fill time, and a self-hosted
+ * ALTCHA proof-of-work check (GET /api/contact/challenge, HMAC key CONTACT_CAPTCHA_HMAC_KEY; fails closed).
  *
  * Email: uses centralized /services/mailer.js.
  * Reply-To: set to user's email so admin "Reply" goes back to the sender.
@@ -18,6 +19,11 @@ const { optionalAuth } = require('../middleware/auth');
 const mailer = require('../services/mailer');
 const router = express.Router();
 const { contactLimiter } = require('../middleware/rateLimits');
+const captcha = require('../services/contact-captcha');
+const rateLimit = require('express-rate-limit');
+// Challenges are cheap to issue but still capped per IP so the endpoint can't be used as a hash oracle at volume.
+const challengeLimiter = rateLimit({ windowMs: 10 * 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many requests. Please wait a few minutes.' } });
+const CAPTCHA_UNAVAILABLE = 'The spam check is temporarily unavailable, so your message was not sent. Please email info@scenelink.app directly.';
 
 const TOPICS = {
   general: 'General question or feedback',
@@ -132,12 +138,23 @@ function ensureTable() {
   return tableReady;
 }
 
+router.get('/challenge', challengeLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try { res.json(captcha.createChallenge()); }
+  catch (_) { res.status(503).json({ error: CAPTCHA_UNAVAILABLE, code: 'CAPTCHA_UNAVAILABLE' }); }
+});
+
 router.post('/', contactLimiter, optionalAuth, async (req, res) => {
   try {
     const body = req.body || {};
     // Bots get the same success response, but nothing is stored or emailed.
     if (looksAutomated(body)) {
       return res.json({ ok: true, message: 'Your message has been received.', email_confirmation: false });
+    }
+    const human = captcha.verifySolution(body.altcha);
+    if (!human.ok) {
+      if (human.reason === 'unconfigured') return res.status(503).json({ error: CAPTCHA_UNAVAILABLE, code: 'CAPTCHA_UNAVAILABLE' });
+      return res.status(400).json({ error: human.reason === 'expired' || human.reason === 'replayed' ? 'The spam check expired. Please verify again and resend.' : 'Please complete the spam check before sending.', field: 'altcha', code: 'CAPTCHA_FAILED' });
     }
     const checked = validateContact(body);
     if (checked.error) return bad(res, checked.field, checked.error);

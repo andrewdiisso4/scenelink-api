@@ -42,7 +42,7 @@ test('discover page uses the shared header, one Ask Concierge, and an honest emp
     return new w.Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
   };
   w.eval(read('js/sl-universal-search.js'));
-  w.eval(read('js/sl-discover.js'));
+  w.eval(read('js/sl-boston.js'));w.eval(read('js/sl-discover.js'));
   await new Promise(resolve => setTimeout(resolve, 40));
   const doc = w.document;
   assert.equal(doc.querySelectorAll('.slus-ai').length, 1);
