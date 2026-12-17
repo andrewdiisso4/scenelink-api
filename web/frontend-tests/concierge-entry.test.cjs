@@ -31,21 +31,20 @@ test('repeated exterior CTA clicks coalesce into latest unsent draft; only expli
  w.SLConcierge.close();trigger.focus();w.SLConcierge.open();w.SLConcierge.close();await tick(330);assert.equal(d.activeElement,trigger);
  w.SLConcierge.ask('cancel this pending prompt');w.SLConcierge.close();await tick(330);assert.equal(calls.filter(c=>c.opts.method==='POST'&&!c.url.endsWith('/concierge/chat')).length,1);
 });
-test('Tonight preset stays an unsent draft even without the recovery bridge',async t=>{
+test('Tonight mood preset stays an unsent draft even without the recovery bridge',async t=>{
  const {w,d,calls}=setup(t,'tonight.html');w.eval(read('js/ai-concierge-v5.js'));await tick(0);
- const preset=d.querySelector('.tv2-chip[data-sl-concierge]');preset.click();await tick(330);
+ const preset=d.querySelector('.slt-mood[data-sl-concierge]');preset.click();await tick(330);
  assert.equal(d.querySelector('.slc-input').value,preset.getAttribute('data-sl-concierge'));
  assert.equal(calls.filter(c=>c.opts.method==='POST'&&!c.url.endsWith('/concierge/chat')).length,0);
 });
-test('Tonight empty-plan button loads concierge from cold and closes the drawer without posting',async t=>{
- const {w,d,calls}=setup(t,'tonight.html');w.SLVenueData={list:async()=>({venues:[],total:0,hasMore:false})};
- w.eval(read('js/sl-phase8d-recovery.js'));w.eval(read('js/tonight-v2.js'));await tick(0);
- w.TV2.openPlanDrawer();const drawer=d.querySelector('#tv2-plan-drawer');assert.equal(drawer.getAttribute('aria-hidden'),'false');
+test('Tonight Build my night card loads concierge from cold as a draft without posting',async t=>{
+ const {w,d,calls}=setup(t,'tonight.html');
+ w.eval(read('js/sl-perf-loader.js'));w.eval(read('js/sl-phase8d-recovery.js'));await tick(0);
  assert.equal(w.SLConcierge,undefined);
- d.querySelector('[data-tv2-ask-draft]').click();assert.equal(drawer.getAttribute('aria-hidden'),'true');
+ const go=d.querySelector('.slt-build-go[data-sl-concierge]');assert(go,'Build my night card has a Start planning button');go.click();
  const script=d.querySelector('script[src*="ai-concierge-v5.js"]');assert(script);
  w.eval(read('js/ai-concierge-v5.js'));script.dispatchEvent(new w.Event('load'));await tick(330);
- assert.equal(d.querySelector('.slc-input').value,'Plan my night');
+ assert.equal(d.querySelector('.slc-input').value,go.getAttribute('data-sl-concierge'));
  assert.equal(calls.filter(c=>c.opts.method==='POST'&&!c.url.endsWith('/concierge/chat')).length,0);
 });
 test('script failure exposes retry and retry loads one new script',async t=>{

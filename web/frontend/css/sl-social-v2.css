@@ -329,7 +329,7 @@ body:has(.pf-modal:not([hidden])),body:has(.pf-sheet){overflow:hidden}
 /* Segmented filter */
 #socialFeed .sf-tabs{display:flex;gap:2px;padding:4px;margin:0 0 12px;background:var(--s2-surface);border:1px solid var(--s2-line);border-radius:999px;position:sticky;top:72px;z-index:5;backdrop-filter:blur(12px)}
 @media(max-width:900px){#socialFeed .sf-tabs{margin:12px 12px;top:64px}}
-#socialFeed .sf-tab{flex:1;min-height:36px;border-radius:999px;border:0;background:none;color:var(--s2-muted);font-weight:650;font-size:13.5px;padding:0 12px;cursor:pointer;transition:background .2s,color .2s}
+#socialFeed .sf-tab{flex:1;min-height:44px;border-radius:999px;border:0;background:none;color:var(--s2-muted);font-weight:650;font-size:13.5px;padding:0 12px;cursor:pointer;transition:background .2s,color .2s}
 #socialFeed .sf-tab.active{background:var(--s2-surface-2);color:var(--s2-text);box-shadow:inset 0 0 0 1px var(--s2-line-2)}
 /* Cards */
 #socialFeed .sf2-card{background:var(--s2-surface);border:1px solid var(--s2-line);border-radius:var(--s2-r);margin:0 0 12px;padding:0;overflow:visible;display:block;animation:none}
@@ -485,7 +485,7 @@ html[data-sl-design] body .sf2-btn{min-height:40px!important;border-radius:999px
 html[data-sl-design] body .sf2-btn.sf2-primary{background:var(--s2-grad)!important;color:#111!important;border:0!important}
 html[data-sl-design] body .sf2-load-more{min-height:48px!important;border-radius:12px!important;background:var(--s2-surface)!important;border:1px solid var(--s2-line)!important;color:var(--s2-muted)!important}
 html[data-sl-design] body .sf2-new-pill{min-height:40px!important;border-radius:999px!important;border:0!important;background:var(--s2-grad)!important;color:#111!important;padding:0 18px!important}
-html[data-sl-design] body #socialFeed .sf-tab{min-height:36px!important;padding:0 12px!important;border:0!important;border-radius:999px!important;background:none!important;color:var(--s2-muted)!important;font-size:13.5px!important;font-weight:650!important}
+html[data-sl-design] body #socialFeed .sf-tab{min-height:44px!important;padding:0 12px!important;border:0!important;border-radius:999px!important;background:none!important;color:var(--s2-muted)!important;font-size:13.5px!important;font-weight:650!important}
 html[data-sl-design] body #socialFeed .sf-tab.active{background:var(--s2-surface-2)!important;color:var(--s2-text)!important;box-shadow:inset 0 0 0 1px var(--s2-line-2)!important}
 html[data-sl-design] body #socialFeed .sf-create-action{min-height:40px!important;border:0!important;border-radius:999px!important;background:none!important;padding:0 10px!important;color:var(--s2-muted)!important}
 html[data-sl-design] body #socialFeed .sf-create-action:hover{background:var(--s2-surface-2)!important;color:var(--s2-text)!important}
@@ -618,3 +618,9 @@ html[data-sl-design] body .sf2-c-compose .sf-comment-input{min-width:0!important
 .sl-mention-copy{display:grid;min-width:0}
 .sl-mention-name{font-weight:700;font-size:.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sl-mention-handle{color:rgba(255,255,255,.6);font-size:.82rem}
+.slsp .pf .pf-link-btn{display:inline-flex!important;align-items:center!important;min-height:44px!important}
+
+.slsp-listinitials{font-weight:800;letter-spacing:.02em;color:#f3d783}
+.slsp-listcover:has(.slsp-listinitials){background:linear-gradient(150deg,rgb(227 188 84 / 30%),rgb(227 188 84 / 6%) 70%),#16140f!important}
+@media (min-width:1024px){#socialFeed #sfSuggestions:not(:has(*)){min-height:240px}#socialFeed #sfTrending:not(:has(*)){min-height:330px}}
+#slspRequests > h3{margin:0;padding:16px 18px 4px;font-size:1rem}

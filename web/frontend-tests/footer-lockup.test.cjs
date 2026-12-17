@@ -37,7 +37,8 @@ test('every full footer uses the transparent brand lockup linked to /', () => {
   }
   assert(count >= 20, 'checked ' + count);
   const chrome = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../src/services/site-chrome.json'), 'utf8'));
-  for (const key of ['footer', 'footerSlim']) {
+  assert.equal(chrome.footerSlim, undefined, 'server pages use the one full footer');
+  for (const key of ['footer']) {
     const dom = new JSDOM(chrome[key]);
     checkLockup(dom.window.document, 'site-chrome ' + key);
     dom.window.close();

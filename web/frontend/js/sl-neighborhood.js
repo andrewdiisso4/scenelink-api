@@ -202,8 +202,8 @@
       var withVenues = state.areas.filter(function (area) { return area.counts && area.counts.venues > 0; }).length;
       stats.innerHTML =
         '<li><strong>' + esc(withVenues) + '</strong><span>Neighborhoods</span></li>' +
-        '<li><strong>' + esc(totals.venues != null ? totals.venues : '—') + '</strong><span>Venues</span></li>' +
-        '<li><strong>' + esc(totals.neighborhoods != null ? totals.neighborhoods : state.areas.length) + '</strong><span>Curated areas</span></li>';
+        '<li><strong>' + esc(totals.venues != null ? Number(totals.venues).toLocaleString('en-US') : '—') + '</strong><span>Venues</span></li>' +
+        (function () { var n = (state.regions || []).filter(function (r) { return r && r.id !== 'all'; }).length; return n ? '<li><strong>' + esc(n) + '</strong><span>Regions</span></li>' : ''; })();
       renderRegions();
       renderGrid();
     }).catch(function () {

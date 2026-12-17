@@ -61,7 +61,7 @@ test('reset password visibility controls are labeled, preserve content, and disa
 test('recovery and verification pages share branding and load token scrubbing before all assets', () => {
   for (const page of ['reset-password', 'business-reset-password', 'verify-email']) {
     const html = fs.readFileSync(path.join(root, page + '.html'), 'utf8');
-    assert.match(html, /class="sl-account-entry"/); assert.match(html, /sl-account-entry\.css/);
+    assert.match(html, /class="sl-account-entry(?: [a-z-]+)*"/); assert.match(html, /sl-account-entry\.css/);
     assert.match(html, /images\/brand\/scenelink-full\.png/);
     assert(!/sl-bundle|sl-observability|sl-analytics/.test(html), 'Sensitive page stays isolated');
     assert(html.indexOf('<script') < html.indexOf('<link'), 'URL scrubber executes before styles and images');

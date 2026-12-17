@@ -5,7 +5,7 @@ const {friendlyHours, friendlyPhone} = require('./venue-format');
 const siteChrome = require('./site-chrome.json');
 const ORIGIN = 'https://scenelink.app';
 // Frontend asset revision; web/frontend-tools/finalize.py keeps it in sync with the Netlify build.
-const ASSET_TAG = 'connected-20261216-release-v2';
+const ASSET_TAG = 'connected-20261217-polish-v1';
 
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -172,9 +172,8 @@ ${factsHtml}
 ${located ? `<section class="slv-map" aria-labelledby="slvMapTitle"><h2 id="slvMapTitle">Location</h2><div class="sl-minimap" data-sl-minimap data-lat="${esc(lat)}" data-lng="${esc(lng)}" data-label="${esc(venue.name)}" data-kind="venue" role="img" aria-label="${esc('Map showing ' + venue.name)}"></div><p><a href="${esc(mapLink)}">Open on the SceneLink map</a> · <a href="${esc('https://www.openstreetmap.org/?mlat=' + lat + '&mlon=' + lng + '#map=17/' + lat + '/' + lng)}" rel="noopener">OpenStreetMap</a></p></section>` : '<p class="slv-nophoto">No map location is stored for this venue.</p>'}
 <section class="slv-cta"><div><h2>Planning a night out?</h2><p>Ask the Concierge what pairs well with ${esc(venue.name)} nearby.</p></div><button type="button" class="slv-ask" data-sl-concierge="${esc('What should I pair with ' + venue.name + ' nearby?')}">Ask Concierge</button></section>
 <p class="slv-links"><a href="${esc(ORIGIN + '/explore?venue=' + encodeURIComponent(venue.id || venue.slug))}">Open the interactive listing</a></p>
-${siteChrome.venueCompact}
 </main>
-${siteChrome.footerSlim}
+${siteChrome.footer}
 <script src="/js/config.js?v=${ASSET_TAG}" defer></script>
 <script src="/js/sl-api.js?v=${ASSET_TAG}" defer></script>
 <script src="/js/sl-auth-core.js?v=${ASSET_TAG}" defer></script>

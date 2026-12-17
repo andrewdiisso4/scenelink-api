@@ -84,7 +84,7 @@ body.sl-nb-page .sl-phase8-nav-inner {
 .sl-nb-hero {
   position: relative;
   isolation: isolate;
-  min-height: 460px;
+  min-height: 540px;
   display: flex;
   align-items: flex-end;
   padding: 72px 0 56px;
@@ -494,3 +494,6 @@ body.sl-nb-page .sl-directory-auth a[data-sl-auth-action="signup"]{background:#D
 
 /* Sitewide v1: "View on Map" links on neighborhood cards meet the 44px tap target. */
 .sl-nb-map { display: inline-flex; align-items: center; min-height: 44px; padding: 0 2px; }
+/* Reserve the rendered hero height on phones/tablets so the map below does not jump (CLS). */
+@media (max-width: 980px) { #sl-neighborhood-hero.sl-nb-hero:not(.sl-nb-hero--hub) { min-height: 560px; } }
+@media (max-width: 720px) { .sl-nb-hero--hub .sl-nb-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; } .sl-nb-hero--hub .sl-nb-stats li { min-width: 0; padding: 12px; } .sl-nb-hero--hub .sl-nb-stats strong { font-size: 1.35rem; } .sl-nb-hero--hub .sl-nb-stats span { font-size: .68rem; letter-spacing: .06em; } }

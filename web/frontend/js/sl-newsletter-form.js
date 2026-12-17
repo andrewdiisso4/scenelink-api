@@ -42,19 +42,9 @@
     section.appendChild(note);
   }
   function arrangePage() {
-    var all = forms();
-    // The home page already has the big newsletter band, so the footer strip
-    // would ask twice on one screen. Other pages keep the footer strip.
-    var homeBand = all.some(function (f) { return f.getAttribute('data-sl-newsletter-source') === 'home-band'; });
-    all.forEach(function (f) {
-      var source = f.getAttribute('data-sl-newsletter-source') || 'footer';
-      var inFooter = source === 'footer' && !!f.closest('footer');
-      if (inFooter && homeBand) {
-        var strip = f.closest('.sln');
-        if (strip) { strip.hidden = true; strip.setAttribute('data-sl-newsletter-suppressed', 'home'); }
-        return;
-      }
-      if (inFooter && isSubscribed()) showOnList(f);
+    // The footer strip is the only signup on the site; thank returning subscribers there.
+    forms().forEach(function (f) {
+      if (f.closest('footer') && isSubscribed()) showOnList(f);
     });
   }
   function validEmail(value) {

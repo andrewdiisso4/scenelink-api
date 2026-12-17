@@ -55,17 +55,16 @@ const CONFIG = {
 window.SL_CONFIG = {
     API_BASE_URL: '/api',
     GOOGLE_CLIENT_ID: CONFIG.GOOGLE_CLIENT_ID,
-    // Apple Services ID. Set to '' to hide the Apple button entirely,
-    // or leave set to show a polished "Coming soon" state until the
-    // Apple private key is configured on the backend.
+    // Apple Services ID. The Apple button shows only when APPLE_ENABLED is true.
     APPLE_CLIENT_ID: 'app.scenelink.www',
-    // Controls whether the Apple button is clickable.
+    // Off until Sign in with Apple is confirmed end to end (backend APPLE_CLIENT_ID on Render and
+    // the Apple Developer return URL). Set to true to show "Continue with Apple" again.
     // Backend verifies the Apple id_token against Apple JWKS
     // (https://appleid.apple.com/auth/keys) using only APPLE_CLIENT_ID.
     // No TEAM_ID / KEY_ID / PRIVATE_KEY are required on the server for
     // the web id_token flow — those are only required for the native
     // authorization-code exchange flow, which we do not use.
-    APPLE_ENABLED: true
+    APPLE_ENABLED: false
 };
 // Legacy compat
 window.SLConfig = window.SLConfig || {};
@@ -844,8 +843,9 @@ if (typeof module !== 'undefined' && module.exports) {
       html += '<div data-google-host aria-label="Sign in with Google"></div>' +
         '<button type="button" class="sl-oauth-btn" data-oauth="google-retry">Loading Google…</button>';
     }
-    if (appleEnabled || (window.SL_CONFIG && window.SL_CONFIG.APPLE_CLIENT_ID)) {
-      var disabled = !appleEnabled;
+    // Apple shows only when it is switched on in config.js (backend APPLE_CLIENT_ID + Apple return URL set up). No "coming soon" button.
+    if (appleEnabled && window.SL_CONFIG.APPLE_CLIENT_ID) {
+      var disabled = false;
       html += [
         '<button type="button" class="sl-oauth-btn sl-oauth-apple' + (disabled ? ' is-disabled' : '') + '" ',
         '        data-oauth="apple"' + (disabled ? ' aria-disabled="true"' : '') + '>',
@@ -904,6 +904,7 @@ if (typeof module !== 'undefined' && module.exports) {
       '    <div class="sl-auth-foot">',
       '      <button type="button" class="sl-auth-link" data-action="forgot">Forgot password?</button>',
       '    </div>',
+      '    <p class="sl-auth-switch" hidden>New to SceneLink? <button type="button" class="sl-auth-link" data-switch="signup">Create an account</button></p>',
       '  </form>',
 
       '  <form class="sl-auth-form" data-form="signup" id="slSignupForm" aria-labelledby="slAuthSignupTab" autocomplete="on" novalidate>',
@@ -938,6 +939,7 @@ if (typeof module !== 'undefined' && module.exports) {
       '      <a href="/terms.html" target="_blank" rel="noopener noreferrer">Terms</a> and ',
       '      <a href="/privacy.html" target="_blank" rel="noopener noreferrer">Privacy Policy</a>.',
       '    </p>',
+      '    <p class="sl-auth-switch" hidden>Already have an account? <button type="button" class="sl-auth-link" data-switch="login">Sign in</button></p>',
       '  </form>',
 
       '  <form class="sl-auth-form" data-form="forgot" id="slRecoveryForm" aria-labelledby="slAuthTitle" autocomplete="on" novalidate>',
@@ -958,7 +960,7 @@ if (typeof module !== 'undefined' && module.exports) {
 
     // events
     overlay.addEventListener('click', function(e){
-      if (e.target === overlay) close();
+      if (e.target === overlay && !inline) close();
     });
     overlay.querySelector('.sl-auth-close').addEventListener('click', close);
 
@@ -1008,15 +1010,29 @@ if (typeof module !== 'undefined' && module.exports) {
     overlay.addEventListener('input', function(event){
       if (event.target.matches('input')) clearFieldError(event.target);
     });
+    overlay.addEventListener('click', function(event){
+      var sw = event.target.closest('[data-switch]');
+      if (sw) { event.preventDefault(); switchTab(sw.getAttribute('data-switch'), true); }
+    });
+    // Inline validation when a field is left, without stealing focus.
+    overlay.addEventListener('focusout', function(event){
+      var input = event.target;
+      if (!input.matches || !input.matches('input') || !input.value) return;
+      var bad = '';
+      if (input.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.value.trim())) bad = 'Enter a valid email address.';
+      else if (input.id === 'slSignupPassword' && input.value.length < 8) bad = 'Use a password with at least 8 characters.';
+      else if (input.id === 'slSignupUsername' && !/^[A-Za-z0-9_]{3,24}$/.test(input.value)) bad = 'Use 3–24 letters, numbers, or underscores for your username.';
+      if (bad) { input.setAttribute('aria-invalid', 'true'); setMessage('error', bad); }
+    });
     overlay.addEventListener('keydown', function(event){
-      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); return; }
+      if (event.key === 'Escape') { if (inline) return; event.preventDefault(); event.stopPropagation(); close(); return; }
       var tab = event.target.closest('[role="tab"]');
       if (tab && ['ArrowLeft','ArrowRight','Home','End'].indexOf(event.key) !== -1) {
         event.preventDefault();
         var next = event.key === 'Home' ? 'login' : event.key === 'End' ? 'signup' : tab.dataset.tab === 'login' ? 'signup' : 'login';
         switchTab(next, true); return;
       }
-      if (event.key !== 'Tab') return;
+      if (event.key !== 'Tab' || inline) return;
       var controls = focusable();
       var first = controls[0], last = controls[controls.length - 1];
       if (!first) { event.preventDefault(); overlay.focus(); return; }
@@ -1027,7 +1043,7 @@ if (typeof module !== 'undefined' && module.exports) {
       }
     });
     document.addEventListener('focusin', function(event){
-      if (overlay.classList.contains('open') && !overlay.contains(event.target)) (focusable()[0] || overlay).focus();
+      if (!inline && overlay.classList.contains('open') && !overlay.contains(event.target)) (focusable()[0] || overlay).focus();
     });
 
     MOUNTED = true;
@@ -1203,7 +1219,8 @@ if (typeof module !== 'undefined' && module.exports) {
           exchange(attempt, function(options){ return window.SLAuth.loginWithGoogle(response.credential, options); });
         }
       });
-      googleSDK().renderButton(host, {theme: 'filled_black', size: 'large', type: 'standard',
+      googleSDK().renderButton(host, {theme: 'filled_black', size: 'large', type: 'standard', shape: 'pill', text: 'continue_with', logo_alignment: 'center',
+        width: Math.max(240, Math.min(400, Math.floor((host.parentNode && host.parentNode.clientWidth) || 320))),
         click_listener: function(){ if (isCurrent(epoch) && !oauthAttempt) beginOAuth('google', epoch); }
       });
       retry.hidden = true; retry.disabled = false; retry.textContent = 'Retry Google sign-in';
@@ -1501,7 +1518,28 @@ if (typeof module !== 'undefined' && module.exports) {
     });
   }
 
+  // Inline mode (the /signup and /login pages): the same forms and flows, rendered inside the page
+  // instead of a modal. No background isolation, scroll lock, focus trap or close button.
+  var inline = false;
+  function mountInline(slot, tab){
+    build();
+    inline = true;
+    overlay.classList.add('is-inline', 'open');
+    // The modal has tabs; the full-page form also gets plain-language switch links.
+    overlay.querySelectorAll('.sl-auth-switch').forEach(function(el){ el.hidden = false; });
+    overlay.removeAttribute('aria-modal');
+    overlay.setAttribute('role', 'region');
+    overlay.setAttribute('aria-label', 'Account access');
+    overlay.removeAttribute('tabindex');
+    slot.innerHTML = '';
+    slot.appendChild(overlay);
+    setMessage();
+    hideWelcome();
+    switchTab(tab || 'login');
+    restoreOAuth();
+  }
   function open(tab, returnFocus){
+    if (inline) { setMessage(); switchTab(tab || 'login'); focusAuthControl(false); return; }
     window.dispatchEvent(new CustomEvent('sl:explicit-modal'));
     build();
     if (!overlay.classList.contains('open')) {
@@ -1524,6 +1562,7 @@ if (typeof module !== 'undefined' && module.exports) {
 
   function close(){
     if (!overlay || !overlay.classList.contains('open')) return;
+    if (inline) { resetOAuth(); setMessage(); return; }
     resetRecovery();
     resetOAuth();
     hideVerificationResend();
@@ -1556,7 +1595,7 @@ if (typeof module !== 'undefined' && module.exports) {
     }
   });
 
-  window.SLAuthUI = { __ui: true, open: open, close: close };
+  window.SLAuthUI = { __ui: true, open: open, close: close, mountInline: mountInline, isInline: function(){ return inline; } };
   console.log('[SLAuthUI] ready');
 })();
 

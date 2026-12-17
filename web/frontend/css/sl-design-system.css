@@ -283,20 +283,7 @@ html[data-sl-design] body :is(#mainHeader, header, .sl-explore-header) img.sl-br
     transition-duration: .01ms !important;
   }
 }
-/* Newsletter and social footer are a real, accessible form and logo links,
-   not font-dependent decorative glyphs or placeholder actions. */
-html[data-sl-design] body :is(.sl-phase8-newsletter, .footer-newsletter-inner) {
-  display: grid !important;
-  grid-template-columns: minmax(0, 1fr) minmax(320px, 1fr) !important;
-  align-items: center !important;
-  gap: 32px !important;
-}
-html[data-sl-design] body .sl-phase8-newsletter {
-  border: 1px solid var(--sl-ui-divider) !important;
-  background: linear-gradient(120deg, #282519, #191e23 60%) !important;
-  border-radius: 24px !important;
-  padding: 32px !important;
-}
+/* The footer newsletter is a real, accessible form. */
 html[data-sl-design] body form.sl-newsletter-form {
   display: block !important;
   width: 100% !important;
@@ -331,9 +318,7 @@ html[data-sl-design] body .footer-social-icons a {
 html[data-sl-design] body .footer-social-icons a:hover { color: var(--sl-ui-gold) !important; border-color: var(--sl-ui-gold) !important; background: var(--sl-ui-raised) !important; }
 html[data-sl-design] body .footer-social-icons .sl-social-mark { width: 20px; height: 20px; display: block; flex-shrink: 0; }
 @media (max-width: 767px) {
-  html[data-sl-design] body :is(.sl-phase8-newsletter, .footer-newsletter-inner) { grid-template-columns: minmax(0, 1fr) !important; gap: 22px !important; text-align: left !important; }
-  html[data-sl-design] body .sl-phase8-newsletter { padding: 24px 18px !important; }
-}
+    }
 @media (max-width: 420px) {
   html[data-sl-design] body .sl-newsletter-fields { flex-direction: column; }
   html[data-sl-design] body .sl-newsletter-fields input { width: 100% !important; }

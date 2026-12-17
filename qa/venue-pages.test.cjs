@@ -50,7 +50,8 @@ test('a venue page is crawlable and does not mark unverified facts as schema fac
   const nav = html.match(/<nav class="slh-nav"[^>]*>[\s\S]*?<\/nav>/)[0];
   assert.equal((nav.match(/<a [^>]*href="\/map"[^>]*>Map<\/a>/g) || []).length, 1);
   assert.doesNotMatch(nav, /Explore Map/);
-  assert.match(html, /data-sl-newsletter-source="venue"/);
+  assert.match(html, /<footer[^>]*>[\s\S]*data-sl-newsletter-source="footer"[\s\S]*<\/footer>/);
+  assert.doesNotMatch(html, /data-sl-newsletter-source="venue"|data-sl-newsletter-placement/);
   assert.match(html, /<footer class="sl-footer"/);
   assert.doesNotMatch(html, /<script(?! type="application\/ld\+json")[^>]*>[^<]/);
   const json = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1].replace(/\\\//g, '/'));
