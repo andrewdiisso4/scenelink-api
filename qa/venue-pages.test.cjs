@@ -43,6 +43,7 @@ test('a venue page is crawlable and does not mark unverified facts as schema fac
     '<script src="/js/sl-newsletter-form.js" defer>',
     '<script src="/js/sl-footer.js" defer>',
     '<script src="/js/sl-header.js" defer>',
+    '<script src="/js/sl-motion.js" defer>',
   ]);
   assert.match(html, /data-sl-auth-action="login">Sign in</);
   assert.match(html, /data-sl-auth-action="signup">Join</);
