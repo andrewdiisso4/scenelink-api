@@ -7,6 +7,7 @@ const {EVENT_TODAY_SQL}=require('../services/event-calendar');
 const {groupEventSlots, collapseRecurring}=require('../services/event-grouping');
 const {safePublicHttps,availableVenueSQL}=require('../services/venue-helpers');
 const {applyReviewedEventCoords}=require('../services/event-venue-coords');
+const {eventVenuePhoto,publicEventPhoto,eventTileKind}=require('../services/event-photo');
 const SOURCES=new Set(['official_venue','organizer','ticketmaster','eventbrite']);
 const STATUSES=new Set(['going','interested','not_going']);
 function PUBLIC_EVENT(e='e',v='v') {
@@ -31,13 +32,17 @@ const EVENT_COLUMNS=`e.id,e.title,e.description,e.category,e.venue_id,
     WHERE er.event_id=e.id AND er.status='going' AND er.audience='public'
       AND attendee.is_active IS TRUE AND COALESCE(attendee.is_suspended,false)=false
       AND COALESCE((to_jsonb(attendee)->>'is_test_account')::boolean, false) IS NOT TRUE
-      AND COALESCE(attendee.is_private,false)=false) AS attending_count`;
+      AND COALESCE(attendee.is_private,false)=false) AS attending_count,
+  CASE WHEN v.id IS NOT NULL THEN to_jsonb(v) ELSE NULL END AS venue_photo_row`;
 function safeURL(value) {
   return safePublicHttps(value);
 }
 function publicEvent(input) {
-  const row=applyReviewedEventCoords(input);
-  const event={...row,image_url:safeURL(row.image_url),event_url:safeURL(row.event_url),source_url:safeURL(row.source_url),
+  const {venue_photo_row:venueRow,...rest}=input||{};
+  const row=applyReviewedEventCoords(rest);
+  // Feed artwork is never shown; the image is the linked venue's own photo (credited first) or the branded tile.
+  const event={...row,image_url:null,venue_photo:publicEventPhoto(eventVenuePhoto(venueRow)),tile_kind:eventTileKind(row),
+    url:'/events/'+row.id,event_url:safeURL(row.event_url),source_url:safeURL(row.source_url),
     my_rsvp:row.my_rsvp??null,my_rsvp_audience:row.my_rsvp_audience??null,my_rsvp_revision:row.my_rsvp_revision??null,
     attending_count_source:'public_scenelink_rsvps',rsvp_is_reservation:false,booking_status:'not_booked',
     booking:{status:safeURL(row.event_url)?'external_link':'not_available',url:safeURL(row.event_url),reservation_confirmed:false,requires_external_confirmation:true}};

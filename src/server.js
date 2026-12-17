@@ -102,6 +102,7 @@ app.use('/api/admin', require('./routes/admin-upgrade')); // Analytics, users, t
 app.use('/api/admin', require('./routes/demo'));  // Demo/reviewer account seed (admin-gated)
 app.use('/api/venues', require('./routes/venues'));
 app.use(require('./routes/venue-pages'));
+app.use(require('./routes/event-pages'));
 app.use(require('./routes/list-pages'));
 // Legacy query-token SSE is intentionally not mounted; canonical /events/stream rejects it.
 app.use('/api/events', require('./routes/events'));

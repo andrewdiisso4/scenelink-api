@@ -1000,7 +1000,7 @@ async function queryEvents(pool, parsed, limit, eventVector) {
     id: event.id, title: event.title, category: event.category, date: event.date, start_time: event.start_time,
     venue_name: event.venue_name, venue_neighborhood: event.venue_neighborhood, grouped: event.grouped, slot_count: event.slot_count,
     lat: event.lat == null ? null : Number(event.lat), lng: event.lng == null ? null : Number(event.lng),
-    url: '/events#event=' + event.id
+    url: '/events/' + event.id
   }));
 }
 

@@ -239,7 +239,7 @@
       row.removeAttribute('aria-busy');
       row.innerHTML = list.slice(0, 12).map(function (e) {
         var day = label === 'Events tonight' ? '' : new Date(e.date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ';
-        return '<a class="sl-dl-ev" href="/events#event=' + encodeURIComponent(e.id) + '"><span class="sl-dl-ev-when">' + esc(day + (clock(e.start_time) || 'Time TBA')) + '</span><span class="sl-dl-ev-title">' + esc(e.title) + '</span><span class="sl-dl-ev-venue">' + esc([e.venue_name, e.venue_neighborhood].filter(Boolean).join(' · ')) + '</span></a>';
+        return '<a class="sl-dl-ev" href="/events/' + encodeURIComponent(e.id) + '"><span class="sl-dl-ev-when">' + esc(day + (clock(e.start_time) || 'Time TBA')) + '</span><span class="sl-dl-ev-title">' + esc(e.title) + '</span><span class="sl-dl-ev-venue">' + esc([e.venue_name, e.venue_neighborhood].filter(Boolean).join(' · ')) + '</span></a>';
       }).join('');
     };
     var start = function () {

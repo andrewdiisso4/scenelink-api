@@ -531,7 +531,7 @@
         var slots = Array.isArray(e.slots) ? e.slots : [];
         if (slots.length > 1) dateStr += ' · ' + slots.length + ' times from ' + clock(slots[0].start_time);
         else if (clock(e.start_time)) dateStr += ' · ' + clock(e.start_time);
-        var links = e.id ? '<div class="slc-venue-actions"><a class="slc-venue-page" href="/events#event=' + encodeURIComponent(e.id) + '">' + (slots.length > 1 ? 'See times' : 'Event page') + '</a>' +
+        var links = e.id ? '<div class="slc-venue-actions"><a class="slc-venue-page" href="/events/' + encodeURIComponent(e.id) + '">' + (slots.length > 1 ? 'See times' : 'Event page') + '</a>' +
             '<a class="slc-venue-page slc-map-link" href="/map?focus=' + encodeURIComponent('event:' + e.id) + '" aria-label="' + safeAttr('Show ' + (e.title || 'event') + ' on the map') + '">Map</a></div>' : '';
         return '<div class="slc-event-card" data-event-id="' + safeAttr(e.id || '') + '">' +
             '<div class="slc-event-img" style="background-image:url(\'' + img + '\')"></div>' +
@@ -794,7 +794,7 @@
                     if (ev.target.closest && ev.target.closest('a,button')) return;
                     var id = card.getAttribute('data-event-id');
                     if (!id) { window.location.href = '/events'; return; }
-                    window.location.href = '/events#event=' + encodeURIComponent(id);
+                    window.location.href = '/events/' + encodeURIComponent(id);
                 });
             });
         }

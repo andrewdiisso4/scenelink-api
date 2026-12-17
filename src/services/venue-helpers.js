@@ -506,7 +506,7 @@ async function upsertVenue(pool, v, opts = {}) {
 }
 
 module.exports = {
-  safePublicHttps, publicVenueImage, displayableImageUrl, publicPhoto, applyAdminPhoto, creditedPhotoFor, photoCreditSQL, licensedPhotoIds, venueHasDisplayablePhoto, bookingLink, publicFieldEvidence, publicVenue, savedVenue, availableVenueSQL,
+  safePublicHttps, publicVenueImage, displayableImageUrl, publicPhoto, applyAdminPhoto, creditedPhotoFor, licensedPhotoFor, googlePhotoUrl, photoCreditSQL, licensedPhotoIds, venueHasDisplayablePhoto, bookingLink, publicFieldEvidence, publicVenue, savedVenue, availableVenueSQL,
   slugify, uniqueSlug, toBool, toNum, parseVibeTags,
   normalizeCsvRow, validateVenue, computeQuality, upsertVenue, inferType
 };

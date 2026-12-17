@@ -36,7 +36,7 @@
     }
     if(kind==='event'){
       var when=[eventDay(obj.date), obj.slot_count>1 ? obj.slot_count+' times' : clock(obj.start_time), obj.venue_name].filter(Boolean).join(' · ');
-      return '<a class="slus-item" data-slus-item href="/events#event='+encodeURIComponent(obj.id||'')+'" data-slus-label="'+esc(obj.title)+'">'+
+      return '<a class="slus-item" data-slus-item href="/events/'+encodeURIComponent(obj.id||'')+'" data-slus-label="'+esc(obj.title)+'">'+
         '<span class="slus-thumb" aria-hidden="true">★</span><span class="slus-copy"><span class="slus-name">'+esc(obj.title||'Event')+'</span> <span class="slus-meta">'+esc(when||'Upcoming event')+'</span></span><span class="slus-kind">Event</span></a>';
     }
     if(kind==='neighborhood'){

@@ -215,7 +215,7 @@ function eventCard(e) {
         event_url: e.event_url || null,
         lat: e.lat != null ? Number(e.lat) : null,
         lng: e.lng != null ? Number(e.lng) : null,
-        url: '/events#event=' + encodeURIComponent(String(e.id))
+        url: '/events/' + encodeURIComponent(String(e.id))
     };
 }
 function eventFacts(c) {

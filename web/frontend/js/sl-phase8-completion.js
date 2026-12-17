@@ -178,7 +178,7 @@
     var w = diff === 0 ? 'Today' : diff === 1 ? 'Tmrw' : DAYS[d.getDay()];
     var cat = String(ev.category || '').replace(/[_-]+/g, ' ');
     var where = [timeLabel(d, ev), ev.venue_name].filter(Boolean).join(' · ');
-    return '<a class="hv2-event-card" href="/events#event=' + encodeURIComponent(ev.id || '') + '">' +
+    return '<a class="hv2-event-card" href="/events/' + encodeURIComponent(ev.id || '') + '">' +
       '<span class="hv2-event-date"><span class="m">' + MONTHS[d.getMonth()] + '</span><span class="d">' + d.getDate() + '</span><span class="w">' + w + '</span></span>' +
       '<span class="hv2-event-body">' + (cat ? '<span class="hv2-event-cat">' + esc(cat) + '</span>' : '') +
       '<h3>' + esc(ev.title || 'Boston event') + '</h3>' + (where ? '<p>' + esc(where) + '</p>' : '') + '</span></a>';
