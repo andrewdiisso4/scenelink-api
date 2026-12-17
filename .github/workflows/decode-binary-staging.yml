@@ -1,0 +1,44 @@
+name: Decode staged binary assets
+on:
+  push:
+    branches: [launch-20261217-v1]
+    paths:
+      - '_binary_staging/**'
+      - '.github/workflows/decode-binary-staging.yml'
+permissions:
+  contents: write
+jobs:
+  decode:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: launch-20261217-v1
+      - name: Decode and verify staged binaries
+        run: |
+          set -euo pipefail
+          cd _binary_staging
+          while read -r path sha size; do
+            [ -z "$path" ] && continue
+            name="$(printf '%s' "$path" | sed 's#/#__#g').b64"
+            mkdir -p "../$(dirname "$path")"
+            tr -d '[:space:]' < "$name" | base64 -d > "../$path"
+            got_sha="$(sha256sum "../$path" | cut -d' ' -f1)"
+            got_size="$(stat -c%s "../$path")"
+            if [ "$got_sha" != "$sha" ] || [ "$got_size" != "$size" ]; then
+              echo "MISMATCH $path: got $got_sha $got_size, expected $sha $size"; exit 1
+            fi
+            echo "OK $path $got_sha $got_size"
+          done < MANIFEST.txt
+          cd ..
+      - name: Commit decoded binaries and remove staging
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add web/frontend/fonts/inter-latin-var.woff2 web/frontend/images/logo-transparent.webp web/frontend/images/og/scenelink-og-1200x630.png web/frontend/vendor/fontawesome/webfonts/fa-brands-400.woff2 web/frontend/vendor/fontawesome/webfonts/fa-regular-400.woff2 web/frontend/vendor/fontawesome/webfonts/fa-solid-900.woff2
+          git rm -r -q _binary_staging .github/workflows/decode-binary-staging.yml
+          git status --short
+          git commit -m "Add binary assets (fonts, logo webp, OG image, subset Font Awesome)"
+          git push origin HEAD:launch-20261217-v1
