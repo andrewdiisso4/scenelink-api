@@ -167,11 +167,14 @@
 
   // ---------- page skeleton ----------
   host.classList.add('sle');
+  // Keep the pre-rendered title (events.html) so the largest text paint is not replaced after load.
+  const preTitle=host.querySelector('.sle-top > .sle-titlebar');
   host.innerHTML='<div class="sle-top"><div class="sle-titlebar"><div><h1 class="sle-h1">Boston events</h1><p class="sle-sub">Concerts, games, shows and nights out from source-reviewed listings. <a href="#slRsvpNote">RSVP is not a booking.</a></p></div><button type="button" class="sle-mine-btn" data-show-rsvps><i class="fas fa-bookmark" aria-hidden="true"></i> My RSVPs</button></div>'+
     '<form id="slEventFilters" class="sle-search" role="search"><i class="fas fa-search" aria-hidden="true"></i><label for="slEventQuery" class="sl-sr-only">Search events</label><input type="search" id="slEventQuery" maxlength="160" placeholder="Search events, artists, teams or venues" autocomplete="off"><button type="submit">Search</button></form>'+
     '<div id="slEventChips" class="sle-chipbar"></div></div>'+
     '<div class="sle-layout"><div class="sle-listcol"><div class="sle-listhead"><p id="slEventStatus" role="status"></p><span id="slEventCount" class="sle-count"></span><button type="button" class="sle-maptoggle" id="slEventsMapToggle" aria-controls="slEventsMapCol" aria-expanded="false"><i class="fas fa-map" aria-hidden="true"></i> Map</button></div><div id="slMyRSVPs"></div><div id="eventsGrid" class="sle-list"></div><button type="button" id="slMoreEvents" class="sle-chip sle-moreall" hidden>Load more events</button>'+noteHtml()+'</div>'+
     '<div class="sle-mapcol" id="slEventsMapCol"><div class="sle-map" id="slEventsMap" role="region" aria-label="Map of event venues"></div><div class="sle-mapcard" id="slEventsMapCard" hidden></div><p class="sle-map-note" id="slEventsMapNote"></p></div></div>';
+  if(preTitle){const fresh=host.querySelector('.sle-titlebar');const btn=preTitle.querySelector('.sle-mine-btn');if(btn){btn.disabled=false;btn.setAttribute('data-show-rsvps','');}if(fresh)fresh.replaceWith(preTitle);}
   document.getElementById('slEventQuery').value=query;
   try{document.getElementById('slRsvpPublic').checked=localStorage.getItem('sl_rsvp_public_count')==='1';}catch(e){}
   renderChips();
