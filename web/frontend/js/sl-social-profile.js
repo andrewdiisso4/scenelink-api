@@ -300,7 +300,7 @@
     if (history) window.history.pushState(null,'',location.pathname + location.search + '#' + tab);
     const root = host.querySelector('.pf'); if (root) root.dataset.view = tab;
     // Friends and Settings hide the profile header, so the Settings gear lives in the Friends title row there.
-    const gear = $('slspTabSettings'), acts = host.querySelector('.pf-hero .pf-actions'), fhead = host.querySelector('#slspPanelFriends .pf-panel-head');
+    const gear = $('slspTabSettings'), acts = host.querySelector('.pf-hero .pf-actions'), fhead = host.querySelector((tab === 'settings' ? '#slspPanelSettings' : '#slspPanelFriends') + ' .pf-panel-head');
     if (gear && acts && fhead) { if (tab === 'profile') { if (gear.parentNode !== acts) acts.appendChild(gear); } else if (gear.parentNode !== fhead) fhead.appendChild(gear); } if (history) window.scrollTo(0, 0);
     if (tab === 'friends' && !state.friendsLoaded) loadFriends();
     if (tab === 'settings') { loadBlocked(); loadMuted(); loadAccount(); }

@@ -1,7 +1,7 @@
 {
   "phase": "release-acceptance",
   "sw_version": "sl-connected-20261216-sitewide-v1",
-  "timestamp": "2026-12-17T02:03:17.828807+00:00",
+  "timestamp": "2026-12-17T02:18:26.383339+00:00",
   "status": "versioned_build",
   "requires_paired_backend": true,
   "required_migration": "027_plan_itinerary.sql",
