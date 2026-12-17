@@ -1,0 +1,6 @@
+web/frontend/fonts/inter-latin-var.woff2 7607354f1c7c3affaa83d5efbc70b35528d5f4a9d2976f5537c21a5ffc9caa90 48368
+web/frontend/images/logo-transparent.webp 3c87bb13be3dde143e5953f9c451e038e22ce7f5bb02b6031f1f445365957311 22248
+web/frontend/images/og/scenelink-og-1200x630.png 2188f88ed8930c664af436f09c04f92e3857b4d9c143aa6622aa9e5d45a08547 383996
+web/frontend/vendor/fontawesome/webfonts/fa-brands-400.woff2 9a4f58c90cb3d63d1d9d21dbfa7c515b11d60aec5387cff702f322001ae2461b 12492
+web/frontend/vendor/fontawesome/webfonts/fa-regular-400.woff2 dbf81f17295319886eeca958aa2a74f7287f64f7f51cbc44c67aa47ec0f90623 9600
+web/frontend/vendor/fontawesome/webfonts/fa-solid-900.woff2 eef482d9dc9aab08e7ae0581ca2279c79d85f93820bfdc962b5317a3a3f4d791 32180
