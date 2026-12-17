@@ -36,9 +36,9 @@
       img: (window.SLVenueImages && SLVenueImages.pick(v)) || v.thumbnail_url || v.cover_image_url || v.image_url || (v.image_urls && v.image_urls[0]) ||
            (window.SLPhoto && SLPhoto.fallbackFor(v)) || '/assets/img/placeholder-venue.svg',
       rating: null, // Legacy aggregate provenance is not verified.
-      price: priceMap[v.price_level] || 'Price unavailable',
+      price: priceMap[v.price_level] || '',
       // Phase 6B: never show "open status" until hours_json ingestion is complete. Fall back to 'Tonight'.
-      hours: v.hours_display || 'Hours unavailable',
+      hours: v.hours_display || '',
       location: v.neighborhood || v.city || 'Location not provided',
       dist: '',
       desc: v.description || 'Confirm details with the venue.',
@@ -186,9 +186,9 @@
             <p class="tv2-spotlight-desc">${slEsc(v.desc)}</p>
             <div class="tv2-meta">
 
-              <span class="tv2-meta-item"><i class="fas fa-clock"></i> ${slEsc(v.hours)}</span>
+              ${v.hours ? `<span class="tv2-meta-item"><i class="fas fa-clock"></i> ${slEsc(v.hours)}</span>` : ''}
               <span class="tv2-meta-item"><i class="fas fa-map-marker-alt"></i> ${slEsc(v.location)}${v.dist ? ' · ' + v.dist : ''}</span>
-              <span class="tv2-meta-item"><i class="fas fa-dollar-sign"></i> ${slEsc(v.price)}</span>
+              ${v.price ? `<span class="tv2-meta-item"><i class="fas fa-dollar-sign"></i> ${slEsc(v.price)}</span>` : ''}
             </div>
             ${v.highlight ? `<div class="tv2-highlight"><i class="fas fa-tag"></i> ${v.highlight}</div>` : ''}
             <div class="tv2-tags">${v.tags.map(t => `<span class="tv2-tag">${slEsc(t)}</span>`).join('')}</div>
@@ -232,10 +232,10 @@
             <div class="tv2-card-name">${slEsc(v.name)}</div>
 
           </div>
-          <div class="tv2-card-type">${slEsc(v.type)} · ${slEsc(v.price)}</div>
+          <div class="tv2-card-type">${slEsc([v.type, v.price].filter(Boolean).join(' · '))}</div>
           <p class="tv2-card-desc">${slEsc(v.desc)}</p>
           <div class="tv2-card-meta">
-            <span class="tv2-card-meta-item"><i class="fas fa-clock"></i> ${slEsc(v.hours)}</span>
+            ${v.hours ? `<span class="tv2-card-meta-item"><i class="fas fa-clock"></i> ${slEsc(v.hours)}</span>` : ''}
             <span class="tv2-card-meta-item"><i class="fas fa-map-marker-alt"></i> ${slEsc(v.location)}${v.dist ? ' · ' + v.dist : ''}</span>
           </div>
           <div class="tv2-card-tags">${v.tags.map(t => `<span class="tv2-card-tag">${slEsc(t)}</span>`).join('')}</div>
