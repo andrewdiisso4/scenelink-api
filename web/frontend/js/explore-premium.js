@@ -62,13 +62,23 @@ async function loadVenuesFromAPI(append){
         var params = new URLSearchParams({ limit: '100', offset: String(offset), view: 'detail' });
         var explicitSort = new URLSearchParams(location.search).get('sort');
         if (explicitSort) params.set('sort', explicitSort);
+        // Default browse asks the API for the curated order across the whole catalog (falls back if unsupported).
+        var curatedSort = !explicitSort && window.SLDefaultOrder && window.SLDefaultOrder.serverSort ? window.SLDefaultOrder.serverSort() : '';
+        if (curatedSort) params.set('sort', curatedSort);
         if (searchQ) params.set('q', searchQ);
         if (activeChip !== 'all') params.set('type', activeChip);
         if (activeCuisine !== 'all') params.set('cuisine', activeCuisine);
         ['neighborhood','vibe','price_level'].forEach(function(key){ if(filterState[key]) params.set(key,filterState[key]); });
         if (areaSearch.bbox()) params.set('bbox',areaSearch.bbox());
         areaSearch.syncURL(Object.assign({},filterState,{q:searchQ,type:activeChip,cuisine:activeCuisine}));
-        var data = await window.SLVenueData.list(Object.fromEntries(params));
+        var data;
+        try { data = await window.SLVenueData.list(Object.fromEntries(params)); }
+        catch (sortErr) {
+            if (!curatedSort || !(sortErr && (sortErr.status === 400 || sortErr.statusCode === 400))) throw sortErr;
+            window.SLDefaultOrder.markUnsupported(); params.delete('sort');
+            data = await window.SLVenueData.list(Object.fromEntries(params));
+        }
+        venueLoadState.curated = Boolean(data && data.sort_applied === 'curated');
         if (!data || !Array.isArray(data.venues)) throw new Error('Invalid venue response');
         if (generation !== venueLoadState.generation) return allVenues;
         var loaded = data.venues.filter(function(v){ return v && v.id; }).map(function(v){
@@ -406,8 +416,29 @@ function setupMapControls(){
 function validMapPoint(v){
     return v && v.lat != null && v.lng != null && String(v.lat).trim() !== '' && String(v.lng).trim() !== '' && Number.isFinite(Number(v.lat)) && Number.isFinite(Number(v.lng)) && Math.abs(Number(v.lat))<=90 && Math.abs(Number(v.lng))<=180;
 }
+function defaultCentralView(){
+    if(mapViewInteracted) return false;
+    if(document.querySelector('#slSearchLoc.is-active,#slLocateBtn.is-active')) return false;
+    if(areaSearch && areaSearch.bbox && areaSearch.bbox()) return false;
+    if(searchQ) return false;
+    if(activeChip && activeChip!=='all') return false;
+    if((typeof activeCuisine!=='undefined' && activeCuisine && activeCuisine!=='all') || false) return false;
+    if(typeof filterState==='object' && filterState && Object.keys(filterState).some(function(k){ return filterState[k] && filterState[k]!=='all'; })) return false;
+    var p=new URLSearchParams(location.search);
+    if(p.get('sort') || p.get('venue') || /^#venue=/.test(location.hash)) return false;
+    return true;
+}
 function fitCurrentResults(){
     if(!map || currentView !== 'map') return;
+    // Default browse: open on central Boston (Back Bay / Downtown / North End) at neighborhood zoom instead of
+    // fitting the whole metro. A search, filter, saved area (bbox), nearby sort or user map move keeps the fit-to-results view.
+    if(defaultCentralView()){
+        map.invalidateSize();
+        var centralZoom = window.innerWidth < 600 ? 13 : 14;
+        map.setView([42.3568,-71.0680], centralZoom, {animate:false});
+        mapViewportEstablished=true;
+        return;
+    }
     var points=filtered.filter(validMapPoint).map(function(v){return [Number(v.lat),Number(v.lng)];});
     if(points.length){
         map.invalidateSize();
@@ -659,7 +690,7 @@ else init();
 // Expose for right-side panel sync and debugging
 window.__slExploreData = {
     getVenues:  function(){ return allVenues; },
-    getStatus: function(){return {total:venueLoadState.total,loading:venueLoadState.loading,error:venueLoadState.error};},
+    getStatus: function(){return {total:venueLoadState.total,loading:venueLoadState.loading,error:venueLoadState.error,curated:venueLoadState.curated===true};},
     getFiltered:function(){ return filtered; },
     getMarkers: function(){ return markers; },
     getActiveId:function(){ return activeId; },

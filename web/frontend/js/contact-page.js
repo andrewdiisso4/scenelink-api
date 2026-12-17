@@ -176,6 +176,38 @@
     });
     venue.addEventListener('blur', function () { setTimeout(closeList, 120); });
 
+    var widget = $('contactAltcha'), humanErr = $('altchaError'), humanPayload = '';
+    function humanValue() {
+      var input = form.querySelector('input[name="altcha"]');
+      return input && input.value ? input.value : humanPayload;
+    }
+    function humanError(msg) {
+      if (!humanErr) return;
+      humanErr.textContent = msg || ''; humanErr.hidden = !msg;
+    }
+    function resetHuman() { humanPayload = ''; try { if (widget && widget.reset) widget.reset(); } catch (_) {} }
+    function ensureHuman() {
+      return new Promise(function (resolve, reject) {
+        if (humanValue()) return resolve();
+        if (!widget || typeof widget.verify !== 'function') return reject('The spam check could not load. Refresh the page, or email info@scenelink.app.');
+        var done = false;
+        var timer = setTimeout(function () { finish(false, 'The spam check is taking too long. Try again, or email info@scenelink.app.'); }, 30000);
+        function finish(ok, msg) { if (done) return; done = true; clearTimeout(timer); widget.removeEventListener('statechange', onState); ok ? resolve() : reject(msg); }
+        function onState(ev) {
+          var st = ev && ev.detail && ev.detail.state;
+          if (st === 'verified') finish(true);
+          else if (st === 'error' || st === 'expired') finish(false, st === 'expired' ? 'The spam check expired. Verify again.' : 'The spam check failed. Try again, or email info@scenelink.app.');
+        }
+        widget.addEventListener('statechange', onState);
+        try { widget.verify(); } catch (_) { finish(false); }
+      });
+    }
+    if (widget) widget.addEventListener('statechange', function (ev) {
+      var d = ev && ev.detail || {};
+      if (d.state === 'verified') { humanPayload = typeof d.payload === 'string' ? d.payload : humanPayload; humanError(''); }
+      else if (d.state === 'expired' || d.state === 'unverified') humanPayload = '';
+    });
+
     function showAlert(html) { alertBox.innerHTML = html; alertBox.hidden = false; }
     function clearAlert() { alertBox.hidden = true; alertBox.innerHTML = ''; }
     function setLoading(on) {
@@ -209,8 +241,18 @@
         privacy_request: $('privacyField').hidden ? '' : privacyChoice,
         company_website: hp ? hp.value : '',
         form_started_at: startedAt,
-        source: 'contact-page'
+        source: 'contact-page',
+        altcha: humanValue()
       };
+      if (!payload.altcha) {
+        // Solve the spam check first, then resubmit automatically. Never send without it.
+        setLoading(true);
+        if (live) live.textContent = 'Running a quick spam check…';
+        ensureHuman().then(function () { setLoading(false); form.requestSubmit ? form.requestSubmit() : btn.click(); }, function (msg) {
+          setLoading(false); humanError(msg || 'Please complete the spam check, then send again.');
+        });
+        return;
+      }
       var headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
       try { var t = (window.SLAuth && SLAuth.token && SLAuth.token()) || localStorage.getItem('sl_jwt_token') || ''; if (t) headers.Authorization = 'Bearer ' + t; } catch (_) {}
       setLoading(true);
@@ -222,11 +264,17 @@
         .then(function (res) {
           setLoading(false);
           if (res.ok && res.data.ok) {
+            resetHuman();
             showSuccess(payload, res.data);
             try { if (window.SLAnalytics) window.SLAnalytics.track('contact_form_submit', { topic: payload.topic }); } catch (_) {}
             return;
           }
           var mail = ' or email <a href="mailto:info@scenelink.app">info@scenelink.app</a>';
+          if (res.data && (res.data.field === 'altcha' || res.data.code === 'CAPTCHA_UNAVAILABLE')) {
+            resetHuman();
+            if (res.data.field === 'altcha') { humanError(res.data.error || 'Please complete the spam check.'); return; }
+            showAlert(esc(res.data.error)); return;
+          }
           if (res.status === 429) showAlert('You’ve sent several messages in a short time. Please wait a few minutes and try again' + mail + '.');
           else if (res.status === 400 && res.data.field && $(res.data.field)) {
             var el = $(res.data.field);
@@ -256,8 +304,39 @@
     $('contactAgain').addEventListener('click', function () {
       form.reset(); success.hidden = true; form.hidden = false; clearAlert();
       ['topic', 'name', 'email', 'link', 'message'].forEach(function (id) { setError($(id), ''); });
-      applyTopic(''); updateCount(); startedAt = Date.now();
+      applyTopic(''); updateCount(); startedAt = Date.now(); resetHuman(); humanError('');
       topic.focus();
     });
   });
+})();
+
+/* FAQ search: filters questions and answers as you type; categories with no match hide. */
+(function () {
+  'use strict';
+  function init() {
+    var input = document.getElementById('slkFaqSearch'), list = document.getElementById('slkFaqList'), empty = document.getElementById('slkFaqEmpty');
+    if (!input || !list) return;
+    var items = Array.prototype.slice.call(list.querySelectorAll('.slk-faq-item'));
+    var cats = Array.prototype.slice.call(list.querySelectorAll('.slk-faq-cat'));
+    function norm(s) { return String(s || '').toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ').trim(); }
+    function apply() {
+      var q = norm(input.value), words = q ? q.split(' ') : [], shown = 0;
+      items.forEach(function (item) {
+        var text = norm(item.textContent);
+        var match = words.every(function (w) { return text.indexOf(w) !== -1; });
+        item.hidden = !match; if (match) shown++;
+        if (q && match && words.length && norm(item.querySelector('summary').textContent).indexOf(q) === -1) item.open = true;
+        if (!q) item.open = false;
+      });
+      cats.forEach(function (cat) {
+        var next = cat.nextElementSibling, any = false;
+        while (next && !next.classList.contains('slk-faq-cat')) { if (!next.hidden) any = true; next = next.nextElementSibling; }
+        cat.hidden = !any;
+      });
+      if (empty) empty.hidden = shown !== 0;
+    }
+    input.addEventListener('input', apply);
+    input.addEventListener('search', apply);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
