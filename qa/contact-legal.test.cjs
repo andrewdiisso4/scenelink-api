@@ -15,6 +15,8 @@ const textOf = (html, cls) => { const m = new RegExp('<(\\w+)[^>]*class="' + cls
 const inner = (html, tag, cls) => { const m = new RegExp('<' + tag + '[^>]*class="' + cls + '"[^>]*>([\\s\\S]*?)<\\/' + tag + '>').exec(html); return m ? m[1] : ''; };
 
 process.env.EMAIL_PROVIDER = 'disabled';
+process.env.CONTACT_CAPTCHA_HMAC_KEY = 'contact-legal-test-captcha-key-0123456789';
+const captcha = require('../src/services/contact-captcha');
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'contact-legal-test-secret-0123456789abcdef';
 const mailer = require('../src/services/mailer');
 const pool = require('../src/config/database');
@@ -47,7 +49,7 @@ before(async () => {
 after(() => new Promise(r => server.close(r)));
 beforeEach(() => { rows.length = 0; sends.length = 0; mailReady = true; });
 
-const post = (body) => fetch(base + '/api/contact', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+const post = (body) => fetch(base + '/api/contact', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify('altcha' in body ? body : { ...body, altcha: captcha.solveForTests(captcha.createChallenge({ maxNumber: 2000 })) }) })
   .then(async r => ({ status: r.status, data: await r.json() }));
 const OLD = Date.now() - 60000;
 
