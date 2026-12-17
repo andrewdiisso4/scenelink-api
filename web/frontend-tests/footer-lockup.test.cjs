@@ -16,7 +16,7 @@ function checkLockup(doc, label) {
   assert(link, label + ' footer logo link');
   assert.equal(link.getAttribute('href'), '/', label);
   const img = link.querySelector('img');
-  assert.equal(img.getAttribute('src'), '/images/logo-transparent.png', label);
+  assert.equal(img.getAttribute('src'), '/images/logo-transparent.webp', label);
   assert(img.getAttribute('alt'), label + ' alt');
   assert(!img.classList.contains('sl-brand-fullmark'), label + ' must not use the 38px fullmark rule');
   const art = link.querySelector('.slf-lockup-art');
@@ -51,6 +51,13 @@ test('lockup asset is a transparent PNG at least 2x the desktop width, and CSS s
   assert.equal(png[25], 6, 'RGBA color type');
   // Artwork spans 374 of the 500 source pixels; 180 CSS px needs >= 360 source px at 2x.
   assert(png.readUInt32BE(16) * 374 / 500 >= 360, 'artwork width');
+  // The page serves a same-size WebP of the PNG source (alpha kept, about a third of the bytes).
+  const webp = fs.readFileSync(path.join(root, 'images/logo-transparent.webp'));
+  assert.equal(webp.subarray(0, 4).toString(), 'RIFF'); assert.equal(webp.subarray(8, 12).toString(), 'WEBP');
+  assert.equal(webp.subarray(12, 16).toString(), 'VP8X', 'extended WebP');
+  assert(webp[20] & 0x10, 'WebP keeps the alpha channel');
+  assert.equal((webp[24] | webp[25] << 8 | webp[26] << 16) + 1, 500, 'same 500 px canvas as the PNG');
+  assert(webp.length < png.length / 2, 'WebP is much smaller than the PNG');
   const css = read('css/sl-footer.css');
   assert.match(css, /slf-logo\.slf-logo--lockup\{[^}]*width:180px/);
   assert.match(css, /@media \(max-width:719px\)[\s\S]*slf-logo\.slf-logo--lockup\{width:140px;margin:0 auto\}/);
