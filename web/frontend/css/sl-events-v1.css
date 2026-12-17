@@ -193,3 +193,5 @@ html[data-sl-page="events"] main#slConnectedEvents { display: block; min-height:
 @media (max-width:420px){.sle-card:not(.sle-card--single){grid-template-columns:80px minmax(0,1fr)!important;gap:12px!important}.sle-media{width:80px;height:80px}.sle-tile svg{width:32px;height:32px}}
 @media (prefers-reduced-motion:reduce){.sle-rsvp-fold[open]>.sle-rsvp{animation:none}}
 .sle-card:not(.sle-card--single) .sle-more{display:none}
+/* launch-v1: the pre-rendered shell reserves the chip rows (dates + categories) so they don't push the list when they arrive. */
+.sle-top > .sle-chipbar:empty{min-height:111px}
