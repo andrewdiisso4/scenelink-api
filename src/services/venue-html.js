@@ -143,8 +143,9 @@ function renderVenuePage(venue) {
 <meta property="og:description" content="${esc(description)}">
 <meta property="og:url" content="${esc(url)}">
 <meta property="og:site_name" content="SceneLink">
-${imageUrl ? `<meta property="og:image" content="${esc(imageUrl)}">` : ''}
-<meta name="twitter:card" content="summary">
+<meta property="og:image" content="${esc(imageUrl || ORIGIN + '/images/og/scenelink-og-1200x630.png')}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="${esc(imageUrl || ORIGIN + '/images/og/scenelink-og-1200x630.png')}">
 <script type="application/ld+json">${jsonLd(schema)}</script>
 <meta name="sl-page-context" content="${esc(context)}">
 <link rel="stylesheet" href="/css/sl-venue-page.css?v=${ASSET_TAG}">
