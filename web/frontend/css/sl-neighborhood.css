@@ -490,3 +490,6 @@ body.sl-nb-page .sl-directory-auth a[data-sl-auth-action="signup"]{background:#D
   #slNbMapCanvas { width: min(1180px, calc(100% - 28px)); height: 360px; min-height: 280px; }
   .sl-nb-shot { flex-basis: 180px; }
 }
+
+/* Sitewide v1: "View on Map" links on neighborhood cards meet the 44px tap target. */
+.sl-nb-map { display: inline-flex; align-items: center; min-height: 44px; padding: 0 2px; }

@@ -139,11 +139,34 @@
   function renderHoods() {
     if (!els.hoodChips) return;
     var chips = chipNeighborhoods();
+    var wasExpanded = els.hoodChips.classList.contains('is-expanded');
     els.hoodChips.innerHTML = '<button type="button" class="slm-chip" data-slm-hood="" aria-pressed="' + (!state.neighborhood) + '">All Boston</button>' + chips.map(function (n) {
       var count = venueCount(n);
       return '<button type="button" class="slm-chip" data-slm-hood="' + esc(n.slug) + '" aria-pressed="' + (state.neighborhood === n.slug) + '">' + esc(n.name) + (count > 0 ? '<span class="slm-chip-count">' + count + '</span>' : '') + '</button>';
     }).join('');
+    var more = document.createElement('button');
+    more.type = 'button'; more.className = 'slm-chip slm-chip-more'; more.setAttribute('data-slm-hood-more', '');
+    more.textContent = 'More neighborhoods'; more.setAttribute('aria-expanded', 'false');
+    els.hoodChips.appendChild(more);
+    if (wasExpanded) { toggleHoodChips(true); }
     if (els.hoodMenu && !els.hoodMenu.hidden) renderHoodMenu();
+  }
+  function toggleHoodChips(force) {
+    if (!els.hoodChips) return;
+    var open = typeof force === 'boolean' ? force : !els.hoodChips.classList.contains('is-expanded');
+    els.hoodChips.classList.toggle('is-expanded', open);
+    if (!open) { renderHoods(); return; }
+    var have = {};
+    els.hoodChips.querySelectorAll('[data-slm-hood]').forEach(function (b) { have[b.getAttribute('data-slm-hood')] = true; });
+    var anchor = els.hoodChips.querySelector('[data-slm-hood-more]');
+    neighborhoods.filter(function (n) { return venueCount(n) > 0 && !have[n.slug]; }).sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); }).forEach(function (n) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'slm-chip'; b.setAttribute('data-slm-hood', n.slug); b.setAttribute('aria-pressed', String(state.neighborhood === n.slug));
+      b.appendChild(document.createTextNode(n.name));
+      var c = document.createElement('span'); c.className = 'slm-chip-count'; c.textContent = String(venueCount(n)); b.appendChild(c);
+      els.hoodChips.insertBefore(b, anchor);
+    });
+    if (anchor) { anchor.textContent = 'Fewer neighborhoods'; anchor.setAttribute('aria-expanded', 'true'); }
   }
   function renderHoodMenu() {
     if (!els.hoodMenu) return;
@@ -356,14 +379,45 @@
     m.on('click', function () { openPreview(p, false); });
     m.addTo(layer);
   }
+  // Neighborhood bubbles overlap at city zoom. Place the busiest first with its full
+  // label; a bubble that would cover one already placed tries a few nearby offsets, and
+  // otherwise becomes a small count dot (its name stays in the DOM for assistive tech).
+  // The busiest bubble always keeps its label, so a dot never hides the top area.
+  var DOT = 30;
+  function hits(box, placed) {
+    for (var i = 0; i < placed.length; i++) {
+      var o = placed[i];
+      if (box.l < o.r && box.r > o.l && box.t < o.b && box.b > o.t) return true;
+    }
+    return false;
+  }
+  function placeBubble(ll, placed) {
+    var pt = map.latLngToContainerPoint(ll), gap = 3;
+    var w = 120, h = 46;
+    var offsets = [[0, 0], [0, -(h + gap)], [0, h + gap], [-(w * 0.55), 0], [w * 0.55, 0]];
+    for (var i = 0; i < offsets.length; i++) {
+      if (!placed.length && i) break;
+      var cx = pt.x + offsets[i][0], cy = pt.y + offsets[i][1];
+      var box = { l: cx - w / 2 - gap, r: cx + w / 2 + gap, t: cy - h / 2 - gap, b: cy + h / 2 + gap };
+      if (!hits(box, placed)) { placed.push(box); return { dx: offsets[i][0], dy: offsets[i][1], dot: false }; }
+    }
+    var d = { l: pt.x - DOT / 2 - gap, r: pt.x + DOT / 2 + gap, t: pt.y - DOT / 2 - gap, b: pt.y + DOT / 2 + gap };
+    if (!hits(d, placed)) { placed.push(d); return { dx: 0, dy: 0, dot: true }; }
+    return null;
+  }
   function drawBubbles() {
     var bounds = map.getBounds();
-    neighborhoods.forEach(function (n) {
+    var placed = [];
+    neighborhoods.slice().sort(function (a, b) { return venueCount(b) - venueCount(a); }).forEach(function (n) {
       var count = venueCount(n);
       if (!count || !n.center || !Number.isFinite(Number(n.center.lat)) || !Number.isFinite(Number(n.center.lng))) return;
       var ll = [Number(n.center.lat), Number(n.center.lng)];
       if (bounds && bounds.contains && !bounds.contains(ll)) return;
-      var icon = L.divIcon({ className: 'slm-bubble-icon', html: '<span class="slm-bubble"><strong>' + esc(n.name) + '</strong><em>' + count + '</em></span>', iconSize: [120, 46], iconAnchor: [60, 23] });
+      var spot = typeof map.latLngToContainerPoint === 'function' ? placeBubble(ll, placed) : { dx: 0, dy: 0, dot: false };
+      if (!spot) return;
+      var icon = spot.dot
+        ? L.divIcon({ className: 'slm-bubble-icon slm-bubble-icon--dot', html: '<span class="slm-bubble slm-bubble--dot"><strong class="slm-sr-only">' + esc(n.name) + '</strong><em>' + count + '</em></span>', iconSize: [DOT, DOT], iconAnchor: [DOT / 2, DOT / 2] })
+        : L.divIcon({ className: 'slm-bubble-icon', html: '<span class="slm-bubble"><strong>' + esc(n.name) + '</strong><em>' + count + '</em></span>', iconSize: [120, 46], iconAnchor: [60 - spot.dx, 23 - spot.dy] });
       var m = L.marker(ll, { icon: icon, keyboard: true, title: n.name + ', ' + count + ' places', riseOnHover: true });
       m.on('click', function () { selectNeighborhood(n.slug); });
       m.addTo(layer);
@@ -680,7 +734,7 @@
       var base = link.getAttribute('href').split('?')[0].split('#')[0];
       link.setAttribute('href', base + '?return=' + encodeURIComponent(rememberMapReturn()));
     }
-    var t = e.target.closest('[data-slm-kind],[data-slm-cat],[data-slm-when],[data-slm-open],[data-slm-focus],[data-slm-reset],[data-slm-hood],#slmArea,#slmAreaClear,#slmRetry,#slmSheetToggle,#slmFit,#slmAskArea,#slmPreviewClose');
+    var t = e.target.closest('[data-slm-kind],[data-slm-cat],[data-slm-when],[data-slm-open],[data-slm-focus],[data-slm-reset],[data-slm-hood],#slmArea,#slmAreaClear,#slmRetry,#slmSheetToggle,#slmFit,#slmAskArea,#slmPreviewClose,[data-slm-hood-more]');
     if (!t || !root.contains(t)) return;
     if (t.dataset.slmKind) { state.kinds = t.dataset.slmKind; if (state.kinds === 'event') { state.category = ''; state.open = false; } if (state.kinds === 'venue') { state.when = ''; state.date = ''; } }
     else if (t.hasAttribute('data-slm-cat')) { state.category = state.category === t.dataset.slmCat ? '' : t.dataset.slmCat; if (state.category) { state.when = ''; state.date = ''; if (state.kinds === 'event') state.kinds = 'all'; } }
@@ -688,6 +742,7 @@
     else if (t.dataset.slmWhen) { state.when = state.when === t.dataset.slmWhen ? '' : t.dataset.slmWhen; state.date = ''; if (state.when) { state.category = ''; state.open = false; if (state.kinds === 'venue') state.kinds = 'all'; } }
     else if (t.dataset.slmFocus) { var item = byKey[t.dataset.slmFocus]; if (item) openPreview(item, false); return; }
     else if (t.hasAttribute('data-slm-hood')) { selectNeighborhood(t.getAttribute('data-slm-hood') || ''); return; }
+    else if (t.hasAttribute('data-slm-hood-more')) { toggleHoodChips(); var mb = els.hoodChips && els.hoodChips.querySelector('[data-slm-hood-more]'); if (mb) mb.focus(); return; }
     else if (t.hasAttribute('data-slm-reset')) { state = { kinds: 'all', category: '', open: false, when: '', date: '', q: '', neighborhood: '', bbox: '', focus: '' }; openedFocus = ''; clearBoundary(); closePreview(true); }
     else if (t.id === 'slmArea') { if (!map) return; var box = bboxNumbers(); state.bbox = box.map(function (n) { return Number(n).toFixed(5); }).join(','); if (els.area) els.area.hidden = true; moved = true; }
     else if (t.id === 'slmAreaClear') { state.bbox = ''; moved = false; }
