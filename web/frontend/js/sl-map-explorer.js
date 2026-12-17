@@ -607,6 +607,10 @@
   function setSheet(open, opts) {
     opts = opts || {};
     var was = root.classList.contains('slm-sheet-open');
+    var wrap0 = els.canvas && els.canvas.parentNode;
+    // List view keeps the map's size frozen off-screen so "in view" results stay the same list.
+    if (wrap0 && open && !was) { var r0 = wrap0.getBoundingClientRect(); if (r0.width && r0.height) { wrap0.style.width = r0.width + 'px'; wrap0.style.height = r0.height + 'px'; } }
+    if (wrap0 && !open) { wrap0.style.width = ''; wrap0.style.height = ''; }
     root.classList.toggle('slm-sheet-open', open);
     document.body.classList.toggle('slm-list-view', open);
     if (els.sheetToggle) {
@@ -618,7 +622,7 @@
     var wrap = els.canvas && els.canvas.parentNode;
     if (wrap && was && !open && !prefersReduced()) { wrap.classList.remove('is-returning'); void wrap.offsetWidth; wrap.classList.add('is-returning'); }
     if (open && els.sheet && !opts.keepScroll) els.sheet.scrollTop = 0;
-    if (map) { map.invalidateSize(); setTimeout(function () { if (map) map.invalidateSize(); }, 260); }
+    if (map && !open) { map.invalidateSize(); setTimeout(function () { if (map) map.invalidateSize(); }, 260); }
   }
   function toggleView() {
     var open = !root.classList.contains('slm-sheet-open');
@@ -703,7 +707,7 @@
       map = L.map(els.canvas, { center: BOSTON, zoom: 13, zoomControl: false, attributionControl: true, keyboard: true, tap: true });
       // Zoom buttons join the right-hand control column; touch screens pinch instead.
       var coarse = false; try { coarse = window.matchMedia('(hover: none) and (pointer: coarse)').matches; } catch (e) {}
-      if (!coarse) L.control.zoom({ position: 'topright' }).addTo(map);
+      if (!coarse && L.control && L.control.zoom) L.control.zoom({ position: 'topright' }).addTo(map);
       window.SLMapCore.decorate(L, map, { label: 'Interactive map of Boston venues and events' });
       layer = L.layerGroup().addTo(map);
       if (state.bbox) { var n = state.bbox.split(',').map(Number); programmatic = true; map.fitBounds([[n[0], n[1]], [n[2], n[3]]]); moved = true; }
