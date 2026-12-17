@@ -152,6 +152,7 @@ ${imageUrl ? `<meta property="og:image" content="${esc(imageUrl)}">` : ''}
 <link rel="stylesheet" href="/css/sl-global-discovery.css?v=${ASSET_TAG}">
 <link rel="stylesheet" href="/css/sl-footer.css?v=${ASSET_TAG}">
 <link rel="stylesheet" href="/css/sl-header.css?v=${ASSET_TAG}">
+<link rel="stylesheet" href="/css/sl-motion.css?v=${ASSET_TAG}">
 <link rel="stylesheet" href="/css/sl-save-kit.css?v=${ASSET_TAG}">
 <script src="/env.js"></script>
 </head>
@@ -184,6 +185,7 @@ ${siteChrome.footer}
 <script src="/js/sl-newsletter-form.js?v=${ASSET_TAG}" defer></script>
 <script src="/js/sl-footer.js?v=${ASSET_TAG}" defer></script>
 <script src="/js/sl-header.js?v=${ASSET_TAG}" defer></script>
+<script src="/js/sl-motion.js?v=${ASSET_TAG}" defer></script>
 </body>
 </html>
 `;

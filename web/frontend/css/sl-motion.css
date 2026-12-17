@@ -43,7 +43,12 @@ img.sl-fade.is-loaded{opacity:1}
 .sl-toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:5000;max-width:min(92vw,420px);padding:11px 16px;border-radius:14px;background:#1d232a;color:#f5f6f7;border:1px solid #39424c;box-shadow:0 12px 32px rgba(0,0,0,.45);font:600 14px/1.35 Inter,system-ui,sans-serif;animation:sl-sheet-in var(--sl-dur-sheet) var(--sl-ease-out) both}
 .sl-toast a{color:var(--sl-gold);margin-left:8px}
 .sl-toast.is-leaving{animation:sl-sheet-out var(--sl-dur-base) var(--sl-ease-in) both}
+
+/* Concierge button tucks away instead of covering content (js/sl-motion.js). */
+.sl-concierge-launcher,.sl-concierge-fab-v5{transition:opacity var(--sl-dur-base) var(--sl-ease-out),scale var(--sl-dur-base) var(--sl-ease-out)}
+.sl-fab-tucked{opacity:0!important;scale:.6;pointer-events:none!important}
 @media (prefers-reduced-motion:reduce){
+  .sl-concierge-launcher,.sl-concierge-fab-v5{transition:none}
   .sl-skel::after{animation:none;display:none}
   img.sl-fade{transition:none;opacity:1}
   .sl-anim-sheet,.sl-anim-sheet-out,.sl-anim-fade,.sl-anim-pop,.sl-toast,.sl-toast.is-leaving,

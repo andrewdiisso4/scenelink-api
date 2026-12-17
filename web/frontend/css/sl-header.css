@@ -315,7 +315,7 @@ body .sl-explore-app>#slHeader.slh{flex:0 0 auto}
 }
 
 /* Compact email-verification bar (js/sl-verification-banner.js). One line on phones, never pushes the hero far. */
-.slvb{position:relative;z-index:50;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:8px 12px 0;padding:6px 8px 6px 14px;border:1px solid rgb(227 188 84 / 45%);border-radius:999px;background:#1a1710;color:#f5f1e6;font:600 13px/1.3 Inter,system-ui,-apple-system,sans-serif;max-width:760px;box-sizing:border-box;animation:sl-sheet-in var(--sl-dur-sheet,240ms) var(--sl-ease-out,ease-out) both}
+.slvb{position:relative;z-index:50;display:flex;flex-wrap:wrap;width:auto;align-items:center;gap:6px 10px;margin:8px 12px 0;padding:6px 8px 6px 14px;border:1px solid rgb(227 188 84 / 45%);border-radius:999px;background:#1a1710;color:#f5f1e6;font:600 13px/1.3 Inter,system-ui,-apple-system,sans-serif;max-width:760px;box-sizing:border-box;animation:sl-sheet-in var(--sl-dur-sheet,240ms) var(--sl-ease-out,ease-out) both}
 @media (min-width:900px){.slvb{margin:10px auto 0}}
 .slvb-text{margin:0;flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:8px}
 .slvb-text::before{content:"";flex:none;width:16px;height:16px;background:currentColor;color:#e3bc54;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='14' rx='2.5'/%3E%3Cpath d='m4 7 8 6 8-6'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='14' rx='2.5'/%3E%3Cpath d='m4 7 8 6 8-6'/%3E%3C/svg%3E") center/contain no-repeat}
@@ -338,3 +338,14 @@ body .sl-explore-app>#slHeader.slh{flex:0 0 auto}
 .slvb-link{border:0;background:none;color:#cfd5db;font:inherit;text-decoration:underline;cursor:pointer}
 @media (max-width:420px){.slvb{margin:6px 8px 0;font-size:12.5px}.slvb-text{font-size:12.5px}}
 @media (prefers-reduced-motion:reduce){.slvb,.slvb-menu{animation:none}}
+
+/* Scope resets: page-level button styles must not resize the bar's controls. */
+#slVerificationBanner button{min-width:0;min-height:0;width:auto;margin:0;box-shadow:none;text-transform:none;letter-spacing:0;line-height:1}
+#slVerificationBanner .slvb-btn{min-height:32px;padding:7px 14px;background:#e3bc54;color:#18150d;border:0;border-radius:999px;font:750 13px/1 Inter,system-ui,sans-serif}
+#slVerificationBanner .slvb-more,#slVerificationBanner .slvb-close{width:30px;height:30px;padding:0;background:transparent;border:0;border-radius:999px;color:#cfd5db;font:700 17px/1 system-ui}
+#slVerificationBanner .slvb-menu button{width:100%;padding:10px 12px;background:transparent;border:0;border-radius:10px;color:#f5f6f7;font:600 14px/1.2 Inter,system-ui,sans-serif;text-align:left}
+#slVerificationBanner .slvb-text{flex:1 1 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;padding-left:24px;position:relative}
+#slVerificationBanner .slvb-text::before{position:absolute;left:0;top:50%;margin-top:-8px}
+#slVerificationBanner{flex-wrap:wrap}
+#slVerificationBanner>.slvb-text,#slVerificationBanner>.slvb-btn,#slVerificationBanner>.slvb-more,#slVerificationBanner>.slvb-close{order:1}
+@media (max-width:420px){#slVerificationBanner .slvb-text{white-space:normal;font-size:12.5px;line-height:1.25}}

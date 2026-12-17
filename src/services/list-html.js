@@ -28,11 +28,11 @@ function shell({title, description, url, image, robots, body, context}) {
     + '<meta property="og:type" content="website">\n<meta property="og:site_name" content="SceneLink">\n<meta property="og:title" content="' + esc(title) + '">\n<meta property="og:description" content="' + esc(description) + '">\n'
     + (image ? '<meta property="og:image" content="' + esc(image) + '">\n<meta name="twitter:card" content="summary_large_image">\n<meta name="twitter:image" content="' + esc(image) + '">\n' : '<meta name="twitter:card" content="summary">\n')
     + (context ? '<meta name="sl-page-context" content="' + esc(JSON.stringify(context)) + '">\n' : '')
-    + ['sl-venue-page', 'sl-auth-ui', 'sl-global-discovery', 'sl-footer', 'sl-header', 'sl-save-kit', 'sl-list-page'].map(n => '<link rel="stylesheet" href="/css/' + n + '.css?v=' + ASSET_TAG + '">').join('\n')
+    + ['sl-venue-page', 'sl-auth-ui', 'sl-global-discovery', 'sl-footer', 'sl-header', 'sl-motion', 'sl-save-kit', 'sl-list-page'].map(n => '<link rel="stylesheet" href="/css/' + n + '.css?v=' + ASSET_TAG + '">').join('\n')
     + '\n<script src="/env.js"><\/script>\n</head>\n<body class="sl-venue-page sl-list-share-page">\n'
     + siteChrome.header.replace('/js/sl-header-boot.js', '/js/sl-header-boot.js?v=' + ASSET_TAG) + '\n'
     + body + '\n' + siteChrome.footer + '\n'
-    + ['config', 'sl-api', 'sl-auth-core', 'sl-auth-ui', 'sl-connected-api', 'sl-connected-actions', 'sl-global-discovery', 'sl-newsletter-form', 'sl-footer', 'sl-header'].map(n => '<script src="/js/' + n + '.js?v=' + ASSET_TAG + '" defer><\/script>').join('\n')
+    + ['config', 'sl-api', 'sl-auth-core', 'sl-auth-ui', 'sl-connected-api', 'sl-connected-actions', 'sl-global-discovery', 'sl-newsletter-form', 'sl-footer', 'sl-header', 'sl-motion'].map(n => '<script src="/js/' + n + '.js?v=' + ASSET_TAG + '" defer><\/script>').join('\n')
     + '\n</body>\n</html>\n';
 }
 const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.8 4.5c2.1 0 3.6 1.2 5.2 3.1 1.6-1.9 3.1-3.1 5.2-3.1 3.8 0 5.9 3.9 4.4 7.3C19.5 16.4 12 21 12 21z"/></svg>';

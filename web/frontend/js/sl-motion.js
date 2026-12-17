@@ -91,6 +91,50 @@
   function start() { scan(document.body); mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-pressed'], attributeOldValue: true }); }
   if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
 
+
+  // Concierge button never covers content: it tucks away while scrolling down and comes back when the
+  // page rests, unless a link, button, field, chip or heading sits under it.
+  var FAB = '.sl-concierge-launcher,.sl-concierge-fab-v5';
+  var UNDER = 'a,button,input,select,textarea,label,summary,[role="button"],[role="link"],h1,h2,h3,h4,[class*="chip"],[class*="card"] p';
+  function fabCovers(fab) {
+    var r = fab.getBoundingClientRect();
+    if (!r.width || !document.elementsFromPoint) return false;
+    var pts = [[r.left + 4, r.top + 4], [r.right - 4, r.top + 4], [r.left + 4, r.bottom - 4], [r.right - 4, r.bottom - 4], [r.left + r.width / 2, r.top + r.height / 2]];
+    for (var i = 0; i < pts.length; i++) {
+      var stack = document.elementsFromPoint(pts[i][0], pts[i][1]);
+      for (var j = 0; j < stack.length; j++) {
+        var el = stack[j];
+        if (el === fab || fab.contains(el) || el === document.body || el === document.documentElement) continue;
+        if (el.closest('[data-sl-fab-ok],.leaflet-container,.sl-concierge-panel,.slc-panel')) break;
+        var hit = el.closest(UNDER);
+        if (hit && !hit.contains(fab) && hit.offsetWidth < window.innerWidth * 0.98) return true;
+        var cs = window.getComputedStyle(el);
+        if (cs.position === 'fixed' || cs.position === 'sticky') break;
+      }
+    }
+    return false;
+  }
+  function fabGuard() {
+    var lastY = window.scrollY || 0, idle = 0, frame = 0;
+    function fab() { return document.querySelector(FAB); }
+    function set(tucked) { var f = fab(); if (f) f.classList.toggle('sl-fab-tucked', !!tucked); }
+    function settle() { var f = fab(); if (!f) return; f.classList.remove('sl-fab-tucked'); if (fabCovers(f)) f.classList.add('sl-fab-tucked'); }
+    window.addEventListener('scroll', function () {
+      if (frame) return;
+      frame = requestAnimationFrame(function () {
+        frame = 0;
+        var y = window.scrollY || 0;
+        if (y > lastY + 4) set(true);
+        lastY = y;
+        clearTimeout(idle); idle = setTimeout(settle, 160);
+      });
+    }, { passive: true });
+    window.addEventListener('resize', function () { clearTimeout(idle); idle = setTimeout(settle, 160); });
+    window.addEventListener('load', function () { setTimeout(settle, 300); });
+    setTimeout(settle, 900); setTimeout(settle, 2500);
+  }
+  if (typeof requestAnimationFrame === 'function') fabGuard();
+
   function toast(message, opts) {
     opts = opts || {};
     if (window.SLVenueActions && typeof window.SLVenueActions.toast === 'function' && !opts.own) { try { return window.SLVenueActions.toast(message, opts.kind, opts.actions); } catch (e) {} }
@@ -111,5 +155,5 @@
     }
     return out;
   }
-  window.SLMotion = { pop: pop, press: press, toast: toast, skeletonCards: skeletonCards, reduced: reduced, fade: fade };
+  window.SLMotion = { fabCovers: fabCovers, pop: pop, press: press, toast: toast, skeletonCards: skeletonCards, reduced: reduced, fade: fade };
 })();
