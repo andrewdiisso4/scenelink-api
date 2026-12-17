@@ -1,0 +1,205 @@
+/* SceneLink discovery layout v1 — Explore + Nightlife.
+   Scoped to html[data-sl-layout="discovery-v1"]; loaded last so it wins over the legacy layers.
+   Desktop: list panel (search, filters, cards) on the left, map on the right.
+   Phone: full-height map with a draggable bottom sheet (peek / half / full). */
+html[data-sl-layout="discovery-v1"] {
+  --sl-dl-gold: #e2bd52;
+  --sl-dl-gold-soft: rgba(226, 189, 82, .14);
+  --sl-dl-bg: #0b0b0e;
+  --sl-dl-panel: #0f0f13;
+  --sl-dl-card: #15151a;
+  --sl-dl-line: rgba(255, 255, 255, .08);
+  --sl-dl-text: #f4f4f6;
+  --sl-dl-muted: #a3a3ad;
+  --sl-dl-peek: 148px;
+}
+html[data-sl-layout="discovery-v1"] .sl-view-toggle,
+html[data-sl-layout="discovery-v1"] #slListView,
+html[data-sl-layout="discovery-v1"] .sl-crowd-index,
+html[data-sl-layout="discovery-v1"] .sl-fullmap-link--float:not(.sl-dl-fullmap) { display: none !important; }
+
+/* ---------- shared: toolbar (search + chips) ---------- */
+html[data-sl-layout="discovery-v1"] .sl-map-toolbar { display: flex !important; flex-direction: column !important; gap: 10px !important; background: none !important; box-shadow: none !important; border: 0 !important; padding: 0 !important; pointer-events: none; }
+html[data-sl-layout="discovery-v1"] .sl-map-toolbar > * { pointer-events: auto; }
+html[data-sl-layout="discovery-v1"] .sl-map-searchbar { display: flex !important; align-items: center !important; gap: 6px !important; height: 52px !important; min-height: 52px !important; padding: 0 6px 0 14px !important; margin: 0 !important; border-radius: 16px !important; background: #17171c !important; border: 1px solid rgba(255,255,255,.1) !important; box-shadow: 0 10px 28px rgba(0,0,0,.35) !important; grid-template-columns: none !important; }
+html[data-sl-layout="discovery-v1"] .sl-map-searchbar:focus-within { border-color: rgba(226,189,82,.7) !important; }
+html[data-sl-layout="discovery-v1"] .sl-map-searchbar .sl-search-icon { position: static !important; flex: 0 0 auto; color: var(--sl-dl-muted) !important; transform: none !important; }
+html[data-sl-layout="discovery-v1"] #slSearchInput { flex: 1 1 auto !important; min-width: 0 !important; width: auto !important; height: 44px !important; padding: 0 4px !important; margin: 0 !important; background: transparent !important; border: 0 !important; box-shadow: none !important; color: var(--sl-dl-text) !important; font-size: 16px !important; outline: none !important; grid-column: auto !important; }
+html[data-sl-layout="discovery-v1"] #slSearchInput::placeholder { color: #8e8e98 !important; }
+html[data-sl-layout="discovery-v1"] .sl-map-searchbar .sl-field-clear { position: static !important; flex: 0 0 auto; }
+html[data-sl-layout="discovery-v1"] .sl-map-loc-btn,
+html[data-sl-layout="discovery-v1"] .sl-search-ai-btn { flex: 0 0 40px !important; width: 40px !important; height: 40px !important; min-width: 40px !important; padding: 0 !important; border-radius: 12px !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; background: rgba(255,255,255,.06) !important; border: 0 !important; color: #e8e8ee !important; grid-column: auto !important; position: static !important; transform: none !important; }
+html[data-sl-layout="discovery-v1"] .sl-search-ai-btn { color: var(--sl-dl-gold) !important; }
+html[data-sl-layout="discovery-v1"] .sl-search-ai-btn span:not([aria-hidden]),
+html[data-sl-layout="discovery-v1"] .sl-search-ai-btn .sl-ai-label { display: none !important; }
+html[data-sl-layout="discovery-v1"] .sl-map-search-btn { flex: 0 0 auto !important; height: 40px !important; min-height: 40px !important; padding: 0 14px !important; border-radius: 12px !important; background: var(--sl-dl-gold) !important; color: #141006 !important; font-weight: 700 !important; font-size: 14px !important; border: 0 !important; grid-column: auto !important; width: auto !important; }
+html[data-sl-layout="discovery-v1"] .sl-map-chips,
+html[data-sl-layout="discovery-v1"] .sl-cuisine-filters { display: flex !important; flex-wrap: nowrap !important; gap: 8px !important; overflow-x: auto !important; overflow-y: hidden !important; scrollbar-width: none !important; padding: 0 !important; margin: 0 !important; -webkit-overflow-scrolling: touch; scroll-snap-type: x proximity; mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+html[data-sl-layout="discovery-v1"] .sl-map-chips::-webkit-scrollbar,
+html[data-sl-layout="discovery-v1"] .sl-cuisine-filters::-webkit-scrollbar { display: none; }
+html[data-sl-layout="discovery-v1"] .sl-cuisine-filters:not(.visible):not(.active):not(.show) { display: none !important; }
+html[data-sl-layout="discovery-v1"] .sl-chip-btn,
+html[data-sl-layout="discovery-v1"] .sl-cuisine-chip { flex: 0 0 auto !important; display: inline-flex !important; align-items: center !important; gap: 7px !important; height: 40px !important; min-height: 40px !important; padding: 0 15px !important; border-radius: 999px !important; background: #1a1a20 !important; border: 1px solid rgba(255,255,255,.1) !important; color: #e6e6ec !important; font-size: 14px !important; font-weight: 600 !important; white-space: nowrap !important; box-shadow: none !important; scroll-snap-align: start; transform: none !important; }
+html[data-sl-layout="discovery-v1"] .sl-chip-btn i,
+html[data-sl-layout="discovery-v1"] .sl-chip-btn svg { width: 14px !important; height: 14px !important; color: var(--sl-dl-muted) !important; font-size: 13px !important; }
+html[data-sl-layout="discovery-v1"] .sl-chip-btn.active,
+html[data-sl-layout="discovery-v1"] .sl-chip-btn[aria-pressed="true"],
+html[data-sl-layout="discovery-v1"] .sl-cuisine-chip.active { background: var(--sl-dl-gold) !important; border-color: var(--sl-dl-gold) !important; color: #141006 !important; }
+html[data-sl-layout="discovery-v1"] .sl-chip-btn.active i,
+html[data-sl-layout="discovery-v1"] .sl-chip-btn.active svg,
+html[data-sl-layout="discovery-v1"] .sl-chip-btn[aria-pressed="true"] i,
+html[data-sl-layout="discovery-v1"] .sl-chip-btn[aria-pressed="true"] svg { color: #141006 !important; }
+html[data-sl-layout="discovery-v1"] .sl-chip-filter { background: transparent !important; }
+
+/* "Search this area" floats on the map as one pill; the long explainer stays for screen readers. */
+html[data-sl-layout="discovery-v1"] .sl-area-search { position: absolute !important; top: 16px; left: 50%; transform: translateX(-50%); z-index: 1001; background: none !important; padding: 0 !important; display: flex !important; gap: 8px !important; pointer-events: none; }
+html[data-sl-layout="discovery-v1"] .sl-area-search > button { pointer-events: auto; height: 40px !important; padding: 0 16px !important; border-radius: 999px !important; background: #17171c !important; color: var(--sl-dl-text) !important; border: 1px solid rgba(226,189,82,.6) !important; font-weight: 700 !important; font-size: 13px !important; box-shadow: 0 8px 22px rgba(0,0,0,.4) !important; }
+html[data-sl-layout="discovery-v1"] .sl-area-search > button[disabled] { display: none !important; }
+html[data-sl-layout="discovery-v1"] .sl-area-search [data-area-status] { position: absolute !important; width: 1px !important; height: 1px !important; overflow: hidden !important; clip: rect(0 0 0 0) !important; white-space: nowrap !important; }
+
+/* ---------- list panel ---------- */
+html[data-sl-layout="discovery-v1"] #slRightPanel { display: flex !important; flex-direction: column !important; background: var(--sl-dl-panel) !important; color: var(--sl-dl-text); min-height: 0 !important; overflow: hidden !important; padding: 0 !important; }
+html[data-sl-layout="discovery-v1"] .sl-right-panel-header { flex: none !important; display: flex !important; align-items: center !important; gap: 10px !important; padding: 6px 16px 10px !important; margin: 0 !important; border: 0 !important; background: none !important; min-height: 40px; }
+html[data-sl-layout="discovery-v1"] .sl-right-panel-title { margin: 0 !important; font-size: 17px !important; font-weight: 800 !important; letter-spacing: -.01em; color: var(--sl-dl-text) !important; }
+html[data-sl-layout="discovery-v1"] .sl-right-panel-count { font-size: 13px !important; color: var(--sl-dl-muted) !important; margin: 0 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+html[data-sl-layout="discovery-v1"] .sl-dl-fullmap { position: static !important; margin-left: auto !important; flex: none; height: 32px !important; padding: 0 12px !important; border-radius: 999px !important; font-size: 12.5px !important; font-weight: 700 !important; display: inline-flex !important; align-items: center !important; background: var(--sl-dl-gold-soft) !important; color: var(--sl-dl-gold) !important; border: 1px solid rgba(226,189,82,.35) !important; box-shadow: none !important; transform: none !important; inset: auto !important; white-space: nowrap; }
+html[data-sl-layout="discovery-v1"] #slRightPanelCards { flex: 1 1 auto !important; min-height: 0 !important; overflow-y: auto !important; overscroll-behavior: contain; padding: 4px 12px 120px !important; display: flex !important; flex-direction: column !important; gap: 10px !important; scrollbar-width: thin; scrollbar-color: #2a2a31 transparent; }
+
+/* venue cards: square photo, name, neighborhood, type, actions; credit line under the card */
+html[data-sl-layout="discovery-v1"] .sl-rp-card { display: grid !important; grid-template-columns: 96px minmax(0, 1fr) !important; grid-template-areas: "thumb body" "credit credit" !important; column-gap: 12px !important; align-items: start !important; padding: 10px !important; margin: 0 !important; border-radius: 16px !important; background: var(--sl-dl-card) !important; border: 1px solid var(--sl-dl-line) !important; box-shadow: none !important; cursor: pointer; transition: border-color .15s ease, background .15s ease; min-height: 118px; width: auto !important; height: auto !important; transform: none !important; }
+html[data-sl-layout="discovery-v1"] .sl-rp-card:hover { background: #18181e !important; border-color: rgba(255,255,255,.16) !important; }
+html[data-sl-layout="discovery-v1"] .sl-rp-card.active { border-color: var(--sl-dl-gold) !important; background: #1a1812 !important; box-shadow: inset 0 0 0 1px var(--sl-dl-gold) !important; }
+html[data-sl-layout="discovery-v1"] .sl-rp-card .sl-licensed-photo { display: contents !important; }
+html[data-sl-layout="discovery-v1"] .sl-rp-card .sl-rp-card-img,
+html[data-sl-layout="discovery-v1"] .sl-rp-card img[data-sl-licensed-photo] { grid-area: thumb !important; display: block !important; width: 96px !important; height: 96px !important; max-height: 96px !important; aspect-ratio: 1 / 1; object-fit: cover !important; border-radius: 12px !important; background: #1e1e24 !important; margin: 0 !important; }
+html[data-sl-layout="discovery-v1"] .sl-rp-card .sl-photo-credit { grid-area: credit !important; font-size: 10.5px !important; line-height: 1.35 !important; padding: 7px 2px 0 !important; color: #8f8f99 !important; background: none !important; }
+html[data-sl-layout="discovery-v1"] .sl-rp-card .sl-photo-credit a { color: #b5b5bf !important; }
+html[data-sl-layout="discovery-v1"] .sl-rp-card-body { grid-area: body !important; display: flex !important; flex-direction: column !important; gap: 3px !important; padding: 2px 0 0 !important; min-width: 0 !important; }
+html[data-sl-layout="discovery-v1"] .sl-rp-card-name { font-size: 15.5px !important; font-weight: 750 !important; line-height: 1.25 !important; color: var(--sl-dl-text) !important; margin: 0 !important; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+html[data-sl-layout="discovery-v1"] .sl-rp-card-meta { font-size: 13px !important; color: var(--sl-dl-muted) !important; margin: 0 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html[data-sl-layout="discovery-v1"] .sl-rp-card-type { align-self: flex-start; font-size: 11.5px !important; font-weight: 700 !important; text-transform: capitalize; letter-spacing: .01em; color: var(--sl-dl-gold) !important; background: var(--sl-dl-gold-soft) !important; padding: 3px 8px !important; border-radius: 999px !important; margin: 2px 0 0 !important; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-sl-layout="discovery-v1"] .sl-rp-card-actions { display: flex !important; gap: 6px !important; margin-top: auto !important; padding-top: 6px !important; flex-wrap: nowrap !important; }
+html[data-sl-layout="discovery-v1"] .sl-rp-card-actions button { height: 34px !important; min-height: 34px !important; padding: 0 12px !important; border-radius: 10px !important; font-size: 12.5px !important; font-weight: 700 !important; display: inline-flex !important; align-items: center !important; gap: 6px !important; background: rgba(255,255,255,.06) !important; color: #ececf1 !important; border: 1px solid rgba(255,255,255,.08) !important; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+html[data-sl-layout="discovery-v1"] .sl-rp-card-actions .sl-rp-detail { background: var(--sl-dl-gold) !important; color: #141006 !important; border-color: var(--sl-dl-gold) !important; }
+html[data-sl-layout="discovery-v1"] .sl-rp-card-actions .sl-rp-save { width: 34px !important; padding: 0 !important; justify-content: center !important; margin-left: auto !important; flex: none; }
+html[data-sl-layout="discovery-v1"] .sl-rp-card-actions .sl-rp-save.saved { color: var(--sl-dl-gold) !important; }
+html[data-sl-layout="discovery-v1"] #slRightPanelCards > p[role="status"] { margin: 24px 8px !important; }
+
+/* skeletons hold the card size, so nothing jumps when the directory arrives */
+html[data-sl-layout="discovery-v1"] .sl-phase8-panel-skeleton { display: flex !important; flex-direction: column !important; gap: 10px !important; }
+html[data-sl-layout="discovery-v1"] .sl-phase8-skel-card { height: 118px !important; border-radius: 16px !important; background: linear-gradient(100deg, #15151a 30%, #1d1d23 50%, #15151a 70%) !important; background-size: 300% 100% !important; animation: sl-dl-shimmer 1.4s ease-in-out infinite; border: 1px solid var(--sl-dl-line); }
+@keyframes sl-dl-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) { html[data-sl-layout="discovery-v1"] .sl-phase8-skel-card { animation: none; } }
+
+/* selected venue preview over the map */
+html[data-sl-layout="discovery-v1"] #slVenueWrap.sl-venue-card-wrap { position: absolute !important; top: auto !important; z-index: 1002 !important; opacity: 0 !important; pointer-events: none !important; transition: opacity .2s ease, transform .2s ease !important; }
+html[data-sl-layout="discovery-v1"] #slVenueWrap.sl-venue-card-wrap.visible { opacity: 1 !important; pointer-events: auto !important; }
+
+/* map controls */
+html[data-sl-layout="discovery-v1"] .sl-map-ctrls { position: absolute !important; top: auto !important; right: 14px !important; left: auto !important; bottom: 24px !important; gap: 8px !important; z-index: 1000 !important; }
+html[data-sl-layout="discovery-v1"] .sl-map-ctrl { width: 44px !important; height: 44px !important; border-radius: 14px !important; background: #17171c !important; border: 1px solid rgba(255,255,255,.1) !important; color: #f0f0f4 !important; box-shadow: 0 6px 18px rgba(0,0,0,.35) !important; }
+
+/* handle + phone toggle are phone-only */
+html[data-sl-layout="discovery-v1"] .sl-dl-handle,
+html[data-sl-layout="discovery-v1"] .sl-dl-toggle { display: none; }
+
+/* nightlife: tonight strip (fixed height, so it never pushes the list) */
+html[data-sl-layout="discovery-v1"] .sl-dl-tonight { flex: none; height: 142px; padding: 0 0 6px; box-sizing: border-box; }
+html[data-sl-layout="discovery-v1"] .sl-dl-tonight-head { display: flex; align-items: center; justify-content: space-between; padding: 0 16px 8px; }
+html[data-sl-layout="discovery-v1"] .sl-dl-tonight-head h2 { margin: 0; font-size: 14px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--sl-dl-gold); }
+html[data-sl-layout="discovery-v1"] .sl-dl-tonight-head a { font-size: 13px; font-weight: 700; color: var(--sl-dl-muted); text-decoration: none; }
+html[data-sl-layout="discovery-v1"] .sl-dl-tonight-row { display: flex; gap: 10px; overflow-x: auto; padding: 0 16px 4px; scrollbar-width: none; scroll-snap-type: x proximity; height: 104px; box-sizing: border-box; }
+html[data-sl-layout="discovery-v1"] .sl-dl-tonight-row::-webkit-scrollbar { display: none; }
+html[data-sl-layout="discovery-v1"] .sl-dl-ev { flex: 0 0 214px; height: 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 3px; padding: 11px 13px; border-radius: 14px; background: linear-gradient(160deg, #1d1a26, #141319); border: 1px solid rgba(226,189,82,.22); color: var(--sl-dl-text); text-decoration: none; scroll-snap-align: start; overflow: hidden; }
+html[data-sl-layout="discovery-v1"] .sl-dl-ev:hover { border-color: rgba(226,189,82,.6); }
+html[data-sl-layout="discovery-v1"] .sl-dl-ev--skel { background: linear-gradient(100deg, #15151a 30%, #1d1d23 50%, #15151a 70%); background-size: 300% 100%; animation: sl-dl-shimmer 1.4s ease-in-out infinite; border-color: var(--sl-dl-line); }
+html[data-sl-layout="discovery-v1"] .sl-dl-ev-when { font-size: 12px; font-weight: 800; color: var(--sl-dl-gold); }
+html[data-sl-layout="discovery-v1"] .sl-dl-ev-title { font-size: 14px; font-weight: 700; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+html[data-sl-layout="discovery-v1"] .sl-dl-ev-venue { font-size: 12px; color: var(--sl-dl-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: auto; }
+html[data-sl-layout="discovery-v1"] .sl-dl-ev-empty { margin: 0; font-size: 13px; color: var(--sl-dl-muted); align-self: center; }
+html[data-sl-layout="discovery-v1"] .sl-dl-ev-empty a { color: var(--sl-dl-gold); }
+
+/* ================= desktop ================= */
+@media (min-width: 1024px) {
+  html[data-sl-layout="discovery-v1"] .sl-split-layout { display: grid !important; grid-template-columns: minmax(400px, 460px) minmax(0, 1fr) !important; grid-template-rows: minmax(0, 1fr) !important; flex: 1 1 auto !important; min-height: 0 !important; }
+  html[data-sl-layout="discovery-v1"] #slRightPanel { grid-column: 1 !important; grid-row: 1 !important; position: relative !important; width: auto !important; max-width: none !important; min-width: 0 !important; height: 100% !important; transform: none !important; border-right: 1px solid var(--sl-dl-line) !important; border-left: 0 !important; inset: auto !important; }
+  html[data-sl-layout="discovery-v1"] .sl-map-area { grid-column: 2 !important; grid-row: 1 !important; width: auto !important; height: 100% !important; min-width: 0 !important; }
+  html[data-sl-layout="discovery-v1"] #slMapCanvas { width: 100% !important; height: 100% !important; }
+  html[data-sl-layout="discovery-v1"] .sl-dl-toolbar-slot { flex: none; padding: 16px 16px 12px; }
+  html[data-sl-layout="discovery-v1"] .sl-dl-toolbar-slot .sl-map-toolbar { position: static !important; inset: auto !important; width: auto !important; max-width: none !important; transform: none !important; }
+  html[data-sl-layout="discovery-v1"] .sl-dl-toolbar-slot .sl-map-searchbar { box-shadow: none !important; }
+  html[data-sl-layout="discovery-v1"] #slVenueWrap.sl-venue-card-wrap { left: 50% !important; right: auto !important; bottom: 24px !important; width: min(440px, calc(100% - 120px)) !important; max-width: 440px !important; transform: translate(-50%, 12px) !important; }
+  html[data-sl-layout="discovery-v1"] #slVenueWrap.sl-venue-card-wrap.visible { transform: translate(-50%, 0) !important; }
+}
+
+/* ================= phone / tablet: bottom sheet ================= */
+@media (max-width: 1023px) {
+  html[data-sl-layout="discovery-v1"] .sl-split-layout { position: relative !important; display: block !important; flex: 1 1 auto !important; min-height: 0 !important; overflow: hidden !important; height: auto !important; }
+  html[data-sl-layout="discovery-v1"] .sl-map-area { position: absolute !important; inset: 0 !important; width: auto !important; height: auto !important; }
+  html[data-sl-layout="discovery-v1"] #slMapCanvas { position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; }
+  html[data-sl-layout="discovery-v1"] .sl-map-toolbar { position: absolute !important; top: 10px !important; left: 10px !important; right: 10px !important; width: auto !important; max-width: none !important; z-index: 1000 !important; transform: none !important; }
+  html[data-sl-layout="discovery-v1"] .sl-map-searchbar { height: 50px !important; min-height: 50px !important; padding-left: 12px !important; }
+  html[data-sl-layout="discovery-v1"] .sl-map-search-btn { display: none !important; }
+  html[data-sl-layout="discovery-v1"] .sl-chip-btn { box-shadow: 0 4px 14px rgba(0,0,0,.35) !important; background: #17171c !important; }
+  html[data-sl-layout="discovery-v1"] .sl-chip-btn.active, html[data-sl-layout="discovery-v1"] .sl-chip-btn[aria-pressed="true"] { background: var(--sl-dl-gold) !important; }
+  html[data-sl-layout="discovery-v1"] .sl-map-chips { mask-image: none; -webkit-mask-image: none; margin: 0 -10px !important; padding: 0 10px !important; }
+  html[data-sl-layout="discovery-v1"] .sl-area-search { top: 122px; }
+  html[data-sl-layout="discovery-v1"] .sl-map-ctrls { bottom: calc(var(--sl-dl-peek) + 16px) !important; right: 10px !important; }
+  html[data-sl-layout="discovery-v1"] #slZoomIn, html[data-sl-layout="discovery-v1"] #slZoomOut { display: none !important; }
+
+  html[data-sl-layout="discovery-v1"] #slRightPanel { position: absolute !important; left: 0 !important; right: 0 !important; bottom: 0 !important; top: auto !important; width: auto !important; max-width: none !important; height: calc(100% - 12px) !important; z-index: 1100 !important; border-radius: 22px 22px 0 0 !important; border: 1px solid rgba(255,255,255,.08) !important; border-bottom: 0 !important; box-shadow: 0 -14px 36px rgba(0,0,0,.5) !important; transform: translate3d(0, calc(100% - var(--sl-dl-peek)), 0); transition: transform .34s cubic-bezier(.2,.8,.2,1); will-change: transform; touch-action: pan-y; }
+  html[data-sl-layout="discovery-v1"] #slRightPanel[data-sheet="half"] { transform: translate3d(0, 46%, 0); }
+  html[data-sl-layout="discovery-v1"] #slRightPanel[data-sheet="full"] { transform: translate3d(0, 0, 0); border-radius: 0 !important; }
+  html[data-sl-layout="discovery-v1"] #slRightPanel.sl-dl-dragging { transition: none !important; }
+  html[data-sl-layout="discovery-v1"] .sl-dl-handle { display: flex !important; flex: none !important; align-items: center !important; justify-content: center !important; width: 100% !important; height: 28px !important; min-height: 28px !important; padding: 0 !important; margin: 0 !important; border: 0 !important; border-radius: 0 !important; background: none !important; box-shadow: none !important; cursor: grab; touch-action: none; }
+  html[data-sl-layout="discovery-v1"] .sl-dl-handle span { width: 42px; height: 5px; border-radius: 99px; background: rgba(255,255,255,.28); }
+  html[data-sl-layout="discovery-v1"] .sl-dl-toolbar-slot { display: none; }
+  html[data-sl-layout="discovery-v1"] .sl-right-panel-header { touch-action: none; padding-top: 0 !important; }
+  html[data-sl-layout="discovery-v1"] #slRightPanel[data-sheet="peek"] #slRightPanelCards { overflow: hidden !important; }
+  html[data-sl-layout="discovery-v1"] #slRightPanelCards { padding-bottom: 96px !important; }
+  html[data-sl-layout="discovery-v1"] .sl-dl-toggle { display: inline-flex; position: absolute; z-index: 1200; left: 50%; bottom: calc(var(--sl-dl-peek) + 16px); transform: translateX(-50%); align-items: center; gap: 8px; height: 44px; padding: 0 20px; border-radius: 999px; border: 0; background: #f4f4f6; color: #111; font-weight: 800; font-size: 14px; box-shadow: 0 10px 26px rgba(0,0,0,.45); transition: bottom .3s ease; }
+  html[data-sl-layout="discovery-v1"][data-sl-sheet="half"] .sl-dl-toggle { bottom: calc(54% + 16px); }
+  html[data-sl-layout="discovery-v1"][data-sl-sheet="full"] .sl-dl-toggle { bottom: 18px; background: var(--sl-dl-gold); }
+  html[data-sl-layout="discovery-v1"] #slVenueWrap.sl-venue-card-wrap { left: 10px !important; right: 10px !important; width: auto !important; max-width: none !important; bottom: calc(var(--sl-dl-peek) + 70px) !important; transform: translateY(12px) !important; }
+  html[data-sl-layout="discovery-v1"] #slVenueWrap.sl-venue-card-wrap.visible { transform: none !important; }
+  html[data-sl-layout="discovery-v1"][data-sl-sheet="peek"] body .sl-concierge-launcher.sl-concierge-launcher { bottom: calc(var(--sl-dl-peek) + 78px + env(safe-area-inset-bottom, 0px)) !important; }
+  html[data-sl-layout="discovery-v1"][data-sl-sheet="half"] body .sl-concierge-launcher.sl-concierge-launcher { bottom: calc(54% + 16px) !important; }
+}
+
+/* v1 refinements */
+html[data-sl-layout="discovery-v1"] .sl-rp-card, html[data-sl-layout="discovery-v1"] .sl-phase8-skel-card, html[data-sl-layout="discovery-v1"] .sl-phase8-panel-skeleton { flex-shrink: 0 !important; max-height: none !important; overflow: visible !important; }
+html[data-sl-layout="discovery-v1"] .sl-right-panel-header { display: grid !important; grid-template-columns: minmax(0, 1fr) auto !important; grid-template-areas: "title link" "count link" !important; row-gap: 1px !important; align-items: center !important; }
+html[data-sl-layout="discovery-v1"] .sl-right-panel-title { grid-area: title; white-space: nowrap; }
+html[data-sl-layout="discovery-v1"] .sl-right-panel-count { grid-area: count; }
+html[data-sl-layout="discovery-v1"] .sl-dl-fullmap { grid-area: link; }
+html[data-sl-layout="discovery-v1"] .sl-dl-hidden { display: none !important; }
+@media (min-width: 1024px) {
+  html[data-sl-layout="discovery-v1"] .sl-map-ctrls { top: 72px !important; bottom: auto !important; }
+}
+
+@media (min-width: 1024px) {
+  html[data-sl-layout="discovery-v1"] .sl-dl-toolbar-slot { height: 130px; box-sizing: border-box; overflow: hidden; }
+  html[data-sl-layout="discovery-v1"] .sl-map-area > .sl-map-toolbar { visibility: hidden !important; }
+}
+@media (max-width: 1023px) {
+  html[data-sl-layout="discovery-v1"] .sl-map-ctrls { top: 120px !important; bottom: auto !important; }
+}
+
+/* compact selected-venue preview: no big empty "image unavailable" box */
+html[data-sl-layout="discovery-v1"] #slVenueWrap #slCardImg[src*="placeholder-"],
+html[data-sl-layout="discovery-v1"] #slVenueWrap #slCardImg:not([src]),
+html[data-sl-layout="discovery-v1"] #slVenueWrap #slCardImg[src=""] { display: none !important; }
+html[data-sl-layout="discovery-v1"] #slVenueWrap #slCardImg { height: 132px !important; max-height: 132px !important; width: 100% !important; object-fit: cover !important; }
+html[data-sl-layout="discovery-v1"] #slVenueWrap .sl-venue-card { border-radius: 20px !important; border: 1px solid rgba(226,189,82,.45) !important; box-shadow: 0 16px 40px rgba(0,0,0,.55) !important; background: #141418 !important; }
+html[data-sl-layout="discovery-v1"] #slVenueWrap .sl-venue-card-info { padding: 14px 16px 6px !important; }
+html[data-sl-layout="discovery-v1"] #slVenueWrap .sl-venue-card-name { font-size: 18px !important; }
+html[data-sl-layout="discovery-v1"] #slVenueWrap .sl-venue-card-actions { padding: 8px 16px 14px !important; gap: 8px !important; }
+html[data-sl-layout="discovery-v1"] #slVenueWrap .sl-venue-card-actions > * { height: 42px !important; min-height: 42px !important; }
+html[data-sl-layout="discovery-v1"] #slVenueWrap .sl-venue-close { top: 10px !important; right: 10px !important; width: 36px !important; height: 36px !important; }
+/* Desktop: reserve the toolbar slot's 130px from first paint; the slot is absolutely placed into that space so inserting it causes no layout shift. */
+@media (min-width: 1024px) {
+  html[data-sl-layout="discovery-v1"] #slRightPanel { padding-top: 130px !important; }
+  html[data-sl-layout="discovery-v1"] .sl-dl-toolbar-slot { position: absolute; top: 0; left: 0; right: 0; z-index: 2; }
+}
+/* Nightlife: hold the "Events tonight" strip's height before the script inserts it (no CLS). */
+html[data-sl-layout="discovery-v1"][data-sl-page="nightlife"]:not(.sl-dl-has-strip) #slRightPanelCards { margin-top: 142px !important; }
