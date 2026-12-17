@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const {fieldEvidence, generatedDescription} = require('./venue-facts');
+const { isEscortListing } = require('./escort-listing-filter');
 // Postgres rejects a regex repetition above 255, and the photo proxy only serves
 // a Places resource name or the live "latest" lookup for a place id of that length.
 const PHOTO_RESOURCE = /^places\/[A-Za-z0-9_-]+\/photos\/[A-Za-z0-9_-]+$/;
@@ -393,6 +394,7 @@ function computeQuality(v) {
  * Returns { action: 'inserted'|'updated'|'skipped', id, slug }
  */
 async function upsertVenue(pool, v, opts = {}) {
+  if (isEscortListing(v)) return { action: 'skipped', reason: 'escort_service' };
   const { ifExists = 'update' } = opts; // 'update' | 'skip'
 
   // Compose final record

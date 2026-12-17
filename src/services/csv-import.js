@@ -1,4 +1,5 @@
 'use strict';
+const { isEscortListing } = require('./escort-listing-filter');
 // Staged admin CSV venue import: parse -> map -> dry-run classify -> approve rows -> apply in one transaction
 // (staging rows first, then upsert) -> one-click rollback. Data only ever comes from the uploaded file.
 // Never writes image_url or cover_image_url; image columns in a file are ignored and reported.
@@ -136,6 +137,7 @@ function mapRow(raw, mapping) {
     if (r.error) errors.push(r.error); else if (r.value !== null) venue[field] = r.value;
   }
   if (!venue.name) errors.push('name is required');
+  else if (isEscortListing(venue)) errors.push('escort-service listings are not allowed on SceneLink');
   if ((venue.lat == null) !== (venue.lng == null)) errors.push('lat and lng must both be set');
   return { venue, errors };
 }
