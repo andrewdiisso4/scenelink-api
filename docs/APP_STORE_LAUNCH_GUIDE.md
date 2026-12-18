@@ -216,3 +216,4 @@ Before publishing on Google Play, set the package name in
 `web/frontend/well-known-public/assetlinks.json` (currently
 `app.scenelink.android`, while the Capacitor app ID is `app.scenelink.www`) and
 replace the SHA-256 placeholder with the release signing certificate fingerprint.
+
