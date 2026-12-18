@@ -144,6 +144,7 @@
     let paneRevision = 0, historyState = 'idle', readId = 0, rankingAudience = null, rankingSerial = 0;
     const audienceLabel = value => value === 'public' ? 'everyone' : value === 'friends' ? 'accepted friends' : 'only you';
     function loadRanking() {
+      if (!C().token()) return Promise.resolve();
       const mine = ++rankingSerial;
       return C().request('/rankings/venue/' + encodeURIComponent(v.id) + '/mine').then(data => {
         if (seq !== generation || mine !== rankingSerial) return;
@@ -324,7 +325,26 @@
     const booking = v.booking || {}, website = C().safeUrl(v.website), directions = C().safeUrl(v.google_maps_url);
     // A provider URL is not an in-site reservation integration.
     const price = v.price_label || (Number.isInteger(v.price_level) && v.price_level > 0 && v.price_level < 5 ? '$'.repeat(v.price_level) : null);
-    content.innerHTML = '<h1>' + E(v.name) + '</h1><p class="sl-muted">' + E([v.type,v.neighborhood || v.city].filter(Boolean).join(' · ')) + '</p>' +
+    const isClaimed = v.is_claimed === true;
+    const ownerBadge = isClaimed
+      ? ' <span class="sl-owner-badge" style="display:inline-flex;align-items:center;gap:4px;margin-left:8px;padding:2px 9px;border-radius:999px;background:rgba(212,175,55,0.14);border:1px solid rgba(212,175,55,0.38);color:#e3bc54;font-size:11px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;vertical-align:middle">✓ Verified Owner</span>'
+      : '';
+    const activePromos = Array.isArray(v.active_promos) ? v.active_promos.filter(p => p && p.title) : [];
+    const promosBlock = activePromos.length
+      ? '<section class="sl-vd-promos" style="margin:18px 0;padding:16px;border-radius:14px;background:rgba(212,175,55,0.08);border:1px solid rgba(212,175,55,0.26)"><h2 style="margin:0 0 10px;font-size:15px;color:#e3bc54">Specials &amp; Promotions</h2>' +
+        activePromos.map(p => '<div style="padding:10px 0;border-top:1px solid rgba(255,255,255,0.08)"><strong>' + E(p.title) + '</strong>' + (p.description ? '<p class="sl-muted" style="margin:4px 0 0">' + E(p.description) + '</p>' : '') + '</div>').join('') +
+        '</section>'
+      : '';
+    const ownerPhotos = Array.isArray(v.owner_photos) ? v.owner_photos.filter(p => p && C().safeUrl(p.url)) : [];
+    const photosBlock = ownerPhotos.length
+      ? '<section class="sl-vd-owner-photos" style="margin:18px 0"><h2 style="margin:0 0 10px;font-size:15px">From the Owner</h2><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px">' +
+        ownerPhotos.map(p => '<figure style="margin:0;border-radius:10px;overflow:hidden;border:1px solid rgba(255,255,255,0.08);background:#12161b"><img src="' + E(C().safeUrl(p.url)) + '" alt="' + E(p.caption || v.name) + '" loading="lazy" referrerpolicy="no-referrer" style="width:100%;aspect-ratio:4/3;object-fit:cover;display:block">' + (p.caption ? '<figcaption style="padding:6px 8px;font-size:11px;color:rgba(255,255,255,0.7)">' + E(p.caption) + '</figcaption>' : '') + '</figure>').join('') +
+        '</div></section>'
+      : '';
+    const claimLink = !isClaimed && v.id
+      ? '<p class="sl-vd-claim" style="margin:18px 0 0;padding-top:12px;border-top:1px solid rgba(255,255,255,0.08);font-size:13px;color:rgba(255,255,255,0.58);text-align:right">Own this venue? <a href="/business?claim=' + encodeURIComponent(v.name) + '&amp;venue_id=' + encodeURIComponent(v.id) + '" style="color:#e3bc54;font-weight:600;text-decoration:none">Claim it →</a></p>'
+      : '';
+    content.innerHTML = '<h1>' + E(v.name) + '</h1><p class="sl-muted">' + E([v.type,v.neighborhood || v.city].filter(Boolean).join(' · ')) + ownerBadge + '</p>' +
       '<img class="sl-vd-image" src="' + E(photoUrl) + '"' + (photo ? ' style="height:auto;max-height:560px;object-fit:contain"' : '') + ' alt="' + E(photo ? (photo.credited ? (photo.street_view ? 'Street view near ' + v.name : v.name) : v.name + ' exterior, photographed ' + photo.date) : (v.thumbnail_url.includes('placeholder-') ? 'Venue photo unavailable' : v.name)) + '">' +
       (photo && photo.credited ? '<p class="sl-photo-credit">' + window.SLVenueData.photoCreditHtml(photo) + '</p>' : '') +
       (photo && !photo.credited ? '<p class="sl-photo-credit">Photo: <a href="' + E(photo.source) + '" target="_blank" rel="noopener noreferrer">' + E(photo.title) + ' by ' + E(photo.author) + '</a> · <a href="' + E(photo.licenseUrl) + '" target="_blank" rel="noopener noreferrer">' + E(photo.license) + '</a><br>Photographed ' + E(photo.date) + '. ' + E(photo.changes) + ' Historical exterior photo, not a current appearance or opening-hours guarantee. This photo is separately licensed; general site rights notices do not restrict its linked license.</p>' : '') +
@@ -341,7 +361,7 @@
       '<div class="sl-row" style="margin-top:18px"><button type="button" data-save-venue>Want to Try</button><button type="button" class="sl-secondary" data-mark-been aria-controls="sl-vd-visit" aria-expanded="false">Mark Been</button><button type="button" class="sl-secondary" data-add-list>Add to list</button><a class="sl-link-button sl-secondary" href="/plan-with-friends?venue_id=' + encodeURIComponent(v.id) + '">Plan with friends</a><button type="button" class="sl-secondary" data-review-venue>Write a review</button>' +
       '<button type="button" class="sl-secondary" data-share-venue>Copy venue link</button><span data-venue-share-status role="status"></span></div>' +
       '<div data-manual-share hidden></div><section id="sl-vd-visit" class="sl-panel" data-visit-pane aria-label="Log a venue visit" hidden></section>' +
-      '<p data-venue-status role="status"></p><h2>Community reviews</h2><div data-venue-reviews>Loading submitted reviews…</div>';
+      promosBlock + photosBlock + '<p data-venue-status role="status"></p><h2>Community reviews</h2><div data-venue-reviews>Loading submitted reviews…</div>' + claimLink;
     bindVisit(v, content);
     const shareButton = content.querySelector('[data-share-venue]');
     shareButton.onclick = async () => {
@@ -418,7 +438,7 @@
     let id;
     try { id = match ? decodeURIComponent(match[1]) : url.searchParams.get('venue') || url.searchParams.get('venue_id'); }
     catch (_) { if (openedId) hide(); return; } // Malformed external links must not break page initialization.
-    if (id && id !== openedId && !/plan-with-friends/.test(location.pathname)) open(id, true);
+    if (id && id !== openedId && !/plan-with-friends|\/business\b|\/claim\b/.test(location.pathname)) open(id, true);
     else if (!id && overlay && overlay.classList.contains('sl-open')) hide();
   }
   document.addEventListener('click', function (e) {

@@ -5,7 +5,16 @@
       {
         "appIDs": ["TEAMID.app.scenelink.www"],
         "components": [
-          { "/": "/*", "comment": "Open all SceneLink URLs inside the app" }
+          { "/": "/venues/*", "comment": "Venue pages" },
+          { "/": "/venue/*", "comment": "Legacy venue links" },
+          { "/": "/events", "comment": "Events" },
+          { "/": "/events/*", "comment": "Event pages" },
+          { "/": "/lists/*", "comment": "Shared lists" },
+          { "/": "/plan-with-friends*", "comment": "Plans with friends" },
+          { "/": "/plan*", "comment": "Plan aliases" },
+          { "/": "/profile*", "comment": "Profiles" },
+          { "/": "/neighborhoods*", "comment": "Neighborhood pages" },
+          { "/": "/*", "comment": "Open all other SceneLink URLs inside the app" }
         ]
       }
     ]

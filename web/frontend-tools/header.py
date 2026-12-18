@@ -22,7 +22,7 @@ PRIMARY = [
 MORE = [
     ('Discover', '/discover', 'Curated picks and what\u2019s trending', 'spark'),
     ('Nightlife', '/nightlife', 'Bars, lounges and late nights', 'moon'),
-    ('Events', '/events', 'What\u2019s on around Boston', 'calendar'),
+    ('Events', '/events', 'Happening around Boston', 'calendar'),
     ('Neighborhoods', '/neighborhoods', 'Explore Boston by area', 'pin'),
     ('Plan with friends', '/plan-with-friends', 'Build a night out together', 'users'),
     ('My Lists', '/my-lists', 'Places you\u2019ve saved', 'bookmark'),

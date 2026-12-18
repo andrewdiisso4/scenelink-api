@@ -65,3 +65,100 @@ main.sl-connected{min-height:calc(100vh - 160px)}
 }
 /* launch-v1: keep the footer below the fold while lists load (CLS). */
 html body main#slConnectedLists{min-height:calc(100vh - 72px)!important}
+
+/* True Plan RSVPs, Calendar Export, Event RSVP Sync & Outbound Reserve Links */
+.slp-tabs{display:inline-flex;gap:6px;padding:5px;margin:0 0 18px;border-radius:999px;background:#14181e;border:1px solid rgba(255,255,255,.1)}
+.slp-tab{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:7px 16px;border-radius:999px;border:0;background:transparent;color:#c9d0d8;font:inherit;font-size:.9rem;font-weight:650;cursor:pointer;transition:background .16s ease,color .16s ease}
+.slp-tab:hover{color:#fff}
+.slp-tab.is-active{background:linear-gradient(135deg,#e3bc54,#c99f2e);color:#141108;box-shadow:0 2px 10px rgba(212,175,55,.28)}
+.slp-tab-count{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;font-size:.76rem;font-weight:700;background:rgba(255,255,255,.12);color:inherit}
+.slp-tab.is-active .slp-tab-count{background:rgba(20,17,8,.18);color:#141108}
+
+.slp-plan-card{transition:border-color .16s ease,background .16s ease}
+.slp-plan-card--active{border-color:rgba(212,175,55,.55);background:linear-gradient(180deg,rgba(212,175,55,.08),rgba(255,255,255,.02))}
+.slp-plan-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.slp-plan-card-foot{align-items:center;justify-content:space-between;margin-top:6px}
+.slp-pill-mini{display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;font-size:.75rem;font-weight:700;background:rgba(52,211,153,.14);color:#6ee7b7;border:1px solid rgba(52,211,153,.32)}
+
+.slp-detail-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.slp-detail-title{min-width:0;flex:1 1 220px}
+.slp-detail-title h2{margin:0 0 6px;font-size:1.55rem;letter-spacing:-.01em}
+.slp-meta-line{display:flex;flex-wrap:wrap;gap:6px;margin:0}
+.slp-meta-pill{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:.78rem;font-weight:600;background:rgba(255,255,255,.07);color:#d7dde4;border:1px solid rgba(255,255,255,.12)}
+.slp-meta-pill--state{border-color:rgba(212,175,55,.35);color:#ebd07a;background:rgba(212,175,55,.1)}
+.slp-header-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.slp-header-actions button{min-height:38px;padding:7px 13px;font-size:.86rem}
+.slp-desc{margin:6px 0 8px;color:#e5e9ee}
+
+.slp-rsvp-card{margin:14px 0;padding:14px 16px;border-radius:16px;background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.02));border:1px solid rgba(212,175,55,.28);box-shadow:0 6px 20px rgba(0,0,0,.22)}
+.slp-rsvp-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:11px}
+.slp-rsvp-head h3{margin:0;font-size:1rem;font-weight:700;letter-spacing:.01em}
+.slp-headcount{display:inline-flex;align-items:center;padding:4px 12px;border-radius:999px;font-size:.8rem;font-weight:700;background:rgba(212,175,55,.14);color:#f0d47b;border:1px solid rgba(212,175,55,.36)}
+.slp-rsvp-seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:4px;border-radius:12px;background:#0e1116;border:1px solid rgba(255,255,255,.1)}
+.slp-rsvp-opt{min-height:42px;padding:8px 10px;border-radius:9px;border:1px solid transparent;background:transparent;color:#cfd6de;font:inherit;font-size:.88rem;font-weight:700;cursor:pointer;transition:background .16s ease,color .16s ease,border-color .16s ease,transform .12s ease}
+.slp-rsvp-opt:hover{background:rgba(255,255,255,.06);color:#fff}
+.slp-rsvp-opt:active{transform:scale(.98)}
+.slp-rsvp-opt--going.is-active{background:linear-gradient(135deg,#22c55e,#16a34a);color:#061a0d;border-color:#4ade80;box-shadow:0 2px 10px rgba(34,197,94,.3)}
+.slp-rsvp-opt--maybe.is-active{background:linear-gradient(135deg,#e3bc54,#c99f2e);color:#171207;border-color:#f3d57a;box-shadow:0 2px 10px rgba(212,175,55,.3)}
+.slp-rsvp-opt--declined.is-active{background:rgba(244,63,94,.22);color:#fda4af;border-color:rgba(244,63,94,.5)}
+
+.slp-selected-banner{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:14px 0;padding:14px 16px;border-radius:16px;background:linear-gradient(135deg,rgba(212,175,55,.16),rgba(212,175,55,.05));border:1px solid rgba(212,175,55,.48)}
+.slp-selected-kicker{display:block;font-size:.74rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#e8c963;margin-bottom:2px}
+.slp-selected-banner strong{font-size:1.08rem;color:#fff}
+.slp-selected-banner p{margin:3px 0 0;font-size:.86rem}
+
+.slp-roster-block h3{margin:16px 0 8px}
+.slp-roster{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.slp-member{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:12px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08)}
+.slp-avatar{width:30px;height:30px;border-radius:50%;object-fit:cover;flex:0 0 30px;border:1px solid rgba(255,255,255,.16)}
+.slp-avatar--init{display:inline-flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#2a313c,#1a2028);color:#e8c963;font-size:.76rem;font-weight:800}
+.slp-member-name{flex:1;min-width:0;font-weight:600;color:#f1f4f8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.slp-host-tag{display:inline-block;margin-left:5px;padding:1px 7px;border-radius:999px;font-size:.7rem;font-weight:700;background:rgba(212,175,55,.16);color:#e8c963;vertical-align:middle}
+.slp-badge{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:.75rem;font-weight:700;flex:0 0 auto;white-space:nowrap}
+.slp-badge--going{background:rgba(34,197,94,.16);color:#6ee7b7;border:1px solid rgba(34,197,94,.36)}
+.slp-badge--maybe{background:rgba(212,175,55,.16);color:#f0d47b;border:1px solid rgba(212,175,55,.38)}
+.slp-badge--declined{background:rgba(244,63,94,.16);color:#fda4af;border:1px solid rgba(244,63,94,.36)}
+.slp-badge--pending,.slp-badge--invited{background:rgba(255,255,255,.07);color:#b7c0ca;border:1px solid rgba(255,255,255,.14)}
+
+.slp-stop-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.slp-stop-cta{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.slp-reserve-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:36px;padding:6px 14px;border-radius:999px;background:linear-gradient(135deg,#e3bc54,#c99f2e);color:#141108!important;font-size:.83rem;font-weight:800;text-decoration:none!important;border:1px solid #f0d47b;box-shadow:0 2px 10px rgba(212,175,55,.26);transition:filter .15s ease,transform .12s ease;white-space:nowrap}
+.slp-reserve-btn:hover{filter:brightness(1.08)}
+.slp-reserve-btn:active{transform:scale(.98)}
+.slp-reserve-btn--lg{min-height:42px;padding:9px 18px;font-size:.9rem}
+
+.slp-event-link{text-decoration:none!important;transition:border-color .15s ease,background .15s ease}
+.slp-event-link:hover{border-color:#93b4ff;background:rgba(120,160,255,.16);color:#dce7ff}
+.slp-event-rsvp-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:10px 0 6px;padding:9px 12px;border-radius:12px;background:rgba(120,160,255,.07);border:1px solid rgba(120,160,255,.22)}
+.slp-event-rsvp-label{font-size:.8rem;font-weight:700;color:#b9ccff;letter-spacing:.02em}
+.slp-event-rsvp-pills{display:inline-flex;gap:6px;flex-wrap:wrap}
+.slp-ev-pill{min-height:32px;padding:4px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.04);color:#d7dde4;font:inherit;font-size:.8rem;font-weight:650;cursor:pointer;transition:background .15s ease,color .15s ease,border-color .15s ease}
+.slp-ev-pill:hover{border-color:#b9ccff;color:#fff}
+.slp-ev-pill.is-active{background:#e3bc54;color:#141108;border-color:#f0d47b}
+.slp-vote-tally{font-size:.86rem;color:#c2c9d1;margin:8px 0 6px}
+
+.slp-ev-panel{margin-top:4px}
+.slp-browse-ev{display:inline-flex;align-items:center;padding:7px 14px;border-radius:999px;text-decoration:none;font-size:.85rem;font-weight:650}
+.slp-ev-list{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:10px}
+.slp-ev-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.slp-ev-title{font-weight:750;font-size:1.02rem;color:#f5f6f7;text-decoration:none}
+.slp-ev-title:hover{color:#e8c963}
+.slp-ev-actions{margin-top:10px}
+
+.slp-toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,16px);opacity:0;pointer-events:none;z-index:9999;padding:10px 18px;border-radius:999px;background:#161b22;color:#f5f6f7;border:1px solid rgba(212,175,55,.45);box-shadow:0 10px 30px rgba(0,0,0,.45);font-size:.88rem;font-weight:650;transition:opacity .2s ease,transform .2s ease}
+.slp-toast--show{opacity:1;transform:translate(-50%,0)}
+
+@media (max-width:720px){
+  .slp-tabs{display:flex;width:100%}
+  .slp-tab{flex:1;justify-content:center;padding:7px 10px}
+  .slp-detail-top{flex-direction:column;align-items:stretch}
+  .slp-header-actions{display:grid;grid-template-columns:1fr 1fr;width:100%}
+  .slp-header-actions button:last-child{grid-column:1 / -1}
+  .slp-rsvp-seg{gap:4px}
+  .slp-rsvp-opt{font-size:.82rem;padding:8px 6px}
+  .slp-selected-banner{flex-direction:column;align-items:stretch}
+  .slp-selected-banner .slp-reserve-btn{width:100%}
+  .slp-stop-top{flex-direction:column;align-items:stretch}
+  .slp-stop-cta{justify-content:flex-start}
+  .slp-event-rsvp-row{flex-direction:column;align-items:flex-start}
+}

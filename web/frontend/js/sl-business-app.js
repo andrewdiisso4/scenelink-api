@@ -33,7 +33,7 @@
     async function businessFetch(url, options) {
         const token = getToken();
         if (!token) throw Error('Business sign-in required.');
-        if (operator.venue_id && /\/(?:photos|promos|reviews)(?:\/|$)/.test(url) && !url.includes('?')) {
+        if (operator.venue_id && /\/(?:photos|promos|reviews|events)(?:\/|$)/.test(url) && !url.includes('?')) {
             url += '?venue_id=' + encodeURIComponent(operator.venue_id);
         }
         const response = await window.fetch(url, {...options,cache:'no-store'});
@@ -799,10 +799,139 @@
     }
 
     // Only validated business accounts can initialize the dashboard.
-    window.SLBizApp = {showAccount, loadPhotos, loadPromos, loadReviews, loadVenueList};
+        // ═══════════════════════════════════════════════════════════════
+    // OWNER EVENTS — real DB via /api/business/events
+    // ═══════════════════════════════════════════════════════════════
+
+    function formatEventDateBadge(isoDate) {
+        const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(isoDate || ''));
+        if (!m) return { mon: 'TBD', day: '—' };
+        const months = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
+        return { mon: months[Number(m[2]) - 1] || m[2], day: String(Number(m[3])) };
+    }
+
+    function formatEventTime(t) {
+        const m = /^(\d{1,2}):(\d{2})/.exec(String(t || ''));
+        if (!m) return String(t || '');
+        const h = Number(m[1]), min = m[2];
+        const suffix = h < 12 ? 'AM' : 'PM';
+        const h12 = h % 12 === 0 ? 12 : h % 12;
+        return h12 + (min === '00' ? '' : ':' + min) + ' ' + suffix;
+    }
+
+    function loadEvents() {
+        var token = getToken();
+        if (!token) return;
+        var list = $('bdEventsList');
+        if (list && !list.children.length) list.textContent = 'Loading events…';
+        businessFetch(API + '/events', { headers: authHeaders() })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (d) {
+                if (!Array.isArray(d?.events)) throw Error();
+                renderEventsFromBackend(d.events);
+            })
+            .catch(function () { setText('bdEventsList', 'Events unavailable. Reopen Events to retry.'); });
+    }
+
+    function renderEventsFromBackend(events) {
+        var c = $('bdEventsList'); if (!c) return;
+        if (!events.length) {
+            c.innerHTML = '<div style="padding:32px 20px;text-align:center;color:var(--dim);background:rgba(212,175,55,0.04);border:1px dashed rgba(212,175,55,0.22);border-radius:14px;">' +
+                '<i class="fas fa-calendar-alt" style="font-size:28px;color:var(--gold);margin-bottom:8px;display:block;"></i>' +
+                'No upcoming venue events yet. Click <strong>Create Event</strong> above to publish an event with an automatic map pin.</div>';
+            return;
+        }
+        c.innerHTML = events.map(function (ev) {
+            var badge = formatEventDateBadge(ev.date);
+            var timeRange = [formatEventTime(ev.start_time), formatEventTime(ev.end_time)].filter(Boolean).join(' – ');
+            var hasPin = Number.isFinite(Number(ev.lat)) && Number.isFinite(Number(ev.lng));
+            return '<article class="bd-event-card" data-event-id="' + esc(ev.id) + '">' +
+                '<div class="bd-event-date"><span class="bd-event-date-m">' + esc(badge.mon) + '</span><span class="bd-event-date-d">' + esc(badge.day) + '</span></div>' +
+                '<div class="bd-event-body">' +
+                    '<h4>' + esc(ev.title) + '</h4>' +
+                    '<p class="bd-event-meta">' +
+                        (timeRange ? '<span><i class="fas fa-clock" style="color:var(--gold)"></i> ' + esc(timeRange) + '</span>' : '') +
+                        (ev.price ? '<span><i class="fas fa-ticket-alt" style="color:var(--gold)"></i> ' + esc(ev.price) + '</span>' : '') +
+                    '</p>' +
+                    (ev.description ? '<p class="bd-event-desc">' + esc(ev.description) + '</p>' : '') +
+                    '<div class="bd-event-badges">' +
+                        (ev.category ? '<span class="bd-event-pill">' + esc(ev.category) + '</span>' : '') +
+                        (hasPin ? '<span class="bd-event-pin"><i class="fas fa-map-marker-alt"></i> Map pin active</span>' : '') +
+                        (ev.event_url ? '<a href="' + esc(ev.event_url) + '" target="_blank" rel="noopener noreferrer" style="font-size:11.5px;color:var(--gold);text-decoration:none">Tickets / RSVP ↗</a>' : '') +
+                    '</div>' +
+                '</div>' +
+                '<div class="bd-event-actions">' +
+                    '<button type="button" class="bd-b bd-b-o bd-event-del" data-event-id="' + esc(ev.id) + '" style="padding:6px 12px;font-size:12px;color:#ff7675;border-color:rgba(255,118,117,0.35)"><i class="fas fa-trash-alt"></i> Cancel</button>' +
+                '</div>' +
+            '</article>';
+        }).join('');
+        c.querySelectorAll('.bd-event-del').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var id = btn.dataset.eventId;
+                if (!id) return;
+                if (typeof window.confirm === 'function' && !window.confirm('Cancel and remove this event from SceneLink?')) return;
+                btn.disabled = true;
+                businessFetch(API + '/events/' + encodeURIComponent(id), { method: 'DELETE', headers: authHeaders() })
+                    .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+                    .then(function (res) {
+                        if (!res.ok || !res.data.ok) throw Error(res.data.error || 'Could not cancel event.');
+                        toast('Event removed.');
+                        loadEvents();
+                    })
+                    .catch(function (err) { btn.disabled = false; toast(err.message || 'Could not cancel event.', true); });
+            });
+        });
+    }
+
+    async function saveEvent(event) {
+        event.preventDefault();
+        var form = event.currentTarget;
+        var btn = $('bdEventSave');
+        if (btn.disabled || !form.reportValidity()) return;
+        setText('bdEventStatus', '');
+        btn.disabled = true;
+        try {
+            var payload = {
+                title: $('bdEventTitle').value.trim(),
+                date: $('bdEventDate').value.trim(),
+                start_time: $('bdEventStart').value.trim() || null,
+                end_time: $('bdEventEnd').value.trim() || null,
+                category: $('bdEventCategory').value || 'Nightlife',
+                price: $('bdEventPrice').value.trim() || null,
+                event_url: $('bdEventUrl').value.trim() || null,
+                description: $('bdEventDesc').value.trim() || null,
+            };
+            var response = await businessFetch(API + '/events', {
+                method: 'POST', headers: authHeaders(), body: JSON.stringify(payload)
+            });
+            var result = await response.json().catch(function () { return {}; });
+            if (!response.ok || !result.ok || !result.event?.id) {
+                throw Error(result.error || 'Could not publish event.');
+            }
+            form.reset();
+            form.style.display = 'none';
+            toast('Event published with your venue’s map pin!');
+            loadEvents();
+        } catch (err) {
+            setText('bdEventStatus', err.message || 'Could not publish event.');
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    window.SLBizApp = {showAccount, loadPhotos, loadPromos, loadEvents, loadReviews, loadVenueList};
     function boot() {
         $('bdPhotoForm').addEventListener('submit',savePhoto);
         $('bdPhotoCancel').addEventListener('click',closePhotoForm);
+        if ($('bdNewEvent')) $('bdNewEvent').addEventListener('click', function () {
+            var f = $('bdEventForm'); if (f) { f.style.display = 'block'; $('bdEventTitle')?.focus(); }
+        });
+        if ($('bdEventCancel')) $('bdEventCancel').addEventListener('click', function () {
+            var f = $('bdEventForm'); if (f) { f.reset(); f.style.display = 'none'; setText('bdEventStatus', ''); }
+        });
+        if ($('bdEventForm')) $('bdEventForm').addEventListener('submit', saveEvent);
+        var eventsTab = document.querySelector('.bd-tab[data-panel="events"]');
+        if (eventsTab) eventsTab.addEventListener('click', function () { if (getToken()) loadEvents(); });
         $('bdLogout').addEventListener('click', access.logout);
         $('bdVenueSelect').addEventListener('change', () => {
             $('bdSwitchConfirmation').hidden = true;

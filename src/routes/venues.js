@@ -7,6 +7,7 @@ const {publicVenue, photoCreditSQL} = require('../services/venue-helpers');
 const CARD_CREDIT_SLOT = 'NULL::jsonb AS photo_credit';
 const {isOpenAt, openNowStatus} = require('../services/opening-hours');
 const { optionalAuth } = require('../middleware/auth');
+const { loadOwnerContent } = require('../services/venue-owner-content');
 
 const router = express.Router();
 
@@ -373,8 +374,10 @@ router.get('/slug/:slug', optionalAuth, async (req, res) => {
       [req.params.slug]
     );
     if (!result.rows[0]) return res.status(404).json({ error: 'Venue not found' });
+    const row = result.rows[0];
+    const ownerContent = await loadOwnerContent(pool, row.id, row.is_claimed);
     sendCached(res, 300);
-    res.json(presentVenue(result.rows[0], true));
+    res.json({ ...presentVenue(row, true), ...ownerContent });
   } catch (err) {
     console.error('Venue slug error:', err);
     res.status(500).json({ error: 'Internal server error' });
@@ -392,8 +395,10 @@ router.get('/:id', optionalAuth, async (req, res) => {
       [idOrSlug]
     );
     if (!result.rows[0]) return res.status(404).json({ error: 'Venue not found' });
+    const row = result.rows[0];
+    const ownerContent = await loadOwnerContent(pool, row.id, row.is_claimed);
     sendCached(res, 300);
-    res.json(presentVenue(result.rows[0], true));
+    res.json({ ...presentVenue(row, true), ...ownerContent });
   } catch (err) {
     console.error('Venue detail error:', err);
     res.status(500).json({ error: 'Internal server error' });

@@ -154,3 +154,49 @@ html[data-sl-design] body .sl-phase8-home .sl-phase8-neighborhood-card--photo { 
   html[data-sl-design] body .hv2-hero .sl-phase8-proof { padding-right: 54px; gap: 6px !important; }
   html[data-sl-design] body .hv2-hero .sl-phase8-proof-label { font-size: 9px; letter-spacing: .01em; }
 }
+
+/* Web launch polish (2026-12-17): Home neighborhood photo cards match Discover's photo cards.
+   Taller cards, bottom-set labels, sleek bottom-weighted dark gradient, hover/tap zoom. */
+html[data-sl-design] body .sl-phase8-home .sl-phase8-neighborhood-card--photo,
+body .sl-phase8-neighborhood-card--photo {
+  min-height: 184px;
+  padding: 16px;
+  justify-content: flex-end;
+  border-radius: 18px;
+  border-color: rgba(255,255,255,.10);
+  transition: border-color .2s ease, transform .2s ease, box-shadow .2s ease;
+}
+body .sl-phase8-neighborhood-card--photo > .sl-phase8-neighborhood-photo {
+  transition: transform .45s cubic-bezier(.2,.7,.2,1);
+}
+body .sl-phase8-neighborhood-card--photo::after {
+  background: linear-gradient(180deg, rgba(0,0,0,.04) 0%, rgba(0,0,0,.18) 38%, rgba(0,0,0,.74) 74%, rgba(0,0,0,.9) 100%);
+}
+body .sl-phase8-neighborhood-card--photo strong {
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: -.01em;
+  line-height: 1.2;
+}
+body .sl-phase8-neighborhood-card--photo span {
+  font-size: .9rem;
+  color: rgba(255,255,255,.84);
+}
+@media (hover: hover) {
+  body .sl-phase8-neighborhood-card--photo:hover > .sl-phase8-neighborhood-photo { transform: scale(1.05); }
+  body .sl-phase8-neighborhood-card--photo:hover { transform: translateY(-2px); box-shadow: 0 14px 30px rgba(0,0,0,.45); border-color: rgba(212,175,55,.55); }
+}
+body .sl-phase8-neighborhood-card--photo:active > .sl-phase8-neighborhood-photo { transform: scale(1.03); }
+body .sl-phase8-neighborhood-card--photo:focus-visible { outline: 2px solid #e3bc54; outline-offset: 2px; }
+@media (max-width: 760px) {
+  html[data-sl-design] body .sl-phase8-home .sl-phase8-neighborhood-card--photo,
+  body .sl-phase8-neighborhood-card--photo { min-height: 150px; padding: 14px; }
+  body .sl-phase8-neighborhood-card--photo strong { font-size: 1.15rem; }
+  body .sl-phase8-neighborhood-card--photo span { font-size: .86rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body .sl-phase8-neighborhood-card--photo,
+  body .sl-phase8-neighborhood-card--photo > .sl-phase8-neighborhood-photo { transition: none; }
+  body .sl-phase8-neighborhood-card--photo:hover { transform: none; }
+  body .sl-phase8-neighborhood-card--photo:hover > .sl-phase8-neighborhood-photo { transform: none; }
+}

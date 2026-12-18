@@ -545,6 +545,96 @@ function verificationEmail({ verifyUrl }) {
   };
 }
 
+function businessClaimReceivedEmail({ ownerName, venueName }) {
+  const safeOwner = escapeHtml(ownerName || 'there');
+  const safeVenue = escapeHtml(venueName || 'your venue');
+  const base = process.env.APP_BASE_URL || APP_BASE_URL;
+  return {
+    subject: `We received your SceneLink claim for ${String(venueName || 'your venue').slice(0, 120)}`,
+    replyTo: replyAddress(),
+    text: `Hi ${ownerName || 'there'},\n\nWe received your ownership claim for ${venueName || 'your venue'} on SceneLink and will review it shortly. Once approved, you'll receive an email with your sign-in link to manage your listing, photos, promotions, and events.\n\n— The SceneLink Team`,
+    html: brandedLayout({
+      title: 'Claim received',
+      bodyHtml: `
+        <p>Hi ${safeOwner},</p>
+        <p>We received your ownership claim for <strong>${safeVenue}</strong> on SceneLink and will review it shortly.</p>
+        <p>Once approved, we'll email you a direct link to sign in and manage your listing details, photos, specials, and venue events.</p>
+        <p style="color:#666;font-size:12px;margin-top:18px">Questions? Reply to this email or reach us at ${escapeHtml(SUPPORT_EMAIL)}.</p>`,
+      ctaUrl: `${base}/business`,
+      ctaLabel: 'View SceneLink for Business',
+    }),
+  };
+}
+
+function businessClaimNotifyAdminEmail({ ownerName, ownerRole, venueName, matchedVenueName, email, phone, website, verificationNote, claimId }) {
+  const base = process.env.APP_BASE_URL || APP_BASE_URL;
+  const rows = [
+    ['Applicant', ownerName || '—'],
+    ['Role / Title', ownerRole || '—'],
+    ['Email', email || '—'],
+    ['Submitted Venue', venueName || '—'],
+    ['Matched Listing', matchedVenueName || 'Not yet matched'],
+    ['Phone', phone || '—'],
+    ['Website', website || '—'],
+    ['Verification Note', verificationNote || '—'],
+    ['Claim ID', claimId || '—'],
+  ];
+  const tableHtml = '<table style="width:100%;border-collapse:collapse;margin:16px 0">' +
+    rows.map(([k, v]) => `<tr><td style="padding:6px 10px 6px 0;color:#888;font-size:13px;vertical-align:top;white-space:nowrap">${escapeHtml(k)}</td><td style="padding:6px 0;color:#f5f5f5;font-size:13px">${escapeHtml(v)}</td></tr>`).join('') +
+    '</table>';
+  const textLines = rows.map(([k, v]) => `${k}: ${v}`).join('\n');
+  return {
+    subject: `[SceneLink Claim] ${String(venueName || 'Venue').slice(0, 100)} — ${String(ownerName || email || '').slice(0, 80)}`,
+    replyTo: email || replyAddress(),
+    text: `A new venue ownership claim was submitted on SceneLink:\n\n${textLines}\n\nReview claims: ${base}/admin`,
+    html: brandedLayout({
+      title: 'New venue claim to review',
+      bodyHtml: `<p>A new venue ownership claim is waiting in the SceneLink Admin queue.</p>${tableHtml}`,
+      ctaUrl: `${base}/admin`,
+      ctaLabel: 'Review in Admin',
+    }),
+  };
+}
+
+function businessClaimApprovedEmail({ ownerName, venueName, loginUrl }) {
+  const safeOwner = escapeHtml(ownerName || 'there');
+  const safeVenue = escapeHtml(venueName || 'your venue');
+  const url = String(loginUrl || `${process.env.APP_BASE_URL || APP_BASE_URL}/business/login`);
+  return {
+    subject: `Your SceneLink claim for ${String(venueName || 'your venue').slice(0, 120)} is approved`,
+    replyTo: replyAddress(),
+    text: `Hi ${ownerName || 'there'},\n\nGreat news — your ownership claim for ${venueName || 'your venue'} on SceneLink has been approved!\n\nSign in to your Business Dashboard to update your listing, upload photos, post specials, and publish events:\n${url}\n\n— The SceneLink Team`,
+    html: brandedLayout({
+      title: 'Your venue claim is approved',
+      bodyHtml: `
+        <p>Hi ${safeOwner},</p>
+        <p>Your ownership claim for <strong>${safeVenue}</strong> has been approved.</p>
+        <p>Sign in to your Business Dashboard to update hours and details, showcase owner photos, post specials, and create events that appear on the SceneLink map.</p>`,
+      ctaUrl: url,
+      ctaLabel: 'Sign in to Business Dashboard',
+    }),
+  };
+}
+
+function businessClaimRejectedEmail({ ownerName, venueName, reason }) {
+  const safeOwner = escapeHtml(ownerName || 'there');
+  const safeVenue = escapeHtml(venueName || 'your venue');
+  const safeReason = escapeHtml(reason || 'We were unable to verify ownership with the details provided.');
+  return {
+    subject: `Update on your SceneLink claim for ${String(venueName || 'your venue').slice(0, 120)}`,
+    replyTo: replyAddress(),
+    text: `Hi ${ownerName || 'there'},\n\nThank you for submitting a claim for ${venueName || 'your venue'} on SceneLink. We weren't able to approve this request right now.\n\nReason: ${reason || 'We were unable to verify ownership with the details provided.'}\n\nIf you believe this was a mistake or can share additional verification details, please reply to this email or write to ${SUPPORT_EMAIL}.\n\n— The SceneLink Team`,
+    html: brandedLayout({
+      title: 'Update on your venue claim',
+      bodyHtml: `
+        <p>Hi ${safeOwner},</p>
+        <p>Thank you for submitting an ownership claim for <strong>${safeVenue}</strong> on SceneLink. We weren't able to approve this request right now.</p>
+        <p style="background:rgba(255,255,255,0.05);border-left:3px solid #D4AF37;padding:12px 14px;border-radius:6px;margin:16px 0"><strong>Reviewer note:</strong> ${safeReason}</p>
+        <p>If you'd like to share additional verification details, just reply to this email or contact us at ${escapeHtml(SUPPORT_EMAIL)}.</p>`,
+    }),
+  };
+}
+
 function escapeHtml(s) {
   return String(s == null ? '' : s)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -557,6 +647,7 @@ module.exports = {
   // templates
   welcomeEmail, newsletterConfirmEmail,
   contactNotifyAdminEmail, contactAckEmail, passwordResetEmail, verificationEmail,
+  businessClaimReceivedEmail, businessClaimNotifyAdminEmail, businessClaimApprovedEmail, businessClaimRejectedEmail,
   // constants
   APP_BASE_URL, FROM_EMAIL, FROM_NAME, SUPPORT_EMAIL, CONTACT_FORWARD_TO,
   // Phase 5G — observability for the in-process queue (no PII, no creds).

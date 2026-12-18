@@ -5,7 +5,7 @@ const {friendlyHours, friendlyPhone} = require('./venue-format');
 const siteChrome = require('./site-chrome.json');
 const ORIGIN = 'https://scenelink.app';
 // Frontend asset revision; web/frontend-tools/finalize.py keeps it in sync with the Netlify build.
-const ASSET_TAG = 'connected-20261217-launch-v1';
+const ASSET_TAG = 'connected-20261217-launch-v2';
 
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -131,6 +131,27 @@ function renderVenuePage(venue) {
   const factsHtml = (shownFacts.length ? `<dl class="slv-facts">\n${shownFacts.join('\n')}\n</dl>` : '')
     ; // Fields we don't have are simply not shown (no "Not listed yet" line).
   void missingText;
+  const isClaimed = venue.is_claimed === true;
+  const ownerBadgeHtml = isClaimed
+    ? ' <span class="slv-owner-badge" title="This listing is managed by its verified owner"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>Verified owner</span>'
+    : '';
+  const activePromos = Array.isArray(venue.active_promos) ? venue.active_promos.filter(p => p && p.title) : [];
+  const promosHtml = activePromos.length
+    ? `<section class="slv-promos" aria-labelledby="slvPromosTitle"><div class="slv-section-head"><h2 id="slvPromosTitle">Specials &amp; Promotions</h2><span class="slv-section-tag">From the owner</span></div><div class="slv-promo-grid">${activePromos.map(p => {
+        const range = [p.starts_at ? friendlyDate(String(p.starts_at).slice(0, 10)) : '', p.ends_at ? friendlyDate(String(p.ends_at).slice(0, 10)) : ''].filter(Boolean).join(' – ');
+        return `<article class="slv-promo-card"><h3>${esc(p.title)}</h3>${p.description ? `<p>${esc(p.description)}</p>` : ''}${range ? `<p class="slv-promo-dates">${esc(range)}</p>` : ''}</article>`;
+      }).join('')}</div></section>`
+    : '';
+  const ownerPhotos = Array.isArray(venue.owner_photos) ? venue.owner_photos.filter(p => p && typeof p.url === 'string' && p.url.startsWith('https://')) : [];
+  const galleryHtml = ownerPhotos.length
+    ? `<section class="slv-gallery" aria-labelledby="slvGalleryTitle"><div class="slv-section-head"><h2 id="slvGalleryTitle">From the Owner</h2><span class="slv-section-tag">${ownerPhotos.length} photo${ownerPhotos.length === 1 ? '' : 's'}</span></div><div class="slv-gallery-grid">${ownerPhotos.map(p => `<figure class="slv-gallery-item"><img src="${esc(p.url)}" alt="${esc(p.caption || venue.name)}" loading="lazy" referrerpolicy="no-referrer">${p.caption ? `<figcaption>${esc(p.caption)}</figcaption>` : ''}</figure>`).join('')}</div></section>`
+    : '';
+  const claimHref = venue.id
+    ? `/business?claim=${encodeURIComponent(venue.name)}&venue_id=${encodeURIComponent(venue.id)}`
+    : `/business?claim=${encodeURIComponent(venue.name)}`;
+  const claimBarHtml = !isClaimed
+    ? `<p class="slv-claim-bar"><span>Own this venue?</span> <a href="${esc(claimHref)}">Claim it</a></p>`
+    : '';
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -163,11 +184,13 @@ function renderVenuePage(venue) {
 ${siteChrome.header.replace('/js/sl-header-boot.js', '/js/sl-header-boot.js?v=' + ASSET_TAG)}
 <a id="slvBackMap" class="slv-back slv-back--bar" href="/map" hidden>← Back to map</a>
 <main>
-<p class="slv-eyebrow">Boston venue directory</p>
+<p class="slv-eyebrow">Boston venue directory${ownerBadgeHtml}</p>
 <h1>${esc(venue.name)}</h1>
 <p class="slv-meta">${[venue.type, venue.cuisine, where].filter(Boolean).map(part => `<span>${esc(part)}</span>`).join('') || '<span>Boston</span>'}</p>
 ${venue.id ? `<div class="slv-actions" data-sl-venue-id="${esc(venue.id)}"><button type="button" class="slv-action" data-sl-action="save" data-sl-venue-id="${esc(venue.id)}" data-sl-venue-name="${esc(venue.name)}" data-sl-venue-slug="${esc(venue.slug)}" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.8 4.5c2.1 0 3.6 1.2 5.2 3.1 1.6-1.9 3.1-3.1 5.2-3.1 3.8 0 5.9 3.9 4.4 7.3C19.5 16.4 12 21 12 21z"/></svg><span class="sl-btn-label">Save</span></button><button type="button" class="slv-action" data-sl-action="add-to-list" data-sl-venue-id="${esc(venue.id)}" data-sl-venue-name="${esc(venue.name)}"><span aria-hidden="true">＋</span><span>Add to list</span></button><button type="button" class="slv-action" data-sl-action="share" data-sl-venue-id="${esc(venue.id)}" data-sl-venue-name="${esc(venue.name)}" data-sl-venue-slug="${esc(venue.slug)}"><span aria-hidden="true">↗</span><span>Share</span></button></div>` : ''}
 ${imageUrl ? `<figure class="slv-hero"><img src="${esc(imageUrl)}" alt="${esc(alt)}">${credit ? `<figcaption>${credit}</figcaption>` : ''}</figure>` : '<p class="slv-nophoto">No verified photo is stored for this venue yet.</p>'}
+${promosHtml}
+${galleryHtml}
 <section class="slv-details" aria-labelledby="slvDetailsTitle">
 <h2 id="slvDetailsTitle">Details</h2>
 ${factsHtml}
@@ -175,6 +198,7 @@ ${factsHtml}
 </section>
 ${located ? `<section class="slv-map" aria-labelledby="slvMapTitle"><h2 id="slvMapTitle">Location</h2><div class="sl-minimap" data-sl-minimap data-lat="${esc(lat)}" data-lng="${esc(lng)}" data-label="${esc(venue.name)}" data-kind="venue" role="img" aria-label="${esc('Map showing ' + venue.name)}"></div><p><a href="${esc(mapLink)}">Open on the SceneLink map</a> · <a href="${esc('https://www.openstreetmap.org/?mlat=' + lat + '&mlon=' + lng + '#map=17/' + lat + '/' + lng)}" rel="noopener">OpenStreetMap</a></p></section>` : '<p class="slv-nophoto">No map location is stored for this venue.</p>'}
 <section class="slv-cta"><div><h2>Planning a night out?</h2><p>Ask the Concierge what pairs well with ${esc(venue.name)} nearby.</p></div><button type="button" class="slv-ask" data-sl-concierge="${esc('What should I pair with ' + venue.name + ' nearby?')}">Ask Concierge</button></section>
+${claimBarHtml}
 <p class="slv-links">${venue.neighborhood ? `<a class="slv-more" href="${esc('/explore?neighborhood=' + encodeURIComponent(venue.neighborhood))}">More in ${esc(venue.neighborhood)} →</a>` : ''}<a href="${esc(ORIGIN + '/explore?venue=' + encodeURIComponent(venue.id || venue.slug))}">Open the interactive listing</a></p>
 </main>
 ${siteChrome.footer}

@@ -5545,6 +5545,7 @@ if (typeof module !== 'undefined' && module.exports) {
     let paneRevision = 0, historyState = 'idle', readId = 0, rankingAudience = null, rankingSerial = 0;
     const audienceLabel = value => value === 'public' ? 'everyone' : value === 'friends' ? 'accepted friends' : 'only you';
     function loadRanking() {
+      if (!C().token()) return Promise.resolve();
       const mine = ++rankingSerial;
       return C().request('/rankings/venue/' + encodeURIComponent(v.id) + '/mine').then(data => {
         if (seq !== generation || mine !== rankingSerial) return;
@@ -5725,7 +5726,26 @@ if (typeof module !== 'undefined' && module.exports) {
     const booking = v.booking || {}, website = C().safeUrl(v.website), directions = C().safeUrl(v.google_maps_url);
     // A provider URL is not an in-site reservation integration.
     const price = v.price_label || (Number.isInteger(v.price_level) && v.price_level > 0 && v.price_level < 5 ? '$'.repeat(v.price_level) : null);
-    content.innerHTML = '<h1>' + E(v.name) + '</h1><p class="sl-muted">' + E([v.type,v.neighborhood || v.city].filter(Boolean).join(' · ')) + '</p>' +
+    const isClaimed = v.is_claimed === true;
+    const ownerBadge = isClaimed
+      ? ' <span class="sl-owner-badge" style="display:inline-flex;align-items:center;gap:4px;margin-left:8px;padding:2px 9px;border-radius:999px;background:rgba(212,175,55,0.14);border:1px solid rgba(212,175,55,0.38);color:#e3bc54;font-size:11px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;vertical-align:middle">✓ Verified Owner</span>'
+      : '';
+    const activePromos = Array.isArray(v.active_promos) ? v.active_promos.filter(p => p && p.title) : [];
+    const promosBlock = activePromos.length
+      ? '<section class="sl-vd-promos" style="margin:18px 0;padding:16px;border-radius:14px;background:rgba(212,175,55,0.08);border:1px solid rgba(212,175,55,0.26)"><h2 style="margin:0 0 10px;font-size:15px;color:#e3bc54">Specials &amp; Promotions</h2>' +
+        activePromos.map(p => '<div style="padding:10px 0;border-top:1px solid rgba(255,255,255,0.08)"><strong>' + E(p.title) + '</strong>' + (p.description ? '<p class="sl-muted" style="margin:4px 0 0">' + E(p.description) + '</p>' : '') + '</div>').join('') +
+        '</section>'
+      : '';
+    const ownerPhotos = Array.isArray(v.owner_photos) ? v.owner_photos.filter(p => p && C().safeUrl(p.url)) : [];
+    const photosBlock = ownerPhotos.length
+      ? '<section class="sl-vd-owner-photos" style="margin:18px 0"><h2 style="margin:0 0 10px;font-size:15px">From the Owner</h2><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px">' +
+        ownerPhotos.map(p => '<figure style="margin:0;border-radius:10px;overflow:hidden;border:1px solid rgba(255,255,255,0.08);background:#12161b"><img src="' + E(C().safeUrl(p.url)) + '" alt="' + E(p.caption || v.name) + '" loading="lazy" referrerpolicy="no-referrer" style="width:100%;aspect-ratio:4/3;object-fit:cover;display:block">' + (p.caption ? '<figcaption style="padding:6px 8px;font-size:11px;color:rgba(255,255,255,0.7)">' + E(p.caption) + '</figcaption>' : '') + '</figure>').join('') +
+        '</div></section>'
+      : '';
+    const claimLink = !isClaimed && v.id
+      ? '<p class="sl-vd-claim" style="margin:18px 0 0;padding-top:12px;border-top:1px solid rgba(255,255,255,0.08);font-size:13px;color:rgba(255,255,255,0.58);text-align:right">Own this venue? <a href="/business?claim=' + encodeURIComponent(v.name) + '&amp;venue_id=' + encodeURIComponent(v.id) + '" style="color:#e3bc54;font-weight:600;text-decoration:none">Claim it →</a></p>'
+      : '';
+    content.innerHTML = '<h1>' + E(v.name) + '</h1><p class="sl-muted">' + E([v.type,v.neighborhood || v.city].filter(Boolean).join(' · ')) + ownerBadge + '</p>' +
       '<img class="sl-vd-image" src="' + E(photoUrl) + '"' + (photo ? ' style="height:auto;max-height:560px;object-fit:contain"' : '') + ' alt="' + E(photo ? (photo.credited ? (photo.street_view ? 'Street view near ' + v.name : v.name) : v.name + ' exterior, photographed ' + photo.date) : (v.thumbnail_url.includes('placeholder-') ? 'Venue photo unavailable' : v.name)) + '">' +
       (photo && photo.credited ? '<p class="sl-photo-credit">' + window.SLVenueData.photoCreditHtml(photo) + '</p>' : '') +
       (photo && !photo.credited ? '<p class="sl-photo-credit">Photo: <a href="' + E(photo.source) + '" target="_blank" rel="noopener noreferrer">' + E(photo.title) + ' by ' + E(photo.author) + '</a> · <a href="' + E(photo.licenseUrl) + '" target="_blank" rel="noopener noreferrer">' + E(photo.license) + '</a><br>Photographed ' + E(photo.date) + '. ' + E(photo.changes) + ' Historical exterior photo, not a current appearance or opening-hours guarantee. This photo is separately licensed; general site rights notices do not restrict its linked license.</p>' : '') +
@@ -5742,7 +5762,7 @@ if (typeof module !== 'undefined' && module.exports) {
       '<div class="sl-row" style="margin-top:18px"><button type="button" data-save-venue>Want to Try</button><button type="button" class="sl-secondary" data-mark-been aria-controls="sl-vd-visit" aria-expanded="false">Mark Been</button><button type="button" class="sl-secondary" data-add-list>Add to list</button><a class="sl-link-button sl-secondary" href="/plan-with-friends?venue_id=' + encodeURIComponent(v.id) + '">Plan with friends</a><button type="button" class="sl-secondary" data-review-venue>Write a review</button>' +
       '<button type="button" class="sl-secondary" data-share-venue>Copy venue link</button><span data-venue-share-status role="status"></span></div>' +
       '<div data-manual-share hidden></div><section id="sl-vd-visit" class="sl-panel" data-visit-pane aria-label="Log a venue visit" hidden></section>' +
-      '<p data-venue-status role="status"></p><h2>Community reviews</h2><div data-venue-reviews>Loading submitted reviews…</div>';
+      promosBlock + photosBlock + '<p data-venue-status role="status"></p><h2>Community reviews</h2><div data-venue-reviews>Loading submitted reviews…</div>' + claimLink;
     bindVisit(v, content);
     const shareButton = content.querySelector('[data-share-venue]');
     shareButton.onclick = async () => {
@@ -5819,7 +5839,7 @@ if (typeof module !== 'undefined' && module.exports) {
     let id;
     try { id = match ? decodeURIComponent(match[1]) : url.searchParams.get('venue') || url.searchParams.get('venue_id'); }
     catch (_) { if (openedId) hide(); return; } // Malformed external links must not break page initialization.
-    if (id && id !== openedId && !/plan-with-friends/.test(location.pathname)) open(id, true);
+    if (id && id !== openedId && !/plan-with-friends|\/business\b|\/claim\b/.test(location.pathname)) open(id, true);
     else if (!id && overlay && overlay.classList.contains('sl-open')) hide();
   }
   document.addEventListener('click', function (e) {
@@ -6356,178 +6376,442 @@ if (typeof module !== 'undefined' && module.exports) {
 /**
  * SL Capacitor Bridge — runs only inside the native iOS/Android shell.
  *
- * Wires up:
- *   - Push notifications registration → /api/push/register-token
- *   - Status bar style
- *   - Deep-link / Universal Link handling
- *   - Back button behavior on Android
- *   - Network status listener
- *   - App lifecycle hooks (refresh token on resume)
- *
- * Gracefully no-ops in web browsers.
+ * Wires up (native only; the web build gets a harmless no-op shim):
+ *   - Dark status bar + safe-area inset CSS variables (--sl-sat/sar/sab/sal)
+ *   - Keyboard accessory bar (iOS) and keyboard height CSS variable
+ *   - Native haptics on save / favorite / RSVP / bottom-tab taps
+ *   - Native share sheet: window.SceneLinkNative.share() and navigator.share()
+ *   - Native geolocation behind navigator.geolocation (Near me / Use my location)
+ *   - Push notifications → POST /api/push/register-token (after sign-in, or via
+ *     window.SceneLinkNative.enablePush() from a user action)
+ *   - Offline banner + reconnect handling
+ *   - Deep links / Universal Links, external links, Android back button
+ *   - App lifecycle (re-check auth on resume)
  */
 (function () {
+  'use strict';
   var Cap = window.Capacitor;
+  var SITE_ORIGIN = 'https://scenelink.app';
+
+  function plugin(name) {
+    try { return (Cap && Cap.Plugins && Cap.Plugins[name]) || null; } catch (_) { return null; }
+  }
+  function safeCall(fn) { try { var r = fn(); if (r && r.catch) r.catch(function () {}); return r; } catch (_) { return null; } }
+
   if (!Cap || !Cap.isNativePlatform || !Cap.isNativePlatform()) {
-    // web — expose empty shim so other scripts can `if (window.SLNative)` without crashing
-    window.SLNative = { isNative: false };
+    // Web browser / installed PWA: expose no-op shims so callers never crash.
+    var webShare = function (opts) {
+      opts = opts || {};
+      if (navigator.share) return navigator.share(opts).then(function () { return { shared: true }; });
+      if (opts.url && navigator.clipboard) {
+        return navigator.clipboard.writeText(opts.url).then(function () { return { shared: false, copied: true }; });
+      }
+      return Promise.resolve({ shared: false });
+    };
+    window.SLNative = { isNative: false, share: webShare, haptic: function () { return Promise.resolve(); } };
+    window.SceneLinkNative = window.SLNative;
     return;
   }
 
-  document.documentElement.classList.add('sl-native');
-  document.body && document.body.classList.add('sl-native');
+  var platform = (Cap.getPlatform && Cap.getPlatform()) || 'ios';
+  var root = document.documentElement;
+  root.classList.add('sl-native', 'sl-native-' + platform);
 
   var SLNative = {
     isNative: true,
-    platform: Cap.getPlatform && Cap.getPlatform(),
+    platform: platform,
     ready: false,
     pushToken: null,
-    appVersion: null
+    appVersion: null,
+    online: navigator.onLine !== false
   };
   window.SLNative = SLNative;
+  window.SceneLinkNative = SLNative;
 
-  function getAppVersion() {
+  function onReady(fn) {
+    if (document.body) fn();
+    else document.addEventListener('DOMContentLoaded', fn, { once: true });
+  }
+  onReady(function () { document.body.classList.add('sl-native', 'sl-native-' + platform); });
+
+  // ── Styles: safe areas, offline banner ─────────────────────────────
+  (function injectStyles() {
+    var css =
+      'html.sl-native{--sl-sat:env(safe-area-inset-top,0px);--sl-sar:env(safe-area-inset-right,0px);' +
+      '--sl-sab:env(safe-area-inset-bottom,0px);--sl-sal:env(safe-area-inset-left,0px);--sl-keyboard:0px;' +
+      '-webkit-tap-highlight-color:transparent;}' +
+      'html.sl-native body{-webkit-touch-callout:none;}' +
+      'html.sl-native input,html.sl-native textarea,html.sl-native select,html.sl-native [contenteditable]{-webkit-touch-callout:default;}' +
+      '#slNativeOffline{position:fixed;left:50%;transform:translateX(-50%) translateY(-140%);' +
+      'top:calc(var(--sl-sat,0px) + 10px);z-index:2147483000;display:flex;align-items:center;gap:8px;' +
+      'max-width:calc(100vw - 32px);padding:9px 16px;border-radius:999px;font:600 13.5px/1.3 system-ui,-apple-system,sans-serif;' +
+      'color:#f5f5f7;background:rgba(24,24,30,.96);border:1px solid rgba(212,175,55,.55);' +
+      'box-shadow:0 8px 24px rgba(0,0,0,.45);transition:transform .28s ease,opacity .28s ease;opacity:0;pointer-events:none;}' +
+      '#slNativeOffline.is-visible{transform:translateX(-50%) translateY(0);opacity:1;}' +
+      '#slNativeOffline .sl-native-dot{width:8px;height:8px;border-radius:50%;background:#f0b429;flex:none;}' +
+      '#slNativeOffline.is-online{border-color:rgba(74,222,128,.6);}#slNativeOffline.is-online .sl-native-dot{background:#4ade80;}' +
+      '@media (prefers-reduced-motion:reduce){#slNativeOffline{transition:none;}}';
+    var s = document.createElement('style');
+    s.id = 'sl-native-styles';
+    s.textContent = css;
+    (document.head || root).appendChild(s);
+  })();
+
+  // ── Status bar: light text on SceneLink's dark background ──────────
+  (function statusBar() {
+    var S = plugin('StatusBar');
+    if (!S) return;
+    // Capacitor style "DARK" = light text for dark backgrounds.
+    safeCall(function () { return S.setStyle && S.setStyle({ style: 'DARK' }); });
+    if (platform === 'android') {
+      safeCall(function () { return S.setBackgroundColor && S.setBackgroundColor({ color: '#0B0B0F' }); });
+    }
+    safeCall(function () { return S.setOverlaysWebView && S.setOverlaysWebView({ overlay: false }); });
+  })();
+
+  // ── Keyboard: keep the iOS accessory bar (Done / arrows) visible ────
+  (function keyboard() {
+    var K = plugin('Keyboard');
+    if (!K || !K.addListener) return;
+    if (platform === 'ios') {
+      safeCall(function () { return K.setAccessoryBarVisible && K.setAccessoryBarVisible({ isVisible: true }); });
+      safeCall(function () { return K.setStyle && K.setStyle({ style: 'DARK' }); });
+    }
+    K.addListener('keyboardWillShow', function (info) {
+      root.classList.add('sl-keyboard-open');
+      root.style.setProperty('--sl-keyboard', ((info && info.keyboardHeight) || 0) + 'px');
+    });
+    K.addListener('keyboardWillHide', function () {
+      root.classList.remove('sl-keyboard-open');
+      root.style.setProperty('--sl-keyboard', '0px');
+    });
+  })();
+
+  // ── Haptics ────────────────────────────────────────────────────────
+  var lastHaptic = 0;
+  SLNative.haptic = function (kind) {
+    var H = plugin('Haptics');
+    if (!H) return Promise.resolve();
+    var now = Date.now();
+    if (now - lastHaptic < 60) return Promise.resolve();
+    lastHaptic = now;
     try {
-      return Cap.Plugins && Cap.Plugins.App && Cap.Plugins.App.getInfo().then(function (info) {
-        SLNative.appVersion = info && (info.version || info.build);
-        return SLNative.appVersion;
+      if (kind === 'success' && H.notification) return Promise.resolve(H.notification({ type: 'SUCCESS' })).catch(function () {});
+      if (kind === 'selection' && H.selectionChanged) return Promise.resolve(H.selectionChanged()).catch(function () {});
+      if (H.impact) return Promise.resolve(H.impact({ style: kind === 'heavy' ? 'MEDIUM' : 'LIGHT' })).catch(function () {});
+    } catch (_) {}
+    return Promise.resolve();
+  };
+
+  var HAPTIC_SELECTOR = [
+    '[data-sl-action="save"]', '[data-sl-action="add-to-list"]', '[data-action="save"]',
+    '[data-action="favorite"]', '[data-action="save-to-list"]', '[data-action="save-list"]',
+    '[data-save]', '[data-save-venue]', '[data-fav-btn]', '[data-rsvp]',
+    '[aria-label*="Save" i]', '[aria-label*="Favorite" i]', '[aria-label*="Favourite" i]',
+    '.sl-bottom-tabs a', '[data-vote]', '[data-plan-vote]'
+  ].join(',');
+
+  document.addEventListener('click', function (ev) {
+    var t = ev.target;
+    if (!t || !t.closest) return;
+    var hit = t.closest(HAPTIC_SELECTOR);
+    if (!hit || hit.disabled || hit.getAttribute('aria-disabled') === 'true') return;
+    var isTab = hit.matches('.sl-bottom-tabs a');
+    SLNative.haptic(isTab ? 'selection' : 'light');
+  }, true);
+
+  // ── Native share sheet ─────────────────────────────────────────────
+  var webNavigatorShare = typeof navigator.share === 'function' ? navigator.share.bind(navigator) : null;
+  function absoluteUrl(u) {
+    if (!u) return undefined;
+    try { return new URL(u, SITE_ORIGIN + '/').href; } catch (_) { return undefined; }
+  }
+  SLNative.share = function (opts) {
+    opts = opts || {};
+    var Share = plugin('Share');
+    var payload = { title: opts.title || 'SceneLink', text: opts.text || undefined, url: absoluteUrl(opts.url), dialogTitle: opts.dialogTitle || undefined };
+    if (!payload.url && !payload.text) payload.text = payload.title;
+    if (Share && Share.share) {
+      return Promise.resolve(Share.share(payload)).then(function (r) {
+        return { shared: true, activityType: r && r.activityType };
+      }).catch(function (err) {
+        var msg = String((err && err.message) || err || '');
+        if (/cancel/i.test(msg)) { var e = new Error('Share canceled'); e.name = 'AbortError'; throw e; }
+        throw err;
       });
-    } catch (_) { return Promise.resolve(null); }
+    }
+    if (webNavigatorShare) return webNavigatorShare(opts).then(function () { return { shared: true }; });
+    return Promise.resolve({ shared: false });
+  };
+  // Route existing "More…" / share buttons that call navigator.share() to the native sheet.
+  if (plugin('Share')) {
+    try {
+      Object.defineProperty(navigator, 'share', {
+        configurable: true,
+        writable: true,
+        value: function (data) { return SLNative.share(data || {}); }
+      });
+      Object.defineProperty(navigator, 'canShare', { configurable: true, writable: true, value: function () { return true; } });
+    } catch (_) {}
   }
 
-  // ── Status bar (keep dark) ───────────────────────────────────────
-  try {
-    if (Cap.Plugins && Cap.Plugins.StatusBar) {
-      var S = Cap.Plugins.StatusBar;
-      S.setStyle && S.setStyle({ style: 'DARK' }).catch(() => {});
-      S.setBackgroundColor && S.setBackgroundColor({ color: '#0a0a0a' }).catch(() => {});
-      S.setOverlaysWebView && S.setOverlaysWebView({ overlay: false }).catch(() => {});
+  // ── Geolocation: native permission prompt + CoreLocation ────────────
+  (function geolocation() {
+    var G = plugin('Geolocation');
+    if (!G || !G.getCurrentPosition || !navigator.geolocation) return;
+    var watches = {}, nextWatch = 1;
+    function toPos(p) {
+      var c = (p && p.coords) || {};
+      return {
+        coords: {
+          latitude: c.latitude, longitude: c.longitude, accuracy: c.accuracy,
+          altitude: c.altitude == null ? null : c.altitude,
+          altitudeAccuracy: c.altitudeAccuracy == null ? null : c.altitudeAccuracy,
+          heading: c.heading == null ? null : c.heading,
+          speed: c.speed == null ? null : c.speed
+        },
+        timestamp: (p && p.timestamp) || Date.now()
+      };
     }
-  } catch (_) {}
+    function toErr(e) {
+      var msg = String((e && e.message) || e || '');
+      var denied = /denied|permission/i.test(msg);
+      return { code: denied ? 1 : 2, message: msg || 'Location unavailable', PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 };
+    }
+    function nativeOptions(o) {
+      o = o || {};
+      return {
+        enableHighAccuracy: !!o.enableHighAccuracy,
+        timeout: typeof o.timeout === 'number' && isFinite(o.timeout) ? o.timeout : 15000,
+        maximumAge: typeof o.maximumAge === 'number' ? o.maximumAge : 0
+      };
+    }
+    var geo = navigator.geolocation;
+    try {
+      geo.getCurrentPosition = function (success, error, options) {
+        Promise.resolve(G.getCurrentPosition(nativeOptions(options)))
+          .then(function (p) { if (typeof success === 'function') success(toPos(p)); })
+          .catch(function (e) { if (typeof error === 'function') error(toErr(e)); });
+      };
+      geo.watchPosition = function (success, error, options) {
+        var id = nextWatch++;
+        watches[id] = null;
+        Promise.resolve(G.watchPosition(nativeOptions(options), function (p, err) {
+          if (err) { if (typeof error === 'function') error(toErr(err)); }
+          else if (p && typeof success === 'function') success(toPos(p));
+        })).then(function (cbId) {
+          if (id in watches) watches[id] = cbId; else safeCall(function () { return G.clearWatch({ id: cbId }); });
+        }).catch(function (e) { if (typeof error === 'function') error(toErr(e)); });
+        return id;
+      };
+      geo.clearWatch = function (id) {
+        var cbId = watches[id];
+        delete watches[id];
+        if (cbId != null) safeCall(function () { return G.clearWatch({ id: cbId }); });
+      };
+    } catch (_) {}
+  })();
 
-  // ── Push notifications ───────────────────────────────────────────
-  function registerPush() {
-    var P = Cap.Plugins && Cap.Plugins.PushNotifications;
-    if (!P) return;
-
-    P.requestPermissions().then(function (result) {
-      if (result && (result.receive === 'granted' || result.receive === 'prompt-with-rationale')) {
-        P.register();
-      } else {
-        console.log('[native] push permission denied');
+  // ── Offline banner & reconnect ─────────────────────────────────────
+  var banner = null, hideTimer = null, wasOffline = false;
+  function showBanner(online) {
+    onReady(function () {
+      if (!banner) {
+        banner = document.createElement('div');
+        banner.id = 'slNativeOffline';
+        banner.setAttribute('role', 'status');
+        banner.setAttribute('aria-live', 'polite');
+        banner.innerHTML = '<span class="sl-native-dot" aria-hidden="true"></span><span class="sl-native-text"></span>';
+        document.body.appendChild(banner);
       }
-    }).catch((e) => console.warn('[native] push perm err', e));
+      clearTimeout(hideTimer);
+      banner.querySelector('.sl-native-text').textContent = online
+        ? 'Back online'
+        : 'You\u2019re offline \u2014 some features are limited';
+      banner.classList.toggle('is-online', !!online);
+      banner.classList.add('is-visible');
+      if (online) hideTimer = setTimeout(function () { banner.classList.remove('is-visible'); }, 2200);
+    });
+  }
+  function setOnline(online) {
+    online = !!online;
+    if (online === SLNative.online) return;
+    SLNative.online = online;
+    root.classList.toggle('sl-offline', !online);
+    if (!online) { wasOffline = true; showBanner(false); }
+    else if (wasOffline) {
+      wasOffline = false;
+      showBanner(true);
+      window.dispatchEvent(new CustomEvent('sl-native-online'));
+      // Refresh data that failed while offline, without interrupting typing.
+      var ae = document.activeElement;
+      var typing = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName);
+      if (window.SLApi && window.SLApi.me) window.SLApi.me().catch(function () {});
+      if (!typing && /\/offline\.html$/.test(location.pathname)) location.replace('/');
+    }
+  }
+  (function network() {
+    var N = plugin('Network');
+    window.addEventListener('offline', function () { setOnline(false); });
+    window.addEventListener('online', function () { setOnline(true); });
+    if (N && N.getStatus) {
+      Promise.resolve(N.getStatus()).then(function (s) {
+        if (s && s.connected === false) { SLNative.online = true; setOnline(false); }
+      }).catch(function () {});
+    }
+    if (N && N.addListener) {
+      N.addListener('networkStatusChange', function (s) { setOnline(s && s.connected); });
+    }
+    if (navigator.onLine === false) { SLNative.online = true; setOnline(false); }
+  })();
 
+  // ── Push notifications ─────────────────────────────────────────────
+  function authToken() { try { return localStorage.getItem('sl_jwt_token') || ''; } catch (_) { return ''; } }
+
+  function sendTokenWhenReady() {
+    if (!SLNative.pushToken) return;
+    if (!authToken()) return; // wait until the user signs in
+    if (window.SLApi && window.SLApi.registerPushToken) {
+      window.SLApi.registerPushToken(SLNative.pushToken, platform === 'ios' ? 'ios' : 'android', null, SLNative.appVersion)
+        .then(function () { SLNative.pushRegistered = true; })
+        .catch(function (e) { console.warn('[native] push register err', e && e.message); });
+    } else {
+      setTimeout(sendTokenWhenReady, 400);
+    }
+  }
+  window.addEventListener('sl-auth-ready', sendTokenWhenReady);
+
+  var pushListenersAdded = false;
+  function addPushListeners(P) {
+    if (pushListenersAdded) return;
+    pushListenersAdded = true;
     P.addListener('registration', function (token) {
       var raw = token && (token.value || token.token);
       if (!raw) return;
       SLNative.pushToken = raw;
-      var platform = SLNative.platform === 'ios' ? 'ios' : 'android';
-
-      function sendTokenWhenReady() {
-        if (window.SLApi && window.SLApi.registerPushToken) {
-          var tok = null;
-          try { tok = localStorage.getItem('sl_jwt_token'); } catch (_){}
-          if (!tok) return; // wait for user to sign in
-          window.SLApi.registerPushToken(raw, platform, Cap.DeviceId || null, SLNative.appVersion)
-            .then(() => console.log('[native] push token registered'))
-            .catch((e) => console.warn('[native] push register err', e.message));
-        } else {
-          setTimeout(sendTokenWhenReady, 400);
-        }
-      }
       sendTokenWhenReady();
-      // Also send when user signs in later
-      window.addEventListener('sl-auth-ready', sendTokenWhenReady, { once: true });
     });
-
-    P.addListener('registrationError', function (err) {
-      console.warn('[native] push registration error', err);
-    });
-
-    // Foreground: show native-ish toast instead of system notification
+    P.addListener('registrationError', function (err) { console.warn('[native] push registration error', err); });
     P.addListener('pushNotificationReceived', function (n) {
       var title = (n && (n.title || (n.notification && n.notification.title))) || 'SceneLink';
-      var body  = (n && (n.body  || (n.notification && n.notification.body)))  || '';
-      if (window.SLToast) window.SLToast(title + (body ? ' — ' + body : ''), 3500, 'success');
+      var body = (n && (n.body || (n.notification && n.notification.body))) || '';
+      if (typeof window.SLToast === 'function') window.SLToast(title + (body ? ' \u2014 ' + body : ''), 3500, 'success');
     });
-
-    // Tap action: navigate
     P.addListener('pushNotificationActionPerformed', function (a) {
       var data = (a && a.notification && a.notification.data) || {};
-      if (data.url) location.href = data.url;
-      else if (data.type === 'message' && data.user_id) location.href = '/messages.html?user=' + data.user_id;
-      else if (data.type === 'friend_request') location.href = '/profile.html#friends';
-      else if (data.type === 'plan_invite') location.href = '/plan-with-friends.html';
+      var target = null;
+      if (data.url) target = data.url;
+      else if (data.type === 'message' && data.user_id) target = '/messages.html?user=' + encodeURIComponent(data.user_id);
+      else if (data.type === 'friend_request') target = '/profile.html#friends';
+      else if (data.type === 'plan_invite') target = '/plan-with-friends.html';
+      if (target) openInApp(target);
     });
   }
 
-  // Re-register push token on logout/delete-account
+  // Ask for permission only from a user action (Apple discourages prompts at launch).
+  SLNative.enablePush = function () {
+    var P = plugin('PushNotifications');
+    if (!P) return Promise.resolve({ granted: false, reason: 'unavailable' });
+    addPushListeners(P);
+    return Promise.resolve(P.requestPermissions()).then(function (result) {
+      var granted = result && (result.receive === 'granted' || result.receive === 'prompt-with-rationale');
+      if (granted) return Promise.resolve(P.register()).then(function () { return { granted: true }; });
+      return { granted: false, reason: (result && result.receive) || 'denied' };
+    }).catch(function (e) { return { granted: false, reason: String((e && e.message) || e) }; });
+  };
+
+  function registerPushIfAlreadyAllowed() {
+    var P = plugin('PushNotifications');
+    if (!P || !P.checkPermissions) return;
+    addPushListeners(P);
+    Promise.resolve(P.checkPermissions()).then(function (result) {
+      if (result && result.receive === 'granted') P.register();
+    }).catch(function () {});
+  }
+
   SLNative.unregisterPush = function () {
     if (!SLNative.pushToken) return Promise.resolve();
     if (window.SLApi && window.SLApi.unregisterPushToken) {
-      return window.SLApi.unregisterPushToken(SLNative.pushToken).catch(() => {});
+      return window.SLApi.unregisterPushToken(SLNative.pushToken).catch(function () {});
     }
     return Promise.resolve();
   };
-  window.SLPush = { unregister: SLNative.unregisterPush };
+  window.SLPush = { unregister: SLNative.unregisterPush, enable: SLNative.enablePush };
 
-  // ── Deep links (scenelink://... or https://scenelink.app/...) ────
-  try {
-    var A = Cap.Plugins && Cap.Plugins.App;
-    if (A && A.addListener) {
-      A.addListener('appUrlOpen', function (event) {
-        if (!event || !event.url) return;
-        try {
-          var u = new URL(event.url);
-          // Translate web URL or custom scheme to an in-app path
-          var path = u.pathname + (u.search || '') + (u.hash || '');
-          if (path && path !== location.pathname + location.search + location.hash) {
-            location.href = path;
-          }
-        } catch (_) {}
+  // ── Links: keep SceneLink pages in the app, send others to Safari ───
+  function openInApp(url) {
+    try {
+      var u = new URL(url, location.href);
+      var path;
+      if (u.protocol === 'scenelink:') {
+        // scenelink://venues/slug → /venues/slug
+        path = '/' + (u.hostname ? u.hostname + u.pathname : u.pathname).replace(/^\/+/, '') + u.search + u.hash;
+      } else {
+        path = u.pathname + u.search + u.hash;
+      }
+      if (path && path !== location.pathname + location.search + location.hash) location.href = path;
+      else if (u.hash) location.hash = u.hash;
+    } catch (_) {}
+  }
+  function isSceneLinkHost(h) { return h === 'scenelink.app' || h === 'www.scenelink.app'; }
+
+  document.addEventListener('click', function (ev) {
+    if (ev.defaultPrevented || ev.button !== 0) return;
+    var a = ev.target && ev.target.closest && ev.target.closest('a[href]');
+    if (!a) return;
+    var href = a.getAttribute('href') || '';
+    if (!/^https?:/i.test(href) && !/^scenelink:/i.test(href)) return;
+    var u;
+    try { u = new URL(href, location.href); } catch (_) { return; }
+    if (u.protocol === 'scenelink:' || isSceneLinkHost(u.hostname)) {
+      if (a.target === '_blank') {
+        ev.preventDefault();
+        openInApp(u.href);
+      }
+      return;
+    }
+    // External site (venue website, reservations, maps): open in the system browser.
+    ev.preventDefault();
+    window.open(u.href, '_blank', 'noopener');
+  }, false);
+
+  (function appLinks() {
+    var A = plugin('App');
+    if (!A || !A.addListener) return;
+    A.addListener('appUrlOpen', function (event) { if (event && event.url) openInApp(event.url); });
+    if (A.getLaunchUrl) {
+      Promise.resolve(A.getLaunchUrl()).then(function (r) { if (r && r.url) openInApp(r.url); }).catch(function () {});
+    }
+    if (platform === 'android') {
+      A.addListener('backButton', function (ev) {
+        if (ev && ev.canGoBack) history.back();
+        else if (history.length > 1) history.back();
+        else A.exitApp();
       });
     }
-  } catch (_) {}
+    A.addListener('appStateChange', function (state) {
+      if (state && state.isActive) {
+        if (window.SLApi && window.SLApi.me) window.SLApi.me().catch(function () {});
+        sendTokenWhenReady();
+      }
+    });
+  })();
 
-  // ── Android back button ──────────────────────────────────────────
-  try {
-    var A2 = Cap.Plugins && Cap.Plugins.App;
-    if (A2 && A2.addListener && SLNative.platform === 'android') {
-      A2.addListener('backButton', function () {
-        if (history.length > 1) history.back();
-        else A2.exitApp();
-      });
-    }
-  } catch (_) {}
+  // ── Kick off ───────────────────────────────────────────────────────
+  function getAppVersion() {
+    var A = plugin('App');
+    if (!A || !A.getInfo) return Promise.resolve(null);
+    return Promise.resolve(A.getInfo()).then(function (info) {
+      SLNative.appVersion = info && (info.version || info.build) || null;
+      return SLNative.appVersion;
+    }).catch(function () { return null; });
+  }
 
-  // ── Network listener (optional — shows toast) ────────────────────
-  try {
-    var N = Cap.Plugins && Cap.Plugins.Network;
-    if (N && N.addListener) {
-      N.addListener('networkStatusChange', function (s) {
-        if (!s.connected && window.SLToast) window.SLToast('Offline — some features limited', 2500, 'error');
-        else if (s.connected && window.SLToast) window.SLToast('Back online', 1800, 'success');
-      });
-    }
-  } catch (_) {}
-
-  // ── App resume: re-check auth ────────────────────────────────────
-  try {
-    var A3 = Cap.Plugins && Cap.Plugins.App;
-    if (A3 && A3.addListener) {
-      A3.addListener('appStateChange', function (state) {
-        if (state && state.isActive && window.SLApi && window.SLApi.me) {
-          window.SLApi.me().catch(() => {});
-        }
-      });
-    }
-  } catch (_) {}
-
-  // Kick off
-  getAppVersion().finally(function () {
+  getAppVersion().then(function () {
     SLNative.ready = true;
-    registerPush();
+    registerPushIfAlreadyAllowed();
+    var Splash = plugin('SplashScreen');
+    if (Splash && Splash.hide) safeCall(function () { return Splash.hide({ fadeOutDuration: 250 }); });
     window.dispatchEvent(new CustomEvent('sl-native-ready', { detail: SLNative }));
   });
 })();

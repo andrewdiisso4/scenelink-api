@@ -6,6 +6,7 @@ const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discover
 const {availableVenueSQL, publicFieldEvidence} = require('../services/venue-helpers');
 const {openNowStatus} = require('../services/opening-hours');
 const {renderVenuePage, renderNotFound, renderVenueSitemap} = require('../services/venue-html');
+const {loadOwnerContent} = require('../services/venue-owner-content');
 
 const router = express.Router();
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9-]{0,200}$/;
@@ -41,6 +42,9 @@ router.get('/venues/:slug', async (req, res) => {
     if (!venue) return res.status(404).type('html').send(renderNotFound());
     venue.field_provenance = publicFieldEvidence(venue);
     venue.open_now_status = openNowStatus(venue.hours_json, venue.hours_display, new Date());
+    const ownerContent = await loadOwnerContent(pool, venue.id, venue.is_claimed);
+    venue.owner_photos = ownerContent.owner_photos;
+    venue.active_promos = ownerContent.active_promos;
     res.type('html').send(renderVenuePage(venue));
   } catch (err) {
     console.error('[venue-page]', err.message);

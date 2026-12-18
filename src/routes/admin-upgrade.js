@@ -346,7 +346,7 @@ router.post('/moderation/:type/:id', wrap(async (req, res) => {
 router.get('/claims', wrap(async (req, res) => {
   const status = ['pending', 'active', 'disabled', 'all'].includes(req.query.status) ? req.query.status : 'pending';
   const r = await pool.query(
-    "SELECT b.id, b.email, b.venue_name, b.venue_id, b.tier, b.status, b.phone, b.website, b.created_at, b.last_login, to_jsonb(b)->>'claim_review_note' AS claim_review_note, to_jsonb(b)->>'claim_reviewed_at' AS claim_reviewed_at, " +
+    "SELECT b.id, b.email, b.venue_name, b.venue_id, b.tier, b.status, b.phone, b.website, b.created_at, b.last_login, to_jsonb(b)->>'owner_name' AS owner_name, to_jsonb(b)->>'owner_role' AS owner_role, to_jsonb(b)->>'verification_note' AS verification_note, to_jsonb(b)->>'claim_review_note' AS claim_review_note, to_jsonb(b)->>'claim_reviewed_at' AS claim_reviewed_at, " +
     "v.name AS matched_venue_name, v.slug AS matched_venue_slug, v.address AS matched_venue_address, v.neighborhood AS matched_venue_neighborhood, v.website AS matched_venue_website, v.is_claimed AS matched_venue_claimed, " +
     "(SELECT count(*)::int FROM business_users o WHERE o.venue_id = b.venue_id AND o.status = 'active' AND o.id <> b.id) AS other_active_owners " +
     "FROM business_users b LEFT JOIN venues v ON v.id = b.venue_id WHERE ($1 = 'all' OR b.status = $1) ORDER BY b.created_at DESC LIMIT 100", [status]).catch(e => { if (e.code === '42P01') return { rows: [] }; throw e; });
@@ -358,23 +358,56 @@ router.post('/claims/:id/:decision', wrap(async (req, res) => {
   if (!['approve', 'reject'].includes(decision)) throw new H.HttpError(404, 'Unknown claim action');
   const note = H.text(req.body && req.body.note, 'note', 1000, { required: decision === 'reject' });
   const venueOverride = req.body && req.body.venue_id ? H.id(req.body.venue_id, 'venue') : null;
+  let emailMeta = null;
   const out = await H.transaction(pool, async db => {
-    const c = (await db.query('SELECT id, status, venue_id, venue_name, email FROM business_users WHERE id = $1 FOR UPDATE', [id])).rows[0];
+    const c = (await db.query("SELECT id, status, venue_id, venue_name, email, to_jsonb(business_users)->>'owner_name' AS owner_name FROM business_users WHERE id = $1 FOR UPDATE", [id])).rows[0];
     if (!c) throw new H.HttpError(404, 'Claim not found');
     if (decision === 'approve') {
       const venueId = venueOverride || c.venue_id;
       if (!venueId) throw new H.HttpError(400, 'Link this claim to a venue before approving it');
-      const v = (await db.query('SELECT id, is_claimed FROM venues WHERE id = $1 FOR UPDATE', [venueId])).rows[0];
+      const v = (await db.query('SELECT id, name, is_claimed FROM venues WHERE id = $1 FOR UPDATE', [venueId])).rows[0];
       if (!v) throw new H.HttpError(404, 'Venue not found');
       await db.query("UPDATE business_users SET status = 'active', venue_id = $2, claim_reviewed_at = now(), claim_reviewed_by = $3, claim_review_note = $4 WHERE id = $1", [id, venueId, adminId(req), note || null]);
       await db.query('UPDATE venues SET is_claimed = true, updated_at = now() WHERE id = $1', [venueId]);
       await audit.log(db, req, 'claim.approve', 'business_user', id, { venue_id: venueId, previous_status: c.status, previous_venue_id: c.venue_id, venue_was_claimed: v.is_claimed, note: note || null });
+      emailMeta = { decision: 'approve', email: c.email, ownerName: c.owner_name, venueName: v.name || c.venue_name };
       return { ok: true, status: 'active', venue_id: venueId };
     }
     await db.query("UPDATE business_users SET status = 'disabled', claim_reviewed_at = now(), claim_reviewed_by = $2, claim_review_note = $3 WHERE id = $1", [id, adminId(req), note]);
     await audit.log(db, req, 'claim.reject', 'business_user', id, { previous_status: c.status, note });
+    emailMeta = { decision: 'reject', email: c.email, ownerName: c.owner_name, venueName: c.venue_name, reason: note };
     return { ok: true, status: 'disabled' };
   });
+
+  if (emailMeta && emailMeta.email) {
+    try {
+      const mailer = require('../services/mailer');
+      if (typeof mailer.sendMail === 'function') {
+        if (emailMeta.decision === 'approve' && typeof mailer.businessClaimApprovedEmail === 'function') {
+          const base = process.env.APP_BASE_URL || mailer.APP_BASE_URL || 'https://scenelink.app';
+          await mailer.sendMail({
+            to: emailMeta.email,
+            ...mailer.businessClaimApprovedEmail({
+              ownerName: emailMeta.ownerName,
+              venueName: emailMeta.venueName,
+              loginUrl: `${base.replace(/\/$/, '')}/business/login`,
+            }),
+          }).catch(err => console.warn('[admin/claims] approval email failed:', err && err.message));
+        } else if (emailMeta.decision === 'reject' && typeof mailer.businessClaimRejectedEmail === 'function') {
+          await mailer.sendMail({
+            to: emailMeta.email,
+            ...mailer.businessClaimRejectedEmail({
+              ownerName: emailMeta.ownerName,
+              venueName: emailMeta.venueName,
+              reason: emailMeta.reason,
+            }),
+          }).catch(err => console.warn('[admin/claims] rejection email failed:', err && err.message));
+        }
+      }
+    } catch (mailErr) {
+      console.warn('[admin/claims] mailer hook skipped:', mailErr && mailErr.message);
+    }
+  }
   res.json(out);
 }));
 

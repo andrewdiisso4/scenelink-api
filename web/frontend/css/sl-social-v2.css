@@ -624,3 +624,20 @@ html[data-sl-design] body .sf2-c-compose .sf-comment-input{min-width:0!important
 .slsp-listcover:has(.slsp-listinitials){background:linear-gradient(150deg,rgb(227 188 84 / 30%),rgb(227 188 84 / 6%) 70%),#16140f!important}
 @media (min-width:1024px){#socialFeed #sfSuggestions:not(:has(*)){min-height:240px}#socialFeed #sfTrending:not(:has(*)){min-height:330px}}
 #slspRequests > h3{margin:0;padding:16px 18px 4px;font-size:1rem}
+
+/* Web launch polish (2026-12-17): default profile cover uses a real Boston photo (Beacon Hill, Acorn Street;
+   Wikimedia Commons, CC BY 2.0, see /neighborhood-photo-credits.txt) under an atmospheric dark + warm-gold
+   treatment. Uploaded covers (.has-img) are unchanged. */
+.slsp .pf-cover:not(.has-img){
+  background-color:#0e0d10;
+  background-image:
+    radial-gradient(90% 130% at 8% 0%,rgba(226,184,74,.30) 0%,rgba(226,184,74,.08) 38%,rgba(226,184,74,0) 62%),
+    linear-gradient(180deg,rgba(10,9,12,.28) 0%,rgba(10,9,12,.42) 45%,rgba(16,15,19,.92) 100%),
+    url('/images/neighborhoods/beacon-hill.svg');
+  background-size:auto,auto,cover;
+  background-position:center,center,center 58%;
+  background-repeat:no-repeat;
+}
+.slsp .pf-cover:not(.has-img)::before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,rgba(8,7,9,.55) 0%,rgba(8,7,9,.18) 45%,rgba(8,7,9,0) 75%);}
+.slsp .pf-cover:not(.has-img) .pf-cover-art{display:none}
+.slsp .pf-cover::after{background:linear-gradient(180deg,transparent 35%,rgba(20,20,24,.55) 78%,rgba(20,20,24,.9) 100%)}
