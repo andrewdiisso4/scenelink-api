@@ -79,7 +79,7 @@ def newsletter_block(context=None):
       '<input id="%s" type="email" name="email" placeholder="you@example.com" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" maxlength="254" required aria-describedby="%s %s">'
       '<button type="submit">Join the list %s</button></div>'
       '<div class="slf-hp" aria-hidden="true"><label>Leave this field empty<input type="text" name="company_website" tabindex="-1" autocomplete="off"></label></div>'
-      '<p class="sl-newsletter-hint" id="%s">We\u2019ll email a confirmation link. Unsubscribe anytime. <a href="/privacy">Privacy</a>.</p>'
+      '<p class="sl-newsletter-hint" id="%s">We\u2019ll email a confirmation link. Unsubscribe <span class="sl-newsletter-privacy">anytime. <a href="/privacy">Privacy</a>.</span></p>'
       '<p id="%s" class="sl-newsletter-status" data-sl-form-status role="status" aria-live="polite" aria-atomic="true"></p>'
       '</div>'
       '<div class="sln-success" data-sl-newsletter-success hidden tabindex="-1">'

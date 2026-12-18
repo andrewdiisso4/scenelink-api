@@ -218,6 +218,10 @@
     $('sldEmptyText').textContent = filtered ? 'Try All reviewers or another neighborhood.' : 'Been somewhere good lately? Share a review from any venue page and it shows up here.';
     $('sldMore').hidden = !cursor;
     setStatus(count ? count + (count === 1 ? ' review' : ' reviews') : '');
+    // No member reviews yet (and no filter applied): leave the section out instead of showing an empty block.
+    var section = $('sldReviews');
+    if (section && !append) section.hidden = !filtered && count === 0;
+    else if (section) section.hidden = false;
   }
   function query(extra) {
     var search = new URLSearchParams();
@@ -230,7 +234,7 @@
   function load(append) {
     setStatus(append ? 'Loading more…' : 'Loading reviews…');
     return api(query(append ? cursor : null)).then(function (data) { render(data, append); }).catch(function (err) {
-      if (!append) { $('sldList').innerHTML = ''; $('sldEmpty').hidden = false; }
+      if (!append) { $('sldList').innerHTML = ''; $('sldEmpty').hidden = false; if ($('sldReviews')) $('sldReviews').hidden = false; }
       setStatus(err.message);
     });
   }

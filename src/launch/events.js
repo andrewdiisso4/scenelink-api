@@ -112,7 +112,12 @@ function install({router,pool,auth,write}) {
     const r=await pool.query(`SELECT er.event_id,er.status,er.audience,er.revision,er.created_at,er.updated_at,
       COALESCE((${PUBLIC_EVENT()}),false) AS event_available,
       CASE WHEN ${PUBLIC_EVENT()} THEN e.title ELSE NULL END AS title,
-      CASE WHEN ${PUBLIC_EVENT()} THEN to_char(e.date,'YYYY-MM-DD') ELSE NULL END AS date
+      CASE WHEN ${PUBLIC_EVENT()} THEN to_char(e.date,'YYYY-MM-DD') ELSE NULL END AS date,
+      CASE WHEN ${PUBLIC_EVENT()} THEN e.start_time ELSE NULL END AS start_time,
+      CASE WHEN ${PUBLIC_EVENT()} THEN e.venue_id ELSE NULL END AS venue_id,
+      CASE WHEN ${PUBLIC_EVENT()} THEN COALESCE(v.name,e.venue_name) ELSE NULL END AS venue_name,
+      CASE WHEN ${PUBLIC_EVENT()} THEN v.neighborhood ELSE NULL END AS neighborhood,
+      CASE WHEN ${PUBLIC_EVENT()} THEN e.category ELSE NULL END AS category
       FROM event_rsvps er JOIN events e ON e.id=er.event_id LEFT JOIN venues v ON v.id=e.venue_id
       WHERE er.user_id=$1 ORDER BY er.updated_at DESC,er.event_id LIMIT $2 OFFSET $3`,[req.user.id,limit+1,offset]);
     res.json({rsvps:r.rows.slice(0,limit).map(row=>({...row,rsvp_is_reservation:false,booking_status:'not_booked'})),has_more:r.rows.length>limit,offset});

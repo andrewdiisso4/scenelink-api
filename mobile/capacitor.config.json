@@ -1,0 +1,57 @@
+{
+  "appId": "app.scenelink.www",
+  "appName": "SceneLink",
+  "webDir": "../web/frontend",
+  "backgroundColor": "#0B0B0F",
+  "server": {
+    "iosScheme": "https",
+    "androidScheme": "https",
+    "hostname": "scenelink.app",
+    "url": "https://scenelink.app",
+    "errorPath": "offline.html",
+    "allowNavigation": [
+      "scenelink.app",
+      "www.scenelink.app",
+      "accounts.google.com",
+      "appleid.apple.com"
+    ]
+  },
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#0B0B0F",
+    "preferredContentMode": "mobile",
+    "limitsNavigationsToAppBoundDomains": false
+  },
+  "android": {
+    "backgroundColor": "#0B0B0F",
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1200,
+      "launchAutoHide": true,
+      "backgroundColor": "#0B0B0F",
+      "androidScaleType": "CENTER_CROP",
+      "showSpinner": false,
+      "splashFullScreen": false,
+      "splashImmersive": false
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#0B0B0F",
+      "overlaysWebView": false
+    },
+    "Keyboard": {
+      "resize": "native",
+      "style": "DARK",
+      "resizeOnFullScreen": true
+    },
+    "PushNotifications": {
+      "presentationOptions": [
+        "badge",
+        "sound",
+        "alert"
+      ]
+    }
+  }
+}

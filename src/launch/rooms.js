@@ -1,12 +1,12 @@
 'use strict';
-/** Private decision rooms: invitations -> real venues -> votes -> owner's decision.
+/** Private decision rooms: invitations -> real venues -> votes -> owner's decision -> attendance RSVP & .ics export.
  * All mutations serialize with a room advisory lock, then canonical pair locks,
  * then a room row lock. These locks are transaction-scoped.
  * No public link grants membership; old itinerary/plan records are left untouched.
  */
 const H = require('./shared');
 const Messages = require('./messages');
-const {availableVenueSQL}=require('../services/venue-helpers');
+const {availableVenueSQL,bookingLink,safePublicHttps}=require('../services/venue-helpers');
 const MAX_MEMBERS = 20, MAX_OPTIONS = 30;
 const AVAILABLE_VENUE=availableVenueSQL('');
 const ROOM_MEMBER = `(r.owner_id=$1 OR EXISTS(SELECT 1 FROM launch_room_members mine
@@ -28,6 +28,146 @@ function clock(value) {
   if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) throw new H.HttpError(400,'Choose a valid start time');
   return value;
 }
+function normalizeRsvpStatus(value) {
+  if (value === 'cant_go') return 'declined';
+  if (value === 'going' || value === 'maybe' || value === 'declined') return value;
+  throw new H.HttpError(400, "Choose going, maybe, or can't go");
+}
+function rsvpSummary(head, roster) {
+  const counts = { going: 0, maybe: 0, cant_go: 0, pending: 0 };
+  const ownerStatus = head.owner_rsvp_status || 'going';
+  if (ownerStatus === 'going') counts.going++;
+  else if (ownerStatus === 'maybe') counts.maybe++;
+  else if (ownerStatus === 'declined') counts.cant_go++;
+  else counts.pending++;
+  for (const m of roster) {
+    if (m.status !== 'accepted') continue;
+    if (m.rsvp_status === 'going') counts.going++;
+    else if (m.rsvp_status === 'maybe') counts.maybe++;
+    else if (m.rsvp_status === 'declined') counts.cant_go++;
+    else counts.pending++;
+  }
+  return { ...counts, total: counts.going + counts.maybe + counts.cant_go + counts.pending };
+}
+function stopBooking(row) {
+  if (!row || !row.is_active) return { reservation_url: null, reservation_provider: null, website: null };
+  const website = safePublicHttps(row.website);
+  const b = bookingLink(row);
+  if (b.url) return { reservation_url: b.url, reservation_provider: b.provider, website };
+  if (website) return { reservation_url: website, reservation_provider: 'Website', website };
+  return { reservation_url: null, reservation_provider: null, website: null };
+}
+function icsEscape(value) {
+  return String(value == null ? '' : value)
+    .replace(/\\/g, '\\\\')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,')
+    .replace(/\r\n|\r|\n/g, '\\n');
+}
+function icsFold(line) {
+  const bytes = Buffer.from(line, 'utf8');
+  if (bytes.length <= 75) return line;
+  const out = [];
+  let start = 0;
+  while (start < line.length) {
+    let end = start;
+    let size = start === 0 ? 0 : 1; // continuation lines begin with a single space
+    while (end < line.length) {
+      const ch = line.codePointAt(end);
+      const len = ch > 0xffff ? 2 : 1;
+      const bLen = Buffer.byteLength(line.slice(end, end + len), 'utf8');
+      if (size + bLen > 75 && end > start) break;
+      size += bLen;
+      end += len;
+    }
+    out.push((start === 0 ? '' : ' ') + line.slice(start, end));
+    start = end;
+  }
+  return out.join('\r\n');
+}
+function addDaysYmd(ymd, days) {
+  const d = new Date(ymd + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+function formatIcsTime(ymd, hhmm) {
+  return ymd.replace(/-/g, '') + 'T' + hhmm.replace(':', '') + '00';
+}
+function addMinutesClock(ymd, hhmm, minutes) {
+  const [h, m] = hhmm.split(':').map(Number);
+  const total = h * 60 + m + minutes;
+  const dayShift = Math.floor(total / 1440);
+  const rem = ((total % 1440) + 1440) % 1440;
+  const nh = String(Math.floor(rem / 60)).padStart(2, '0');
+  const nm = String(rem % 60).padStart(2, '0');
+  return { ymd: dayShift ? addDaysYmd(ymd, dayShift) : ymd, hhmm: nh + ':' + nm };
+}
+function buildPlanIcs(roomData, origin = 'https://scenelink.app') {
+  const baseOrigin = String(origin || 'https://scenelink.app').replace(/\/$/, '');
+  const planUrl = baseOrigin + '/plan-with-friends?room_id=' + roomData.id;
+  const options = Array.isArray(roomData.options) ? roomData.options : [];
+  const selected = options.find(o => o.venue_id === roomData.selected_venue_id) || options[0] || null;
+  const rawDate = roomData.event_date ? String(roomData.event_date).slice(0, 10) : null;
+  const ymd = rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+    ? rawDate
+    : new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+  const timedStops = options.filter(o => typeof o.start_time === 'string' && /^\d{2}:\d{2}/.test(o.start_time));
+  const firstTime = (selected && selected.start_time) || (timedStops[0] && timedStops[0].start_time) || null;
+  let dtStartLine, dtEndLine;
+  if (firstTime && /^\d{2}:\d{2}/.test(firstTime)) {
+    const startClock = firstTime.slice(0, 5);
+    const lastClock = timedStops.length > 1 ? timedStops[timedStops.length - 1].start_time.slice(0, 5) : null;
+    const end = lastClock && lastClock > startClock
+      ? addMinutesClock(ymd, lastClock, 120)
+      : addMinutesClock(ymd, startClock, 180);
+    dtStartLine = 'DTSTART;TZID=America/New_York:' + formatIcsTime(ymd, startClock);
+    dtEndLine = 'DTEND;TZID=America/New_York:' + formatIcsTime(end.ymd, end.hhmm);
+  } else {
+    const nextDay = addDaysYmd(ymd, 1);
+    dtStartLine = 'DTSTART;VALUE=DATE:' + ymd.replace(/-/g, '');
+    dtEndLine = 'DTEND;VALUE=DATE:' + nextDay.replace(/-/g, '');
+  }
+  const locationParts = selected
+    ? [selected.name, selected.address, selected.city || (selected.neighborhood ? selected.neighborhood + ', Boston, MA' : 'Boston, MA')].filter(Boolean)
+    : ['Boston, MA'];
+  const descLines = [];
+  if (roomData.description) descLines.push(roomData.description);
+  if (options.length) {
+    if (descLines.length) descLines.push('');
+    descLines.push('Itinerary:');
+    options.forEach((o, i) => {
+      const parts = [(i + 1) + '.'];
+      if (o.start_time) parts.push(o.start_time.slice(0, 5));
+      parts.push(o.name);
+      if (o.address) parts.push('(' + o.address + ')');
+      else if (o.neighborhood) parts.push('(' + o.neighborhood + ')');
+      if (o.event_title) parts.push('- Event: ' + o.event_title);
+      if (o.note) parts.push('[' + o.note + ']');
+      descLines.push(parts.join(' '));
+    });
+  }
+  descLines.push('', 'Plan link: ' + planUrl, 'Planned on SceneLink (not a venue reservation).');
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//SceneLink//Plan Builder//EN',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    'BEGIN:VEVENT',
+    'UID:scenelink-plan-' + roomData.id + '@scenelink.app',
+    'DTSTAMP:' + stamp,
+    dtStartLine,
+    dtEndLine,
+    'SUMMARY:' + icsEscape(roomData.name || 'SceneLink Plan'),
+    'LOCATION:' + icsEscape(locationParts.join(', ')),
+    'DESCRIPTION:' + icsEscape(descLines.join('\n')),
+    'URL:' + planUrl,
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ];
+  return lines.map(icsFold).join('\r\n') + '\r\n';
+}
 function revision(value) { return H.integer(value,undefined,1,2147483647,'revision'); }
 function requireRevision(room, value) {
   const n=revision(value);
@@ -36,7 +176,11 @@ function requireRevision(room, value) {
 }
 function writable(room) { if(room.state!=='planning')throw new H.HttpError(409,'Reopen the plan before changing its options or votes','ROOM_CLOSED'); }
 async function room(db, me, rid, {lock=false, ownerOnly=false, management=false}={}) {
-  const r=await db.query(`SELECT r.*,r.owner_id=$1 AS is_owner,(SELECT display_name FROM users WHERE id=r.owner_id) AS owner_name FROM launch_rooms r WHERE r.id=$2
+  const r=await db.query(`SELECT r.*,r.owner_id=$1 AS is_owner,
+    (SELECT display_name FROM users WHERE id=r.owner_id) AS owner_name,
+    (SELECT username FROM users WHERE id=r.owner_id) AS owner_username,
+    (SELECT avatar_url FROM users WHERE id=r.owner_id) AS owner_avatar_url
+    FROM launch_rooms r WHERE r.id=$2
     AND ${ownerOnly?'r.owner_id=$1':ROOM_MEMBER} ${management?'':`AND ${ROOM_VISIBLE}`}${lock?' FOR UPDATE OF r':''}`,[me,rid]);
   if(!r.rows.length)throw new H.HttpError(404,'Plan unavailable');
   return r.rows[0];
@@ -54,30 +198,64 @@ async function lockRoomPairs(db,rid,actor) {
 }
 async function full(db,me,rid) {
   const head=await room(db,me,rid);
-  const roster=await db.query(`SELECT m.user_id AS id,m.status,u.username,u.display_name,u.avatar_url
+  const roster=await db.query(`SELECT m.user_id AS id,m.status,m.rsvp_status,m.rsvp_updated_at,u.username,u.display_name,u.avatar_url
     FROM launch_room_members m JOIN users u ON u.id=m.user_id WHERE m.room_id=$2
     AND (m.status='accepted' OR $1=$3) AND ${H.actorSQL('u')} ORDER BY m.created_at,m.user_id`,[me,rid,head.owner_id]);
-  const options=await db.query(`SELECT o.venue_id,o.position,o.event_id,to_char(o.start_time,'HH24:MI') AS start_time,o.note,v.name,v.slug,v.neighborhood,v.type,v.price_label,
+  const options=await db.query(`SELECT o.venue_id,o.position,o.event_id,to_char(o.start_time,'HH24:MI') AS start_time,o.note,v.name,v.slug,v.neighborhood,v.address,v.city,v.type,v.price_label,
+    v.website,v.reservation_url,v.opentable_url,v.resy_url,
     v.lat::float AS lat,v.lng::float AS lng,(${availableVenueSQL('v')}) AS is_active,
     ev.title AS event_title,to_char(ev.date,'YYYY-MM-DD') AS event_date,ev.start_time AS event_start_time,
+    er.status AS my_event_rsvp,er.audience AS my_event_rsvp_audience,er.revision AS my_event_rsvp_revision,
     count(*) FILTER(WHERE vote.choice='yes')::int AS yes_count,
     count(*) FILTER(WHERE vote.choice='maybe')::int AS maybe_count,
     count(*) FILTER(WHERE vote.choice='no')::int AS no_count,
     max(vote.choice) FILTER(WHERE vote.user_id=$1) AS my_vote
     FROM launch_room_options o JOIN venues v ON v.id=o.venue_id
     LEFT JOIN events ev ON ev.id=o.event_id AND ev.is_active IS NOT FALSE
+    LEFT JOIN event_rsvps er ON er.event_id=o.event_id AND er.user_id=$1
     LEFT JOIN launch_room_votes vote ON vote.room_id=o.room_id AND vote.venue_id=o.venue_id
       AND (vote.user_id=$3 OR EXISTS(SELECT 1 FROM launch_room_members m WHERE m.room_id=o.room_id AND m.user_id=vote.user_id AND m.status='accepted'))
       AND EXISTS(SELECT 1 FROM users actor WHERE actor.id=vote.user_id AND ${H.actorSQL('actor')})
-    WHERE o.room_id=$2 GROUP BY o.room_id,o.venue_id,o.position,o.event_id,o.start_time,o.note,o.created_at,v.id,v.name,v.slug,v.neighborhood,v.type,v.price_label,v.is_active,ev.id,ev.title,ev.date,ev.start_time
+    WHERE o.room_id=$2 GROUP BY o.room_id,o.venue_id,o.position,o.event_id,o.start_time,o.note,o.created_at,v.id,v.name,v.slug,v.neighborhood,v.address,v.city,v.type,v.price_label,v.website,v.reservation_url,v.opentable_url,v.resy_url,v.is_active,ev.id,ev.title,ev.date,ev.start_time,er.status,er.audience,er.revision
     ORDER BY o.position,o.created_at,lower(v.name),v.id`,[me,rid,head.owner_id]);
-  return {...head,members:roster.rows,options:options.rows,confirmed_is_reservation:false};
+  const ownerRsvp = head.owner_rsvp_status || 'going';
+  const myMember = roster.rows.find(m => m.id === me);
+  const myRsvp = head.is_owner ? ownerRsvp : (myMember ? myMember.rsvp_status || null : null);
+  const enrichedOptions = options.rows.map(o => {
+    const b = stopBooking(o);
+    const copy = { ...o };
+    delete copy.opentable_url;
+    delete copy.resy_url;
+    return {
+      ...copy,
+      website: b.website,
+      reservation_url: b.reservation_url,
+      reservation_provider: b.reservation_provider,
+      my_event_rsvp: o.my_event_rsvp || null,
+      my_event_rsvp_audience: o.my_event_rsvp_audience || null,
+      my_event_rsvp_revision: o.my_event_rsvp_revision ?? null,
+    };
+  });
+  return {
+    ...head,
+    owner_rsvp_status: ownerRsvp,
+    my_rsvp: myRsvp,
+    rsvp_summary: rsvpSummary(head, roster.rows),
+    members: roster.rows,
+    options: enrichedOptions,
+    confirmed_is_reservation: false,
+  };
 }
 function install({router,pool,auth,write}) {
   const secured=[auth.requireAuth,H.noStore];
   router.get('/rooms',...secured,H.wrap(async(req,res)=>{
     const limit=H.integer(req.query.limit,30,1,100),offset=H.integer(req.query.offset,0,0,10000,'offset');
     const r=await pool.query(`SELECT r.id,r.owner_id,r.name,r.event_date,r.state,r.selected_venue_id,r.revision,r.updated_at,
+      r.owner_rsvp_status,
+      CASE WHEN r.owner_id=$1 THEN r.owner_rsvp_status
+        ELSE (SELECT m.rsvp_status FROM launch_room_members m WHERE m.room_id=r.id AND m.user_id=$1 AND m.status='accepted') END AS my_rsvp,
+      ((CASE WHEN r.owner_rsvp_status='going' THEN 1 ELSE 0 END) +
+        (SELECT count(*)::int FROM launch_room_members m WHERE m.room_id=r.id AND m.status='accepted' AND m.rsvp_status='going')) AS going_count,
       r.owner_id=$1 AS is_owner,NOT ${ROOM_VISIBLE} AS access_restricted FROM launch_rooms r WHERE r.owner_id=$1 OR (${ROOM_MEMBER} AND ${ROOM_VISIBLE})
       ORDER BY r.updated_at DESC,r.id DESC LIMIT $2 OFFSET $3`,[req.user.id,limit+1,offset]);
     res.json({rooms:r.rows.slice(0,limit),has_more:r.rows.length>limit,offset});
@@ -109,6 +287,63 @@ function install({router,pool,auth,write}) {
       return {ok:true,revision:await touch(db,rid)};
     });res.json(result);
   }));
+  router.put('/rooms/:roomId/rsvp',...secured,write,H.wrap(async(req,res)=>{
+    const me=req.user.id,rid=H.id(req.params.roomId,'plan');
+    const dbStatus=normalizeRsvpStatus(req.body?.status);
+    const result=await H.transaction(pool,async db=>{
+      await serialize(db,rid);
+      await lockRoomPairs(db,rid,me);
+      const head=await room(db,me,rid,{lock:true});
+      if(head.state==='cancelled')throw new H.HttpError(409,'This plan has been cancelled');
+      let changed=false;
+      if(head.is_owner){
+        if((head.owner_rsvp_status||'going')!==dbStatus){
+          await db.query('UPDATE launch_rooms SET owner_rsvp_status=$2,owner_rsvp_updated_at=clock_timestamp() WHERE id=$1',[rid,dbStatus]);
+          changed=true;
+        }
+      } else {
+        const cur=(await db.query("SELECT rsvp_status FROM launch_room_members WHERE room_id=$1 AND user_id=$2 AND status='accepted' FOR UPDATE",[rid,me])).rows[0];
+        if(!cur)throw new H.HttpError(404,'Plan unavailable');
+        if(cur.rsvp_status!==dbStatus){
+          await db.query("UPDATE launch_room_members SET rsvp_status=$3,rsvp_updated_at=clock_timestamp() WHERE room_id=$1 AND user_id=$2 AND status='accepted'",[rid,me,dbStatus]);
+          changed=true;
+        }
+      }
+      const rev=changed?await touch(db,rid):head.revision;
+      if(changed){
+        const actorRow=(await db.query('SELECT display_name,username FROM users WHERE id=$1',[me])).rows[0];
+        const actorName=actorRow?.display_name||actorRow?.username||'Someone';
+        const verb=dbStatus==='going'?'is going to':dbStatus==='maybe'?'marked Maybe for':"can't make it to";
+        const msg=`${actorName} ${verb} "${head.name}".`;
+        const recipients=new Set();
+        if(!head.is_owner)recipients.add(head.owner_id);
+        for(const uid of await members(db,rid))if(uid!==me)recipients.add(uid);
+        for(const uid of recipients)await H.notify(db,uid,me,'room_rsvp','room',rid,{status:dbStatus,message:msg});
+      }
+      const fresh=await full(db,me,rid);
+      return {
+        ok:true,
+        status:dbStatus,
+        my_rsvp:fresh.my_rsvp,
+        owner_rsvp_status:fresh.owner_rsvp_status,
+        rsvp_summary:fresh.rsvp_summary,
+        members:fresh.members,
+        revision:rev,
+        replayed:!changed,
+      };
+    });
+    res.json(result);
+  }));
+  router.get('/rooms/:roomId/calendar.ics',...secured,H.wrap(async(req,res)=>{
+    const rid=H.id(req.params.roomId,'plan');
+    const data=await full(pool,req.user.id,rid);
+    const origin=(req.headers['x-forwarded-proto']||'https')+'://'+(req.headers['x-forwarded-host']||req.headers.host||'scenelink.app');
+    const slug=String(data.name||'scenelink-plan').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,50)||'scenelink-plan';
+    const ics=buildPlanIcs(data,origin.startsWith('http')?origin:'https://scenelink.app');
+    res.set('Content-Type','text/calendar; charset=utf-8');
+    res.set('Content-Disposition','attachment; filename="'+slug+'.ics"');
+    res.send(ics);
+  }));
   router.get('/rooms/:roomId',...secured,H.wrap(async(req,res)=>res.json({room:await full(pool,req.user.id,H.id(req.params.roomId,'plan'))})));
   router.get('/rooms/:roomId/manage-members',...secured,H.wrap(async(req,res)=>{
     const me=req.user.id,rid=H.id(req.params.roomId,'plan');
@@ -131,8 +366,8 @@ function install({router,pool,auth,write}) {
       if(old&&(old.status==='accepted'||old.status==='pending'&&old.unexpired))return {ok:true,already_invited:true,revision:head.revision};
       const count=await db.query(`SELECT count(*)::int AS n FROM launch_room_members WHERE room_id=$1 AND (status='accepted' OR status='pending' AND created_at>NOW()-INTERVAL '7 days')`,[rid]);
       if(count.rows[0].n>=MAX_MEMBERS-1)throw new H.HttpError(409,'This plan has reached its 20-person limit');
-      await db.query(`INSERT INTO launch_room_members(room_id,user_id,status,invited_by) VALUES($1,$2,'pending',$3)
-        ON CONFLICT(room_id,user_id) DO UPDATE SET status='pending',invited_by=EXCLUDED.invited_by,created_at=clock_timestamp(),responded_at=NULL`,[rid,target,me]);
+      await db.query(`INSERT INTO launch_room_members(room_id,user_id,status,invited_by,rsvp_status,rsvp_updated_at) VALUES($1,$2,'pending',$3,NULL,NULL)
+        ON CONFLICT(room_id,user_id) DO UPDATE SET status='pending',invited_by=EXCLUDED.invited_by,created_at=clock_timestamp(),responded_at=NULL,rsvp_status=NULL,rsvp_updated_at=NULL`,[rid,target,me]);
       // Reissue must not resurrect an older notification merely because the same
       // membership row is pending again. Replace only this room/recipient notice.
       await db.query("DELETE FROM notifications WHERE user_id=$1 AND actor_id=$2 AND type='room_invitation' AND ref_type='room' AND ref_id=$3",[target,me,rid]);
@@ -156,8 +391,8 @@ function install({router,pool,auth,write}) {
       if(head.is_owner&&!open){
         const count=await db.query(`SELECT count(*)::int AS n FROM launch_room_members WHERE room_id=$1 AND (status='accepted' OR status='pending' AND created_at>NOW()-INTERVAL '7 days')`,[rid]);
         if(count.rows[0].n>=MAX_MEMBERS-1)throw new H.HttpError(409,'This plan has reached its 20-person limit');
-        await db.query(`INSERT INTO launch_room_members(room_id,user_id,status,invited_by) VALUES($1,$2,'pending',$3)
-          ON CONFLICT(room_id,user_id) DO UPDATE SET status='pending',invited_by=EXCLUDED.invited_by,created_at=clock_timestamp(),responded_at=NULL`,[rid,target,me]);
+        await db.query(`INSERT INTO launch_room_members(room_id,user_id,status,invited_by,rsvp_status,rsvp_updated_at) VALUES($1,$2,'pending',$3,NULL,NULL)
+          ON CONFLICT(room_id,user_id) DO UPDATE SET status='pending',invited_by=EXCLUDED.invited_by,created_at=clock_timestamp(),responded_at=NULL,rsvp_status=NULL,rsvp_updated_at=NULL`,[rid,target,me]);
         await db.query("DELETE FROM notifications WHERE user_id=$1 AND actor_id=$2 AND type='room_invitation' AND ref_type='room' AND ref_id=$3",[target,me,rid]);
         await touch(db,rid);
         await H.notify(db,target,me,'room_invitation','room',rid,{message:'You have a private plan invitation.'});
@@ -281,7 +516,7 @@ function install({router,pool,auth,write}) {
       const r=await db.query('SELECT * FROM launch_rooms WHERE id=$1 FOR UPDATE',[rid]),head=r.rows[0];
       if(!head||(head.owner_id!==me&&target!==me))throw new H.HttpError(404,'Plan unavailable');
       if(target===head.owner_id)throw new H.HttpError(400,'The owner must cancel or delete the plan instead');
-      const changed=await db.query("UPDATE launch_room_members SET status=$3,responded_at=clock_timestamp() WHERE room_id=$1 AND user_id=$2 AND status IN ('pending','accepted') RETURNING user_id",[rid,target,me===target?'left':'removed']);
+      const changed=await db.query("UPDATE launch_room_members SET status=$3,responded_at=clock_timestamp(),rsvp_status=NULL,rsvp_updated_at=NULL WHERE room_id=$1 AND user_id=$2 AND status IN ('pending','accepted') RETURNING user_id",[rid,target,me===target?'left':'removed']);
       if(!changed.rows.length)throw new H.HttpError(404,'Membership unavailable');
       await db.query('DELETE FROM launch_room_votes WHERE room_id=$1 AND user_id=$2',[rid,target]);await touch(db,rid);
     });res.json({ok:true});
@@ -294,4 +529,4 @@ function install({router,pool,auth,write}) {
     });res.json({ok:true});
   }));
 }
-module.exports={install,room,full,date,revision,requireRevision,writable,ROOM_MEMBER,ROOM_VISIBLE,MAX_MEMBERS,MAX_OPTIONS};
+module.exports={install,room,full,date,revision,requireRevision,writable,normalizeRsvpStatus,rsvpSummary,stopBooking,buildPlanIcs,ROOM_MEMBER,ROOM_VISIBLE,MAX_MEMBERS,MAX_OPTIONS};

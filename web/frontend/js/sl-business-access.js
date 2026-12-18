@@ -151,16 +151,110 @@
     close();
     await restore();
   });
+  // Live venue search typeahead for the claim form
+  const claimNameInput = byId('bzClaimName');
+  const claimVenueIdInput = byId('bzClaimVenueId');
+  const searchResultsEl = byId('bzClaimSearchResults');
+  const selectedChipEl = byId('bzClaimSelectedChip');
+  const selectedLabelEl = byId('bzClaimSelectedLabel');
+  const clearVenueBtn = byId('bzClaimClearVenue');
+  let searchTimer = null;
+  let searchSeq = 0;
+
+  function escHtml(v) {
+    return String(v ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  }
+  function hideSearchResults() {
+    if (searchResultsEl) { searchResultsEl.hidden = true; searchResultsEl.innerHTML = ''; }
+  }
+  function setSelectedVenue(id, name, meta) {
+    if (claimVenueIdInput) claimVenueIdInput.value = id || '';
+    if (claimNameInput && name) claimNameInput.value = name;
+    if (selectedChipEl && selectedLabelEl) {
+      if (id) {
+        selectedLabelEl.textContent = 'Selected listing: ' + name + (meta ? ' · ' + meta : '');
+        selectedChipEl.hidden = false;
+      } else {
+        selectedLabelEl.textContent = '';
+        selectedChipEl.hidden = true;
+      }
+    }
+    hideSearchResults();
+  }
+  if (clearVenueBtn) {
+    clearVenueBtn.addEventListener('click', () => {
+      setSelectedVenue('', '', '');
+      if (claimNameInput) { claimNameInput.value = ''; claimNameInput.focus(); }
+    });
+  }
+  async function runVenueSearch(query) {
+    const q = String(query || '').trim();
+    if (q.length < 2 || !searchResultsEl) { hideSearchResults(); return; }
+    const ticket = ++searchSeq;
+    try {
+      const r = await fetch('/api/business/venues/search?q=' + encodeURIComponent(q), { cache: 'no-store', mode: 'same-origin' });
+      const data = await r.json().catch(() => null);
+      if (ticket !== searchSeq || !data || !Array.isArray(data.venues)) return;
+      const itemsHtml = data.venues.slice(0, 8).map(v => {
+        const meta = [v.neighborhood, v.address].filter(Boolean).join(' · ');
+        return '<button type="button" class="bz-search-item" role="option" data-vid="' + escHtml(v.id) + '" data-vname="' + escHtml(v.name) + '" data-vmeta="' + escHtml(meta) + '">' +
+          '<span><strong>' + escHtml(v.name) + '</strong>' + (meta ? '<span class="bz-search-item-meta">' + escHtml(meta) + '</span>' : '') + '</span>' +
+          (v.claimed ? '<span class="bz-search-claimed">Claimed</span>' : '') +
+          '</button>';
+      }).join('');
+      const fallbackHtml = '<button type="button" class="bz-search-fallback" data-fallback="1">+ My venue isn’t listed yet — submit “' + escHtml(q) + '”</button>';
+      searchResultsEl.innerHTML = itemsHtml + fallbackHtml;
+      searchResultsEl.hidden = false;
+      searchResultsEl.querySelectorAll('.bz-search-item').forEach(btn => {
+        btn.addEventListener('click', () => setSelectedVenue(btn.dataset.vid, btn.dataset.vname, btn.dataset.vmeta));
+      });
+      const fb = searchResultsEl.querySelector('[data-fallback]');
+      if (fb) fb.addEventListener('click', () => { setSelectedVenue('', q, ''); });
+    } catch (_) {
+      if (ticket === searchSeq) hideSearchResults();
+    }
+  }
+  if (claimNameInput) {
+    claimNameInput.addEventListener('input', () => {
+      if (claimVenueIdInput && claimVenueIdInput.value) setSelectedVenue('', claimNameInput.value, '');
+      clearTimeout(searchTimer);
+      const val = claimNameInput.value.trim();
+      if (val.length < 2) { hideSearchResults(); return; }
+      searchTimer = setTimeout(() => runVenueSearch(val), 200);
+    });
+  }
+  document.addEventListener('click', event => {
+    if (searchResultsEl && !searchResultsEl.hidden && !event.target.closest('.bz-search-wrap')) hideSearchResults();
+  });
+
   bind('claim', async current => {
     const password = byId('bzClaimPass').value;
     if (password.length < 8 || new TextEncoder().encode(password).length > 72)
       throw Error('Use at least 8 characters and at most 72 UTF-8 bytes.');
     const email = byId('bzClaimEmail').value.trim();
-    const d = await request('claim', {body:{venue_name:byId('bzClaimName').value.trim(), email,
-      password}});
+    const payload = {
+      venue_name: byId('bzClaimName').value.trim(),
+      email,
+      password,
+    };
+    const venueId = claimVenueIdInput ? claimVenueIdInput.value.trim() : '';
+    const ownerName = byId('bzClaimOwnerName') ? byId('bzClaimOwnerName').value.trim() : '';
+    const ownerRole = byId('bzClaimOwnerRole') ? byId('bzClaimOwnerRole').value.trim() : '';
+    const phone = byId('bzClaimPhone') ? byId('bzClaimPhone').value.trim() : '';
+    const website = byId('bzClaimWebsite') ? byId('bzClaimWebsite').value.trim() : '';
+    const verificationNote = byId('bzClaimNote') ? byId('bzClaimNote').value.trim() : '';
+    if (venueId) payload.venue_id = venueId;
+    if (ownerName) payload.owner_name = ownerName;
+    if (ownerRole) payload.owner_role = ownerRole;
+    if (phone) payload.phone = phone;
+    if (website) payload.website = website;
+    if (verificationNote) payload.verification_note = verificationNote;
+
+    const d = await request('claim', {body: payload});
     if (!current()) return;
     if (!d.ok || d.pending_review !== true) throw Error('Claim submission was not confirmed.');
     forms.claim.reset();
+    setSelectedVenue('', '', '');
     byId('bzEmail').value = email;
     close();
     status.textContent = 'Claim received. Your venue is awaiting ownership review. You can sign in once approved.';
@@ -217,8 +311,21 @@
   const params = new URLSearchParams(location.search);
   if (params.has('reset_token')) {
     location.replace('/business-reset-password.html#token='+encodeURIComponent(params.get('reset_token')));
-  } else if (params.has('claim')) {
-    byId('bzClaimName').value = params.get('claim');
+  } else if (params.has('claim') || params.has('venue_id')) {
+    const claimParam = (params.get('claim') || '').trim();
+    const venueIdParam = (params.get('venue_id') || '').trim();
+    if (venueIdParam && claimParam) {
+      setSelectedVenue(venueIdParam, claimParam, '');
+    } else if (claimParam) {
+      byId('bzClaimName').value = claimParam;
+    } else if (venueIdParam) {
+      if (claimVenueIdInput) claimVenueIdInput.value = venueIdParam;
+      fetch('/api/venues/' + encodeURIComponent(venueIdParam), { cache: 'no-store', mode: 'same-origin' })
+        .then(r => r.ok ? r.json() : null)
+        .then(v => {
+          if (v && v.id && v.name) setSelectedVenue(v.id, v.name, [v.neighborhood, v.address].filter(Boolean).join(' · '));
+        }).catch(() => {});
+    }
     open('claim');
   } else if (params.get('login') === '1') open('login');
 })();

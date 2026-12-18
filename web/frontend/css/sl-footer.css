@@ -157,3 +157,19 @@ html:not([data-sl-design]) body .sl-concierge-launcher svg{width:19px;height:19p
   .sl-footer .slf-col--legal,.sl-footer .slf-col:has(a[href="/privacy"]):has(a[href="/terms"]):not(:has(a[href="/about"])){display:none}
   .sl-footer .slf-bottom-inner{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px))}
 }
+
+/* Web launch polish (2026-12-17): phone footer. The 44px inline-flex Privacy link in the signup hint
+   dropped onto its own line; keep it inline in the sentence (still underlined) and tighten the
+   brand block so the footer reads as one compact group. Link grid and the signup strip stay. */
+@media (max-width:719px){
+  .sl-footer .sln .sl-newsletter-hint a{display:inline;min-height:0;padding:2px 0}
+  .sl-footer .sln .sl-newsletter-hint{margin-top:8px}
+  .sl-footer > .slf-wrap{padding-top:24px}
+  .sl-footer .sln.sln--footer.sln--slim{margin-bottom:22px}
+  .sl-footer .slf-main{gap:14px}
+  .sl-footer .slf-logo.slf-logo--lockup{width:100px}
+  .sl-footer .slf-desc{margin-top:4px;margin-bottom:10px}
+  .sl-footer .slf-cols{padding-top:14px}
+  /* Keep "Privacy." with "anytime." so the link never sits alone on its own line. */
+  .sl-footer .sln .sl-newsletter-privacy{white-space:nowrap}
+}
