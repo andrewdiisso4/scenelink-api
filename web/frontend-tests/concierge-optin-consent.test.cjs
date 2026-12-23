@@ -18,7 +18,7 @@ async function setup(t, { signedIn = true, preset = null } = {}) {
   const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://scenelink.test/index.html', runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole: vc });
   const w = dom.window; w.TextDecoder = TextDecoder;
   if (signedIn) w.localStorage.setItem('sl_jwt_token', 'test-only-token');
-  if (preset) w.localStorage.setItem('sl_concierge_personalize', preset);
+  if (preset) w.localStorage.setItem('sl_concierge_personalize:session:test-only-token', preset);
   w.fetch = async (url, opts = {}) => {
     url = String(url);
     assert(url.startsWith('/api/'), 'fixture must never use a live service');
@@ -45,7 +45,8 @@ test('new signed-in account: "Personalize with my rankings" starts OFF', async t
   assert.match(ui.d.querySelector('.slc-welcome').textContent, /Personalization is off/);
   sw.click();
   assert.equal(ui.d.querySelector('[data-slc-personal]').getAttribute('aria-checked'), 'true', 'member can opt in explicitly');
-  assert.equal(ui.w.localStorage.getItem('sl_concierge_personalize'), 'on');
+  assert.equal(ui.w.localStorage.getItem('sl_concierge_personalize:session:test-only-token'), 'on', 'personalization choice is stored under this account');
+  assert.equal(ui.w.localStorage.getItem('sl_concierge_personalize'), null, 'no browser-wide personalization key');
 });
 
 test('first Concierge request shows an explicit OpenAI data-sharing choice and sends nothing until chosen', async t => {
