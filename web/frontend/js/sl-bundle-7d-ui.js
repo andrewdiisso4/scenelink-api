@@ -1199,10 +1199,26 @@
       '</div>';
   }
 
+  var OWN_SEARCH = [
+    '#slkFaqSearch', '.slk-faq-search',
+    '#slEventQuery', '.sle-search',
+    '#slspSearchInput', '#slFriendSearch', '#slMessageSearch', '#slUSearchInput',
+    '.sl-sk-search', '[data-friend-q]',
+    '#slListVenueQuery', '#slPlanVenueSearch', '[data-sg-vq]',
+    '#venuesSearch', '#usersSearch',
+    '[data-sl-own-search]'
+  ].join(',');
+  function ownsOwnSearch(input) {
+    try { return !!(input.matches(OWN_SEARCH) || input.closest(OWN_SEARCH)); } catch (_) { return false; }
+  }
+
   function attach(input) {
     // The shared header owns its keyboard, results and navigation contract.
     // Skip it on initial attach and every delayed scan. Dedicated page search stays intact.
     if (input.closest('.sl-universal-search, .sl-phase8-search-field') || input.__slSearchAttached) return;
+    // Page-owned search and filter fields (FAQ, events, people, friends, list/plan pickers)
+    // run their own filtering. The legacy venue dropdown must not wrap them or open on focus.
+    if (ownsOwnSearch(input)) return;
     input.__slSearchAttached = true;
     ensureStyles();
 
