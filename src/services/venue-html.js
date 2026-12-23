@@ -5,7 +5,7 @@ const {friendlyHours, friendlyPhone} = require('./venue-format');
 const siteChrome = require('./site-chrome.json');
 const ORIGIN = 'https://scenelink.app';
 // Frontend asset revision; web/frontend-tools/finalize.py keeps it in sync with the Netlify build.
-const ASSET_TAG = 'connected-20261222-launch-v3';
+const ASSET_TAG = 'connected-20261222-launch-v4';
 
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -41,6 +41,21 @@ const ICONS = {
 
 function hostOf(value) {
   try { return new URL(value).hostname.replace(/^www\./, ''); } catch (_) { return ''; }
+}
+
+function formatVenueAddress(venue) {
+  const street = String((venue && venue.address) || '').trim();
+  const city = String((venue && venue.city) || '').trim();
+  const state = String((venue && venue.state) || '').trim();
+  const zip = String((venue && venue.zip_code) || '').trim();
+  if (!street) return [city, state, zip].filter(Boolean).join(', ');
+  const low = street.toLowerCase();
+  const parts = [street];
+  if (city && !low.includes(city.toLowerCase())) parts.push(city);
+  const escapedState = state.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (state && !new RegExp('(?:^|[,\\s])' + escapedState + '(?:$|[,\\s])', 'i').test(street)) parts.push(state);
+  if (zip && !low.includes(zip.toLowerCase())) parts.push(zip);
+  return parts.join(', ');
 }
 
 // One friendly, honest detail row: the value (linked when actionable) and its verification badge.
@@ -117,8 +132,11 @@ function renderVenuePage(venue) {
   const context = JSON.stringify({type: 'venue', id: venue.id || null, slug: venue.slug, name: venue.name, neighborhood: venue.neighborhood || null});
   const mapLink = '/map?focus=' + encodeURIComponent('venue:' + (venue.id || venue.slug));
   // Show the details we have as cards; list the ones we don't in one quiet line instead of empty boxes.
+  const fullAddress = formatVenueAddress(venue);
+  const directionsQuery = located ? (lat + ',' + lng) : [venue.name, fullAddress].filter(Boolean).join(' ');
+  const directionsHref = (located || fullAddress) ? ('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(directionsQuery)) : '';
   const factList = [
-    fact('address', 'Address', [venue.address, venue.city, venue.state, venue.zip_code].filter(Boolean).join(', '), addressEvidence, located ? mapLink : ''),
+    fact('address', 'Address', fullAddress, addressEvidence, located ? mapLink : ''),
     fact('hours', 'Hours', friendlyHours(venue.hours_display), hoursEvidence),
     fact('phone', 'Phone', friendlyPhone(venue.phone), phoneEvidence, venue.phone ? 'tel:' + String(venue.phone).replace(/[^0-9+]/g, '') : ''),
     fact('price', 'Price', price, priceEvidence),
@@ -187,8 +205,8 @@ ${siteChrome.header.replace('/js/sl-header-boot.js', '/js/sl-header-boot.js?v=' 
 <p class="slv-eyebrow">Boston venue directory${ownerBadgeHtml}</p>
 <h1>${esc(venue.name)}</h1>
 <p class="slv-meta">${[venue.type, venue.cuisine, where].filter(Boolean).map(part => `<span>${esc(part)}</span>`).join('') || '<span>Boston</span>'}</p>
-${venue.id ? `<div class="slv-actions" data-sl-venue-id="${esc(venue.id)}"><button type="button" class="slv-action" data-sl-action="save" data-sl-venue-id="${esc(venue.id)}" data-sl-venue-name="${esc(venue.name)}" data-sl-venue-slug="${esc(venue.slug)}" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.8 4.5c2.1 0 3.6 1.2 5.2 3.1 1.6-1.9 3.1-3.1 5.2-3.1 3.8 0 5.9 3.9 4.4 7.3C19.5 16.4 12 21 12 21z"/></svg><span class="sl-btn-label">Save</span></button><button type="button" class="slv-action" data-sl-action="add-to-list" data-sl-venue-id="${esc(venue.id)}" data-sl-venue-name="${esc(venue.name)}"><span aria-hidden="true">＋</span><span>Add to list</span></button><button type="button" class="slv-action" data-sl-action="share" data-sl-venue-id="${esc(venue.id)}" data-sl-venue-name="${esc(venue.name)}" data-sl-venue-slug="${esc(venue.slug)}"><span aria-hidden="true">↗</span><span>Share</span></button></div>` : ''}
-${imageUrl ? `<figure class="slv-hero"><img src="${esc(imageUrl)}" alt="${esc(alt)}">${credit ? `<figcaption>${credit}</figcaption>` : ''}</figure>` : '<p class="slv-nophoto">No verified photo is stored for this venue yet.</p>'}
+${venue.id ? `<div class="slv-actions" data-sl-venue-id="${esc(venue.id)}"><button type="button" class="slv-action" data-sl-action="save" data-sl-venue-id="${esc(venue.id)}" data-sl-venue-name="${esc(venue.name)}" data-sl-venue-slug="${esc(venue.slug)}" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.8 4.5c2.1 0 3.6 1.2 5.2 3.1 1.6-1.9 3.1-3.1 5.2-3.1 3.8 0 5.9 3.9 4.4 7.3C19.5 16.4 12 21 12 21z"/></svg><span class="sl-btn-label">Save</span></button><button type="button" class="slv-action" data-sl-action="add-to-list" data-sl-venue-id="${esc(venue.id)}" data-sl-venue-name="${esc(venue.name)}"><span aria-hidden="true">＋</span><span>Add to list</span></button><a class="slv-action slv-action--primary" href="${esc('/plan-with-friends?venue_id=' + encodeURIComponent(venue.id))}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/></svg><span>Plan a night</span></a>${directionsHref ? `<a class="slv-action" data-sl-directions data-lat="${located ? esc(lat) : ''}" data-lng="${located ? esc(lng) : ''}" data-name="${esc(venue.name)}" data-address="${esc(fullAddress)}" href="${esc(directionsHref)}" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg><span>Directions</span></a>` : ''}<button type="button" class="slv-action" data-sl-action="share" data-sl-venue-id="${esc(venue.id)}" data-sl-venue-name="${esc(venue.name)}" data-sl-venue-slug="${esc(venue.slug)}"><span aria-hidden="true">↗</span><span>Share</span></button></div>` : ''}
+${imageUrl ? `<figure class="slv-hero" data-sl-venue-hero data-venue-name="${esc(venue.name)}" data-venue-type="${esc(venue.type || venue.category || 'Boston spot')}" data-venue-where="${esc(where)}"><img src="${esc(imageUrl)}" alt="${esc(alt)}">${credit ? `<figcaption>${credit}</figcaption>` : ''}</figure>` : '<p class="slv-nophoto">No verified photo is stored for this venue yet.</p>'}
 ${promosHtml}
 ${galleryHtml}
 <section class="slv-details" aria-labelledby="slvDetailsTitle">
