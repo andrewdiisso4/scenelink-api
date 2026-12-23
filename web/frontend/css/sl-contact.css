@@ -175,3 +175,6 @@ main.slk + .sl-footer,main.slk ~ .sl-footer{margin-top:0}
 .slk-faq-cat{margin:22px 0 8px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#e3bc54;font-weight:800;}
 .slk-faq-cat:first-child{margin-top:0;}
 .slk-faq-cat[hidden],.slk-faq-item[hidden]{display:none;}
+/* The unified design system sets padding:12px 14px !important and a 12px radius on every input,
+   which pushed the FAQ placeholder under the magnifier drawn at 16px. Restore the intended inset. */
+html[data-sl-design] body .slk-faq-search input#slkFaqSearch{padding:0 16px 0 44px !important;border-radius:999px !important;background-position:16px center !important;background-repeat:no-repeat !important;}
