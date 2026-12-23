@@ -9,7 +9,7 @@
   var TOKEN_KEY = 'sl_jwt_token';
 
   function getToken(){ try { return localStorage.getItem(TOKEN_KEY) || ''; } catch(e){ return ''; } }
-  function setToken(t){ try { localStorage.setItem(TOKEN_KEY, t); } catch(e){} }
+  function setToken(t){ try { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); } catch(e){} }
   function clearToken(){ try { localStorage.removeItem(TOKEN_KEY); } catch(e){} }
 
   function qs(params){
@@ -69,6 +69,17 @@
       try { window.dispatchEvent(new CustomEvent('sl-auth-changed',{detail:{user:null,authed:false}})); } catch(_){}
       var timeout=new Promise(function(resolve){ timer=setTimeout(function(){if(controller)controller.abort();resolve({ok:true,revoked:false,error:'Session revocation timed out'});},8000); });
       var outcome=request.then(function(d){return{ok:true,revoked:hadToken && !!(d && d.revoked)};},function(err){return{ok:true,revoked:false,error:err.message};});
+      return Promise.race([outcome,timeout]).then(function(result){clearTimeout(timer);return result;});
+    },
+    logoutAll: function(){
+      if(window.SLAuth && window.SLAuth.logoutAll) return window.SLAuth.logoutAll({reload:false});
+      var hadToken=!!getToken(), timer, controller=typeof AbortController !== 'undefined' ? new AbortController() : null;
+      var request=hadToken ? req('/auth/logout-all',{method:'POST',body:{},signal:controller && controller.signal,keepalive:true}) : Promise.resolve({revoked_all:false});
+      clearToken();
+      try { localStorage.removeItem('sl_user_cache'); localStorage.removeItem('sl_user'); } catch(_){}
+      try { window.dispatchEvent(new CustomEvent('sl-auth-changed',{detail:{user:null,authed:false}})); } catch(_){}
+      var timeout=new Promise(function(resolve){ timer=setTimeout(function(){if(controller)controller.abort();resolve({ok:true,revoked_all:false,error:'Session revocation timed out'});},8000); });
+      var outcome=request.then(function(d){return{ok:true,revoked_all:hadToken && !!(d && d.revoked_all)};},function(err){return{ok:true,revoked_all:false,error:err.message};});
       return Promise.race([outcome,timeout]).then(function(result){clearTimeout(timer);return result;});
     },
     forgotPassword: function(email){ return req('/auth/forgot-password', { method:'POST', body:{ email: email }}); },

@@ -54,12 +54,16 @@
         window.location.href = '/';
       }
     };
+    overlay._slEscHandler = escHandler;
     document.addEventListener('keydown', escHandler, true);
   }
 
   function hideGate(){
     var g = document.getElementById('sl-gate-overlay-el');
-    if (g) { g.remove(); document.body.style.overflow = ''; }
+    if (g) {
+      if (g._slEscHandler) { try { document.removeEventListener('keydown', g._slEscHandler, true); } catch(_){} }
+      g.remove(); document.body.style.overflow = '';
+    }
   }
 
   function enforcePage(){
@@ -109,7 +113,7 @@
       var authed = e.detail && e.detail.authed;
       if (authed) {
         hideGate();
-        // notify page scripts that auth state changed
+        enforcePage();
       } else {
         // page guard: re-lock if this page requires auth
         enforcePage();

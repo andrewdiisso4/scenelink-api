@@ -14,7 +14,10 @@
   async function api(path, opts){
     opts = opts || {};
     var headers = Object.assign({'Content-Type':'application/json','Accept':'application/json'}, opts.headers || {});
-    var t = token(); if (t) headers.Authorization = 'Bearer ' + t;
+    // Public home reads never send the stored token: a stale or expired session would otherwise
+    // turn public content into a 401 "Invalid or expired session" (e.g. GET /api/events).
+    var isPublicRead = (!opts.method || opts.method === 'GET') && /^\/(events\?|venues\?limit=1$|neighborhoods$)/.test(path);
+    var t = isPublicRead ? '' : token(); if (t) headers.Authorization = 'Bearer ' + t;
     var body = opts.body;
     if (body && typeof body !== 'string') body = JSON.stringify(body);
     var res = await fetch(API_BASE + path, { method: opts.method || 'GET', headers: headers, body: body, credentials:'omit' });
@@ -24,6 +27,25 @@
     return data;
   }
   window.SLPhase8 = { api: api };
+  // Initial home loads retry transient failures (network drop, timeout, 5xx, 429, or a 401) before any
+  // error message is rendered, so a hiccup during first load does not flash an error a retry would avoid.
+  // Real failures still show the existing error after the retries are exhausted.
+  var HOME_RETRY_DELAYS = [600, 1800];
+  function transientFailure(e){
+    var s = e && e.status;
+    if (e && (e.name === 'AbortError' || e.name === 'TimeoutError')) return true;
+    if (s == null) return true; // network failure
+    return s === 401 || s === 408 || s === 429 || s >= 500;
+  }
+  async function withRetry(fn){
+    for (var attempt = 0; ; attempt++) {
+      try { return await fn(); }
+      catch (e) {
+        if (attempt >= HOME_RETRY_DELAYS.length || !transientFailure(e)) throw e;
+        await new Promise(function(r){ setTimeout(r, HOME_RETRY_DELAYS[attempt]); });
+      }
+    }
+  }
 
   var VENUE_PLACEHOLDER = '/assets/img/placeholder-venue.svg';
   // Home featured cards must always show a real photo: if a photo fails to load, the card is removed and the
@@ -137,10 +159,12 @@
     try {
       var offset = homeOffset();
       var pages = await Promise.all(HOME_AREAS.map(function(area){
-        return window.SLVenueData.list({limit:24, offset:offset, neighborhood:area}).then(function(d){
-          // A late page can run past the end of a smaller neighborhood; fall back to its first page.
-          if (offset && d && Array.isArray(d.venues) && !d.venues.length) return window.SLVenueData.list({limit:24, neighborhood:area});
-          return d;
+        return withRetry(function(){
+          return window.SLVenueData.list({limit:24, offset:offset, neighborhood:area}).then(function(d){
+            // A late page can run past the end of a smaller neighborhood; fall back to its first page.
+            if (offset && d && Array.isArray(d.venues) && !d.venues.length) return window.SLVenueData.list({limit:24, neighborhood:area});
+            return d;
+          });
         }).catch(function(){ return null; });
       }));
       var lists = pages.filter(function(d){ return d && Array.isArray(d.venues); }).map(function(d){ return d.venues; });
@@ -188,7 +212,7 @@
     var proof = document.querySelector('[data-sl-proof="events"]');
     if (!rail && !proof) return;
     try {
-      var data = await api('/events?limit=40');
+      var data = await withRetry(function(){ return api('/events?limit=40'); });
       var list = (data && Array.isArray(data.events)) ? data.events : [];
       var cutoff = Date.now() - 2 * 3600000, titles = {}, items = [];
       list.forEach(function(ev){

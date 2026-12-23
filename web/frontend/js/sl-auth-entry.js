@@ -9,7 +9,7 @@
     try {
       var next = new URLSearchParams(window.location.search).get('next') || '';
       // Same-site paths only; never bounce back to an auth page.
-      if (/^\/(?!\/)[^\s\\]*$/.test(next) && !/^\/(login|signup)(\.html)?(\?|$)/.test(next)) return next;
+      if (/^\/(?!\/)[^\s\\\x00-\x1f]*$/.test(next) && !/^\/(login|signup|reset-password|verify-email)(\.html)?([?#]|$)/i.test(next)) return next;
     } catch (e) {}
     return '/';
   }

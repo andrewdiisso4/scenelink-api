@@ -18,8 +18,8 @@
   'use strict';
   var V = {
     phase: 'release-acceptance',
-    sw_version: 'sl-connected-20261217-launch-v2',
-    deploy: 'connected-20261217-launch-v2',
+    sw_version: 'sl-connected-20261222-launch-v3',
+    deploy: 'connected-20261222-launch-v3',
     built: '2026-12-18T01:02:58.982540+00:00',
     backend_change: 'paired-release-candidate'
   };

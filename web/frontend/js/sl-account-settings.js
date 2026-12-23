@@ -389,8 +389,11 @@
     section.innerHTML =
       '<div class="sl-acct-card">' +
         '<h3>Account</h3>' +
-        '<p>Manage your SceneLink account preferences.</p>' +
-        '<button class="sl-acct-btn neutral" id="slAcctLogout">Sign out</button>' +
+        '<p>Manage your SceneLink account preferences and active sessions.</p>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:10px;">' +
+          '<button class="sl-acct-btn neutral" id="slAcctLogout">Sign out</button>' +
+          '<button class="sl-acct-btn neutral" id="slAcctLogoutAll">Sign out of all devices</button>' +
+        '</div>' +
       '</div>' +
       '<div class="sl-acct-card sl-acct-danger" style="margin-top:14px;">' +
         '<h3>Danger zone</h3>' +
@@ -405,6 +408,18 @@
       if (!confirm('Sign out of SceneLink?')) return;
       if (window.SLAuth && window.SLAuth.logout) {
         window.SLAuth.logout({reload:false}).then(function(){
+          if (!sessionKey()) location.href = '/';
+        });
+      }
+    });
+
+    document.getElementById('slAcctLogoutAll').addEventListener('click', function () {
+      if (!confirm('Sign out of SceneLink on all devices? You will need to sign in again everywhere.')) return;
+      var btn = document.getElementById('slAcctLogoutAll');
+      if (btn) { btn.disabled = true; btn.textContent = 'Signing out…'; }
+      var fn = (window.SLAuth && window.SLAuth.logoutAll) ? window.SLAuth.logoutAll : (window.SLApi && window.SLApi.logoutAll);
+      if (fn) {
+        fn({reload:false}).then(function(){
           if (!sessionKey()) location.href = '/';
         });
       }

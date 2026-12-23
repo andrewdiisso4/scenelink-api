@@ -277,6 +277,27 @@
     });
   }
 
+  function logoutAll(opts){
+    opts = opts || {};
+    var logoutEpoch = ++sessionEpoch;
+    var hadToken = !!readToken(), timer, controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var request;
+    try { request = hadToken ? apiCall('/auth/logout-all', {method:'POST',body:{},signal:controller && controller.signal,keepalive:true,timeoutMs:0}) : Promise.resolve({revoked_all:false}); }
+    catch(err) { request = Promise.reject(err); }
+    writeToken(null); writeCache(null); state.user = null;
+    try { ['sl_token','sl_current_user','sl_auth_token','auth_token','jwt','sl_user'].forEach(function(k){ localStorage.removeItem(k); }); } catch(e){}
+    emit();
+    var timeout = new Promise(function(resolve){
+      timer = setTimeout(function(){ if(controller) controller.abort(); resolve({ok:true,revoked_all:false,error:'Session revocation timed out'}); }, 8000);
+    });
+    var outcome = Promise.resolve(request).then(function(d){ return {ok:true,revoked_all:hadToken && !!(d && d.revoked_all)}; },function(err){ return {ok:true,revoked_all:false,error:err.message}; });
+    return Promise.race([outcome,timeout]).then(function(result){
+      if(typeof clearTimeout==='function') clearTimeout(timer);
+      if(opts.reload !== false && logoutEpoch === sessionEpoch && !readToken()) window.location.href = '/';
+      return result;
+    });
+  }
+
   // ---------- modal gate ----------
   function openLogin(tab){
     if (window.SLAuthUI && typeof window.SLAuthUI.open === 'function') {
@@ -340,6 +361,7 @@
     loginWithApple: loginWithApple,
     forgotPassword: forgotPassword,
     logout: logout,
+    logoutAll: logoutAll,
     requireAuth: requireAuth,
     openLogin: openLogin
   };

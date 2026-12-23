@@ -424,7 +424,13 @@
           if (oauthAttempt && oauthAttempt.exchanging) return;
           if (!response || !response.credential) { failOAuth(epoch, 'Google did not return a credential. Please retry.'); return; }
           try {
-            var payload = JSON.parse(atob(response.credential.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+            var b64 = response.credential.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+            var pad = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+            var bin = atob(pad);
+            var bytesArr = new Uint8Array(bin.length);
+            for (var bi = 0; bi < bin.length; bi++) bytesArr[bi] = bin.charCodeAt(bi);
+            var decodedText = typeof TextDecoder !== 'undefined' ? new TextDecoder().decode(bytesArr) : bin;
+            var payload = JSON.parse(decodedText);
             if (payload.nonce !== nonce) { failOAuth(epoch, 'Sign-in session expired — please tap Continue with Google again'); return; }
           } catch (error) { failOAuth(epoch, 'Google returned an invalid credential. Please retry.'); return; }
           var attempt = oauthAttempt || beginOAuth('google', epoch);
@@ -515,7 +521,7 @@
   function safeNext(){
     try {
       var next = new URLSearchParams(window.location.search).get('next') || '';
-      if (/^\/(?!\/)[^\s\\]*$/.test(next) && !/^\/(login|signup)(\.html)?(\?|$)/.test(next)) return next;
+      if (/^\/(?!\/)[^\s\\\x00-\x1f]*$/.test(next) && !/^\/(login|signup|reset-password|verify-email)(\.html)?([?#]|$)/i.test(next)) return next;
     } catch (e) {}
     return '';
   }
@@ -667,10 +673,10 @@
       password:     f.elements.namedItem('password').value
     };
     if (!payload.display_name) { fieldError(f.elements.namedItem('display_name'), 'Enter the name you want friends to see.'); return; }
-    if (!validEmail(f.elements.namedItem('email'))) return;
     if (!/^[a-z0-9_]{3,24}$/.test(payload.username)){
       fieldError(f.elements.namedItem('username'), 'Use 3–24 letters, numbers, or underscores for your username.'); return;
     }
+    if (!validEmail(f.elements.namedItem('email'))) return;
     if (payload.password.length < 8) { fieldError(f.elements.namedItem('password'), 'Use a password with at least 8 characters.'); return; }
     if (new Blob([payload.password]).size > 72 || payload.password.indexOf('\u0000') !== -1) {
       fieldError(f.elements.namedItem('password'), 'This password is too long or contains an unsupported character. Use a shorter password.'); return;
@@ -696,7 +702,8 @@
     }).catch(function(err){
       if (!emailCurrent() || err.code === 'AUTH_SUPERSEDED') return;
       var msg = err.message || 'Sign up failed.';
-      if (/already|exists|unique/i.test(msg)) {
+      var code = err && err.body && err.body.code;
+      if (code !== 'EMAIL_TAKEN' && code !== 'USERNAME_TAKEN' && /already|exists|unique|conflict/i.test(msg)) {
         msg = 'That email or username is already taken.';
       }
       setMessage('error', msg);

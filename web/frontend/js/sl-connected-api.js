@@ -13,7 +13,10 @@
   async function request(path, opts) {
     opts = opts || {};
     if (!/^\/[a-z]/i.test(path) || path.includes('://') || path.startsWith('//')) throw error('Invalid API path', 400);
-    const session = token(), method = opts.method || 'GET';
+    // Public catalog reads (anonymous) never send a stored token and never fail because the
+    // session changed mid-flight, e.g. an expired token cleared by the auth check on page load.
+    const anonymous = opts.anonymous === true;
+    const session = anonymous ? '' : token(), method = opts.method || 'GET';
     if (method !== 'GET' && !session) throw error('Sign in to save this change.', 401, 'AUTH_REQUIRED');
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 12000);
     const abort = () => controller.abort();
@@ -26,7 +29,7 @@
         body: opts.body === undefined ? undefined : JSON.stringify(opts.body)});
       let data;
       try { data = await response.json(); } catch (_) { throw error('The service returned an unreadable response. Please retry.', response.status); }
-      if (session !== token()) throw error('Your session changed. Refresh before continuing.', 401, 'SESSION_CHANGED');
+      if (!anonymous && session !== token()) throw error('Your session changed. Refresh before continuing.', 401, 'SESSION_CHANGED');
       if (!response.ok || data && data.ok === false) throw error(data && (data.error || data.message) || 'The service could not complete this request.', response.status, data && data.code);
       if (!data || typeof data !== 'object') throw error('The service did not confirm this request.', response.status);
       return data;
@@ -238,7 +241,7 @@
     const mode = params.mode; delete params.mode;
     if (params.sort == null || params.sort === '') params.sort = String(params.q ?? params.search ?? '').trim() ? 'relevance' : 'name';
     const q = new URLSearchParams(); Object.keys(params).forEach(k => { if (params[k] != null && params[k] !== '') q.set(k, String(params[k])); });
-    const data = await request((mode === 'nightlife' ? '/venues/nightlife' : '/venues') + '?' + q);
+    const data = await request((mode === 'nightlife' ? '/venues/nightlife' : '/venues') + '?' + q, {anonymous: true});
     if (!Array.isArray(data.venues)) throw error('Invalid venue response', 502);
     const venues = data.venues.map(normalize);
     return Object.assign({}, data, {venues, has_more:data.has_more === true || Number(data.total) > Number(params.offset) + data.venues.length});
