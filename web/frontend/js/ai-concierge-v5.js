@@ -203,6 +203,87 @@
     var _chatState = null;   // server-issued follow-up state (shown ids + bounded filters)
     var _chatLocation = null; // approximate, tab-memory only, after the user taps "Use my location"
 
+  // Account-scoped browser choices. AI/Concierge consent, the personalization switch,
+  // onboarding preferences and recent searches belong to one account (or to the signed-out
+  // guest), never to the browser as a whole, so a second account on a shared browser never
+  // inherits the first account's choices. Signing out clears the signed-out account's copies.
+  var SLScope = (function () {
+    var OWNER_KEY = 'sl_choice_owner';
+    var LEGACY_MEMBER = ['sl_concierge_ai_consent:member', 'sl_concierge_personalize'];
+    var GUEST_LEGACY = ['sl_recent_searches', 'sl_recent_searches_v1', 'sl_user_preferences', 'sl_onboarded', 'sl_hint_v1_dismissed'];
+    function ls() { return window.localStorage; }
+    function token() {
+      try {
+        var t = window.SLAuth && typeof window.SLAuth.getToken === 'function' ? window.SLAuth.getToken() : '';
+        return t || ls().getItem('sl_jwt_token') || ls().getItem('sl_auth_token') || '';
+      } catch (_) { return ''; }
+    }
+    function jwtId(t) {
+      try {
+        var parts = String(t).split('.');
+        if (parts.length !== 3) return null;
+        var b = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+        while (b.length % 4) b += '=';
+        var p = JSON.parse(decodeURIComponent(escape(window.atob(b))));
+        return p && typeof p.id === 'string' && p.id ? p.id : null;
+      } catch (_) { return null; }
+    }
+    function cacheUser() {
+      try {
+        var c = JSON.parse(ls().getItem('sl_user_cache') || ls().getItem('sl_user') || 'null');
+        var u = c && (c.user || c);
+        return u && typeof u === 'object' ? u : null;
+      } catch (_) { return null; }
+    }
+    // Stable per account: a token refresh for the same account keeps the same owner.
+    function owner() {
+      var t = token();
+      if (!t) return 'guest';
+      var id = jwtId(t);
+      if (id) return 'user:' + id;
+      var bound = null;
+      try { bound = JSON.parse(ls().getItem(OWNER_KEY) || 'null'); } catch (_) {}
+      if (bound && bound.t === t && typeof bound.o === 'string' && bound.o !== 'guest') return bound.o;
+      var u = cacheUser(), cid = u && u.id != null && String(u.id) ? 'user:' + String(u.id) : null;
+      var prevOwner = bound && typeof bound.o === 'string' ? bound.o : null;
+      // Opaque (non-JWT) token that differs from the recorded one: the cached profile may still
+      // describe the previous account, so only trust it once it names somebody else.
+      if (bound && (bound.t || '') !== t && prevOwner && prevOwner !== 'guest' && cid === prevOwner) cid = null;
+      if (cid) return cid;
+      return 'session:' + t;
+    }
+    function scopedKeys(o) {
+      return ['sl_concierge_ai_consent:' + o, 'sl_concierge_personalize:' + o].concat(GUEST_LEGACY.map(function (k) { return k + ':' + o; }));
+    }
+    function remove(keys) { keys.forEach(function (k) { try { ls().removeItem(k); } catch (_) {} }); }
+    function sync() {
+      var o;
+      try { o = owner(); } catch (_) { return; }
+      var prev = null;
+      try { prev = JSON.parse(ls().getItem(OWNER_KEY) || 'null'); } catch (_) {}
+      var prevOwner = prev && typeof prev.o === 'string' ? prev.o : null;
+      // Choices saved before this change were shared by every member of the browser: drop them.
+      remove(LEGACY_MEMBER);
+      // Sign-out: the account that left loses its device copies, and legacy shared keys go too,
+      // so the next guest or account starts clean. A direct switch (A -> B) keeps A's own
+      // copies under A's key, which B never reads, so A gets them back when A returns.
+      if (o === 'guest' && prevOwner && prevOwner !== 'guest') { remove(scopedKeys(prevOwner)); remove(GUEST_LEGACY); }
+      var t = token();
+      if (!prev || prevOwner !== o || (prev.t || '') !== t) {
+        try { ls().setItem(OWNER_KEY, JSON.stringify({ o: o, t: t })); } catch (_) {}
+      }
+    }
+    function key(base) {
+      sync();
+      var o = owner();
+      if (o === 'guest' && GUEST_LEGACY.indexOf(base) !== -1) return base;
+      return base + ':' + o;
+    }
+    function get(base) { try { return ls().getItem(key(base)); } catch (_) { return null; } }
+    function set(base, value) { try { ls().setItem(key(base), value); } catch (_) {} }
+    function del(base) { try { ls().removeItem(key(base)); } catch (_) {} }
+    return { owner: owner, sync: sync, key: key, get: get, set: set, remove: del };
+  })();
     function getAuthToken() {
         try {
             return (window.SLAuth && typeof SLAuth.getToken === 'function' && SLAuth.getToken()) ||
@@ -809,10 +890,10 @@
         var SEND_ICON = send.innerHTML;
         var STOP_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="#0a0a0a" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
         // Personalization is opt-in: off unless this browser explicitly turned it on.
-        function personalizeOn() { try { return localStorage.getItem('sl_concierge_personalize') === 'on'; } catch (_) { return false; } }
+        function personalizeOn() { try { return SLScope.get('sl_concierge_personalize') === 'on'; } catch (_) { return false; } }
         // OpenAI data-sharing choice. Nothing is sent to Concierge until the person explicitly picks
         // "Share with OpenAI" or "Don't share (directory only)". The choice is kept per account on this device.
-        function consentKey() { return 'sl_concierge_ai_consent:' + (getAuthToken() ? 'member' : 'guest'); }
+        function consentKey() { return SLScope.key('sl_concierge_ai_consent'); }
         function aiConsentChoice() { try { var v = localStorage.getItem(consentKey()); return v === 'ai' || v === 'directory' ? v : null; } catch (_) { return null; } }
         function saveAiConsentChoice(v) { try { if (v) localStorage.setItem(consentKey(), v); else localStorage.removeItem(consentKey()); } catch (_) {} }
         var pendingConsent = null;
@@ -1855,7 +1936,7 @@
         messages.addEventListener('click', function (e) {
             var t = e.target.closest && e.target.closest('[data-slc-personal]');
             if (!t) return;
-            try { localStorage.setItem('sl_concierge_personalize', personalizeOn() ? 'off' : 'on'); } catch (_) {}
+            try { SLScope.set('sl_concierge_personalize', personalizeOn() ? 'off' : 'on'); } catch (_) {}
             var line = t.closest('.slc-personal');
             if (line) {
                 line.outerHTML = personalLine();
