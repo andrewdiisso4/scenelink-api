@@ -95,17 +95,30 @@ function groupEventSlots(events) {
 }
 
 // The public list keeps the next occurrence of a repeated title at the same
-// venue. Rows stay in the database; this is display grouping only.
+// venue: later DATES of a recurring listing are folded into the first one.
+// Every performance on that first date stays its own card, so a matinee and an
+// evening show (e.g. Holiday Pops at 3:00 PM and 7:30 PM) are both listed.
+// Only an exact repeat (same date and same start time) is dropped as a duplicate
+// listing. Rows stay in the database; this is display grouping only.
 function collapseRecurring(cards) {
-  const seen = new Set();
+  const firstDate = new Map();
+  const seenTimes = new Map();
   const out = [];
   for (const card of Array.isArray(cards) ? cards : []) {
     const title = normalizeTitle(card && card.title);
     const venue = venueKey(card || {});
     if (!title || !venue) { out.push(card); continue; }
     const key = title + '\n' + venue;
-    if (seen.has(key)) continue;
-    seen.add(key);
+    const date = String(card.date || '').slice(0, 10);
+    if (!firstDate.has(key)) firstDate.set(key, date);
+    else if (firstDate.get(key) !== date) continue;
+    const slots = Array.isArray(card.slots) && card.slots.length ? card.slots : [card];
+    const times = slots.map(slot => String((slot && slot.start_time) || ''));
+    const known = seenTimes.get(key) || new Set();
+    // A card with no listed time is kept unless an identical untimed card was kept.
+    if (times.every(t => known.has(t))) continue;
+    for (const t of times) known.add(t);
+    seenTimes.set(key, known);
     out.push(card);
   }
   return out;

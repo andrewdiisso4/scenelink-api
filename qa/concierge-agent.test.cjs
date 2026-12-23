@@ -53,7 +53,9 @@ test('signed-in tools are offered only to signed-in users, and taste only when p
   const user = { id: '11111111-1111-4111-8111-111111111111' };
   const names = async (opts) => { const log = []; await agent.runConciergeAgent({ message: 'hi', transport: scriptedTransport({ log }), tools: createFixtureTools(opts), ...opts }); return log[0].tools.map(t => t.name); };
   assert.ok(!(await names({})).includes('get_my_saved'));
-  assert.ok((await names({ user, signedIn: true })).includes('get_my_taste'));
+  assert.ok((await names({ user, signedIn: true, personalize: true })).includes('get_my_taste'));
+  assert.ok(!(await names({ user, signedIn: true })).includes('get_my_taste'), 'personalization is off unless explicitly on');
+  assert.ok(!(await names({ user, signedIn: true })).includes('get_my_saved'), 'saved lists/plans are off unless personalization is explicitly on');
   assert.ok(!(await names({ user, signedIn: true, personalize: false })).includes('get_my_taste'));
 });
 

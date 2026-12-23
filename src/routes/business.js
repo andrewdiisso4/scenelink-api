@@ -334,7 +334,7 @@ router.post('/claim', authLimiter, async (req, res) => {
 // ═══════════════════════════════════════════════════════════════════
 // POST /api/business/login
 // ═══════════════════════════════════════════════════════════════════
-router.post('/login', authLimiter, async (req, res) => {
+router.post('/login', authLimiter, H.noStore, async (req, res) => {
     try {
         const { email, password } = req.body || {};
         if (!email || !password) {
@@ -350,7 +350,7 @@ router.post('/login', authLimiter, async (req, res) => {
         }
 
         const user = result.rows[0];
-        if (typeof password !== 'string' || Buffer.byteLength(password) > 72) return res.status(401).json({error:'Invalid email or password'});
+        if (typeof password !== 'string' || !password.length || Buffer.byteLength(password, 'utf8') > 72 || password.includes('\u0000')) return res.status(401).json({error:'Invalid email or password'});
         const ok = await bcrypt.compare(password, user.password_hash);
         if (!ok) {
             return res.status(401).json({ error: 'Invalid email or password' });
@@ -392,7 +392,7 @@ router.post('/login', authLimiter, async (req, res) => {
     } catch (err) {
         if (err instanceof H.HttpError) return res.status(err.status).json({error:err.message});
         console.error('[business/login]', err);
-        res.status(500).json({ error: 'Login failed', detail: err.message });
+        res.status(500).json({ error: 'Login failed' });
     }
 });
 

@@ -351,7 +351,7 @@ router.post('/', aiLimiter, optionalAuth, async (req, res) => {
             }
         }
 
-        if (!llmNotice && publicLlmEnabled() && !revising && !intent.is_event && !intent.is_help && !intent.is_greeting && !intent.venueName && !request.reset) {
+        if (!llmNotice && publicLlmEnabled() && req.body.ai === true && !revising && !intent.is_event && !intent.is_help && !intent.is_greeting && !intent.venueName && !request.reset) {
             try {
                 const result = await runToolConcierge({
                     message, history, filters: intent, page,

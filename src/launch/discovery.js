@@ -2,6 +2,7 @@
 const H = require('./shared');
 const {publicVenue,availableVenueSQL,photoCreditSQL,licensedPhotoIds} = require('../services/venue-helpers');
 const {visibleDiscoveryVenueSQL, visibleDiscoveryHotSQL, discoverySchema} = require('../services/venue-duplicate-discovery');
+const {uniqueDiscoveryVenueSQL} = require('../services/venue-discovery-dedupe');
 const {reviewedPriceSQL} = require('../services/venue-facts');
 const {isOpenAt, openNowStatus} = require('../services/opening-hours');
 const {expand, venuePredicateSQL, suggest} = require('../services/neighborhoods');
@@ -175,12 +176,17 @@ function install({router,pool,auth}) {
     const f=build(req.query,mode,schema,{trgm, vector: indexed.venue}), limit=H.integer(req.query.limit,mode==='featured'?6:24,1,mode==='map'?1000:100), offset=H.integer(req.query.offset,0,0,100000,'offset');
     const openNow = req.query.open_now === '1' || req.query.open_now === 'true';
     let where = f.where, countWhere = f.where, values = f.values, countValues = f.countValues;
+    // Discovery lists show one row per place: a thinner duplicate (same name, same
+    // spot, typically no street address) is left out while the fuller row is listed.
+    // Direct detail lookups below do not apply this, so saved links keep working.
+    where = where + ' AND ' + await uniqueDiscoveryVenueSQL(pool, 'v', schema);
+    countWhere = where;
     if (openNow) {
       // Listed hours are interpreted in America/New_York. Missing hours are not open.
       const hours = await pool.query(`SELECT v.id, v.hours_json, v.hours_display FROM venues v WHERE ${f.where}`, f.countValues);
       const ids = hours.rows.filter(row => isOpenAt(row.hours_json, row.hours_display, at) === true).map(row => row.id);
-      where = `${f.where} AND v.id = ANY($${f.values.length + 1}::uuid[])`;
-      countWhere = `${f.where} AND v.id = ANY($${f.countValues.length + 1}::uuid[])`;
+      countWhere = `${countWhere} AND v.id = ANY($${f.countValues.length + 1}::uuid[])`;
+      where = `${where} AND v.id = ANY($${f.values.length + 1}::uuid[])`;
       values = [...f.values, ids];
       countValues = [...f.countValues, ids];
     }
@@ -225,7 +231,7 @@ function install({router,pool,auth}) {
     const f=build({q}, 'all', schema, {trgm}), pattern='%'+H.like(q)+'%';
     const area = f.parsed && f.parsed.neighborhoods && f.parsed.neighborhoods[0];
     const [v,u,n,named,c,e]=await Promise.all([
-      pool.query(`SELECT ${listSQL(false, schema)} FROM venues v WHERE ${f.where} ORDER BY ${f.order} LIMIT $${f.values.length+1}`,[...f.values,limit]),
+      pool.query(`SELECT ${listSQL(false, schema)} FROM venues v WHERE ${f.where} AND ${await uniqueDiscoveryVenueSQL(pool, 'v', schema)} ORDER BY ${f.order} LIMIT $${f.values.length+1}`,[...f.values,limit]),
       require('./people').searchPeople(pool,me,q,limit).then(rows=>({rows})),
       suggest(pool, q, limit).catch(err => { console.error('[search] neighborhoods', err.message); return []; }),
       area ? suggest(pool, area, limit).catch(() => []) : Promise.resolve([]),

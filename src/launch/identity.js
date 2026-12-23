@@ -22,11 +22,22 @@ function install({router,pool,auth,write,authLimit,resetLimit,bcrypt,mailer,env=
   router.post('/auth/signup',H.noStore,authLimit,H.wrap(async(req,res)=>{
     const b=req.body||{},em=email(b.email),pw=password(b.password),name=username(b.username),display=H.text(b.display_name||name,'display name',80,{required:true});
     const hash=await bcrypt.hash(pw,12);
-    const user=await H.transaction(pool,async db=>{
-      const r=await db.query(`INSERT INTO users(email,password_hash,username,display_name,avatar_url,bio,neighborhood) VALUES($1,$2,$3,$4,NULL,'','') RETURNING ${SELF},auth_version`,[em,hash,name,display]);
-      await H.flagTestSignup(db,r.rows[0].id,em);
-      await welcome.enqueue(db,r.rows[0]);return r.rows[0];
-    });
+    let user;
+    try{
+      user=await H.transaction(pool,async db=>{
+        const r=await db.query(`INSERT INTO users(email,password_hash,username,display_name,avatar_url,bio,neighborhood) VALUES($1,$2,$3,$4,NULL,'','') RETURNING ${SELF},auth_version`,[em,hash,name,display]);
+        await H.flagTestSignup(db,r.rows[0].id,em);
+        await welcome.enqueue(db,r.rows[0]);return r.rows[0];
+      });
+    }catch(err){
+      if(err&&err.code==='23505'){
+        const existing=await pool.query('SELECT lower(email)=lower($1) AS email_taken,lower(username)=lower($2) AS username_taken FROM users WHERE lower(email)=lower($1) OR lower(username)=lower($2) LIMIT 2',[em,name]);
+        if(existing.rows.some(r=>r.email_taken))throw new H.HttpError(409,'An account with that email already exists. Try signing in instead.','EMAIL_TAKEN');
+        if(existing.rows.some(r=>r.username_taken))throw new H.HttpError(409,'That username is already taken. Try another one.','USERNAME_TAKEN');
+        throw new H.HttpError(409,'That email or username is already taken.','ACCOUNT_CONFLICT');
+      }
+      throw err;
+    }
     const token=auth.generateToken(user);delete user.auth_version;
     // Welcome stays queued. The confirmation email is attempted now and cannot fail signup.
     welcome.kick();

@@ -12,7 +12,8 @@ const fs = require('fs');
 const path = require('path');
 const pool = require('../config/database');
 const {publicVenue, publicPhoto, licensedPhotoIds, availableVenueSQL} = require('../services/venue-helpers');
-const {visibleDiscoveryVenueSQL, visibleDiscoveryHotSQL} = require('../services/venue-duplicate-discovery');
+const {visibleDiscoveryVenueSQL, visibleDiscoveryHotSQL, discoverySchema} = require('../services/venue-duplicate-discovery');
+const {uniqueDiscoveryVenueSQL} = require('../services/venue-discovery-dedupe');
 const {isOpenAt} = require('../services/opening-hours');
 const {PUBLIC_EVENT} = require('../launch/events');
 const {EVENT_TODAY_SQL} = require('../services/event-calendar');
@@ -533,7 +534,7 @@ router.get('/:slug/venues', async (req, res, next) => {
     const expanded = N.expand([neighborhood.slug]);
     const values = [];
     const bind = value => { values.push(value); return '$' + values.length; };
-    const where = [availableVenueSQL('v'), visibleDiscoveryVenueSQL('v'), N.venuePredicateSQL('v', expanded, bind)];
+    const where = [availableVenueSQL('v'), visibleDiscoveryVenueSQL('v'), await uniqueDiscoveryVenueSQL(pool, 'v', await discoverySchema(pool).catch(() => null)), N.venuePredicateSQL('v', expanded, bind)];
     if (req.query.category && req.query.category !== 'all') {
       const group = CATEGORY_GROUPS[String(req.query.category).toLowerCase()];
       if (!group) return res.status(400).json({error: 'Invalid category'});

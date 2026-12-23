@@ -133,8 +133,11 @@ async function assertDirectoryFallback() {
 
     process.env.CONCIERGE_LLM_ENABLED = 'true';
     global.fetch = async () => { calls.push(true); throw new Error('OpenAI down'); };
-    let fallback;
-    await handler({ body: { message: 'Italian in the North End' }, user: null }, { setHeader() {}, json(body) { fallback = body; } });
+    let fallback, unconsented;
+    await handler({ body: { message: 'Italian in the North End' }, user: null }, { setHeader() {}, json(body) { unconsented = body; } });
+    assert.equal(calls.length, 0, 'no OpenAI call without explicit ai:true consent');
+    assert.equal(unconsented.source, 'rule-based');
+    await handler({ body: { message: 'Italian in the North End', ai: true }, user: null }, { setHeader() {}, json(body) { fallback = body; } });
     assert.equal(calls.length, 1);
     assert.equal(fallback.source, 'rule-based');
     assert.match(fallback.notice, /directory results/);

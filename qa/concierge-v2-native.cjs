@@ -13,7 +13,7 @@ const { startHarness, readSSE } = require('./helpers/concierge-v2-harness.cjs');
   const h = await startHarness();
   const checks = [];
   async function check(name, fn) { await fn(); checks.push(name); orig.log('PASS', name); }
-  const post = (body, { token, sse = false, ip } = {}) => fetch(h.base + '/concierge/chat', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: sse ? 'text/event-stream' : 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(ip ? { 'X-Forwarded-For': ip } : {}) }, body: JSON.stringify(body) });
+  const post = (body, { token, sse = false, ip } = {}) => fetch(h.base + '/concierge/chat', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: sse ? 'text/event-stream' : 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(ip ? { 'X-Forwarded-For': ip } : {}) }, body: JSON.stringify({ ai: true, ...body }) });
   const ask = async (body, opts) => { const r = await post(body, opts); assert.equal(r.status, 200, 'status ' + r.status); assert.match(r.headers.get('cache-control') || '', /private.*no-store/); return r.json(); };
   const ids = new Set(h.fixtures.venues.map(v => v.id));
   let ipN = 10; const ip = () => '10.0.0.' + (ipN++);
@@ -84,9 +84,9 @@ const { startHarness, readSSE } = require('./helpers/concierge-v2-harness.cjs');
       assert.ok(tour.slots.every(s => /^https:\/\/example\.org\/qa-tickets\//.test(s.event_url)), 'each slot keeps its own ticket link');
     });
     await check('signed-in: own lists and taste (private rankings excluded); signed-out gets no personal tools', async () => {
-      const mine = await ask({ message: "what's on my lists?" }, { token: h.users.avery.token, ip: ip() });
+      const mine = await ask({ personalize: true, message: "what's on my lists?" }, { token: h.users.avery.token, ip: ip() });
       assert.deepEqual(mine.venues.map(v => v.name).sort(), ['QA Back Bay Bistro', 'QA Wine Cellar']);
-      const taste = await ask({ message: 'pick something for me based on my rankings' }, { token: h.users.avery.token, ip: ip() });
+      const taste = await ask({ personalize: true, message: 'pick something for me based on my rankings' }, { token: h.users.avery.token, ip: ip() });
       assert.ok(taste.venues.some(v => v.name === 'QA Newbury Sushi')); assert.ok(!taste.venues.some(v => v.name === 'QA Downtown Steakhouse'));
       const off = await ask({ message: 'pick something for me based on my rankings', personalize: false }, { token: h.users.avery.token, ip: ip() });
       assert.ok(!h.mock.requests.at(-1).tools.some(t => t.name === 'get_my_taste'));
@@ -248,7 +248,7 @@ const { startHarness, readSSE } = require('./helpers/concierge-v2-harness.cjs');
     await check('stop: a client abort mid-stream ends the turn cleanly', async () => {
       h.mock.delayMs = 40;
       const controller = new AbortController();
-      const res = await fetch(h.base + '/concierge/chat', { method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', 'X-Forwarded-For': ip() }, body: JSON.stringify({ message: 'romantic Italian in the North End' }) });
+      const res = await fetch(h.base + '/concierge/chat', { method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', 'X-Forwarded-For': ip() }, body: JSON.stringify({ ai: true, message: 'romantic Italian in the North End' }) });
       await readSSE(res, e => { if (e.event === 'delta') { controller.abort(); return false; } }).catch(err => { if (err.name !== 'AbortError') throw err; });
       h.mock.delayMs = 0;
       await new Promise(r => setTimeout(r, 300));

@@ -11,10 +11,11 @@ const express = require('express');
 const pool = require('../config/database');
 const { optionalAuth } = require('../middleware/auth');
 const { visibleDiscoveryHotSQL, discoverySchema } = require('../services/venue-duplicate-discovery');
-const { publicVenueImage } = require('../services/venue-helpers');
-const { openNowStatus, isOpenAt } = require('../services/opening-hours');
+const { uniqueDiscoveryVenueSQL } = require('../services/venue-discovery-dedupe');
+const { publicVenueImage, publicFieldEvidence, photoCreditSQL, applyAdminPhoto } = require('../services/venue-helpers');
+const { openNowStatus } = require('../services/opening-hours');
 const { PUBLIC_EVENT, publicEvent } = require('../launch/events');
-const { eventVenuePhoto } = require('../services/event-photo');
+const { eventVenuePhoto, publicEventPhoto } = require('../services/event-photo');
 const { EVENT_TODAY_SQL } = require('../services/event-calendar');
 const { groupEventSlots } = require('../services/event-grouping');
 const { expand, venuePredicateSQL, bySlug } = require('../services/neighborhoods');
@@ -30,6 +31,7 @@ const CATEGORY_TYPES = Object.freeze({
 });
 
 const VENUE_POINT_LIMIT = 6000;
+const GOOGLE_IMAGE_RE = /^\/api\/photo(?:[?\/]|$)|googleapis\.com|googleusercontent\.com/i;
 
 // Map cards do not need attending_count, descriptions, or a to_jsonb projection.
 const MAP_EVENT_COLUMNS = `e.id, e.title, e.category, e.venue_id,
@@ -66,12 +68,43 @@ function coord(value) {
   return value === null || value === undefined || value === '' || !Number.isFinite(n) ? null : n;
 }
 
+function validCoordPair(lat, lng) {
+  if (lat === null || lng === null) return false;
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return false;
+  // Reject Null Island (0, 0) from null-coerced or corrupt imports.
+  if (Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001) return false;
+  return true;
+}
+
 function inBox(lat, lng, box) {
   return !box || (lat >= box[0] && lat <= box[2] && lng >= box[1] && lng <= box[3]);
 }
 
 function text(value, max) {
   return typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max) : '';
+}
+
+/** Matches venue detail page verification: hours are verified only when
+ *  field_provenance has a reviewed record for hours_display or hours_json
+ *  whose value still matches the stored column. */
+function hasVerifiedHours(row) {
+  const evidence = publicFieldEvidence(row);
+  return Boolean(evidence && (evidence.hours_display || evidence.hours_json));
+}
+
+/** Pick the best map-safe (non-Google) photo for a venue: admin cover, licensed,
+ *  credited (venue website / Wikimedia Commons / Flickr CC / Mapillary), or
+ *  non-Google image_url. Google Places photos stay on venue detail pages with attribution. */
+function mapSafeVenuePhoto(row) {
+  const picked = eventVenuePhoto(row, { allowGoogle: false });
+  if (picked && picked.url && !GOOGLE_IMAGE_RE.test(picked.url)) {
+    const pub = publicEventPhoto(picked);
+    return { url: picked.url, credit: pub ? pub.credit : null };
+  }
+  const adjusted = applyAdminPhoto(row);
+  const img = publicVenueImage(adjusted && adjusted.image_url);
+  if (img && !GOOGLE_IMAGE_RE.test(img)) return { url: img, credit: null };
+  return { url: null, credit: null };
 }
 
 router.get('/points', optionalAuth, async (req, res) => {
@@ -92,7 +125,8 @@ router.get('/points', optionalAuth, async (req, res) => {
     const openNow = req.query.open_now === '1' || req.query.open_now === 'true';
     const now = new Date();
     const schema = await discoverySchema(pool);
-    const visible = visibleDiscoveryHotSQL('v', schema);
+    // One pin per place: thinner duplicates of a listed venue are left out (read-time only).
+    const visible = '(' + visibleDiscoveryHotSQL('v', schema) + ' AND ' + await uniqueDiscoveryVenueSQL(pool, 'v', schema) + ')';
 
     const out = { venues: [], events: [], filters: { kinds: [...kinds], category: category || 'all', open_now: openNow, when: when || null, date: date || null, q: q || null, neighborhood: resolved ? resolved.slug : (neighborhood || null), bbox: box || null } };
     if (neighborhood) {
@@ -137,8 +171,12 @@ router.get('/points', optionalAuth, async (req, res) => {
         if (!text.where && !text.filters.length) where.push('FALSE');
         order = '(' + text.score.join(' + ') + ') DESC, v.name, v.id';
       }
-      const r = await pool.query(`SELECT v.id, v.slug, v.name, v.type, v.category, v.cuisine, v.neighborhood, v.neighborhood_slug, v.lat, v.lng,
-          v.hours_json, v.hours_display, v.image_url
+      const provenanceCol = schema && schema.field_provenance ? 'v.field_provenance' : 'NULL::jsonb AS field_provenance';
+      const adminPhotoCol = schema && schema.admin_photo ? 'v.admin_photo' : 'NULL::jsonb AS admin_photo';
+      const photoMetaCols = schema && schema.photo_credit ? 'v.address, v.city, v.photo_source' : 'NULL::text AS address, NULL::text AS city, NULL::text AS photo_source';
+      const r = await pool.query(`SELECT v.id, v.slug, v.name, v.type, v.category, v.cuisine, v.neighborhood, v.neighborhood_slug,
+          v.lat, v.lng, v.hours_json, v.hours_display, v.image_url, ${photoMetaCols},
+          ${provenanceCol}, ${photoCreditSQL('v', schema)}, ${adminPhotoCol}
         FROM venues v WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ${VENUE_POINT_LIMIT + 1}`, values);
       // 5-15k venues: the full city returns the top VENUE_POINT_LIMIT; viewport (bbox) queries
       // are filtered in SQL so zoomed-in views stay complete. Clients cluster pins.
@@ -146,16 +184,19 @@ router.get('/points', optionalAuth, async (req, res) => {
       if (out.venues_truncated) r.rows.length = VENUE_POINT_LIMIT;
       for (const row of r.rows) {
         const lat = coord(row.lat), lng = coord(row.lng);
-        if (lat === null || lng === null || !inBox(lat, lng, box)) continue;
-        if (openNow && isOpenAt(row.hours_json, row.hours_display, now) !== true) continue;
-        // Map preview cards carry no Google Places photos (Google prefers them next to Google maps); venue pages keep them with attribution.
-        const img = publicVenueImage(row.image_url);
-        const photo = img && !/^\/api\/photo(?:[?/]|$)|googleapis\.com|googleusercontent\.com/i.test(img) ? img : null;
+        if (!validCoordPair(lat, lng) || !inBox(lat, lng, box)) continue;
+        // Only claim Open now / Closed now when hours are verified via field_provenance,
+        // matching the venue detail page's verified/unverified rule.
+        const hoursVerified = hasVerifiedHours(row);
+        const openStatus = hoursVerified ? openNowStatus(row.hours_json, row.hours_display, now) : 'unknown';
+        if (openNow && openStatus !== 'open') continue;
+        const photo = mapSafeVenuePhoto(row);
         out.venues.push({
           kind: 'venue', id: row.id, slug: row.slug, name: row.name, type: row.type || row.category || null,
           category: categoryOf(row.type, row.category), cuisine: row.cuisine || null, neighborhood: row.neighborhood || null,
           neighborhood_slug: row.neighborhood_slug || null,
-          lat, lng, open_now_status: openNowStatus(row.hours_json, row.hours_display, now), thumbnail_url: photo || null,
+          lat, lng, open_now_status: openStatus, hours_verified: hoursVerified,
+          thumbnail_url: photo.url || null, photo_credit: photo.credit || null,
           // Stored venues.rating is an unsourced import (random seed or an uncited
           // hand entry). Member rankings live in venue_rankings and are not this column.
           rating: null,
@@ -204,8 +245,10 @@ router.get('/points', optionalAuth, async (req, res) => {
       out.events_without_coords = 0;
       for (const card of cards) {
         const lat = coord(card.lat), lng = coord(card.lng);
-        if (lat === null || lng === null) { out.events_without_coords++; continue; }
+        if (!validCoordPair(lat, lng)) { out.events_without_coords++; continue; }
         if (!inBox(lat, lng, box)) continue;
+        const evPhoto = mapPhoto.get(card.id) || null;
+        const evPub = evPhoto ? publicEventPhoto(evPhoto) : null;
         out.events.push({
           kind: 'event', id: card.id, title: card.title, category: card.category || null, date: card.date,
           start_time: card.start_time || null, venue_name: card.venue_name || null, venue_slug: card.venue_slug || null,
@@ -213,7 +256,8 @@ router.get('/points', optionalAuth, async (req, res) => {
           grouped: card.grouped, slot_count: card.slot_count,
           slots: card.slots.map(s => ({ id: s.id, start_time: s.start_time, event_url: s.event_url })),
           event_url: card.event_url || null, url: '/events/' + card.id,
-          thumbnail_url: (mapPhoto.get(card.id) || {}).url || null, tile_kind: card.tile_kind || null,
+          thumbnail_url: (evPhoto && evPhoto.url) || null, photo_credit: evPub ? evPub.credit : null,
+          tile_kind: card.tile_kind || null,
         });
       }
     }
@@ -236,3 +280,6 @@ router.get('/points', optionalAuth, async (req, res) => {
 module.exports = router;
 module.exports.categoryOf = categoryOf;
 module.exports.CATEGORY_TYPES = CATEGORY_TYPES;
+module.exports.hasVerifiedHours = hasVerifiedHours;
+module.exports.mapSafeVenuePhoto = mapSafeVenuePhoto;
+module.exports.validCoordPair = validCoordPair;
