@@ -10,7 +10,9 @@
   // CARTO basemaps now require an API key, so they are not the default. Swap provider with
   // window.SL_MAP_CONFIG = { tiles: { light: {url,subdomains,maxZoom}, dark: {...}, attribution } } (see docs/MAPS.md).
   // The default look is softened (light) or inverted (dark) with CSS filters; configured providers are shown unfiltered.
-  var OSM = { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', subdomains: 'abc', maxZoom: 19 };
+  var OSM = { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', maxZoom: 19 };
+  // Second key-less OSM-based source, used only when the tile source above keeps failing (network, blocker, outage).
+  var OSM_BACKUP = { url: 'https://tile.openstreetmap.de/{z}/{x}/{y}.png', maxZoom: 18, provider: 'osm-backup' };
   var OSM_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
   var DEFAULT_TILES = { light: OSM, dark: OSM, attribution: OSM_ATTR };
   // Optional premium basemaps (CARTO Positron light + Dark Matter dark, raster PNG for Leaflet).
@@ -84,48 +86,105 @@
   function st(map) { return map.__slmc || (map.__slmc = { tiles: null, tileErrors: 0, tileOk: 0, me: null, circle: null, busy: false, status: null, statusTimer: 0, ctrl: null }); }
 
   // ---------- tiles + theme ----------
+  function tileOptions(spec, opts, attribution) {
+    var o = {
+      maxZoom: Math.min(spec.maxZoom, opts.maxZoom || 19), attribution: attribution,
+      detectRetina: false, updateWhenIdle: true, keepBuffer: 1, crossOrigin: false, referrerPolicy: 'strict-origin-when-cross-origin'
+    };
+    // Only pass subdomains when the template actually uses {s}.
+    if (spec.url.indexOf('{s}') !== -1 && spec.subdomains) o.subdomains = spec.subdomains;
+    return o;
+  }
   function tileLayer(L, map, opts) {
     opts = opts || {};
     var s = st(map), c = cfg(), t = theme(), spec = c[t];
-    var layer = L.tileLayer(spec.url, {
-      subdomains: spec.subdomains, maxZoom: Math.min(spec.maxZoom, opts.maxZoom || 19), attribution: c.attribution,
-      detectRetina: false, updateWhenIdle: true, keepBuffer: 1, crossOrigin: false, referrerPolicy: 'strict-origin-when-cross-origin'
-    });
+    var provider = c.provider;
+    if (tileStage === 1 && provider !== 'custom') { spec = OSM; provider = 'osm'; }
+    if (tileStage === 2 && provider !== 'custom') { spec = OSM_BACKUP; provider = OSM_BACKUP.provider; }
+    var layer = L.tileLayer(spec.url, tileOptions(spec, opts, provider === c.provider ? c.attribution : OSM_ATTR));
     layer.on('tileload', function () { s.tileOk++; });
     layer.on('tileerror', function () {
       s.tileErrors++;
-      // Provider (e.g. CARTO) unreachable, key rejected or quota hit: fall back to key-less OSM for every map on the page.
-      if (c.provider !== 'osm' && c.provider !== 'custom' && s.tileErrors >= 3 && s.tileOk === 0) { fallbackToOsm(); return; }
+      // Tile source unreachable or blocked: step down the chain for every map on the page
+      // (configured provider such as CARTO -> OpenStreetMap -> backup OSM mirror), then show a notice.
+      if (c.provider !== 'custom' && s.tileErrors >= 3 && s.tileOk === 0 && tileStage < 2) { advanceTiles(); return; }
       if (s.tileErrors >= 3 && s.tileOk === 0) status(map, MESSAGES.tiles, 'warn', 0);
       map.fire('slmc:tileerror');
     });
-    layer.addTo(map); s.tiles = layer; s.theme = t; s.attr = c.attribution;
+    layer.addTo(map); s.tiles = layer; s.theme = t; s.attr = provider === c.provider ? c.attribution : OSM_ATTR;
     if (maps.indexOf(map) < 0) { maps.push(map); map.on('unload', function () { var i = maps.indexOf(map); if (i >= 0) maps.splice(i, 1); }); }
-    var el = map.getContainer(); el.classList.add('slmc-map', 'slmc-' + t); el.classList.toggle('slmc-filtered', !!c.filtered);
-    el.setAttribute('data-slmc-provider', c.provider);
+    var el = map.getContainer(); el.classList.add('slmc-map', 'slmc-' + t); el.classList.toggle('slmc-filtered', !!c.filtered || provider !== c.provider);
+    el.setAttribute('data-slmc-provider', provider);
     var onTheme = function () { applyTheme(map); };
     window.addEventListener('sl-map-theme', onTheme);
     map.on('unload', function () { window.removeEventListener('sl-map-theme', onTheme); });
+    keepSized(map);
     return layer;
   }
-  function fallbackToOsm() {
-    if (forceOsm) return;
-    forceOsm = true;
+  var tileStage = 0; // 0 = configured/default source, 1 = OSM, 2 = backup mirror
+  function advanceTiles() {
+    var c = cfg();
+    var next = tileStage + 1;
+    if (next === 1 && c.provider === 'osm') next = 2; // already on OSM: go straight to the backup mirror
+    if (next > 2 || next <= tileStage) return;
+    tileStage = next;
+    forceOsm = tileStage >= 1;
+    var spec = tileStage === 1 ? OSM : OSM_BACKUP;
     maps.slice().forEach(function (m) {
       var s = m.__slmc; if (!s || !s.tiles) return;
       try {
-        s.tiles.setUrl(OSM.url);
-        if (m.attributionControl) { m.attributionControl.removeAttribution(s.attr || ''); m.attributionControl.addAttribution(OSM_ATTR); }
+        s.tiles.setUrl(spec.url);
+        if (m.attributionControl && s.attr !== OSM_ATTR) { m.attributionControl.removeAttribution(s.attr || ''); m.attributionControl.addAttribution(OSM_ATTR); }
         s.attr = OSM_ATTR; s.tileErrors = 0; s.tileOk = 0;
-        var el = m.getContainer(); el.classList.add('slmc-filtered'); el.setAttribute('data-slmc-provider', 'osm');
+        var el = m.getContainer(); el.classList.add('slmc-filtered'); el.setAttribute('data-slmc-provider', tileStage === 1 ? 'osm' : OSM_BACKUP.provider);
       } catch (_) {}
+    });
+  }
+  function fallbackToOsm() { advanceTiles(); }
+  // Tiles can render half-blank when the container had no size (hidden list view, rotation, late layout).
+  // Re-measure whenever the container resizes, the viewport rotates, or the page becomes visible again.
+  function keepSized(map) {
+    if (map.__slmcSized) return; map.__slmcSized = true;
+    var pending = 0;
+    function refresh() {
+      if (pending) return;
+      pending = setTimeout(function () {
+        pending = 0;
+        try {
+          var el = map.getContainer();
+          if (!el || !el.isConnected || !el.clientWidth || !el.clientHeight) return;
+          var size = el.clientWidth + 'x' + el.clientHeight;
+          if (map.__slmcSize === size) return; // nothing changed; avoid needless moveend events
+          map.__slmcSize = size;
+          // A resize/rotation is not a user pan: tell pages that track moves (e.g. /map "Search this area").
+          map.__slmcProgrammatic = true;
+          try { map.invalidateSize({ pan: false, debounceMoveend: true }); } finally { setTimeout(function () { map.__slmcProgrammatic = false; }, 800); }
+        } catch (_) {}
+      }, 60);
+    }
+    [0, 150, 500].forEach(function (t) { setTimeout(refresh, t); });
+    window.addEventListener('resize', refresh);
+    window.addEventListener('orientationchange', function () { setTimeout(refresh, 200); setTimeout(refresh, 600); });
+    window.addEventListener('pageshow', refresh);
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', refresh);
+    var ro = null;
+    if (typeof ResizeObserver === 'function') { try { ro = new ResizeObserver(refresh); ro.observe(map.getContainer()); } catch (_) { ro = null; } }
+    map.on('unload', function () {
+      clearTimeout(pending);
+      window.removeEventListener('resize', refresh);
+      window.removeEventListener('pageshow', refresh);
+      if (window.visualViewport) window.visualViewport.removeEventListener('resize', refresh);
+      if (ro) ro.disconnect();
     });
   }
   function applyTheme(map) {
     var s = st(map), t = theme(), c = cfg();
     var el = map.getContainer(); el.classList.remove('slmc-light', 'slmc-dark'); el.classList.add('slmc-' + t);
-    if (s.tiles && s.theme !== t) { if (c[t].url !== c[s.theme].url) s.tiles.setUrl(c[t].url); s.theme = t; }
-    el.classList.toggle('slmc-filtered', !!c.filtered); el.setAttribute('data-slmc-provider', c.provider);
+    // After a tile fallback, stay on the fallback source (both themes share the OSM look).
+    var fallback = tileStage > 0 && c.provider !== 'custom';
+    if (s.tiles && s.theme !== t && !fallback) { if (c[t].url !== c[s.theme].url) s.tiles.setUrl(c[t].url); }
+    s.theme = t;
+    el.classList.toggle('slmc-filtered', !!c.filtered || fallback); el.setAttribute('data-slmc-provider', fallback ? (tileStage === 1 ? 'osm' : OSM_BACKUP.provider) : c.provider);
     if (s.ctrl) s.ctrl.syncTheme();
   }
 

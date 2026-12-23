@@ -6,7 +6,7 @@
     mount: function (onReady) {
       var canvas = document.getElementById('slMapCanvas');
       if (!canvas) return;
-      var map, tiles, loading = false;
+      var map, tiles, loading = false, tileWarnTimer = 0;
       var controls = document.querySelectorAll('#slZoomIn,#slZoomOut,#slFitAll');
       var notice = document.createElement('div');
       notice.className = 'sl-map-status';
@@ -38,8 +38,17 @@
           }
           window.SLDiscoveryMap.map = map;
           if (tiles && tiles.on) tiles.on('tileerror', function () {
-            message.textContent = 'Map tiles unavailable. Venue pins may lack a basemap. Browse the list or retry tiles.';
-            retry.hidden = false; notice.hidden = false;
+            // A tile source can fail briefly while the shared map layer switches to its fallback source.
+            // Only warn when no basemap tile is actually showing a moment later.
+            clearTimeout(tileWarnTimer);
+            tileWarnTimer = setTimeout(function () {
+              if (!map || canvas.querySelector('img.leaflet-tile-loaded')) return;
+              message.textContent = 'Map tiles unavailable. Venue pins may lack a basemap. Browse the list or retry tiles.';
+              retry.hidden = false; notice.hidden = false;
+            }, 3000);
+          });
+          if (tiles && tiles.on) tiles.on('tileload', function () {
+            if (!notice.hidden && /Map tiles unavailable/.test(message.textContent)) { notice.hidden = true; retry.hidden = true; }
           });
           onReady(map);
           notice.hidden = true; setEnabled(true);

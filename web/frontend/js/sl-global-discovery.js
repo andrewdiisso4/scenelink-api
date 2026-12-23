@@ -153,15 +153,21 @@
     if (window.SLLeaflet) return window.SLLeaflet.load();
     if (window.L && window.L.map) return core(window.L);
     if (leafletPromise) return leafletPromise;
-    leafletPromise = new Promise(function (resolve, reject) {
-      loadCss('https://unpkg.com/leaflet@1.9.4/dist/leaflet.css');
-      var s = document.createElement('script');
-      s.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-      s.async = true;
-      s.onload = function () { window.L && window.L.map ? resolve(window.L) : reject(new Error('Leaflet unavailable')); };
-      s.onerror = function () { leafletPromise = null; reject(new Error('Leaflet failed')); };
-      document.head.appendChild(s);
-    }).then(core);
+    // Self-hosted Leaflet first; unpkg only if the local copy cannot load.
+    var sources = [['/vendor/leaflet/leaflet.css', '/vendor/leaflet/leaflet.js'], ['https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js']];
+    var attempt = function (i) {
+      return new Promise(function (resolve, reject) {
+        loadCss(sources[i][0]);
+        if (window.L && window.L.map) return resolve(window.L);
+        var s = document.createElement('script');
+        s.src = sources[i][1];
+        s.async = true;
+        s.onload = function () { window.L && window.L.map ? resolve(window.L) : reject(new Error('Leaflet unavailable')); };
+        s.onerror = function () { s.remove(); reject(new Error('Leaflet failed')); };
+        document.head.appendChild(s);
+      }).catch(function (err) { if (i + 1 < sources.length) return attempt(i + 1); throw err; });
+    };
+    leafletPromise = attempt(0).then(core, function (err) { leafletPromise = null; throw err; });
     return leafletPromise;
   }
   function mountMiniMap(el) {
