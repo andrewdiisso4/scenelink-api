@@ -53,7 +53,7 @@ async function setup(t, respond) {
     return { ok: status >= 200 && status < 300, status, json: async () => result.data || result };
   };
   t.after(() => { assert.deepEqual(errors, []); w.close(); });
-  w.eval(source);
+  for(const k of ['member','guest'])w.localStorage.setItem('sl_concierge_ai_consent:'+k,'ai');w.eval(source);
   await until(() => w.SLConcierge);
   const ask = async message => {
     w.SLConcierge.draft(message);

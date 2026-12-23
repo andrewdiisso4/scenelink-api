@@ -151,7 +151,7 @@ main#slConnectedEvents.sle .sle-day-h { background: rgba(11,11,14,.94) !importan
   html.sle-map-open body .sl-concierge-launcher { display: none !important; }
 }
 
-main#slConnectedEvents.sle .sle-chip--date input[type="date"] { width: 128px !important; height: 44px !important; min-height: 0 !important; padding: 0 !important; margin: 0 !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; color: inherit !important; font-size: 14px !important; line-height: 36px !important; outline: none !important; }
+main#slConnectedEvents.sle .sle-chip--date input[type="date"] { width: 136px !important; height: 44px !important; min-height: 0 !important; padding: 0 0 0 6px !important; margin: 0 !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; color: inherit !important; font-size: 14px !important; line-height: 36px !important; outline: none !important; }
 
 main#slConnectedEvents.sle.sle--single .sle-chips[aria-label="Categories"], main#slConnectedEvents.sle.sle--single .sle-count { display: none !important; }
 /* Reserve the viewport before sl-events.js mounts so the newsletter/footer never shift into view (CLS). */
@@ -160,7 +160,7 @@ html[data-sl-page="events"] main#slConnectedEvents { display: block; min-height:
 /* Phone: the Map toggle lives in the list header row (never floating over card actions); while the map is open it floats at the top as "List". */
 @media (max-width: 1023px) {
   main#slConnectedEvents.sle .sle-listhead { gap: 8px !important; }
-  main#slConnectedEvents.sle .sle-maptoggle { position: static !important; left: auto !important; bottom: auto !important; transform: none !important; height: 44px !important; min-height: 44px !important; padding: 0 14px !important; font-size: 13.5px !important; background: #f4f4f6 !important; color: #111 !important; border: 0 !important; box-shadow: none !important; margin: 0 0 0 4px !important; flex: none; }
+  main#slConnectedEvents.sle .sle-maptoggle { position: static !important; left: auto !important; bottom: auto !important; transform: none !important; height: 44px !important; min-height: 44px !important; padding: 0 14px !important; font-size: 13.5px !important; background: #17171c !important; color: #f4f4f6 !important; border: 1px solid rgba(226,189,82,.45) !important; box-shadow: none !important; margin: 0 0 0 4px !important; flex: none; }
   html.sle-map-open main#slConnectedEvents.sle .sle-maptoggle { position: fixed !important; left: 50% !important; transform: translateX(-50%) !important; top: calc(var(--sle-sticky, 64px) + 12px) !important; bottom: auto !important; z-index: 950 !important; height: 44px !important; padding: 0 22px !important; background: var(--g) !important; box-shadow: 0 10px 28px rgba(0,0,0,.5) !important; }
   /* Compact time picker: small inline chip beside "N times". */
   main#slConnectedEvents.sle .sle-times { gap: 6px !important; }

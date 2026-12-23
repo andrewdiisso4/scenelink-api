@@ -72,7 +72,7 @@ html body main#slConnectedLists{min-height:calc(100vh - 72px)!important}
 .slp-tab:hover{color:#fff}
 .slp-tab.is-active{background:linear-gradient(135deg,#e3bc54,#c99f2e);color:#141108;box-shadow:0 2px 10px rgba(212,175,55,.28)}
 .slp-tab-count{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;font-size:.76rem;font-weight:700;background:rgba(255,255,255,.12);color:inherit}
-.slp-tab.is-active .slp-tab-count{background:rgba(20,17,8,.18);color:#141108}
+.slp-tab.is-active .slp-tab-count{background:rgba(227,188,84,.22)!important;color:#f4d88e!important}
 
 .slp-plan-card{transition:border-color .16s ease,background .16s ease}
 .slp-plan-card--active{border-color:rgba(212,175,55,.55);background:linear-gradient(180deg,rgba(212,175,55,.08),rgba(255,255,255,.02))}
@@ -162,3 +162,20 @@ html body main#slConnectedLists{min-height:calc(100vh - 72px)!important}
   .slp-stop-cta{justify-content:flex-start}
   .slp-event-rsvp-row{flex-direction:column;align-items:flex-start}
 }
+
+/* Self-reported "Mark reserved" tracking on plan stops */
+.slp-ext-tag{font-size:.62rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:1px 6px;border-radius:999px;background:rgba(20,17,8,.14);border:1px solid rgba(20,17,8,.22);margin-left:2px}
+.slp-resv{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:.55rem 0 .2rem;padding:.5rem .7rem;border:1px dashed rgba(255,255,255,.16);border-radius:12px}
+.slp-resv--done{border-style:solid;border-color:rgba(34,197,94,.38);background:rgba(34,197,94,.07)}
+.slp-resv-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.slp-resv-badge{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:.78rem;font-weight:800;background:rgba(34,197,94,.18);color:#6ee7b7;border:1px solid rgba(34,197,94,.42);white-space:nowrap}
+.slp-resv-details{font-size:.88rem;font-weight:600;color:#f5f6f7;overflow-wrap:anywhere}
+.slp-resv-by{font-size:.78rem;color:#b7c0ca}
+.slp-resv-actions{display:flex;gap:6px;flex-wrap:wrap}
+.slp-resv-actions button{min-height:36px}
+.slp-resv-form{flex:1 1 100%;display:grid;gap:.45rem;margin-top:.3rem}
+.slp-resv-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem .7rem}
+.slp-resv-grid label{display:block;font-size:.8rem;font-weight:650;margin-bottom:3px}
+.slp-resv-grid input{width:100%;box-sizing:border-box}
+.slp-resv-caption{margin:0;font-size:.78rem;color:#b7c0ca}
+@media (max-width:520px){.slp-resv-grid{grid-template-columns:1fr}}

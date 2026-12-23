@@ -49,7 +49,7 @@ for (const scenario of ['empty', 'venues', 'itinerary', 'legacy', 'rate-limit'])
     style.textContent = read(new URL(link.href).pathname.slice(1));
     doc.head.appendChild(style);
   }
-  w.eval(read('js/ai-concierge-v5.js'));
+  for(const k of ['member','guest'])w.localStorage.setItem('sl_concierge_ai_consent:'+k,'ai');w.eval(read('js/ai-concierge-v5.js'));
   script.dispatchEvent(new w.Event('load'));
   await tick(0);
   const panel = doc.querySelector('.sl-concierge-panel');

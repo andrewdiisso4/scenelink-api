@@ -34,7 +34,7 @@ test('concierge attribution links do not open venue details',async t=>{
  const dom=new JSDOM('<body></body>',{url:'https://scenelink.test',runScripts:'outside-only',pretendToBeVisual:true}),w=dom.window; t.after(()=>w.close());
  const [id,p]=Object.entries(photos)[0];const v={id,...p,metrics_status:'unverified'};let opened=0;
  w.SLVenueDetail={open:()=>opened++};w.fetch=async url=>new Response(JSON.stringify(String(url).endsWith('/suggestions')?{suggestions:[]}:{ok:true,response:'Fixture',venues:[v],events:[]}));
- w.eval(read('js/sl-connected-api.js'));w.eval(read('js/ai-concierge-v5.js'));await new Promise(r=>setTimeout(r,0));w.SLConcierge.draft('fixture');
+ w.eval(read('js/sl-connected-api.js'));for(const k of ['member','guest'])w.localStorage.setItem('sl_concierge_ai_consent:'+k,'ai');w.eval(read('js/ai-concierge-v5.js'));await new Promise(r=>setTimeout(r,0));w.SLConcierge.draft('fixture');
  const input=w.document.querySelector('.slc-input');input.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
  for(let n=0;n<50&&!w.document.querySelector('.slc-venue-card');n++)await new Promise(r=>setTimeout(r,20));
  const card=w.document.querySelector('.slc-venue-card');assert(card);const link=card.querySelector('figcaption a');assert(link);

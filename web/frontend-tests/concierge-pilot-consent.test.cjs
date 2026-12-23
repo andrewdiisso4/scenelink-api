@@ -27,7 +27,7 @@ async function browser(t, opts = {}) {
         if (opts.post) return opts.post(body);
         return reply({ ok: true, response: 'Test response', source: body.ai ? 'openai' : 'rule-based' });
     };
-    w.eval(script);
+    if(opts.consent!=='none')for(const k of ['member','guest'])w.localStorage.setItem('sl_concierge_ai_consent:'+k,opts.consent||'ai');w.eval(script);
     await until(() => w.SLConcierge);
     const button = text => [...w.document.querySelectorAll('button')].find(b => b.textContent.trim() === text);
     const click = text => { const b = button(text); assert.ok(b, text); b.click(); };
@@ -140,7 +140,7 @@ test('cross-page quick actions draft only; guided dinner/drinks shortcut stays d
 
 test('guests and non-pilot accounts use only the directory', async t => {
     for (const guest of [true, false]) {
-        const b = await browser(t, { guest, denied: true });
+        const b = await browser(t, { guest, denied: true , consent: 'directory' });
         b.app.draft('Back Bay dinner');
         b.send();
         await until(() => b.posts().length);
@@ -148,12 +148,12 @@ test('guests and non-pilot accounts use only the directory', async t => {
         assert.equal(b.button('Use AI once'), undefined);
         assert.equal(b.calls.some(c => c.url.endsWith('/capabilities')), !guest);
         assert.equal(b.chatPosts().length, 1, 'v2 chat tried once, then the directory route');
-        assert.equal(b.chatPosts()[0].body.ai, undefined);
+        assert.equal(b.chatPosts()[0].body.ai, false, 'streaming chat carries the explicit no-share choice');
     }
 });
 
 test('an older backend without the capabilities route never opts in and still serves directory results', async t => {
-    const b = await browser(t, { capability: () => reply({}, false) });
+    const b = await browser(t, { capability: () => reply({}, false) , consent: 'directory' });
     b.app.draft('Find restaurants in Seaport');
     b.send();
     await until(() => b.w.document.body.textContent.includes('Test response'));
