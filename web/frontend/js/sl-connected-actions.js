@@ -4,7 +4,7 @@
 (function(){
  'use strict';
  const C=window.SLConnected;if(!C)return;const E=C.esc,enc=encodeURIComponent;
- const CSS='/css/sl-save-kit.css?v=connected-20261222-launch-v3';
+ const CSS='/css/sl-save-kit.css?v=connected-20261222-launch-v4';
  (function(){try{if(document.getElementById('slSaveKitCss')||!document.head)return;const l=document.createElement('link');l.id='slSaveKitCss';l.rel='stylesheet';l.href=CSS;document.head.appendChild(l);}catch(_){}})();
  const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  const PENDING='sl_pending_save_v1',CACHE='sl_saved_ids_v1';

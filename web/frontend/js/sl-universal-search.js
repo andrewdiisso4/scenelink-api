@@ -221,7 +221,30 @@
     root.addEventListener('click',function(e){ var chip=e.target.closest('[data-slus-chip]'); if(chip){ e.preventDefault(); input.value=chip.getAttribute('data-slus-chip')||chip.textContent; input.dispatchEvent(new Event('input')); input.focus(); } var selected=e.target.closest('a[data-slus-label]'); if(selected) saveRecent(input.value); var ask=e.target.closest('[data-slus-ask-ai]'); if(ask){ e.preventDefault(); var q=ask.getAttribute('data-slus-ask-ai')||input.value; setOpen(root,false); openConcierge(q); } });
     if(ai) ai.addEventListener('click',function(){ setOpen(root,false); openConcierge(input.value); });
   }
-  function hotkeys(){ document.addEventListener('keydown',function(e){ if((e.metaKey||e.ctrlKey)&&String(e.key).toLowerCase()==='k'){ var i=qs('.slus-input'); if(i){ e.preventDefault(); i.focus(); i.select(); } } }); }
+  function hotkeys(){
+    document.addEventListener('keydown',function(e){
+      var key=String(e.key||'');
+      var low=key.toLowerCase();
+      var active=document.activeElement;
+      var inField=!!(active&&(active.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName||'')));
+      if(((e.metaKey||e.ctrlKey)&&low==='k')||(!e.metaKey&&!e.ctrlKey&&!e.altKey&&key==='/'&&!inField)){
+        var i=qs('.slus-input');
+        if(i){
+          e.preventDefault();
+          var openBtn=qs('[data-slh-search-open]');
+          var slot=qs('[data-slh-search]');
+          if(openBtn&&slot&&getComputedStyle(slot).display==='none'){ openBtn.click(); }
+          i.focus(); i.select();
+        }
+        return;
+      }
+      if(key==='Escape'){
+        var root=qs('.sl-universal-search');
+        var inp=qs('.slus-input');
+        if(root&&root.classList.contains('is-open')){ setOpen(root,false); if(inp&&document.activeElement===inp) inp.blur(); }
+      }
+    });
+  }
   function mountConciergeLauncher(){
     if (qs('.sl-concierge-launcher') || !window.__SL_PHASE8D_RECOVERY__ || /\/(?:admin|offline|404)(?:\.html)?\/?$/.test(window.location.pathname || '')) return;
     var launch=document.createElement('button');

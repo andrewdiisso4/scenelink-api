@@ -16,7 +16,7 @@
   function isLoggedIn() {
     try {
       if (window.SLAuth && typeof SLAuth.isLoggedIn === 'function') return !!SLAuth.isLoggedIn();
-      return !!(localStorage.getItem('sl_auth_token') || localStorage.getItem('sl_jwt_token'));
+      return !!(localStorage.getItem('sl_jwt_token') || localStorage.getItem('sl_auth_token'));
     } catch (_) { return false; }
   }
 
@@ -49,7 +49,7 @@
       }
       // Fallback: direct fetch
       var base = (window.SL_API_BASE || '/api').replace(/\/$/, '');
-      var token = localStorage.getItem('sl_auth_token') || localStorage.getItem('sl_jwt_token');
+      var token = localStorage.getItem('sl_jwt_token') || localStorage.getItem('sl_auth_token');
       if (!token) return null;
       var resp = await fetch(base + '/conversations/unread-count', {
         headers: { Authorization: 'Bearer ' + token },

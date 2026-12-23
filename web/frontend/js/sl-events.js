@@ -107,7 +107,7 @@
         (venue?'<p class="sle-venue"><i class="fas fa-location-dot" aria-hidden="true"></i> '+E(venue)+'</p>':'')+
         '<div class="sle-tags"><span class="sle-tag sle-tag--'+E(k)+'">'+E(catLabel(k))+'</span>'+(count>0?'<span class="sle-tag sle-tag--soft">'+count+' going on SceneLink</span>':'')+(ev.my_rsvp?'<span class="sle-tag sle-tag--mine">Your RSVP: '+E(statuses[ev.my_rsvp]||ev.my_rsvp)+(ev.my_rsvp_audience==='public'?' · public':'')+'</span>':'')+'</div>'+
         extra+
-        '<div class="sle-actions">'+times+ticket+(single?rsvp:'<details class="sle-rsvp-fold"><summary'+(ev.my_rsvp?' class="is-set"':'')+'>'+(ev.my_rsvp?E(statuses[ev.my_rsvp]||'RSVP'):'RSVP')+'</summary>'+rsvp+'</details>')+(single?'':'<a class="sle-more" href="/events/'+enc(group.id)+'" aria-label="Details for '+E(group.title)+'">Details</a>')+'</div>'+
+        '<div class="sle-actions">'+times+ticket+(single?rsvp:'<details class="sle-rsvp-fold"><summary'+(ev.my_rsvp?' class="is-set"':'')+'>'+(ev.my_rsvp?E(statuses[ev.my_rsvp]||'RSVP'):'RSVP')+'</summary>'+rsvp+'</details>')+'<button type="button" class="sle-share-btn" data-share-event="'+E(group.id)+'" data-share-title="'+E(group.title)+'" aria-label="Share '+E(group.title)+'"><span aria-hidden="true">↗</span> Share</button>'+(single?'':'<a class="sle-more" href="/events/'+enc(group.id)+'" aria-label="Details for '+E(group.title)+'">Details</a>')+'</div>'+
       '</div></article>';
   }
   function noteHtml(){
@@ -199,6 +199,7 @@
     const b=e.target.closest('button');if(!b)return;
     if(b.id==='slEventsMapToggle'){toggleMap();return;}
     if(b.matches('[data-show-rsvps]')){await mine();const p=document.getElementById('slMyRSVPs');if(p&&p.scrollIntoView)p.scrollIntoView({block:'nearest'});return;}if(b.id==='slMoreEvents'){if(visible().length>shown){shown+=PAGE;render();return;}b.disabled=true;await load(true);return;}if(b.matches('[data-retry-events]')){await load();return;}if(b.dataset.eventVenue){window.SLVenueDetail.open(b.dataset.eventVenue);return;}
+    if(b.dataset.shareEvent){const evUrl=location.origin+'/events/'+enc(b.dataset.shareEvent);const evTitle=b.dataset.shareTitle||'Boston event';if(window.SLShare){window.SLShare({title:evTitle+' · SceneLink',text:evTitle+' on SceneLink',url:evUrl});}else if(navigator.clipboard){navigator.clipboard.writeText(evUrl).catch(()=>{});}return;}
     if(b.matches('[data-map-close]')){toggleMap(false);return;}
     if(!b.matches('[data-rsvp],[data-remove-rsvp],[data-remove-own]'))return;
     if(!C.token()){status('Sign in to save an RSVP.');if(window.SLAuthUI)window.SLAuthUI.open('login');return;}
