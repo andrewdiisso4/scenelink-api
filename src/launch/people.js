@@ -156,8 +156,8 @@ async function searchPeople(pool,me,q,limit,offset=0){
     COALESCE(u.allow_messages='friends' AND f.status IS DISTINCT FROM 'accepted',false) AS message_request,
     CASE WHEN f.id IS NULL THEN NULL ELSE jsonb_build_object('id',f.id,'status',f.status,'direction',CASE WHEN f.status='pending' THEN CASE WHEN f.requester_id=$1 THEN 'outgoing' ELSE 'incoming' END ELSE NULL END) END AS friendship_status
     FROM users u LEFT JOIN friendships f ON f.user_a_id=LEAST(u.id,$1::uuid) AND f.user_b_id=GREATEST(u.id,$1::uuid) AND f.status IN ('pending','accepted')
-    WHERE ${H.actorSQL()} AND u.id<>$1 AND (u.discoverable IS TRUE OR f.status='accepted')
-    AND (u.is_private IS FALSE OR lower(u.username)=lower($3) OR f.status='accepted')
+    WHERE ${H.actorSQL()} AND u.id<>$1 AND (COALESCE(u.discoverable,true) IS TRUE OR f.status='accepted')
+    AND (COALESCE(u.is_private,false) IS FALSE OR lower(u.username)=lower($3) OR f.status='accepted')
     AND (u.username ILIKE $2 OR u.display_name ILIKE $2)
     ORDER BY CASE WHEN lower(u.username)=lower($3) THEN 0 WHEN u.username ILIKE $4 THEN 1 ELSE 2 END,lower(u.username),u.id LIMIT $5 OFFSET $6`,
     [me,'%'+H.like(q)+'%',q,H.like(q)+'%',limit,offset]);

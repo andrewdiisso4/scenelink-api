@@ -415,7 +415,7 @@
       var slots = p.slots || [];
       var times = slots.length > 1
         ? '<details class="slm-times"><summary>See times (' + slots.length + ')</summary><ul>' + slots.map(function (s) {
-            return '<li>' + esc(time12(s.start_time) || 'Time not listed') + (s.event_url ? ' · <a href="' + esc(s.event_url) + '" target="_blank" rel="noopener sponsored">Tickets</a>' : '') + '</li>';
+            return '<li>' + (s.id ? '<a href="/events/' + encodeURIComponent(s.id) + '">' + esc(time12(s.start_time) || 'Time not listed') + '</a>' : esc(time12(s.start_time) || 'Time not listed')) + (s.event_url ? ' · <a href="' + esc(s.event_url) + '" target="_blank" rel="noopener sponsored">Tickets</a>' : '') + '</li>';
           }).join('') + '</ul></details>'
         : (p.event_url ? '<a class="slm-ext" href="' + esc(p.event_url) + '" target="_blank" rel="noopener sponsored">Tickets on Ticketmaster</a>' : '');
       return '<article class="slm-card">' + graphic + '<p class="slm-kicker">Event · ' + esc(dateLabel(p.date)) + (p.start_time && slots.length <= 1 ? ' · ' + esc(time12(p.start_time)) : '') + '</p>' +
@@ -645,7 +645,7 @@
     var times = '';
     if (p.kind === 'event' && p.slots && p.slots.length > 1) {
       times = '<details class="slm-times"><summary>See times (' + p.slots.length + ')</summary><ul>' + p.slots.map(function (s) {
-        return '<li>' + esc(time12(s.start_time) || 'Time not listed') + (s.event_url ? ' · <a href="' + esc(s.event_url) + '" target="_blank" rel="noopener sponsored">Tickets</a>' : '') + '</li>';
+        return '<li>' + (s.id ? '<a href="/events/' + encodeURIComponent(s.id) + '">' + esc(time12(s.start_time) || 'Time not listed') + '</a>' : esc(time12(s.start_time) || 'Time not listed')) + (s.event_url ? ' · <a href="' + esc(s.event_url) + '" target="_blank" rel="noopener sponsored">Tickets</a>' : '') + '</li>';
       }).join('') + '</ul></details>';
     }
     var statusCls = status === 'open' ? ' slm-kicker--open' : (status === 'unknown' ? ' slm-kicker--unverified' : '');

@@ -239,3 +239,42 @@ test('map helpers verify hours via field_provenance, reject Null Island coords, 
   assert.equal(credited.url, 'https://harborbar.example/photo.jpg');
   assert.equal(credited.credit.text, 'Photo via venue website');
 });
+
+test('GET /api/map/points excludes closed-business venues in both coverage and venue queries (matches directory)', async () => {
+  const queries = [];
+  await withDatabase(async (text, params = []) => {
+    queries.push({ text, params });
+    if (text.includes('AS venues_total')) return { rows: [{ venues_total: 1, venues_with_coords: 1, events_total: 0, events_with_coords: 0 }] };
+    if (text.includes('FROM venues v WHERE')) return { rows: [venueRows[0]] };
+    return { rows: [] };
+  }, async () => {
+    const app = express(); app.use('/api/map', require('../src/routes/map'));
+    const res = await call(app, '/api/map/points?kinds=venue');
+    assert.equal(res.status, 200);
+    const coverageQ = queries.find(q => q.text.includes('AS venues_total'));
+    const venuesQ = queries.find(q => q.text.includes('FROM venues v WHERE'));
+    assert(coverageQ, 'coverage SQL executed');
+    assert(venuesQ, 'venues SQL executed');
+    for (const q of [coverageQ, venuesQ]) {
+      assert.match(q.text, /NOT ILIKE 'CLOSED%'/i, 'excludes CLOSED* business_status');
+      assert.match(q.text, /'temporarily_closed','permanently_closed'/i, 'excludes temporarily_closed and permanently_closed');
+    }
+  });
+});
+
+test('groupEventSlots assigns each slot its own /events/<id> URL and renderEventPage links sibling slots to their own detail page', () => {
+  const { groupEventSlots } = require('../src/services/event-grouping');
+  const { renderEventPage } = require('../src/services/event-html');
+  const rows = [
+    { id: '10000000-0000-4000-8000-000000000010', title: 'The Sports Museum Tour', venue_name: 'The Sports Museum', date: '2026-12-23', start_time: '10:00:00', attraction_key: 'K8vZ9171-tour', event_class: 'Arts & Theatre | Museum | Timed Entry', event_url: 'https://tm.example/10am' },
+    { id: '10000000-0000-4000-8000-000000000014', title: 'The Sports Museum Tour', venue_name: 'The Sports Museum', date: '2026-12-23', start_time: '14:00:00', attraction_key: 'K8vZ9171-tour', event_class: 'Arts & Theatre | Museum | Timed Entry', event_url: 'https://tm.example/2pm' },
+  ];
+  const grouped = groupEventSlots(rows);
+  assert.equal(grouped.length, 1);
+  assert.equal(grouped[0].slots[0].url, '/events/10000000-0000-4000-8000-000000000010');
+  assert.equal(grouped[0].slots[1].url, '/events/10000000-0000-4000-8000-000000000014');
+
+  const html = renderEventPage({ ...rows[1], slots: grouped[0].slots }, { more: [] });
+  assert.match(html, /href="\/events\/10000000-0000-4000-8000-000000000010"/, '10am slot links to 10am detail page');
+  assert.match(html, /href="\/events\/10000000-0000-4000-8000-000000000014" aria-current="page"/, '2pm slot links to 2pm detail page and is marked current');
+});

@@ -92,3 +92,30 @@ test('discovery filters cover mobile tabs and submitting cuisine preserves route
  const d=new JSDOM(html,{url:'https://scenelink.test/explore?view=list',runScripts:'outside-only'}),w=d.window;let applied;
  try{w.eval(source('sl-discovery-filters'));w.SLDiscoveryFilters.mount({read:()=>({}),apply:v=>applied=v});const trigger=w.document.getElementById('slFilterBtn');trigger.focus();trigger.click();assert.equal(w.document.body.style.overflow,'hidden');w.document.querySelector('[name=cuisine]').value='Thai';w.document.getElementById('slFilterApply').click();assert.equal(applied.cuisine,'Thai');assert.equal(w.location.pathname+w.location.search,'/explore?view=list');assert(!w.document.getElementById('slFilterOverlay').classList.contains('active'));assert.equal(w.document.activeElement,trigger);assert.equal(w.document.body.style.overflow,'');}finally{w.close();}
 });
+
+for (const file of ['sl-onboarding', 'sl-bundle-7d-ui']) {
+  test('already signed-in account (including admin with no scoped sl_onboarded) does not see Welcome to SceneLink in ' + file, async () => {
+    const d = new JSDOM('<html><head></head><body><main>Home</main></body></html>', { url: 'https://scenelink.test/', runScripts: 'outside-only' }), w = d.window;
+    try {
+      w.localStorage.setItem('sl_jwt_token', 'fake.jwt.token');
+      w.localStorage.setItem('sl_user_cache', JSON.stringify({ user: { id: 'admin-1', role: 'admin', display_name: 'SceneLink Admin' } }));
+      w.eval(source(file));
+      w.SLOnboarding.start();
+      assert.equal(w.document.getElementById('sl-ob-overlay'), null, 'signed-in user must not get Welcome to SceneLink modal');
+    } finally { w.close(); }
+  });
+}
+
+test('signing in while onboarding modal is open closes it without marking guest onboarded', async () => {
+  const d = new JSDOM('<html><head></head><body><main>Home</main></body></html>', { url: 'https://scenelink.test/', runScripts: 'outside-only' }), w = d.window;
+  try {
+    w.eval(source('sl-onboarding'));
+    w.SLOnboarding.start();
+    assert(w.document.getElementById('sl-ob-overlay'), 'guest sees modal on explicit start');
+    w.localStorage.setItem('sl_jwt_token', 'fake.jwt.token');
+    w.localStorage.setItem('sl_user_cache', JSON.stringify({ user: { id: 'user-2', display_name: 'Member' } }));
+    w.dispatchEvent(new w.Event('sl-auth-changed'));
+    assert.equal(w.document.getElementById('sl-ob-overlay'), null, 'modal closes on sign-in');
+    assert.equal(w.localStorage.getItem('sl_onboarded'), null, 'guest sl_onboarded untouched');
+  } finally { w.close(); }
+});

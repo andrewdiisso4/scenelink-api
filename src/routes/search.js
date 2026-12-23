@@ -6,6 +6,8 @@
 const express = require('express');
 const pool = require('../config/database');
 const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discovery');
+const { availableVenueSQL } = require('../services/venue-helpers');
+const H = require('../launch/shared');
 const {publicVenue, publicPhoto} = require('../services/venue-helpers');
 const {suggest} = require('../services/neighborhoods');
 const { optionalAuth } = require('../middleware/auth');
@@ -58,7 +60,7 @@ router.get('/universal', optionalAuth, async (req, res) => {
         pool.query(
           `SELECT ${CARD_COLUMNS}
              FROM venues v
-            WHERE v.is_active = true AND ${visibleDiscoveryVenueSQL('v')}
+            WHERE ${availableVenueSQL('v')} AND ${visibleDiscoveryVenueSQL('v')}
             ORDER BY v.featured DESC NULLS LAST, v.trending DESC NULLS LAST, v.buzz_score DESC NULLS LAST, v.rating DESC NULLS LAST
             LIMIT $1`,
           [limit]
@@ -67,7 +69,7 @@ router.get('/universal', optionalAuth, async (req, res) => {
         pool.query(
           `SELECT COALESCE(NULLIF(category,''), NULLIF(type,''), 'Venue') AS label, COUNT(*)::int AS count
              FROM venues
-            WHERE is_active = true AND ${visibleDiscoveryVenueSQL('venues')}
+            WHERE ${availableVenueSQL('')} AND ${visibleDiscoveryVenueSQL('venues')}
             GROUP BY label
             ORDER BY count DESC, label ASC
             LIMIT 8`
@@ -91,14 +93,12 @@ router.get('/universal', optionalAuth, async (req, res) => {
     const peopleSql = me
       ? `SELECT u.id, u.username, u.display_name, u.avatar_url, u.neighborhood, 'person' AS kind
            FROM users u
-          WHERE u.is_active = true
+           LEFT JOIN friendships f ON f.user_a_id = LEAST(u.id, $3::uuid) AND f.user_b_id = GREATEST(u.id, $3::uuid) AND f.status = 'accepted'
+          WHERE ${H.actorSQL('u', '$3')}
             AND u.id <> $3
+            AND (COALESCE(u.discoverable, true) IS TRUE OR f.status = 'accepted')
+            AND (COALESCE(u.is_private, false) IS FALSE OR LOWER(u.username) = LOWER($2) OR f.status = 'accepted')
             AND (LOWER(u.username) LIKE $1 OR LOWER(u.display_name) LIKE $1)
-            AND u.id NOT IN (
-              SELECT blocked_id FROM user_blocks WHERE blocker_id = $3
-              UNION
-              SELECT blocker_id FROM user_blocks WHERE blocked_id = $3
-            )
           ORDER BY CASE
               WHEN LOWER(u.username) = $2 THEN 0
               WHEN LOWER(u.username) LIKE $2 THEN 1
@@ -106,17 +106,7 @@ router.get('/universal', optionalAuth, async (req, res) => {
               ELSE 3 END,
             u.display_name ASC NULLS LAST
           LIMIT ${Math.min(limit, 6)}`
-      : `SELECT u.id, u.username, u.display_name, u.avatar_url, u.neighborhood, 'person' AS kind
-           FROM users u
-          WHERE u.is_active = true
-            AND (LOWER(u.username) LIKE $1 OR LOWER(u.display_name) LIKE $1)
-          ORDER BY CASE
-              WHEN LOWER(u.username) = $2 THEN 0
-              WHEN LOWER(u.username) LIKE $2 THEN 1
-              WHEN LOWER(u.display_name) LIKE $2 THEN 2
-              ELSE 3 END,
-            u.display_name ASC NULLS LAST
-          LIMIT ${Math.min(limit, 6)}`;
+      : null;
 
     const [venues, people, neighborhoods, categories] = await Promise.all([
       pool.query(
@@ -129,7 +119,7 @@ router.get('/universal', optionalAuth, async (req, res) => {
                   ELSE 4
                 END AS match_rank
            FROM venues v
-          WHERE v.is_active = true AND ${visibleDiscoveryVenueSQL('v')}
+          WHERE ${availableVenueSQL('v')} AND ${visibleDiscoveryVenueSQL('v')}
             AND (
               LOWER(v.name) LIKE $1 OR LOWER(COALESCE(v.cuisine,'')) LIKE $1 OR
               LOWER(COALESCE(v.neighborhood,'')) LIKE $1 OR LOWER(COALESCE(v.type,'')) LIKE $1 OR
@@ -140,14 +130,14 @@ router.get('/universal', optionalAuth, async (req, res) => {
           LIMIT $3`,
         [like, prefix, limit]
       ),
-      pool.query(peopleSql, me ? [like, prefix, me] : [like, prefix]),
+      peopleSql ? pool.query(peopleSql, [like, prefix, me]) : Promise.resolve({ rows: [] }),
       suggest(pool, q, 6).catch(err => { console.error('[search] neighborhoods', err.message); return []; }),
       pool.query(
         `SELECT label, COUNT(*)::int AS count
            FROM (
              SELECT COALESCE(NULLIF(cuisine,''), NULLIF(category,''), NULLIF(type,''), 'Venue') AS label
                FROM venues
-              WHERE is_active = true AND ${visibleDiscoveryVenueSQL('venues')}
+              WHERE ${availableVenueSQL('')} AND ${visibleDiscoveryVenueSQL('venues')}
                 AND LOWER(COALESCE(cuisine, category, type, '')) LIKE $1
            ) c
           GROUP BY label
