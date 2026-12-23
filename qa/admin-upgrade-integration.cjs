@@ -4,7 +4,9 @@
 const assert = require('node:assert/strict');
 
 module.exports = async function ({ api, pool, check, crypto, req }) {
-  const suffix = crypto.randomBytes(4).toString('hex');
+  // Always contains a letter: /api/events/track drops search terms with 7+ digits in a row (phone numbers),
+  // so an all-digit random hex suffix used to make the stored-search assertions fail at random.
+  const suffix = 'q' + crypto.randomBytes(4).toString('hex').replace(/[0-9]/g, d => 'ghijklmnop'[Number(d)]);
   const password = 'Admin upgrade fixture password ' + suffix;
   const hash = await req('bcryptjs').hash(password, 4);
   const resetLimits = () => { req('./src/middleware/rateLimits').authLimiter.resetKey('127.0.0.1'); const l = req('./src/launch/router').authLimit; if (l) l.resetKey('127.0.0.1'); };

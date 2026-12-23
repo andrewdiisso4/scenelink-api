@@ -1,6 +1,19 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {JSDOM}=require('jsdom');const root=path.resolve(__dirname,'../frontend');
+function seedConsent(w, v) {
+  // Consent is stored per account (or guest) on this device; seed the current owner's key.
+  v = v || 'ai';
+  const ls = w.localStorage;
+  ls.setItem('sl_concierge_ai_consent:guest', v);
+  const token = (w.SLAuth && typeof w.SLAuth.getToken === 'function' && w.SLAuth.getToken()) || ls.getItem('sl_jwt_token') || ls.getItem('sl_auth_token') || '';
+  if (!token) return;
+  let id = null;
+  const parts = String(token).split('.');
+  if (parts.length === 3) { try { id = JSON.parse(Buffer.from(parts[1], 'base64url').toString()).id || null; } catch (_) {} }
+  if (!id) { try { const c = JSON.parse(ls.getItem('sl_user_cache') || ls.getItem('sl_user') || 'null'); const u = c && (c.user || c); if (u && u.id) id = String(u.id); } catch (_) {} }
+  ls.setItem('sl_concierge_ai_consent:' + (id ? 'user:' + id : 'session:' + token), v);
+}
 const read=p=>fs.readFileSync(path.join(root,p),'utf8');
 const photos=JSON.parse(read('images/venues/licensed-photos.json'));
 // Exercise the actual private renderer without exposing a production test hook or making API calls.
@@ -34,7 +47,7 @@ test('concierge attribution links do not open venue details',async t=>{
  const dom=new JSDOM('<body></body>',{url:'https://scenelink.test',runScripts:'outside-only',pretendToBeVisual:true}),w=dom.window; t.after(()=>w.close());
  const [id,p]=Object.entries(photos)[0];const v={id,...p,metrics_status:'unverified'};let opened=0;
  w.SLVenueDetail={open:()=>opened++};w.fetch=async url=>new Response(JSON.stringify(String(url).endsWith('/suggestions')?{suggestions:[]}:{ok:true,response:'Fixture',venues:[v],events:[]}));
- w.eval(read('js/sl-connected-api.js'));for(const k of ['member','guest'])w.localStorage.setItem('sl_concierge_ai_consent:'+k,'ai');w.eval(read('js/ai-concierge-v5.js'));await new Promise(r=>setTimeout(r,0));w.SLConcierge.draft('fixture');
+ w.eval(read('js/sl-connected-api.js'));seedConsent(w);w.eval(read('js/ai-concierge-v5.js'));await new Promise(r=>setTimeout(r,0));w.SLConcierge.draft('fixture');
  const input=w.document.querySelector('.slc-input');input.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
  for(let n=0;n<50&&!w.document.querySelector('.slc-venue-card');n++)await new Promise(r=>setTimeout(r,20));
  const card=w.document.querySelector('.slc-venue-card');assert(card);const link=card.querySelector('figcaption a');assert(link);

@@ -266,6 +266,11 @@ for (const page of ['explore', 'nightlife']) {
       assert.equal(w.document.querySelectorAll('.sl-list-card').length, 1);
       w.document.querySelector('[data-map-list]').click();
       assert(w.document.getElementById('slListView').classList.contains('active'));
+      assert.equal(scripts()[0].getAttribute('src'), '/vendor/leaflet/leaflet.js', 'Leaflet loads from the self-hosted copy first');
+      scripts()[0].dispatchEvent(new w.Event('error')); await tick();
+      assert.equal(scripts().length, 1, 'a failed self-hosted load falls back to the CDN copy');
+      assert.equal(scripts()[0].getAttribute('src'), 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js');
+      assert.doesNotMatch(w.document.querySelector('.sl-map-status').textContent, /Map unavailable/, 'fallback is still loading');
       scripts()[0].dispatchEvent(new w.Event('error')); await tick();
       assert.match(w.document.querySelector('.sl-map-status').textContent, /Map unavailable/);
       w.document.querySelector('[data-map-retry]').click(); await tick();
@@ -317,6 +322,9 @@ test('Leaflet stylesheet failure cannot report a ready map and CSS-only retry re
     h.w.document.querySelector('script[data-sl-leaflet]').dispatchEvent(new h.w.Event('load')); await tick();
     assert.equal(h.fake.state.maps, 0);
     h.w.document.querySelector('link[data-sl-leaflet]').dispatchEvent(new h.w.Event('error')); await tick();
+    const fallbackCss = h.w.document.querySelector('link[data-sl-leaflet]');
+    assert(fallbackCss && /unpkg\.com/.test(fallbackCss.getAttribute('href')), 'stylesheet failure falls back to the CDN copy');
+    fallbackCss.dispatchEvent(new h.w.Event('error')); await tick();
     assert.match(h.w.document.querySelector('.sl-map-status').textContent, /Map unavailable/);
     h.w.document.querySelector('[data-map-retry]').click(); await tick();
     assert.equal(h.w.document.querySelectorAll('script[data-sl-leaflet]').length, 0, 'loaded JavaScript is reused');
@@ -396,6 +404,8 @@ for (const page of ['explore', 'nightlife']) {
     try {
       let locations=0; h.w.navigator.geolocation={getCurrentPosition(){locations++;}};
       await tick(); h.fake.state.tileFail();
+      // The warning waits briefly so a transient failure during the fallback-source switch is not reported.
+      await new Promise(resolve => setTimeout(resolve, 3200));
       assert.match(h.w.document.querySelector('.sl-map-status').textContent,/Map tiles unavailable/);
       h.w.document.querySelector('[data-map-list]').click();
       assert(h.w.document.getElementById('slListView').classList.contains('active'));

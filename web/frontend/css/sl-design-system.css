@@ -423,7 +423,10 @@ html[data-sl-design] body .sl-phase8-nav:has(#sl-user-dropdown) #slHdrSocial :is
 @media (min-width: 761px) and (max-width: 1350px) {
   html[data-sl-design] body .sl-phase8-links a { padding-inline: 8px; }
 }
-@media (max-width: 1024px) {
+@media (min-width: 960px) and (max-width: 1180px) {
+  html[data-sl-design] body .sl-phase8-hero-grid { grid-template-columns: minmax(0, 1.15fr) minmax(290px, 0.85fr); gap: 28px; padding: 40px 0 56px; }
+}
+@media (max-width: 959px) {
   html[data-sl-design] body .sl-phase8-hero-grid { grid-template-columns: minmax(0, 1fr); gap: 32px; padding: 52px 0 80px; }
   html[data-sl-design] body .sl-phase8-prompt-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

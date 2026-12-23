@@ -8,7 +8,7 @@
   'use strict';
   if (window.__SL_GLOBAL_DISCOVERY__) return;
   window.__SL_GLOBAL_DISCOVERY__ = true;
-  var TAG = 'connected-20261222-launch-v3';
+  var TAG = 'connected-20261222-launch-v4';
   var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   function $(s, r) { return (r || document).querySelector(s); }
   function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -153,15 +153,21 @@
     if (window.SLLeaflet) return window.SLLeaflet.load();
     if (window.L && window.L.map) return core(window.L);
     if (leafletPromise) return leafletPromise;
-    leafletPromise = new Promise(function (resolve, reject) {
-      loadCss('https://unpkg.com/leaflet@1.9.4/dist/leaflet.css');
-      var s = document.createElement('script');
-      s.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-      s.async = true;
-      s.onload = function () { window.L && window.L.map ? resolve(window.L) : reject(new Error('Leaflet unavailable')); };
-      s.onerror = function () { leafletPromise = null; reject(new Error('Leaflet failed')); };
-      document.head.appendChild(s);
-    }).then(core);
+    // Self-hosted Leaflet first; unpkg only if the local copy cannot load.
+    var sources = [['/vendor/leaflet/leaflet.css', '/vendor/leaflet/leaflet.js'], ['https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js']];
+    var attempt = function (i) {
+      return new Promise(function (resolve, reject) {
+        loadCss(sources[i][0]);
+        if (window.L && window.L.map) return resolve(window.L);
+        var s = document.createElement('script');
+        s.src = sources[i][1];
+        s.async = true;
+        s.onload = function () { window.L && window.L.map ? resolve(window.L) : reject(new Error('Leaflet unavailable')); };
+        s.onerror = function () { s.remove(); reject(new Error('Leaflet failed')); };
+        document.head.appendChild(s);
+      }).catch(function (err) { if (i + 1 < sources.length) return attempt(i + 1); throw err; });
+    };
+    leafletPromise = attempt(0).then(core, function (err) { leafletPromise = null; throw err; });
     return leafletPromise;
   }
   function mountMiniMap(el) {
@@ -300,9 +306,134 @@
       window.visualViewport.addEventListener('scroll', syncChrome);
     }
   }
+  // ---------- UX pass v4: Smart Share, Apple/Google Directions & Venue Hero Fallback ----------
+  function showToast(msg) {
+    if (window.SLVenueActions && typeof window.SLVenueActions.toast === 'function') {
+      window.SLVenueActions.toast(msg, 'info');
+      return;
+    }
+    var el = document.getElementById('slGlobalToast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'slGlobalToast';
+      el.setAttribute('role', 'status');
+      el.setAttribute('aria-live', 'polite');
+      el.style.cssText = 'position:fixed;left:50%;bottom:calc(82px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:2600;padding:10px 18px;border-radius:999px;background:#161b22;border:1px solid rgba(227,188,84,.48);color:#f5f6f7;font:600 13.5px/1.3 Inter,system-ui,sans-serif;box-shadow:0 12px 32px rgba(0,0,0,.55);transition:opacity .18s ease;pointer-events:none;white-space:nowrap;';
+      document.body.appendChild(el);
+    }
+    el.textContent = String(msg || 'Done');
+    el.style.opacity = '1';
+    clearTimeout(el.__t);
+    el.__t = setTimeout(function () { el.style.opacity = '0'; }, 2600);
+  }
+
+  function slShare(opts) {
+    opts = opts || {};
+    var url = String(opts.url || location.href);
+    var title = String(opts.title || document.title || 'SceneLink');
+    var text = String(opts.text || title);
+    if (navigator.share) {
+      return navigator.share({ title: title, text: text, url: url }).then(function () {
+        return { method: 'native' };
+      }).catch(function (err) {
+        if (err && err.name === 'AbortError') return { method: 'cancelled' };
+        return copyLinkFallback(url);
+      });
+    }
+    return copyLinkFallback(url);
+  }
+  function copyLinkFallback(url) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(url).then(function () {
+        showToast('Link copied to clipboard');
+        return { method: 'clipboard' };
+      }).catch(function () { return execCopyFallback(url); });
+    }
+    return Promise.resolve(execCopyFallback(url));
+  }
+  function execCopyFallback(url) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = url;
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      showToast('Link copied to clipboard');
+      return { method: 'clipboard' };
+    } catch (_) {
+      showToast('Copy link from address bar');
+      return { method: 'none' };
+    }
+  }
+  window.SLShare = slShare;
+
+  function isApplePlatform() {
+    try {
+      var ua = (navigator.userAgent || '') + ' ' + (navigator.platform || '');
+      if (/iPhone|iPad|iPod|Macintosh|Mac OS X/i.test(ua)) return true;
+      if (navigator.maxTouchPoints > 1 && /Mac/i.test(ua)) return true;
+    } catch (_) {}
+    return false;
+  }
+
+  function upgradeDirectionLinks(root) {
+    if (!isApplePlatform()) return;
+    $$('a[data-sl-directions]', root).forEach(function (a) {
+      var lat = a.getAttribute('data-lat');
+      var lng = a.getAttribute('data-lng');
+      var name = a.getAttribute('data-name') || '';
+      var addr = a.getAttribute('data-address') || '';
+      var qs = [];
+      if (name) qs.push('q=' + encodeURIComponent(name));
+      else if (addr) qs.push('q=' + encodeURIComponent(addr));
+      if (lat && lng) qs.push('ll=' + encodeURIComponent(lat + ',' + lng));
+      if (addr) qs.push('address=' + encodeURIComponent(addr));
+      if (qs.length) a.setAttribute('href', 'https://maps.apple.com/?' + qs.join('&'));
+    });
+  }
+
+  function swapBrokenVenueHero(fig, img) {
+    if (!fig || fig.dataset.slHeroSwapped) return;
+    fig.dataset.slHeroSwapped = '1';
+    var name = fig.getAttribute('data-venue-name') || (img && img.alt) || 'Boston venue';
+    var type = fig.getAttribute('data-venue-type') || 'Boston spot';
+    var where = fig.getAttribute('data-venue-where') || 'Boston';
+    var box = document.createElement('div');
+    box.className = 'slv-hero-fallback';
+    box.setAttribute('role', 'img');
+    box.setAttribute('aria-label', name + ' — ' + type);
+    box.innerHTML =
+      '<div class="slv-hero-fallback-ico" aria-hidden="true">' +
+        '<svg viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg>' +
+      '</div>' +
+      '<p class="slv-hero-fallback-title">' + esc(name) + '</p>' +
+      '<p class="slv-hero-fallback-meta">' + esc([type, where].filter(Boolean).join(' · ')) + '</p>';
+    if (img && img.parentNode === fig) fig.replaceChild(box, img);
+    else fig.insertBefore(box, fig.firstChild);
+    var cap = fig.querySelector('figcaption');
+    if (cap) cap.remove();
+  }
+
+  function bindVenueHeroFallback() {
+    $$('figure[data-sl-venue-hero]').forEach(function (fig) {
+      var img = fig.querySelector('img');
+      if (!img) return;
+      if (img.complete && img.naturalWidth === 0) {
+        swapBrokenVenueHero(fig, img);
+      } else {
+        img.addEventListener('error', function () { swapBrokenVenueHero(fig, img); }, { once: true });
+      }
+    });
+  }
+
   function boot() {
     watchChrome();
     ensureMapReturn();
+    upgradeDirectionLinks();
+    bindVenueHeroFallback();
     ensureSearchAndConcierge();
     ensureMapLink();
     ensureDiscoverLink();

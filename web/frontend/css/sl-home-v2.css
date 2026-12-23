@@ -200,3 +200,8 @@ body .sl-phase8-neighborhood-card--photo:focus-visible { outline: 2px solid #e3b
   body .sl-phase8-neighborhood-card--photo:hover { transform: none; }
   body .sl-phase8-neighborhood-card--photo:hover > .sl-phase8-neighborhood-photo { transform: none; }
 }
+/* UX pass v4: crisp iPhone hero search placeholder & chip fade */
+@media (max-width: 420px) {
+  html[data-sl-design] body .hv2-hero .hv2-search input::placeholder { font-size: 13px; }
+}
+html[data-sl-design] body .hv2-hero .hv2-search .sl-phase8-chip-row { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent); }

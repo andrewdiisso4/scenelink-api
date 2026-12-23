@@ -4,6 +4,87 @@
   if (window.__SL_UNIVERSAL_SEARCH_BOOTED__) return;
   window.__SL_UNIVERSAL_SEARCH_BOOTED__ = true;
   var API = '/api';
+  // Account-scoped browser choices. AI/Concierge consent, the personalization switch,
+  // onboarding preferences and recent searches belong to one account (or to the signed-out
+  // guest), never to the browser as a whole, so a second account on a shared browser never
+  // inherits the first account's choices. Signing out clears the signed-out account's copies.
+  var SLScope = (function () {
+    var OWNER_KEY = 'sl_choice_owner';
+    var LEGACY_MEMBER = ['sl_concierge_ai_consent:member', 'sl_concierge_personalize'];
+    var GUEST_LEGACY = ['sl_recent_searches', 'sl_recent_searches_v1', 'sl_user_preferences', 'sl_onboarded', 'sl_hint_v1_dismissed'];
+    function ls() { return window.localStorage; }
+    function token() {
+      try {
+        var t = window.SLAuth && typeof window.SLAuth.getToken === 'function' ? window.SLAuth.getToken() : '';
+        return t || ls().getItem('sl_jwt_token') || ls().getItem('sl_auth_token') || '';
+      } catch (_) { return ''; }
+    }
+    function jwtId(t) {
+      try {
+        var parts = String(t).split('.');
+        if (parts.length !== 3) return null;
+        var b = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+        while (b.length % 4) b += '=';
+        var p = JSON.parse(decodeURIComponent(escape(window.atob(b))));
+        return p && typeof p.id === 'string' && p.id ? p.id : null;
+      } catch (_) { return null; }
+    }
+    function cacheUser() {
+      try {
+        var c = JSON.parse(ls().getItem('sl_user_cache') || ls().getItem('sl_user') || 'null');
+        var u = c && (c.user || c);
+        return u && typeof u === 'object' ? u : null;
+      } catch (_) { return null; }
+    }
+    // Stable per account: a token refresh for the same account keeps the same owner.
+    function owner() {
+      var t = token();
+      if (!t) return 'guest';
+      var id = jwtId(t);
+      if (id) return 'user:' + id;
+      var bound = null;
+      try { bound = JSON.parse(ls().getItem(OWNER_KEY) || 'null'); } catch (_) {}
+      if (bound && bound.t === t && typeof bound.o === 'string' && bound.o !== 'guest') return bound.o;
+      var u = cacheUser(), cid = u && u.id != null && String(u.id) ? 'user:' + String(u.id) : null;
+      var prevOwner = bound && typeof bound.o === 'string' ? bound.o : null;
+      // Opaque (non-JWT) token that differs from the recorded one: the cached profile may still
+      // describe the previous account, so only trust it once it names somebody else.
+      if (bound && (bound.t || '') !== t && prevOwner && prevOwner !== 'guest' && cid === prevOwner) cid = null;
+      if (cid) return cid;
+      return 'session:' + t;
+    }
+    function scopedKeys(o) {
+      return ['sl_concierge_ai_consent:' + o, 'sl_concierge_personalize:' + o].concat(GUEST_LEGACY.map(function (k) { return k + ':' + o; }));
+    }
+    function remove(keys) { keys.forEach(function (k) { try { ls().removeItem(k); } catch (_) {} }); }
+    function sync() {
+      var o;
+      try { o = owner(); } catch (_) { return; }
+      var prev = null;
+      try { prev = JSON.parse(ls().getItem(OWNER_KEY) || 'null'); } catch (_) {}
+      var prevOwner = prev && typeof prev.o === 'string' ? prev.o : null;
+      // Choices saved before this change were shared by every member of the browser: drop them.
+      remove(LEGACY_MEMBER);
+      // Sign-out: the account that left loses its device copies, and legacy shared keys go too,
+      // so the next guest or account starts clean. A direct switch (A -> B) keeps A's own
+      // copies under A's key, which B never reads, so A gets them back when A returns.
+      if (o === 'guest' && prevOwner && prevOwner !== 'guest') { remove(scopedKeys(prevOwner)); remove(GUEST_LEGACY); }
+      var t = token();
+      if (!prev || prevOwner !== o || (prev.t || '') !== t) {
+        try { ls().setItem(OWNER_KEY, JSON.stringify({ o: o, t: t })); } catch (_) {}
+      }
+    }
+    function key(base) {
+      sync();
+      var o = owner();
+      if (o === 'guest' && GUEST_LEGACY.indexOf(base) !== -1) return base;
+      return base + ':' + o;
+    }
+    function get(base) { try { return ls().getItem(key(base)); } catch (_) { return null; } }
+    function set(base, value) { try { ls().setItem(key(base), value); } catch (_) {} }
+    function del(base) { try { ls().removeItem(key(base)); } catch (_) {} }
+    return { owner: owner, sync: sync, key: key, get: get, set: set, remove: del };
+  })();
   var RECENT_KEY = 'sl_recent_searches_v1';
   var SEARCH_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.75" cy="10.75" r="6.25"/><path d="m15.25 15.25 4 4"/></svg>';
   var ASK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"><path d="M10 3.5 12 9l5.5 2-5.5 2-2 5.5L8 13l-5.5-2L8 9zM18.5 3l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8zM19 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>';
@@ -12,8 +93,8 @@
   function qsa(sel, root){ return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
   function esc(s){ return String(s || '').replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
   function token(){ try{return localStorage.getItem('sl_jwt_token')||localStorage.getItem('sl_auth_token')||'';}catch(_){return '';} }
-  function getRecent(){ try{return JSON.parse(localStorage.getItem(RECENT_KEY)||'[]').filter(Boolean).slice(0,6);}catch(_){return [];} }
-  function saveRecent(q){ q=String(q||'').trim(); if(!q) return; var items=[q].concat(getRecent().filter(function(x){return x.toLowerCase()!==q.toLowerCase();})).slice(0,6); try{localStorage.setItem(RECENT_KEY,JSON.stringify(items));}catch(_){} }
+  function getRecent(){ try{return JSON.parse(localStorage.getItem(SLScope.key(RECENT_KEY))||'[]').filter(Boolean).slice(0,6);}catch(_){return [];} }
+  function saveRecent(q){ q=String(q||'').trim(); if(!q) return; var items=[q].concat(getRecent().filter(function(x){return x.toLowerCase()!==q.toLowerCase();})).slice(0,6); try{localStorage.setItem(SLScope.key(RECENT_KEY),JSON.stringify(items));}catch(_){} }
   function api(path,signal){ var h={'Accept':'application/json'}; var t=token(); if(t) h.Authorization='Bearer '+t; return fetch(API+path,{headers:h,credentials:'omit',signal:signal}).then(function(r){return r.text().then(function(txt){var d=null;try{d=txt?JSON.parse(txt):null;}catch(_){d={raw:txt};} if(!r.ok){var e=new Error(d&&d.error||('HTTP '+r.status));e.status=r.status;throw e;} return d;});}); }
   function venueUrl(v){ return '/explore.html?' + (v.slug ? 'venue=' + encodeURIComponent(v.slug) : 'venue_id=' + encodeURIComponent(v.id || '')); }
   function initials(name){ return String(name||'?').trim().split(/\s+/).slice(0,2).map(function(x){return x[0]||'';}).join('').toUpperCase() || '?'; }
@@ -221,7 +302,30 @@
     root.addEventListener('click',function(e){ var chip=e.target.closest('[data-slus-chip]'); if(chip){ e.preventDefault(); input.value=chip.getAttribute('data-slus-chip')||chip.textContent; input.dispatchEvent(new Event('input')); input.focus(); } var selected=e.target.closest('a[data-slus-label]'); if(selected) saveRecent(input.value); var ask=e.target.closest('[data-slus-ask-ai]'); if(ask){ e.preventDefault(); var q=ask.getAttribute('data-slus-ask-ai')||input.value; setOpen(root,false); openConcierge(q); } });
     if(ai) ai.addEventListener('click',function(){ setOpen(root,false); openConcierge(input.value); });
   }
-  function hotkeys(){ document.addEventListener('keydown',function(e){ if((e.metaKey||e.ctrlKey)&&String(e.key).toLowerCase()==='k'){ var i=qs('.slus-input'); if(i){ e.preventDefault(); i.focus(); i.select(); } } }); }
+  function hotkeys(){
+    document.addEventListener('keydown',function(e){
+      var key=String(e.key||'');
+      var low=key.toLowerCase();
+      var active=document.activeElement;
+      var inField=!!(active&&(active.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName||'')));
+      if(((e.metaKey||e.ctrlKey)&&low==='k')||(!e.metaKey&&!e.ctrlKey&&!e.altKey&&key==='/'&&!inField)){
+        var i=qs('.slus-input');
+        if(i){
+          e.preventDefault();
+          var openBtn=qs('[data-slh-search-open]');
+          var slot=qs('[data-slh-search]');
+          if(openBtn&&slot&&getComputedStyle(slot).display==='none'){ openBtn.click(); }
+          i.focus(); i.select();
+        }
+        return;
+      }
+      if(key==='Escape'){
+        var root=qs('.sl-universal-search');
+        var inp=qs('.slus-input');
+        if(root&&root.classList.contains('is-open')){ setOpen(root,false); if(inp&&document.activeElement===inp) inp.blur(); }
+      }
+    });
+  }
   function mountConciergeLauncher(){
     if (qs('.sl-concierge-launcher') || !window.__SL_PHASE8D_RECOVERY__ || /\/(?:admin|offline|404)(?:\.html)?\/?$/.test(window.location.pathname || '')) return;
     var launch=document.createElement('button');

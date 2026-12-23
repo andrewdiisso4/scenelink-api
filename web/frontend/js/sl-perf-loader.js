@@ -16,38 +16,36 @@
   'use strict';
 
   // -- 1. Lazy Leaflet ----------------------------------------------------
+  // Leaflet is self-hosted (/vendor/leaflet, 1.9.4) so maps never depend on unpkg.com being reachable
+  // (CDN outages, content blockers, strict networks, WKWebView). unpkg stays only as a last-resort fallback.
+  var LEAFLET_SOURCES = [
+    { css: '/vendor/leaflet/leaflet.css', js: '/vendor/leaflet/leaflet.js' },
+    { css: 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', js: 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js' }
+  ];
   var leafletPromise = null;
-  function loadLeaflet() {
-    var css = document.querySelector('link[data-sl-leaflet]');
-    var cssReady = css && (css.dataset.slLeafletState === 'ready' || css.sheet);
-    if (window.L && window.L.map && cssReady) return Promise.resolve(window.L);
-    if (leafletPromise) return leafletPromise;
-    leafletPromise = new Promise(function (resolve, reject) {
-      var script, settled = false, jsReady = !!(window.L && window.L.map);
-      var timer = setTimeout(function () { finish(new Error('Map loading timed out.')); }, 12000);
+  function loadLeafletSource(src, timeoutMs) {
+    return new Promise(function (resolve, reject) {
+      var settled = false, cssReady = false, jsReady = !!(window.L && window.L.map);
+      var css = document.createElement('link'), script = null;
+      var timer = setTimeout(function () { finish(new Error('Map loading timed out.')); }, timeoutMs);
       function finish(error) {
         if (settled || (!error && !(cssReady && jsReady))) return;
         settled = true; clearTimeout(timer);
+        css.onload = css.onerror = null;
         if (script) script.onload = script.onerror = null;
-        if (css) css.onload = css.onerror = null;
         if (error) {
+          css.remove();
           if (script) script.remove();
-          if (css) css.remove();
-          leafletPromise = null; reject(error);
+          reject(error);
         } else resolve(window.L);
       }
-      if (!css) {
-        css = document.createElement('link');
-        css.rel = 'stylesheet'; css.dataset.slLeaflet = 'true';
-        css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-      }
+      css.rel = 'stylesheet'; css.dataset.slLeaflet = 'true'; css.href = src.css;
       css.onload = function () { cssReady = true; css.dataset.slLeafletState = 'ready'; finish(); };
       css.onerror = function () { finish(new Error('Map stylesheet unavailable.')); };
-      if (!css.isConnected) document.head.appendChild(css);
+      document.head.appendChild(css);
       if (!jsReady) {
         script = document.createElement('script');
-        script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-        script.async = true; script.dataset.slLeaflet = 'true';
+        script.src = src.js; script.async = true; script.dataset.slLeaflet = 'true';
         script.onload = function () {
           jsReady = !!(window.L && window.L.map);
           finish(jsReady ? null : new Error('Map library unavailable.'));
@@ -55,23 +53,47 @@
         script.onerror = function () { finish(new Error('Map loading failed.')); };
         document.head.appendChild(script);
       }
+      // A stylesheet that was already cached can be complete before onload is attached.
+      try { if (css.sheet) { cssReady = true; css.dataset.slLeafletState = 'ready'; } } catch (e) {}
       finish();
     });
+  }
+  function alreadyLoaded() {
+    if (!(window.L && window.L.map)) return false;
+    var links = document.querySelectorAll('link[data-sl-leaflet]');
+    for (var i = 0; i < links.length; i++) { if (links[i].dataset.slLeafletState === 'ready' || links[i].sheet) return true; }
+    return false;
+  }
+  function loadLeaflet() {
+    if (alreadyLoaded()) return Promise.resolve(window.L);
+    if (leafletPromise) return leafletPromise;
+    var attempt = function (i) {
+      return loadLeafletSource(LEAFLET_SOURCES[i], i === 0 ? 8000 : 12000).catch(function (err) {
+        if (i + 1 < LEAFLET_SOURCES.length) return attempt(i + 1);
+        throw err;
+      });
+    };
+    leafletPromise = attempt(0).catch(function (err) { leafletPromise = null; throw err; });
     return leafletPromise;
   }
   // The shared SceneLink map layer (tiles, pins, location button) loads right after Leaflet.
   var corePromise = null;
+  function assetVersion() {
+    var me = document.querySelector('script[src*="sl-perf-loader"]');
+    var m = me && /[?&]v=([^&]+)/.exec(me.getAttribute('src') || '');
+    return m ? m[1] : 'connected-20261222-launch-v4';
+  }
   function loadCore(L) {
     if (window.SLMapCore) return Promise.resolve(L);
     if (corePromise) return corePromise.then(function () { return L; });
-    var me = document.querySelector('script[src*="sl-perf-loader"]'), m = me && /[?&]v=([^&]+)/.exec(me.getAttribute('src') || ''), v = m ? '?v=' + m[1] : '';
+    var v = '?v=' + encodeURIComponent(assetVersion());
     corePromise = new Promise(function (resolve, reject) {
-      if (!document.querySelector('link[data-sl-map-core]')) {
-        var css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/css/sl-map-core.css?v=connected-20261222-launch-v3' + v; css.dataset.slMapCore = '1'; document.head.appendChild(css);
+      if (!document.querySelector('link[data-sl-map-core], link[href*="sl-map-core.css"]')) {
+        var css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/css/sl-map-core.css' + v; css.dataset.slMapCore = '1'; document.head.appendChild(css);
       }
-      var s = document.createElement('script'); s.src = '/js/sl-map-core.js?v=connected-20261222-launch-v3' + v; s.async = true;
+      var s = document.createElement('script'); s.src = '/js/sl-map-core.js' + v; s.async = true;
       s.onload = function () { window.SLMapCore ? resolve() : reject(new Error('Map style unavailable.')); };
-      s.onerror = function () { corePromise = null; reject(new Error('Map style failed to load.')); };
+      s.onerror = function () { corePromise = null; s.remove(); reject(new Error('Map style failed to load.')); };
       document.head.appendChild(s);
     });
     return corePromise.then(function () { return L; });

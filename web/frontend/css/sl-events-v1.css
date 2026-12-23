@@ -195,3 +195,6 @@ html[data-sl-page="events"] main#slConnectedEvents { display: block; min-height:
 .sle-card:not(.sle-card--single) .sle-more{display:none}
 /* launch-v1: the pre-rendered shell reserves the chip rows (dates + categories) so they don't push the list when they arrive. */
 .sle-top > .sle-chipbar:empty{min-height:111px}
+/* UX pass v4: one-tap Event Share button */
+.sle-share-btn{display:inline-flex;align-items:center;gap:5px;min-height:40px;padding:0 13px;border-radius:999px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.04);color:#e4e8ee;font:inherit;font-size:13px;font-weight:650;cursor:pointer;transition:background .15s ease,border-color .15s ease}
+.sle-share-btn:hover{background:rgba(255,255,255,.09);border-color:rgba(227,188,84,.45);color:#f4d88e}

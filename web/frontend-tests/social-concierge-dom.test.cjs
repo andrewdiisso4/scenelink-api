@@ -5,6 +5,19 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM, VirtualConsole } = require('jsdom');
+function seedConsent(w, v) {
+  // Consent is stored per account (or guest) on this device; seed the current owner's key.
+  v = v || 'ai';
+  const ls = w.localStorage;
+  ls.setItem('sl_concierge_ai_consent:guest', v);
+  const token = (w.SLAuth && typeof w.SLAuth.getToken === 'function' && w.SLAuth.getToken()) || ls.getItem('sl_jwt_token') || ls.getItem('sl_auth_token') || '';
+  if (!token) return;
+  let id = null;
+  const parts = String(token).split('.');
+  if (parts.length === 3) { try { id = JSON.parse(Buffer.from(parts[1], 'base64url').toString()).id || null; } catch (_) {} }
+  if (!id) { try { const c = JSON.parse(ls.getItem('sl_user_cache') || ls.getItem('sl_user') || 'null'); const u = c && (c.user || c); if (u && u.id) id = String(u.id); } catch (_) {} }
+  ls.setItem('sl_concierge_ai_consent:' + (id ? 'user:' + id : 'session:' + token), v);
+}
 const root = path.resolve(__dirname, '../frontend');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const tick = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -49,7 +62,7 @@ for (const scenario of ['empty', 'venues', 'itinerary', 'legacy', 'rate-limit'])
     style.textContent = read(new URL(link.href).pathname.slice(1));
     doc.head.appendChild(style);
   }
-  for(const k of ['member','guest'])w.localStorage.setItem('sl_concierge_ai_consent:'+k,'ai');w.eval(read('js/ai-concierge-v5.js'));
+  seedConsent(w);w.eval(read('js/ai-concierge-v5.js'));
   script.dispatchEvent(new w.Event('load'));
   await tick(0);
   const panel = doc.querySelector('.sl-concierge-panel');
