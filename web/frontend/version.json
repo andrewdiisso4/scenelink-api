@@ -1,6 +1,6 @@
 {
   "phase": "release-acceptance",
-  "sw_version": "sl-connected-20261217-launch-v2",
+  "sw_version": "sl-connected-20261222-launch-v3",
   "timestamp": "2026-12-18T01:02:58.982540+00:00",
   "status": "versioned_build",
   "requires_paired_backend": true,
@@ -15,6 +15,6 @@
     "pull_request": 40,
     "scope": "administrator authentication and session handling"
   },
-  "admin_controller_cache_key": "connected-20261217-launch-v2",
-  "business_controller_cache_key": "connected-20261217-launch-v2"
+  "admin_controller_cache_key": "connected-20261222-launch-v3",
+  "business_controller_cache_key": "connected-20261222-launch-v3"
 }
