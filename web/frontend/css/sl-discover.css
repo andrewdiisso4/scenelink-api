@@ -160,3 +160,5 @@ body.sl-discover-page main { min-height: 60vh; }
 
 /* launch-v1 */
 #sldReviews .sld-filters[hidden]{display:none!important}
+/* UX pass v4: subtle right-edge fade on scrollable neighborhood pills */
+.sld-pills, .sl-discover-pills { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); }
