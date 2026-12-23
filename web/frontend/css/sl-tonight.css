@@ -165,3 +165,9 @@ html[data-sl-design] body .slt .slt-mood:hover { background: rgba(227,188,84,.14
 .slt-media:not(.is-tile) .slt-tile { display: none; }
 .slt-more { display: flex; justify-content: center; margin-top: 22px; }
 .slt-more[hidden] { display: none; }
+/* UX pass v4: crisp iPhone stat labels & horizontal chip scroll fade */
+.slt-chips { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent); }
+@media (max-width: 420px) {
+  .slt-stat { padding: 10px 8px; }
+  .slt-stat dt { font-size: 9.5px; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
