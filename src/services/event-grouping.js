@@ -60,6 +60,7 @@ function slotOf(event) {
   return {
     id: event.id, start_time: event.start_time || null, end_time: event.end_time || null,
     price: event.price || null, event_url: event.event_url || null,
+    url: event.id ? '/events/' + event.id : null,
     booking: event.booking || null, my_rsvp: event.my_rsvp ?? null,
     my_rsvp_audience: event.my_rsvp_audience ?? null, my_rsvp_revision: event.my_rsvp_revision ?? null,
   };

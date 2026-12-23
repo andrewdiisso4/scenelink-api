@@ -26,7 +26,13 @@ test('without map tiles the explorer still lists real points, grouped slots and 
  w.document.dispatchEvent(new w.Event('DOMContentLoaded'));await tick(250);
  assert(calls.some(u=>u.includes('/api/map/points')&&u.includes('q=museum')),calls.join(' '));
  const list=w.document.getElementById('slmList');
- assert.match(list.textContent,/Harbor Bar/);assert.match(list.textContent,/The Sports Museum Tour/);assert.match(list.textContent,/Fixture Concert/);
+ assert.match(list.textContent,/Harbor Bar/);assert.match(list.textContent,/The Sports Museum Tour/);
+ const tourBtn=Array.from(list.querySelectorAll('button')).find(b=>/Sports Museum Tour/.test(b.textContent));
+ assert(tourBtn,'grouped event row button exists');
+ tourBtn.click();await tick(50);
+ const preview=w.document.getElementById('slmPreviewBody');
+ assert(preview&&preview.querySelector('a[href="/events/slot-1"]'),'map slot 1 links to slot-1 detail');
+ assert(preview&&preview.querySelector('a[href="/events/slot-3"]'),'map slot 3 links to slot-3 detail');assert.match(list.textContent,/Fixture Concert/);
  assert.equal(w.document.getElementById('slmQ').value,'museum');
  assert.match(w.document.getElementById('slmCoverage').textContent,/1/);
  const status=w.document.getElementById('slmMapNote')?.textContent+' '+w.document.getElementById('slmStatus').textContent;
@@ -47,6 +53,12 @@ test('events list shows one card per grouped attraction with per-slot ticket lin
  const ticket=w.document.querySelector('[data-slot-ticket]');assert.equal(ticket.getAttribute('href'),slots[0].event_url);
  selects[0].value='slot-3';selects[0].dispatchEvent(new w.Event('change',{bubbles:true}));await tick();
  assert.equal(w.document.querySelector('[data-slot-ticket]').getAttribute('href'),slots[2].event_url);
+ const groupedCard=w.document.querySelector('.sle-card[data-card="slot-1"]');
+ assert.equal(groupedCard.getAttribute('data-event'),'slot-3','card data-event tracks selected slot');
+ assert.equal(groupedCard.querySelector('.sle-title a').getAttribute('href'),'/events/slot-3','title link opens selected slot detail');
+ assert.equal(groupedCard.querySelector('.sle-media').getAttribute('href'),'/events/slot-3','media link opens selected slot detail');
+ assert.equal(groupedCard.querySelector('.sle-more').getAttribute('href'),'/events/slot-3','Details link opens selected slot detail');
+ assert.equal(groupedCard.querySelector('[data-share-event]').getAttribute('data-share-event'),'slot-3','Share button targets selected slot');
  assert.match(w.document.body.textContent,/Fixture Concert/);
 });
 

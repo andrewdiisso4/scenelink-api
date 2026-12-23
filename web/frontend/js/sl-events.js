@@ -36,7 +36,7 @@
   function catOf(e){const c=String(e.category||'').toLowerCase(),k=String(e.event_class||'').toLowerCase();if(/(^|\|)comedy(\||$)/.test(k))return 'comedy';if(c==='music'||c==='sports'||c==='other')return c;if(c==='arts')return 'theater';return 'other';}
   const catLabel=k=>(CATS.find(c=>c[0]===k)||[k,''])[1];
   // A grouped card is one listing sold at several times; each slot keeps its own id, RSVP and ticket link.
-  function slotRow(group,slotId){const slot=(group.slots||[]).find(x=>x.id===slotId);if(!slot)return group;return Object.assign({},group,slot,{source_url:slot.event_url||group.source_url,event_url:slot.event_url||group.event_url});}
+  function slotRow(group,slotId){const slot=(group.slots||[]).find(x=>x.id===slotId);if(!slot)return group;return Object.assign({},group,slot,{url:slot.url||(slot.id?'/events/'+enc(slot.id):group.url),source_url:slot.event_url||group.source_url,event_url:slot.event_url||group.event_url});}
   function rowFor(id){for(const g of events){if(g.id===id&&!(g.grouped))return g;if((g.slots||[]).some(x=>x.id===id))return slotRow(g,id);}return null;}
   function publicOptIn(){const el=document.getElementById('slRsvpPublic');return !!(el&&el.checked);}
 
@@ -74,7 +74,7 @@
     const ph=ev.venue_photo&&C.safeUrl(ev.venue_photo.url,true);
     const kind=TILE_ICONS[ev.tile_kind]?ev.tile_kind:'event';
     const date=d?'<span class="sle-media-date"><span>'+E(d.toLocaleDateString('en-US',{month:'short'}))+'</span><b>'+d.getDate()+'</b></span>':'';
-    const href=(ev.url&&/^\/events\//.test(ev.url))?ev.url:'/events/'+enc(group.id);
+    const href='/events/'+enc(ev.id||group.id);
     return '<a class="sle-media'+(ph?' has-photo':'')+'" href="'+E(href)+'" tabindex="-1" aria-hidden="true">'+(ph?'<img src="'+E(ph)+'" alt="" width="96" height="96" loading="lazy" decoding="async"'+(ev.venue_photo.street_view?' class="is-street"':'')+' onerror="this.remove()">':'')+'<span class="sle-tile sle-tile--'+E(kind)+'"><svg viewBox="0 0 24 24" aria-hidden="true">'+TILE_ICONS[kind]+'</svg></span>'+date+'</a>';
   }
   function dayLabel(d){if(!d)return 'Date to be announced';const t=todayET();if(d===t)return 'Today';if(d===plusDays(t,1))return 'Tomorrow';return day(d);}
@@ -103,11 +103,11 @@
       (single?(d?'<div class="sle-date" aria-hidden="true"><span>'+E(d.toLocaleDateString('en-US',{month:'short'}))+'</span><b>'+d.getDate()+'</b><span>'+E(d.toLocaleDateString('en-US',{weekday:'short'}))+'</span></div>':'<div class="sle-date sle-date--tba" aria-hidden="true"><span>Date</span><b>?</b><span>TBA</span></div>'):mediaHtml(ev,group,d))+
       '<div class="sle-body">'+
         '<p class="sle-when">'+E([d?day(group.date):'',time].filter(Boolean).join(' · '))+'</p>'+
-        (single?'<h1 class="sle-title">'+E(group.title)+'</h1>':'<h3 class="sle-title"><a href="/events/'+enc(group.id)+'">'+E(group.title)+'</a></h3>')+
+        (single?'<h1 class="sle-title">'+E(group.title)+'</h1>':'<h3 class="sle-title"><a href="/events/'+enc(ev.id)+'">'+E(group.title)+'</a></h3>')+
         (venue?'<p class="sle-venue"><i class="fas fa-location-dot" aria-hidden="true"></i> '+E(venue)+'</p>':'')+
         '<div class="sle-tags"><span class="sle-tag sle-tag--'+E(k)+'">'+E(catLabel(k))+'</span>'+(count>0?'<span class="sle-tag sle-tag--soft">'+count+' going on SceneLink</span>':'')+(ev.my_rsvp?'<span class="sle-tag sle-tag--mine">Your RSVP: '+E(statuses[ev.my_rsvp]||ev.my_rsvp)+(ev.my_rsvp_audience==='public'?' · public':'')+'</span>':'')+'</div>'+
         extra+
-        '<div class="sle-actions">'+times+ticket+(single?rsvp:'<details class="sle-rsvp-fold"><summary'+(ev.my_rsvp?' class="is-set"':'')+'>'+(ev.my_rsvp?E(statuses[ev.my_rsvp]||'RSVP'):'RSVP')+'</summary>'+rsvp+'</details>')+'<button type="button" class="sle-share-btn" data-share-event="'+E(group.id)+'" data-share-title="'+E(group.title)+'" aria-label="Share '+E(group.title)+'"><span aria-hidden="true">↗</span> Share</button>'+(single?'':'<a class="sle-more" href="/events/'+enc(group.id)+'" aria-label="Details for '+E(group.title)+'">Details</a>')+'</div>'+
+        '<div class="sle-actions">'+times+ticket+(single?rsvp:'<details class="sle-rsvp-fold"><summary'+(ev.my_rsvp?' class="is-set"':'')+'>'+(ev.my_rsvp?E(statuses[ev.my_rsvp]||'RSVP'):'RSVP')+'</summary>'+rsvp+'</details>')+'<button type="button" class="sle-share-btn" data-share-event="'+E(ev.id)+'" data-share-title="'+E(group.title)+'" aria-label="Share '+E(group.title)+'"><span aria-hidden="true">↗</span> Share</button>'+(single?'':'<a class="sle-more" href="/events/'+enc(ev.id)+'" aria-label="Details for '+E(group.title)+'">Details</a>')+'</div>'+
       '</div></article>';
   }
   function noteHtml(){
@@ -251,8 +251,9 @@
   function mapCard(){
     const box=document.getElementById('slEventsMapCard');if(!box)return;
     const g=events.find(x=>x.id===selected);if(!g||!phone.matches){box.hidden=true;box.innerHTML='';return;}
-    const src=C.safeUrl(g.event_url||g.source_url);const mk=markers[g.id];
-    box.innerHTML='<p class="sle-when">'+E([day(g.date),g.grouped?(g.slots||[]).length+' times':clock(g.start_time)].filter(Boolean).join(' · '))+'</p><p class="sle-title">'+E(g.title)+'</p><p class="sle-venue">'+E([g.venue_name,g.venue_neighborhood].filter(Boolean).join(' · '))+(mk&&mk.n>1?' · '+mk.n+' events here':'')+'</p><div class="sle-actions">'+(src?'<a class="sle-primary" href="'+E(src)+'" target="_blank" rel="noopener noreferrer">'+(g.source==='ticketmaster'?'Tickets':'Event page')+' ↗</a>':'')+'<a class="sle-more" href="#event='+enc(g.id)+'">Details</a></div>';
+    const ev=(g.grouped&&chosen[g.id])?slotRow(g,chosen[g.id]):g;
+    const src=C.safeUrl(ev.event_url||ev.source_url);const mk=markers[g.id];
+    box.innerHTML='<p class="sle-when">'+E([day(g.date),g.grouped?(g.slots||[]).length+' times':clock(ev.start_time)].filter(Boolean).join(' · '))+'</p><p class="sle-title">'+E(g.title)+'</p><p class="sle-venue">'+E([g.venue_name,g.venue_neighborhood].filter(Boolean).join(' · '))+(mk&&mk.n>1?' · '+mk.n+' events here':'')+'</p><div class="sle-actions">'+(src?'<a class="sle-primary" href="'+E(src)+'" target="_blank" rel="noopener noreferrer">'+(g.source==='ticketmaster'?'Tickets':'Event page')+' ↗</a>':'')+'<a class="sle-more" href="/events/'+enc(ev.id)+'">Details</a></div>';
     box.hidden=false;
   }
   function toggleMap(force){

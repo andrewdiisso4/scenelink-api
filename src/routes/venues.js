@@ -3,7 +3,7 @@ const pool = require('../config/database');
 const { fts, profileText } = require('../services/venue-search-sql');
 const { understandMessage } = require('../services/concierge-query-understanding');
 const {visibleDiscoveryHotSQL, discoverySchema} = require('../services/venue-duplicate-discovery');
-const {publicVenue, photoCreditSQL} = require('../services/venue-helpers');
+const {availableVenueSQL, publicVenue, photoCreditSQL} = require('../services/venue-helpers');
 const CARD_CREDIT_SLOT = 'NULL::jsonb AS photo_credit';
 const {isOpenAt, openNowStatus} = require('../services/opening-hours');
 const { optionalAuth } = require('../middleware/auth');
@@ -180,9 +180,9 @@ function buildVenueFilters(query, schema) {
     }
   }
 
-  conditions.push('v.is_active = true', visibleDiscoveryHotSQL('v', schema));
+  conditions.push(availableVenueSQL('v'), visibleDiscoveryHotSQL('v', schema));
   return {
-    where: conditions.length ? 'WHERE ' + conditions.join(' AND ') : 'WHERE v.is_active = true',
+    where: conditions.length ? 'WHERE ' + conditions.join(' AND ') : `WHERE ${availableVenueSQL('v')}`,
     values
   };
 }
@@ -337,7 +337,7 @@ router.get('/featured', optionalAuth, async (req, res) => {
     const schema = await discoverySchema(pool);
     const limit = pageLimit(req.query.limit, 12, 30);
     const result = await pool.query(
-      `SELECT ${CARD_COLUMNS} FROM venues v WHERE v.is_active = true AND ${visibleDiscoveryHotSQL('v', schema)} AND (v.featured = true OR v.trending = true OR v.spotlight = true) ORDER BY v.rating DESC NULLS LAST, v.id LIMIT $1`,
+      `SELECT ${CARD_COLUMNS} FROM venues v WHERE ${availableVenueSQL('v')} AND ${visibleDiscoveryHotSQL('v', schema)} AND (v.featured = true OR v.trending = true OR v.spotlight = true) ORDER BY v.rating DESC NULLS LAST, v.id LIMIT $1`,
       [limit]
     );
     sendCached(res, 120);
@@ -370,7 +370,7 @@ router.get('/search', optionalAuth, async (req, res) => {
 router.get('/slug/:slug', optionalAuth, async (req, res) => {
   try {
     const result = await pool.query(
-      `SELECT ${DETAIL_COLUMNS} FROM venues v WHERE v.slug = $1 AND v.is_active = true LIMIT 1`,
+      `SELECT ${DETAIL_COLUMNS} FROM venues v WHERE v.slug = $1 AND ${availableVenueSQL('v')} LIMIT 1`,
       [req.params.slug]
     );
     if (!result.rows[0]) return res.status(404).json({ error: 'Venue not found' });
@@ -391,7 +391,7 @@ router.get('/:id', optionalAuth, async (req, res) => {
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idOrSlug);
     const whereClause = isUuid ? 'v.id = $1' : 'v.slug = $1';
     const result = await pool.query(
-      `SELECT ${DETAIL_COLUMNS} FROM venues v WHERE ${whereClause} AND v.is_active = true LIMIT 1`,
+      `SELECT ${DETAIL_COLUMNS} FROM venues v WHERE ${whereClause} AND ${availableVenueSQL('v')} LIMIT 1`,
       [idOrSlug]
     );
     if (!result.rows[0]) return res.status(404).json({ error: 'Venue not found' });
@@ -413,7 +413,7 @@ router.get('/:id/activity', optionalAuth, async (req, res) => {
     const idOrSlug = req.params.id;
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idOrSlug);
     const vR = await pool.query(
-      `SELECT id FROM venues WHERE ${isUuid ? 'id' : 'slug'} = $1 AND is_active = true LIMIT 1`,
+      `SELECT id FROM venues WHERE ${isUuid ? 'id' : 'slug'} = $1 AND ${availableVenueSQL('')} LIMIT 1`,
       [idOrSlug]
     );
     if (!vR.rows[0]) return res.status(404).json({ error: 'Venue not found' });

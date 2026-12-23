@@ -110,9 +110,23 @@
     document.addEventListener('click', onInteraction, true);
     document.addEventListener('focusin', onInteraction, true);
 
-    // Skip if already onboarded/dismissed OR on auth-only pages
+    function isSignedIn(){
+        try {
+            if (window.SLAuth && typeof window.SLAuth.isLoggedIn === 'function' && window.SLAuth.isLoggedIn()) return true;
+        } catch (_) {}
+        return SLScope.owner() !== 'guest';
+    }
+    function closeIfSignedIn(){
+        if (!isSignedIn()) return;
+        if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
+        overlay = null;
+    }
+    window.addEventListener('sl-auth-changed', closeIfSignedIn);
+    window.addEventListener('sl-auth-ready', closeIfSignedIn);
+
+    // Skip if already signed in, already onboarded/dismissed, OR on auth-only pages
     function shouldShow(){
-        if (interrupted || document.querySelector('.sl-vd-overlay.sl-open, .sl-auth-overlay.open')) return false;
+        if (interrupted || isSignedIn() || document.querySelector('.sl-vd-overlay.sl-open, .sl-auth-overlay.open')) return false;
         var v = localStorage.getItem(SLScope.key(ONBOARDED_KEY));
         if (v === '1' || v === 'dismissed') return false;
         var path = window.location.pathname;

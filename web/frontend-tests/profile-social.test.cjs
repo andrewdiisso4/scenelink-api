@@ -456,3 +456,12 @@ test('old-session late photo capability cannot mount controls on replacement pro
  const replacement=m.$('slspEditForm');replacement.elements.bio.disabled=true;
  releaseCapability();releaseWrite();await tick();assert(!m.$('slspAvatarFile'));assert.equal(replacement.elements.bio.disabled,true);assert.equal(replacement.hasAttribute('aria-busy'),false);assert(!m.$('slspActionStatus').textContent.includes('Profile saved'));
 });
+
+test('member search strips leading @ before enforcing the 2-character minimum', async t => {
+  const m = await make(t, { url: 'https://scenelink.test/profile#friends' });
+  m.$('slspSearchInput').value = '@a';
+  m.submit('slspSearchForm');
+  await tick();
+  assert.equal(m.calls.filter(r => r.url.startsWith('/api/users/search')).length, 0, 'does not call API for 1 char after @');
+  assert.match(m.$('slspSearchResults').textContent, /at least two characters/i);
+});

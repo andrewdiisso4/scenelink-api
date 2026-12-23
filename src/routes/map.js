@@ -12,7 +12,7 @@ const pool = require('../config/database');
 const { optionalAuth } = require('../middleware/auth');
 const { visibleDiscoveryHotSQL, discoverySchema } = require('../services/venue-duplicate-discovery');
 const { uniqueDiscoveryVenueSQL } = require('../services/venue-discovery-dedupe');
-const { publicVenueImage, publicFieldEvidence, photoCreditSQL, applyAdminPhoto } = require('../services/venue-helpers');
+const { availableVenueSQL, publicVenueImage, publicFieldEvidence, photoCreditSQL, applyAdminPhoto } = require('../services/venue-helpers');
 const { openNowStatus } = require('../services/opening-hours');
 const { PUBLIC_EVENT, publicEvent } = require('../launch/events');
 const { eventVenuePhoto, publicEventPhoto } = require('../services/event-photo');
@@ -143,8 +143,8 @@ router.get('/points', optionalAuth, async (req, res) => {
             AND COALESCE(v.lat,e.lat) IS NOT NULL AND COALESCE(v.lng,e.lng) IS NOT NULL) AS events_with_coords
       FROM (
         SELECT
-          count(*) FILTER (WHERE v.is_active IS TRUE AND ${visible})::int AS venues_total,
-          count(*) FILTER (WHERE v.is_active IS TRUE AND ${visible} AND v.lat IS NOT NULL AND v.lng IS NOT NULL)::int AS venues_with_coords
+          count(*) FILTER (WHERE ${availableVenueSQL('v')} AND ${visible})::int AS venues_total,
+          count(*) FILTER (WHERE ${availableVenueSQL('v')} AND ${visible} AND v.lat IS NOT NULL AND v.lng IS NOT NULL)::int AS venues_with_coords
         FROM venues v
       ) venue_counts`);
     const t = totals.rows[0];
@@ -157,7 +157,7 @@ router.get('/points', optionalAuth, async (req, res) => {
     if (kinds.has('venue') && !date && !(when && when !== 'upcoming')) {
       const values = [];
       const bind = v => { values.push(v); return '$' + values.length; };
-      const where = ['v.is_active IS TRUE', visible, 'v.lat IS NOT NULL', 'v.lng IS NOT NULL'];
+      const where = [availableVenueSQL('v'), visible, 'v.lat IS NOT NULL', 'v.lng IS NOT NULL'];
       if (category && category !== 'all') where.push(`lower(COALESCE(NULLIF(v.type,''), v.category, '')) = ANY(${bind(CATEGORY_TYPES[category])}::text[])`);
       if (neighborhood) where.push(expanded.recognized ? venuePredicateSQL('v', expanded, bind) : 'FALSE');
       if (box) where.push(`v.lat BETWEEN ${bind(box[0])} AND ${bind(box[2])}`, `v.lng BETWEEN ${bind(box[1])} AND ${bind(box[3])}`);

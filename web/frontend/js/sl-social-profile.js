@@ -332,7 +332,7 @@
   async function search(more) {
     const input=$('slspSearchInput'),target=$('slspSearchResults');if(!input||!target)return;
     const q=input.value.trim(),serial=++state.search,epoch=state.epoch,session=C().token();
-    if(q.length<2){target.innerHTML='<p class="slsp-muted">Enter at least two characters.</p>';return;}
+    if(q.replace(/^@/,'').length<2){target.innerHTML='<p class="slsp-muted">Enter at least two characters.</p>';return;}
     if(!more||state.query!==q){state.searchItems=[];state.searchMore=false;more=false;}
     state.query=q;const offset=more?state.searchItems.length:0;
     if(!more)target.innerHTML='<p class="slsp-status">Searching members…</p>';
