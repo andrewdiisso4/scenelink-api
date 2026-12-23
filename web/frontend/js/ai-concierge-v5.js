@@ -808,7 +808,67 @@
         var lastStreamQuery = '';
         var SEND_ICON = send.innerHTML;
         var STOP_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="#0a0a0a" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
-        function personalizeOn() { try { return localStorage.getItem('sl_concierge_personalize') !== 'off'; } catch (_) { return true; } }
+        // Personalization is opt-in: off unless this browser explicitly turned it on.
+        function personalizeOn() { try { return localStorage.getItem('sl_concierge_personalize') === 'on'; } catch (_) { return false; } }
+        // OpenAI data-sharing choice. Nothing is sent to Concierge until the person explicitly picks
+        // "Share with OpenAI" or "Don't share (directory only)". The choice is kept per account on this device.
+        function consentKey() { return 'sl_concierge_ai_consent:' + (getAuthToken() ? 'member' : 'guest'); }
+        function aiConsentChoice() { try { var v = localStorage.getItem(consentKey()); return v === 'ai' || v === 'directory' ? v : null; } catch (_) { return null; } }
+        function saveAiConsentChoice(v) { try { if (v) localStorage.setItem(consentKey(), v); else localStorage.removeItem(consentKey()); } catch (_) {} }
+        var pendingConsent = null;
+        function consentText() {
+            var personal = getAuthToken()
+                ? (personalizeOn()
+                    ? 'Personalization is ON: your rankings, saved lists and plans may also be shared with OpenAI to tailor answers.'
+                    : 'Personalization is OFF: your rankings, saved lists and plans are not shared with OpenAI.')
+                : 'You are not signed in, so no account data is shared.';
+            return 'Before your first Concierge request: choose how SceneLink answers you. If you share with OpenAI, your message, relevant search preferences from this chat, and public SceneLink venue and event details are sent to OpenAI to write the answer. ' + personal + ' Please don\u2019t include personal details. You can change this later.';
+        }
+        function askAiConsent(text, opts) {
+            clearChoice();
+            var box = document.createElement('div');
+            box.className = 'slc-msg slc-msg-bot slc-consent';
+            box.setAttribute('role', 'group');
+            box.setAttribute('aria-label', 'Choose whether to share Concierge requests with OpenAI');
+            var content = document.createElement('div');
+            content.className = 'slc-msg-bubble';
+            var title = document.createElement('p');
+            title.className = 'slc-consent-title';
+            title.textContent = 'Share Concierge requests with OpenAI?';
+            var description = document.createElement('p');
+            description.className = 'slc-consent-copy';
+            description.textContent = consentText();
+            content.appendChild(title);
+            content.appendChild(description);
+            if (text) { var preview = document.createElement('p'); preview.className = 'slc-consent-preview'; preview.textContent = 'Your message: ' + text; content.appendChild(preview); }
+            function chip(label, choice) {
+                var b = document.createElement('button');
+                b.type = 'button'; b.className = 'slc-chip'; b.textContent = label;
+                b.setAttribute('data-slc-consent', choice || 'cancel');
+                b.addEventListener('click', function () {
+                    var queued = pendingConsent; pendingConsent = null;
+                    clearChoice();
+                    if (!choice) { input.focus(); return; }
+                    saveAiConsentChoice(choice);
+                    if (queued && queued.text) {
+                        if (_chatV2 !== false) submitStream(queued.text, queued.opts || {});
+                        else submitMessage(queued.text, choice === 'ai', { echoed: true });
+                    }
+                    input.focus();
+                });
+                content.appendChild(b);
+                return b;
+            }
+            chip('Share with OpenAI', 'ai');
+            var directory = chip('Don\u2019t share (directory only)', 'directory');
+            chip('Cancel', null);
+            box.appendChild(content);
+            pendingChoice = box;
+            pendingConsent = text ? { text: text, opts: opts || {} } : null;
+            messages.appendChild(box);
+            messages.scrollTop = messages.scrollHeight;
+            directory.focus();
+        }
         function setStreaming(controller) {
             activeStream = controller;
             send.classList.toggle('slc-stop', !!controller);
@@ -1015,6 +1075,9 @@
         }
         async function submitStream(text, opts) {
             opts = opts || {};
+            // Retries, location follow-ups and chips all pass here: never send before an explicit choice.
+            var consent = aiConsentChoice();
+            if (!consent) { askAiConsent(text, opts); return; }
             var generation = sessionGeneration, token = getAuthToken();
             if (draftStore) draftStore.clear();
             if (!opts.silent) addMessage(text, 'user');
@@ -1033,10 +1096,10 @@
             try {
                 var res = await fetch(API_BASE + '/concierge/chat', {
                     method: 'POST', headers: headers, signal: controller.signal, cache: 'no-store',
-                    body: JSON.stringify({ message: text, session_id: _conciergeSession, history: sentHistory, state: _chatState, page: pctx(), location: _chatLocation, personalize: personalizeOn(), intent: searchIntentFor(text) })
+                    body: JSON.stringify({ message: text, session_id: _conciergeSession, history: sentHistory, state: _chatState, page: pctx(), location: _chatLocation, personalize: personalizeOn(), ai: consent === 'ai', intent: searchIntentFor(text) })
                 });
                 if (!isCurrentSession(generation, token)) return;
-                if (res.status === 404 || res.status === 405) { _chatV2 = false; b.wrap.remove(); return submitMessage(text, false, { echoed: true }); }
+                if (res.status === 404 || res.status === 405) { _chatV2 = false; b.wrap.remove(); return submitMessage(text, aiConsentChoice() === 'ai', { echoed: true }); }
                 if (res.status === 429 || res.status === 400) {
                     var ej = await res.json().catch(function () { return {}; });
                     settle(b, ej.error || 'Give me a moment and try again.');
@@ -1073,7 +1136,7 @@
                     else { settle(b, streamed || ''); var s = document.createElement('div'); s.className = 'slc-stopped'; s.textContent = 'Stopped'; b.wrap.querySelector('.slc-msg-bubble').appendChild(s); }
                     return;
                 }
-                if (!streamed) { _chatV2 = false; b.wrap.remove(); return submitMessage(text, false, { echoed: true }); }
+                if (!streamed) { _chatV2 = false; b.wrap.remove(); return submitMessage(text, aiConsentChoice() === 'ai', { echoed: true }); }
                 settle(b, streamed + ' …');
                 addMessage('<span class="slc-notice">The connection dropped. Try again?</span>', 'bot');
                 addRetry(text);
@@ -1102,13 +1165,14 @@
             if (!state.open || !text) return;
             clearChoice();
             var choice = choiceGeneration, generation = sessionGeneration, token = getAuthToken();
+            if (!aiConsentChoice()) { askAiConsent(text, {}); return; }
             var guided = /^(plan my night|build my night|dinner then drinks)$/i.test(text);
             var eligible = !guided && token && await getPilotAvailability(token);
             function current() {
                 return state.open && choice === choiceGeneration && isCurrentSession(generation, token);
             }
             if (!current()) return;
-            if (!eligible) return (!guided && _chatV2 !== false) ? submitStream(text) : submitMessage(text, false);
+            if (!eligible) return (!guided && _chatV2 !== false) ? submitStream(text) : submitMessage(text, aiConsentChoice() === 'ai');
 
             var box = document.createElement('div');
             box.className = 'slc-msg slc-msg-bot';
@@ -1785,7 +1849,7 @@
         function personalLine() {
             if (!getAuthToken()) return '';
             var on = personalizeOn();
-            return '<div class="slc-personal"><span class="slc-personal-text">' + (on ? 'Personalized with your rankings' : 'Personalization is off') + '</span>' +
+            return '<div class="slc-personal"><span class="slc-personal-text">' + (on ? 'Personalized with your rankings, lists and plans' : 'Personalization is off') + '</span>' +
                 '<button type="button" class="slc-switch" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" data-slc-personal aria-label="Personalize with my rankings"><span class="slc-switch-knob" aria-hidden="true"></span></button></div>';
         }
         messages.addEventListener('click', function (e) {
@@ -1799,6 +1863,18 @@
                 if (again) { try { again.focus(); } catch (_) {} }
             }
         });
+        function consentStatusLine() {
+            var c = aiConsentChoice();
+            var label = c === 'ai' ? 'OpenAI sharing: on' : c === 'directory' ? 'OpenAI sharing: off (directory only)' : 'OpenAI sharing: not chosen yet';
+            return '<div class="slc-personal slc-consent-status"><span class="slc-personal-text">' + label + '</span>' +
+                (c ? '<button type="button" class="slc-chip slc-consent-change" data-slc-consent-change>Change</button>' : '') + '</div>';
+        }
+        messages.addEventListener('click', function (e) {
+            var t = e.target.closest && e.target.closest('[data-slc-consent-change]');
+            if (!t) return;
+            saveAiConsentChoice(null);
+            askAiConsent('', null);
+        });
         function welcome() {
             if (state.greeted) return;
             state.greeted = true;
@@ -1808,7 +1884,7 @@
                     '<div class="slc-welcome-title">' + getGreeting() + '! What are you in the mood for?</div>' +
                     '<p class="slc-welcome-copy">Tell me a craving, a neighborhood or a plan, and I’ll find real SceneLink spots and events.</p>' +
                     '<p class="slc-fineprint"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>Only venues listed on SceneLink; missing hours or prices stay missing. Messages are processed by OpenAI to answer you, so please don’t share personal details.</span></p>' +
-                    personalLine() +
+                    personalLine() + consentStatusLine() +
                 '</div>',
                 'bot'
             );

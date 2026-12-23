@@ -22,7 +22,7 @@ async function run(c) {
   });
   const shown = c.shown ? await tools.venuesByIds(c.shown.map(n => byName.get(n).id)) : null;
   const log = []; let streamed = '';
-  const result = await runConciergeAgent({ message: c.q, history: c.history || [], page, tools, shown, signedIn: Boolean(c.signedIn), hasLocation: Boolean(c.location), transport: scriptedTransport({ log }), onDelta: t => { streamed += t; } });
+  const result = await runConciergeAgent({ message: c.q, history: c.history || [], page, tools, shown, signedIn: Boolean(c.signedIn), personalize: c.personalize !== undefined ? c.personalize : Boolean(c.signedIn), hasLocation: Boolean(c.location), transport: scriptedTransport({ log }), onDelta: t => { streamed += t; } });
   return { result, log, streamed };
 }
 

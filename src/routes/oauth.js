@@ -13,6 +13,8 @@ const { noStore, transaction, flagTestSignup } = require('../launch/shared');
 const welcome = require('../services/welcome');
 const { validIdToken, oauthError, verifyProvider } = require('../services/oauth-errors');
 router.use(noStore, authLimiter);
+let appleJwksClient = null;
+let appleJwksFactory = null;
 
 // ── Google OAuth ──────────────────────────────────────────────────────────────
 // Frontend sends: { id_token: "<google id token>" }
@@ -83,25 +85,29 @@ router.post('/apple', async (req, res) => {
             return res.status(401).json({ error: 'Invalid Apple token format' });
         }
 
-        // Fetch Apple public keys
-        const client = jwksClient({
-            jwksUri: 'https://appleid.apple.com/auth/keys',
-            cache: true,
-            cacheMaxEntries: 5,
-            cacheMaxAge: 600000, // 10 min
-        });
+        // Reuse cached Apple JWKS client across requests (respecting test mocks if swapped)
+        if (!appleJwksClient || appleJwksFactory !== jwksClient) {
+            appleJwksFactory = jwksClient;
+            appleJwksClient = jwksClient({
+                jwksUri: 'https://appleid.apple.com/auth/keys',
+                cache: true,
+                cacheMaxEntries: 5,
+                cacheMaxAge: 600000, // 10 min
+            });
+        }
 
         const key = await verifyProvider(() => new Promise((resolve, reject) => {
-            client.getSigningKey(decoded.header.kid, (err, k) => {
+            appleJwksClient.getSigningKey(decoded.header.kid, (err, k) => {
                 if (err) reject(err);
                 else { try { resolve(k.getPublicKey()); } catch (error) { reject(error); } }
             });
         }));
 
+        const audiences = APPLE_CLIENT_ID.split(',').map(s => s.trim()).filter(Boolean);
         const verified = await verifyProvider(() => jwt.verify(id_token, key, {
             algorithms: ['RS256'],
             issuer: 'https://appleid.apple.com',
-            audience: APPLE_CLIENT_ID,
+            audience: audiences.length > 1 ? audiences : audiences[0],
         }));
 
         const appleId = verified.sub;
@@ -158,6 +164,7 @@ async function linkVerifiedAccount(user, oauth_provider, oauth_id) {
 }
 
 async function upsertOAuthUser({ email, display_name, avatar_url, oauth_provider, oauth_id, linkUnverified = false }) {
+    email = String(email || '').trim().toLowerCase();
     // 1. Try find by oauth_provider + oauth_id
     let result = await pool.query(
         `SELECT ${ACCOUNT_COLUMNS} FROM users WHERE oauth_provider = $1 AND oauth_id = $2`,
@@ -215,7 +222,7 @@ async function upsertOAuthUser({ email, display_name, avatar_url, oauth_provider
     }
 
     // 3. Create new user
-    const username = generateUsername(email);
+    const username = await makeUniqueOAuthUsername(email);
     const avatarFallback = `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(display_name || email)}`;
 
     const newUser = await transaction(pool, async db => {
@@ -238,8 +245,19 @@ async function upsertOAuthUser({ email, display_name, avatar_url, oauth_provider
 }
 
 function generateUsername(email) {
-    const base = email.split('@')[0].toLowerCase().replace(/[^a-z0-9]/g, '_');
-    return base + '_' + Math.random().toString(36).substr(2, 4);
+    const raw = String(email || '').split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/_+/g, '_').replace(/^_+|_+$/g, '');
+    const base = (raw.length >= 2 ? raw : 'scenelink').slice(0, 18);
+    const suffix = Math.random().toString(36).slice(2, 7).padEnd(5, '0');
+    return (base + '_' + suffix).slice(0, 24);
+}
+
+async function makeUniqueOAuthUsername(email) {
+    for (let i = 0; i < 8; i++) {
+        const candidate = generateUsername(email);
+        const exists = await pool.query('SELECT 1 FROM users WHERE lower(username) = lower($1) LIMIT 1', [candidate]);
+        if (!exists.rows.length) return candidate;
+    }
+    return 'sl_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 }
 
 module.exports = router;

@@ -311,7 +311,7 @@ const COMMUNITY_JOIN = `LEFT JOIN (
      WHERE r.audience = 'public' AND u.is_private IS NOT TRUE AND r.score > 0
      GROUP BY r.venue_id) cr ON cr.venue_id = v.id`;
 
-function createConciergeTools({ pool, user = null, location = null, page = null, now = () => new Date(), personalize = true, signal: turnSignal = null } = {}) {
+function createConciergeTools({ pool, user = null, location = null, page = null, now = () => new Date(), personalize = false, signal: turnSignal = null } = {}) {
     const origin = cleanLocation(location);
     let communityAvailable = true;
     let schemaPromise = null;
@@ -742,6 +742,8 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
 
     async function getMySaved() {
         if (!user) return { signed_in: false, lists: [], plans: [] };
+        // Personalization off: saved lists and plans are personal data and are never loaded for the AI.
+        if (!personalize) return { available: false, lists: [], plans: [] };
         const out = { signed_in: true, lists: [], plans: [] };
         try {
             const lists = await pool.query(`SELECT l.id, l.name, (SELECT count(*)::int FROM list_venues lv WHERE lv.list_id = l.id) AS count

@@ -49,7 +49,7 @@ async function setup(t, respond) {
     return respond(url, body, opts);
   };
   t.after(() => { assert.deepEqual(errors, []); w.close(); });
-  w.eval(source);
+  for(const k of ['member','guest'])w.localStorage.setItem('sl_concierge_ai_consent:'+k,'ai');w.eval(source);
   await until(() => w.SLConcierge, 'widget');
   w.SLConcierge.open();
   const d = w.document;

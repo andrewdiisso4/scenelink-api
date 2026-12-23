@@ -177,9 +177,10 @@ test('date night is an intent in the named neighborhood, and live music skips sp
     assert.equal(titles.includes('Boston Celtics vs. Utah Jazz'), false);
     const team = await search(db, { q: 'Celtics', allowLlm: false, schema, trgm: false });
     assert.ok(team.events.some(event => event.title === 'Boston Celtics vs. Utah Jazz'));
+    // Both separately ticketed performances on the same day stay listed (3:00 PM and 7:30 PM).
     const pops = music.events.filter(event => event.title === 'Holiday Pops');
-    assert.equal(pops.length, 1);
-    assert.match(String(pops[0].start_time), /^15:00/);
+    assert.equal(pops.length, 2);
+    assert.deepEqual(pops.map(event => String(event.start_time).slice(0, 5)).sort(), ['15:00', '19:30']);
   } finally { await db.close(); }
 });
 

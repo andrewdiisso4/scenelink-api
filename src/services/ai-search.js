@@ -939,6 +939,12 @@ function relaxations(parsed) {
 }
 
 async function queryVenues(pool, parsed, { limit, trgm, schema, vector }) {
+  // One row per place, same rule as the venue lists: drop thinner duplicates.
+  const { duplicateLoserIds } = require('./venue-discovery-dedupe');
+  let losers = new Set();
+  try { losers = new Set(await duplicateLoserIds(pool, schema && typeof schema.then === 'function' ? await schema : schema || null)); }
+  catch (error) { console.error('[discovery-dedupe] ai-search skipped:', error.message); }
+  const dropDuplicates = rows => losers.size ? rows.filter(row => !losers.has(String(row && row.id))) : rows;
   const fetchLimit = Math.min(Math.max(limit * 8, 48), 80);
   if (parsed && parsed.browse) {
     const values = [];
@@ -948,7 +954,7 @@ async function queryVenues(pool, parsed, { limit, trgm, schema, vector }) {
       ORDER BY COALESCE(v.review_count, 0) DESC, v.id ASC
       LIMIT ${add(Math.max(limit, 12))}`, values);
     const ranked = rankRows(result.rows.filter(row => !/\b(dining hall|cafeteria|food court)\b/i.test(String(row.name || ''))), parsed);
-    return { rows: collapseVenueRows(ranked.map(presentVenue)).slice(0, limit), relaxed: false };
+    return { rows: dropDuplicates(collapseVenueRows(ranked.map(presentVenue))).slice(0, limit), relaxed: false };
   }
   const gather = async parsedNow => {
     const primaryResult = await selectVenues(pool, parsedNow, { limit: fetchLimit, trgm, schema, vector, peers: false });
@@ -964,7 +970,7 @@ async function queryVenues(pool, parsed, { limit, trgm, schema, vector }) {
       const extra = rankRows(extraResult.rows, parsedNow);
       rows = collapseVenueRows(rows.concat(extra.map(row => present(row, true))));
     }
-    return rows.slice(0, limit);
+    return dropDuplicates(rows).slice(0, limit);
   };
   let rows = await gather(parsed);
   if (rows.length) return { rows, relaxed: false };

@@ -97,13 +97,20 @@ function install({router,pool,auth,write}) {
       return res.json({events:page,total:cards.length,total_listings:all.rows.length,grouped:'slots',limit,offset,has_more:offset+page.length<cards.length});
     }
     const venueKey=`COALESCE(e.venue_id::text, lower(btrim(COALESCE(CASE WHEN e.venue_id IS NOT NULL THEN v.name ELSE e.venue_name END,''))))`;
-    const count=await pool.query(`SELECT count(*)::int total FROM (SELECT 1 ${join} WHERE ${conditions.join(' AND ')} GROUP BY lower(btrim(COALESCE(e.title,''))), ${venueKey}) grouped`,values);
-    const r=await pool.query(`SELECT * FROM (
-      SELECT DISTINCT ON (lower(btrim(COALESCE(e.title,''))), ${venueKey}) ${EVENT_COLUMNS},${personal} ${join}
-      WHERE ${conditions.join(' AND ')}
-      ORDER BY lower(btrim(COALESCE(e.title,''))), ${venueKey}, e.date, e.start_time NULLS LAST, e.id
-    ) next_occurrence ORDER BY date, start_time NULLS LAST, id LIMIT ${add(limit)} OFFSET ${add(offset)}`,values);
-    res.json({events:r.rows.map(publicEvent),total:count.rows[0].total,limit,offset,has_more:offset+r.rows.length<count.rows[0].total});
+    // The next DATE of each title at each venue is kept, and every performance on
+    // that date is listed (e.g. Holiday Pops at 3:00 PM and 7:30 PM). Later dates of
+    // a recurring listing stay folded; an exact repeat of the same start time counts once.
+    const series = `lower(btrim(COALESCE(e.title,''))) AS series_title, ${venueKey} AS series_venue`;
+    const matched = `SELECT ${EVENT_COLUMNS},${personal}, ${series} ${join} WHERE ${conditions.join(' AND ')}`;
+    const nextDate = `SELECT m.*, min(m.date) OVER (PARTITION BY m.series_title, m.series_venue) AS series_first_date FROM (${matched}) m`;
+    const performances = `SELECT DISTINCT ON (n.series_title, n.series_venue, n.start_time) * FROM (${nextDate}) n
+      WHERE n.date = n.series_first_date
+      ORDER BY n.series_title, n.series_venue, n.start_time NULLS LAST, n.id`;
+    const count=await pool.query(`SELECT count(*)::int total FROM (${performances}) performances`,values);
+    const r=await pool.query(`SELECT * FROM (${performances}) performances
+      ORDER BY date, start_time NULLS LAST, id LIMIT ${add(limit)} OFFSET ${add(offset)}`,values);
+    const stripSeries = ({series_title, series_venue, series_first_date, ...row}) => row;
+    res.json({events:r.rows.map(row => publicEvent(stripSeries(row))),total:count.rows[0].total,limit,offset,has_more:offset+r.rows.length<count.rows[0].total});
   }));
   router.get('/events/rsvps/mine',...secured,H.wrap(async(req,res)=>{
     const limit=H.integer(req.query.limit,30,1,100),offset=H.integer(req.query.offset,0,0,100000,'offset');

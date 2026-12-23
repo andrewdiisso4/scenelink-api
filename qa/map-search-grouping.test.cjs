@@ -143,9 +143,13 @@ async function call(app, url) {
 }
 
 const OPEN_HOURS = { periods: [0, 1, 2, 3, 4, 5, 6].map(day => ({ open: { day, hour: 0, minute: 0 }, close: { day, hour: 23, minute: 59 } })) };
+const VERIFIED_HOURS_PROVENANCE = {
+  hours_json: { status: 'reviewed', value: OPEN_HOURS, source_url: 'https://harborbar.example/hours', observed_at: '2026-12-10' },
+};
 const venueRows = [
-  { id: VENUE, slug: 'harbor-bar', name: 'Harbor Bar', type: 'bar', category: 'bar', neighborhood: 'Seaport', lat: '42.351', lng: '-71.045', hours_json: OPEN_HOURS, hours_display: 'Daily', image_url: null, google_photo_names: null },
-  { id: '22222222-2222-4222-8222-222222222222', slug: 'unknown-hours', name: 'Unknown Hours', type: 'restaurant', category: 'restaurant', neighborhood: 'Back Bay', lat: '42.349', lng: '-71.08', hours_json: null, hours_display: null, image_url: 'https://images.unsplash.com/x', google_photo_names: ['places/p/photos/q'] },
+  { id: VENUE, slug: 'harbor-bar', name: 'Harbor Bar', type: 'bar', category: 'bar', neighborhood: 'Seaport', lat: '42.351', lng: '-71.045', hours_json: OPEN_HOURS, hours_display: 'Daily', field_provenance: VERIFIED_HOURS_PROVENANCE, image_url: null, google_photo_names: null },
+  { id: '22222222-2222-4222-8222-222222222222', slug: 'unknown-hours', name: 'Unknown Hours', type: 'restaurant', category: 'restaurant', neighborhood: 'Back Bay', lat: '42.349', lng: '-71.08', hours_json: null, hours_display: null, field_provenance: {}, image_url: 'https://images.unsplash.com/x', google_photo_names: ['places/p/photos/q'] },
+  { id: '33333333-3333-4333-8333-333333333333', slug: 'unverified-hours', name: 'Unverified Hours', type: 'restaurant', category: 'restaurant', neighborhood: 'South End', lat: '42.342', lng: '-71.072', hours_json: OPEN_HOURS, hours_display: 'Daily', field_provenance: {}, image_url: null, google_photo_names: null },
 ];
 function eventRows() {
   const base = { source: 'ticketmaster', source_review_status: 'reviewed', source_url: 'https://tm.example/x', attending_count: 0 };
@@ -169,7 +173,11 @@ test('GET /api/map/points returns every located venue and grouped located events
     const all = await call(app, '/api/map/points');
     assert.equal(all.status, 200);
     assert.deepEqual(all.body.coverage, { venues: { total: 3, with_coords: 2, without_coords: 1 }, events: { total: 5, with_coords: 4, without_coords: 1 } });
-    assert.equal(all.body.venues.length, 2);
+    assert.equal(all.body.venues.length, 3);
+    assert.equal(all.body.venues[0].open_now_status, 'open');
+    assert.equal(all.body.venues[0].hours_verified, true);
+    assert.equal(all.body.venues[2].open_now_status, 'unknown', 'unverified hours never report Open now on the map');
+    assert.equal(all.body.venues[2].hours_verified, false);
     assert.equal(all.body.venues[0].url, '/venues/harbor-bar');
     assert.equal(all.body.venues[0].category, 'bars');
     // Map preview cards carry no Google Places photos (venue pages keep them with attribution).
@@ -206,4 +214,28 @@ test('sitewide search returns grouped upcoming events next to venues', async () 
     assert.deepEqual(events.map(e => [e.title, e.slot_count, e.grouped]), [['The Sports Museum Tour', 3, true], ['Concert', 1, false], ['Nowhere Show', 1, false]]);
     assert.equal(events[0].url, '/events/' + events[0].id);
   });
+});
+
+test('map helpers verify hours via field_provenance, reject Null Island coords, and pick non-Google venue photos', () => {
+  const { hasVerifiedHours, mapSafeVenuePhoto, validCoordPair } = require('../src/routes/map');
+  assert.equal(validCoordPair(42.351, -71.045), true);
+  assert.equal(validCoordPair(0, 0), false, 'Null Island (0, 0) is rejected');
+  assert.equal(validCoordPair(null, -71.05), false);
+  assert.equal(validCoordPair(95, -71.05), false);
+
+  assert.equal(hasVerifiedHours({ hours_display: 'Daily 9am-11pm', field_provenance: {} }), false);
+  assert.equal(hasVerifiedHours({
+    hours_display: 'Daily 9am-11pm',
+    field_provenance: { hours_display: { status: 'reviewed', value: 'Daily 9am-11pm', source_url: 'https://venue.example/hours', observed_at: '2026-12-10' } },
+  }), true);
+
+  assert.equal(mapSafeVenuePhoto({ image_url: '/api/photo?name=places/a/photos/b' }).url, null, 'Google proxy URL excluded on map');
+  assert.equal(mapSafeVenuePhoto({ image_url: 'https://cdn.harborbar.example/bar.jpg' }).url, 'https://cdn.harborbar.example/bar.jpg');
+  const credited = mapSafeVenuePhoto({
+    slug: 'harbor-bar',
+    photo_source: 'venue_website',
+    photo_credit: { kind: 'venue_website', url: 'https://harborbar.example/photo.jpg', source_url: 'https://harborbar.example' },
+  });
+  assert.equal(credited.url, 'https://harborbar.example/photo.jpg');
+  assert.equal(credited.credit.text, 'Photo via venue website');
 });

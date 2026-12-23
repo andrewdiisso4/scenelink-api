@@ -236,7 +236,11 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
             const page = await resolvePage(body.page);
             const location = cleanLocation(body.location);
             const user = req.user && req.user.id ? { id: req.user.id } : null;
-            const personalize = body.personalize !== false;
+            // Personalization is opt-in: only an explicit personalize:true lets the AI use rankings, saved lists or plans.
+            const personalize = body.personalize === true;
+            // Same per-request OpenAI data-sharing consent as POST /api/concierge: without ai:true the
+            // message is answered from the SceneLink directory and never sent to OpenAI.
+            const aiConsent = body.ai === true;
             const turnClock = new AbortController();
             const tools = createConciergeTools({ pool, user, location, page, personalize, signal: turnClock.signal });
             const runSearch = tools.searchVenues.bind(tools);
@@ -313,7 +317,8 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
                     leadSent = true;
                 }).catch(() => {});
             }, 1200);
-            if (!agent.llmEnabled()) fallbackReason = 'llm_off';
+            if (!aiConsent) fallbackReason = 'consent_required';
+            else if (!agent.llmEnabled()) fallbackReason = 'llm_off';
             else if (turns > cfg.perKeyDailyTurns) fallbackReason = 'daily_turns';
             else if (overBudget) fallbackReason = 'budget';
             else {
@@ -353,6 +358,7 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
                 payload = { ok: true, source: 'openai', grounded: result.grounded, reply: result.reply, venues: result.venues, events: result.events,
                     suggestions: result.suggestions, needs_location: result.needs_location, show_on_map: result.show_on_map, action: result.action, notes: result.notes,
                     retrieval_mode: 'llm', fallback_active: false, fallback_reason: null,
+                    ai_consent: aiConsent,
                     state: carryState(body.state, null, result.venues.map(v => v.id)), session_id: sessionId };
             } else {
                 send('status', { tool: 'directory', label: 'Searching the SceneLink directory…' });
@@ -389,7 +395,8 @@ function createChatRouter({ resolvePage = async () => null, applyPageContext = n
                 payload = { ok: true, source: 'directory', grounded: true, reply: d.reply, venues: d.venues, events: d.events, suggestions: d.suggestions,
                     needs_location: Boolean(d.needs_location) && !location, show_on_map: showMap, action: null, notes: [],
                     retrieval_mode: 'directory', fallback_active: true, fallback_reason: fallbackReason || 'directory',
-                    notice: fallbackReason && fallbackReason !== 'llm_off' ? 'The AI assistant is busy right now, so these are straight SceneLink directory results.' : null,
+                    notice: fallbackReason && fallbackReason !== 'llm_off' && fallbackReason !== 'consent_required' ? 'The AI assistant is busy right now, so these are straight SceneLink directory results.' : null,
+                    ai_consent: aiConsent,
                     state: carryState(body.state, d.search || null, d.venues.map(v => v.id)), session_id: sessionId };
             }
             const ms = Date.now() - started;

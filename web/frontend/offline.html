@@ -1,18 +1,18 @@
 <!DOCTYPE html>
 <html lang="en" data-sl-design="unified">
 <head>
-<script src="/js/sl-connected-api.js?v=connected-20261217-launch-v2" defer></script>
-<script src="/js/sl-connected-actions.js?v=connected-20261217-launch-v2" defer></script>
-<link rel="stylesheet" href="/css/sl-connected.css?v=connected-20261217-launch-v2">
+<script src="/js/sl-connected-api.js?v=connected-20261222-launch-v3" defer></script>
+<script src="/js/sl-connected-actions.js?v=connected-20261222-launch-v3" defer></script>
+<link rel="stylesheet" href="/css/sl-connected.css?v=connected-20261222-launch-v3">
   <!-- sl-observability:v1 -->
   <script src="/env.js"></script>
-  <script src="/js/sl-avatar.js?v=connected-20261217-launch-v2"></script>
+  <script src="/js/sl-avatar.js?v=connected-20261222-launch-v3"></script>
   <!-- Phase 7A perf -->
-  <script src="/js/sl-fetch-guard.js?v=connected-20261217-launch-v2" defer></script>
-  <script src="/js/sl-perf-loader.js?v=connected-20261217-launch-v2" defer></script>
-  <script src="/js/sl-observability.js?v=connected-20261217-launch-v2" defer></script>
-  <script src="/js/sl-version-marker.js?v=connected-20261217-launch-v2" defer></script>
-  <script src="/js/sl-stale-version-detector.js?v=connected-20261217-launch-v2" defer></script>
+  <script src="/js/sl-fetch-guard.js?v=connected-20261222-launch-v3" defer></script>
+  <script src="/js/sl-perf-loader.js?v=connected-20261222-launch-v3" defer></script>
+  <script src="/js/sl-observability.js?v=connected-20261222-launch-v3" defer></script>
+  <script src="/js/sl-version-marker.js?v=connected-20261222-launch-v3" defer></script>
+  <script src="/js/sl-stale-version-detector.js?v=connected-20261222-launch-v3" defer></script>
 
 <meta charset="UTF-8">
 <link rel="preload" href="/fonts/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin><style id="sl-font-inter">@font-face{font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;src:url(/fonts/inter-latin-var.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}</style>
@@ -37,7 +37,7 @@
     padding-bottom: max(32px, env(safe-area-inset-bottom));
   }
   .wrap { max-width: 380px; text-align: center; }
-  .logo { width: 80px; height: 80px; margin: 0 auto 24px; border-radius: 20px; display: block; }
+  .logo { display: block; width: min(240px, 70vw); height: auto; aspect-ratio: 4968 / 796; margin: 0 auto 28px; }
   h1 { font-size: 24px; color: var(--gold); margin-bottom: 12px; }
   p { color: rgba(255,255,255,0.65); font-size: 15px; line-height: 1.55; margin-bottom: 28px; }
   .btn {
@@ -56,6 +56,7 @@
   }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: #e57373; }
   .dot.online { background: #81c784; }
+  #sl-user-dropdown, .sl-user-dropdown, .sl-auth-pill { display: none !important; }
 </style>
 <meta name="theme-color" content="#0a0a0a">
 <meta name="color-scheme" content="dark">
@@ -87,39 +88,40 @@
 <meta property="og:image:alt" content="SceneLink — Boston, planned for tonight.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://scenelink.app/images/og/scenelink-og-1200x630.png">
-<link rel="stylesheet" href="/css/sl-mobile-polish.css?v=connected-20261217-launch-v2">
+<link rel="stylesheet" href="/css/sl-mobile-polish.css?v=connected-20261222-launch-v3">
   <!-- SceneLink unified auth bundle -->
-    <link rel="stylesheet" href="css/sl-auth-ui.css?v=connected-20261217-launch-v2">
+    <link rel="stylesheet" href="css/sl-auth-ui.css?v=connected-20261222-launch-v3">
 
   <!-- SceneLink unified auth bundle -->
-  <script defer src="js/config.js?v=connected-20261217-launch-v2"></script>
-  <script defer src="js/sl-api.js?v=connected-20261217-launch-v2"></script>
-  <script defer src="js/sl-auth-core.js?v=connected-20261217-launch-v2"></script>
-  <script defer src="js/sl-auth-ui.js?v=connected-20261217-launch-v2"></script>
-  <script defer src="js/sl-auth.js?v=connected-20261217-launch-v2"></script>
-  <script defer src="js/sl-auth-gate.js?v=connected-20261217-launch-v2"></script>
-  <script defer src="js/sl-nav-gate.js?v=connected-20261217-launch-v2"></script>
-  <script defer src="js/sl-unread-poller.js?v=connected-20261217-launch-v2"></script>
-  <script defer src="js/sl-page-guard.js?v=connected-20261217-launch-v2"></script>
-  <script defer src="js/sl-universal-guards.js?v=connected-20261217-launch-v2"></script>
-    <link rel="stylesheet" href="css/sl-bundle-5k.css?v=connected-20261217-launch-v2">
-<script src="js/logo-enforcer.js?v=connected-20261217-launch-v2" defer></script>
-<link rel="stylesheet" href="css/logo-header-size.css?v=connected-20261217-launch-v2">
+  <script defer src="js/config.js?v=connected-20261222-launch-v3"></script>
+  <script defer src="js/sl-api.js?v=connected-20261222-launch-v3"></script>
+  <script defer src="js/sl-auth-core.js?v=connected-20261222-launch-v3"></script>
+  <script defer src="js/sl-auth-ui.js?v=connected-20261222-launch-v3"></script>
+  <script defer src="js/sl-auth.js?v=connected-20261222-launch-v3"></script>
+  <script defer src="js/sl-auth-gate.js?v=connected-20261222-launch-v3"></script>
+  <script defer src="js/sl-nav-gate.js?v=connected-20261222-launch-v3"></script>
+  <script defer src="js/sl-unread-poller.js?v=connected-20261222-launch-v3"></script>
+  <script defer src="js/sl-page-guard.js?v=connected-20261222-launch-v3"></script>
+  <script defer src="js/sl-universal-guards.js?v=connected-20261222-launch-v3"></script>
+    <link rel="stylesheet" href="css/sl-bundle-5k.css?v=connected-20261222-launch-v3">
+<script src="js/logo-enforcer.js?v=connected-20261222-launch-v3" defer></script>
+<link rel="stylesheet" href="css/logo-header-size.css?v=connected-20261222-launch-v3">
 
-<script src="js/sl-venue-corrections.js?v=connected-20261217-launch-v2" defer></script>
+<script src="js/sl-venue-corrections.js?v=connected-20261222-launch-v3" defer></script>
 
     
     
-  <link rel="stylesheet" href="css/sl-phase8-home.css?v=connected-20261217-launch-v2">
-  <link rel="stylesheet" href="css/sl-universal-search.css?v=connected-20261217-launch-v2">
-<link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css?v=connected-20261217-launch-v2" media="print" onload="this.media='all'"><noscript><link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css?v=connected-20261217-launch-v2"></noscript>
-  <link rel="stylesheet" href="css/sl-phase8d-hotfix.css?v=connected-20261217-launch-v2">
-  <link rel="stylesheet" href="css/sl-phase8f-polish.css?v=connected-20261217-launch-v2">
-  <link rel="stylesheet" href="/css/sl-design-system.css?v=connected-20261217-launch-v2">
+  <link rel="stylesheet" href="css/sl-phase8-home.css?v=connected-20261222-launch-v3">
+  <link rel="stylesheet" href="css/sl-universal-search.css?v=connected-20261222-launch-v3">
+<link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css?v=connected-20261222-launch-v3" media="print" onload="this.media='all'"><noscript><link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css?v=connected-20261222-launch-v3"></noscript>
+  <link rel="stylesheet" href="css/sl-phase8d-hotfix.css?v=connected-20261222-launch-v3">
+  <link rel="stylesheet" href="css/sl-phase8f-polish.css?v=connected-20261222-launch-v3">
+  <link rel="stylesheet" href="/css/sl-design-system.css?v=connected-20261222-launch-v3">
 </head>
 <body>
   <div class="wrap">
-    <img src="/icons/icon-192.png" alt="SceneLink" class="logo">
+    <!-- Inline logo: renders with zero network, no external image request. -->
+    <svg class="logo" aria-hidden="false" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="40 -782 4968 796" role="img" aria-labelledby="slWmTitle"><title id="slWmTitle">SceneLink</title><defs><linearGradient id="slWmGold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ecca78"/><stop offset=".55" stop-color="#d4af57"/><stop offset="1" stop-color="#bf9441"/></linearGradient></defs><path fill="url(#slWmGold)" d="M315.3 10.0Q255.6 10.0 205.6 -5.3Q155.7 -20.6 115.4 -51.2Q75.2 -81.9 43.6 -126.7L123.8 -218.4Q173.0 -149.1 219.1 -122.9Q265.3 -96.7 325.6 -96.7Q361.2 -96.7 390.3 -107.7Q419.3 -118.6 436.1 -138.1Q452.9 -157.5 452.9 -182.9Q452.9 -200.3 446.6 -215.4Q440.3 -230.6 427.6 -242.8Q414.9 -255.0 395.8 -265.2Q376.6 -275.4 351.9 -283.2Q327.2 -291.0 295.9 -296.7Q241.2 -308.0 200.6 -326.3Q159.9 -344.5 132.6 -371.7Q105.2 -398.8 92.0 -433.5Q78.8 -468.1 78.8 -511.4Q78.8 -554.5 98.0 -591.2Q117.1 -628.0 150.4 -654.9Q183.8 -681.8 228.6 -696.5Q273.4 -711.2 324.7 -711.2Q381.8 -711.2 427.8 -697.1Q473.7 -683.0 508.9 -655.6Q544.0 -628.2 567.3 -588.7L485.2 -508.0Q465.0 -539.6 440.1 -561.0Q415.2 -582.4 385.8 -593.3Q356.3 -604.2 323.4 -604.2Q286.4 -604.2 259.0 -593.2Q231.6 -582.2 216.0 -562.4Q200.4 -542.7 200.4 -515.6Q200.4 -495.6 208.8 -479.2Q217.3 -462.8 233.9 -450.2Q250.5 -437.6 277.2 -428.0Q303.9 -418.3 339.6 -411.1Q394.6 -399.3 438.0 -380.9Q481.4 -362.5 511.9 -337.4Q542.5 -312.2 558.3 -280.1Q574.2 -248.1 574.2 -209.9Q574.2 -141.7 542.3 -92.3Q510.4 -43.0 452.4 -16.5Q394.4 10.0 315.3 10.0Z M922.9 10.0Q848.9 10.0 790.7 -26.0Q732.5 -62.0 698.6 -124.0Q664.7 -186.1 664.7 -263.6Q664.7 -341.0 698.6 -403.1Q732.5 -465.2 790.7 -501.2Q848.9 -537.2 922.9 -537.2Q993.1 -537.2 1051.1 -509.5Q1109.0 -481.8 1140.0 -433.6L1076.5 -356.3Q1061.1 -377.9 1037.3 -395.8Q1013.6 -413.7 986.7 -424.1Q959.8 -434.4 933.9 -434.4Q888.1 -434.4 852.4 -412.2Q816.7 -390.0 796.0 -351.1Q775.2 -312.2 775.2 -263.7Q775.2 -215.2 796.8 -176.8Q818.4 -138.4 854.5 -115.6Q890.6 -92.8 934.8 -92.8Q961.5 -92.8 986.2 -101.4Q1010.9 -109.9 1033.8 -126.8Q1056.7 -143.8 1076.5 -168.2L1139.9 -90.8Q1107.2 -46.2 1047.6 -18.1Q987.9 10.0 922.9 10.0Z M1481.4 10.0Q1399 10 1335.9 -24.6Q1272.9 -59.3 1237.3 -119.6Q1201.7 -179.9 1201.7 -258.3Q1201.7 -320.0 1221.7 -371.0Q1241.7 -422.0 1277.4 -459.5Q1313.0 -497.0 1362.5 -517.5Q1412.0 -538.0 1470.1 -538.0Q1522.1 -538.0 1566.6 -518.4Q1611.2 -498.8 1644.0 -464.4Q1676.8 -430.0 1694.4 -382.9Q1712.0 -335.9 1710.9 -280.2L1709.9 -236.5H1282.1L1259.1 -320.1H1612.1L1596.6 -302.7V-326.0Q1594.0 -357.3 1576.1 -381.9Q1558.3 -406.5 1530.8 -420.6Q1503.2 -434.7 1470.6 -434.7Q1419.6 -434.7 1384.7 -415.3Q1349.8 -395.8 1331.8 -358.5Q1313.9 -321.1 1313.9 -266.4Q1313.9 -213.7 1336.0 -174.9Q1358.0 -136.0 1398.6 -114.9Q1439.2 -93.7 1493.0 -93.7Q1530.9 -93.7 1562.9 -106.1Q1595.0 -118.4 1632.1 -150.3L1689.1 -70.2Q1663.6 -45.6 1628.9 -27.9Q1594.3 -10.1 1556.3 -0.0Q1518.3 10.0 1481.4 10.0Z M1820.7 0.0V-526.2H1934.1L1935.3 -418.2L1914.3 -406.2Q1924.4 -441.5 1953.3 -471.0Q1982.3 -500.5 2022.3 -518.9Q2062.3 -537.2 2104.6 -537.2Q2164.6 -537.2 2204.9 -513.5Q2245.1 -489.8 2265.3 -441.7Q2285.5 -393.7 2285.5 -321.2V0.0H2170.3V-313.0Q2170.3 -355.1 2158.9 -382.9Q2147.5 -410.6 2123.8 -423.4Q2100.2 -436.3 2065.4 -434.5Q2037.2 -434.5 2013.7 -425.6Q1990.3 -416.7 1972.9 -400.7Q1955.6 -384.7 1945.8 -363.6Q1935.9 -342.5 1935.9 -318.0V0.0H1878.8Q1862.8 0.0 1848.2 0.0Q1833.7 0.0 1820.7 0.0Z M2671.4 10.0Q2589 10 2525.9 -24.6Q2462.9 -59.3 2427.3 -119.6Q2391.7 -179.9 2391.7 -258.3Q2391.7 -320.0 2411.7 -371.0Q2431.7 -422.0 2467.4 -459.5Q2503.0 -497.0 2552.5 -517.5Q2602.0 -538.0 2660.1 -538.0Q2712.1 -538.0 2756.6 -518.4Q2801.2 -498.8 2834.0 -464.4Q2866.8 -430.0 2884.4 -382.9Q2902.0 -335.9 2900.9 -280.2L2899.9 -236.5H2472.1L2449.1 -320.1H2802.1L2786.6 -302.7V-326.0Q2784.0 -357.3 2766.1 -381.9Q2748.3 -406.5 2720.8 -420.6Q2693.2 -434.7 2660.6 -434.7Q2609.6 -434.7 2574.7 -415.3Q2539.8 -395.8 2521.8 -358.5Q2503.9 -321.1 2503.9 -266.4Q2503.9 -213.7 2526.0 -174.9Q2548.0 -136.0 2588.6 -114.9Q2629.2 -93.7 2683.0 -93.7Q2720.9 -93.7 2752.9 -106.1Q2785.0 -118.4 2822.1 -150.3L2879.1 -70.2Q2853.6 -45.6 2818.9 -27.9Q2784.3 -10.1 2746.3 -0.0Q2708.3 10.0 2671.4 10.0Z M3034.8 0.0V-700.0H3155.9V-113.7H3480.5V0.0Z M3627.0 0.0V-526.2H3742.2V0.0ZM3683.3 -639.9Q3647.8 -639.9 3628.3 -657.8Q3608.7 -675.8 3608.7 -708.6Q3608.7 -739.2 3628.8 -758.3Q3648.8 -777.4 3683.3 -777.4Q3718.9 -777.4 3738.4 -759.4Q3758.0 -741.5 3758.0 -708.6Q3758.0 -678.0 3737.9 -659.0Q3717.9 -639.9 3683.3 -639.9Z M3898.7 0.0V-526.2H4012.1L4013.3 -418.2L3992.3 -406.2Q4002.4 -441.5 4031.3 -471.0Q4060.3 -500.5 4100.3 -518.9Q4140.3 -537.2 4182.6 -537.2Q4242.6 -537.2 4282.9 -513.5Q4323.1 -489.8 4343.3 -441.7Q4363.5 -393.7 4363.5 -321.2V0.0H4248.3V-313.0Q4248.3 -355.1 4236.9 -382.9Q4225.5 -410.6 4201.8 -423.4Q4178.2 -436.3 4143.4 -434.5Q4115.2 -434.5 4091.7 -425.6Q4068.3 -416.7 4050.9 -400.7Q4033.6 -384.7 4023.8 -363.6Q4013.9 -342.5 4013.9 -318.0V0.0H3956.8Q3940.8 0.0 3926.2 0.0Q3911.7 0.0 3898.7 0.0Z M4609.5 -162.2 4592.9 -276.0 4843.4 -526.2H4997.7ZM4502.7 0.0V-740.0H4617.9V0.0ZM4857.9 0.0 4662.4 -233.4 4743.8 -304.7 5002.1 0.0Z"/></svg>
     <h1>You're offline</h1>
     <p>Can't reach the SceneLink servers right now. Check your connection and try again — your plans and favorites will sync when you're back online.</p>
     <button class="btn" onclick="location.reload()">Try again</button>
@@ -140,17 +142,17 @@
     // Auto-reload on reconnect
     window.addEventListener('online', function(){ setTimeout(function(){ location.reload(); }, 800); });
   </script>
-<script src="/js/sl-capacitor-bridge.js?v=connected-20261217-launch-v2" defer></script>
-<script src="/js/sl-pwa-boot.js?v=connected-20261217-launch-v2" defer></script>
-<script src="/js/sl-report-modal.js?v=connected-20261217-launch-v2" defer></script>
-<script src="/js/sl-account-settings.js?v=connected-20261217-launch-v2" defer></script>
-<script src="/js/sl-bottom-tabs.js?v=connected-20261217-launch-v2" defer></script>
-<script src="js/sl-x-icon-fix.js?v=connected-20261217-launch-v2" defer></script>
-<script src="js/sl-prelaunch-polish.js?v=connected-20261217-launch-v2" defer></script>
-  <script src="js/sl-phase8-launch.js?v=connected-20261217-launch-v2" defer></script>
-<script src="js/sl-phase8-completion.js?v=connected-20261217-launch-v2" defer></script>
-  <script src="js/sl-universal-search.js?v=connected-20261217-launch-v2" defer></script>
-  <script src="js/sl-social-network.js?v=connected-20261217-launch-v2" defer></script>
-  <script src="js/sl-phase8d-recovery.js?v=connected-20261217-launch-v2" defer></script>
+<script src="/js/sl-capacitor-bridge.js?v=connected-20261222-launch-v3" defer></script>
+<script src="/js/sl-pwa-boot.js?v=connected-20261222-launch-v3" defer></script>
+<script src="/js/sl-report-modal.js?v=connected-20261222-launch-v3" defer></script>
+<script src="/js/sl-account-settings.js?v=connected-20261222-launch-v3" defer></script>
+<script src="/js/sl-bottom-tabs.js?v=connected-20261222-launch-v3" defer></script>
+<script src="js/sl-x-icon-fix.js?v=connected-20261222-launch-v3" defer></script>
+<script src="js/sl-prelaunch-polish.js?v=connected-20261222-launch-v3" defer></script>
+  <script src="js/sl-phase8-launch.js?v=connected-20261222-launch-v3" defer></script>
+<script src="js/sl-phase8-completion.js?v=connected-20261222-launch-v3" defer></script>
+  <script src="js/sl-universal-search.js?v=connected-20261222-launch-v3" defer></script>
+  <script src="js/sl-social-network.js?v=connected-20261222-launch-v3" defer></script>
+  <script src="js/sl-phase8d-recovery.js?v=connected-20261222-launch-v3" defer></script>
 </body>
 </html>

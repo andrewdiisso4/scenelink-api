@@ -89,7 +89,7 @@ if (typeof module !== 'undefined' && module.exports) {
   var TOKEN_KEY = 'sl_jwt_token';
 
   function getToken(){ try { return localStorage.getItem(TOKEN_KEY) || ''; } catch(e){ return ''; } }
-  function setToken(t){ try { localStorage.setItem(TOKEN_KEY, t); } catch(e){} }
+  function setToken(t){ try { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); } catch(e){} }
   function clearToken(){ try { localStorage.removeItem(TOKEN_KEY); } catch(e){} }
 
   function qs(params){
@@ -149,6 +149,17 @@ if (typeof module !== 'undefined' && module.exports) {
       try { window.dispatchEvent(new CustomEvent('sl-auth-changed',{detail:{user:null,authed:false}})); } catch(_){}
       var timeout=new Promise(function(resolve){ timer=setTimeout(function(){if(controller)controller.abort();resolve({ok:true,revoked:false,error:'Session revocation timed out'});},8000); });
       var outcome=request.then(function(d){return{ok:true,revoked:hadToken && !!(d && d.revoked)};},function(err){return{ok:true,revoked:false,error:err.message};});
+      return Promise.race([outcome,timeout]).then(function(result){clearTimeout(timer);return result;});
+    },
+    logoutAll: function(){
+      if(window.SLAuth && window.SLAuth.logoutAll) return window.SLAuth.logoutAll({reload:false});
+      var hadToken=!!getToken(), timer, controller=typeof AbortController !== 'undefined' ? new AbortController() : null;
+      var request=hadToken ? req('/auth/logout-all',{method:'POST',body:{},signal:controller && controller.signal,keepalive:true}) : Promise.resolve({revoked_all:false});
+      clearToken();
+      try { localStorage.removeItem('sl_user_cache'); localStorage.removeItem('sl_user'); } catch(_){}
+      try { window.dispatchEvent(new CustomEvent('sl-auth-changed',{detail:{user:null,authed:false}})); } catch(_){}
+      var timeout=new Promise(function(resolve){ timer=setTimeout(function(){if(controller)controller.abort();resolve({ok:true,revoked_all:false,error:'Session revocation timed out'});},8000); });
+      var outcome=request.then(function(d){return{ok:true,revoked_all:hadToken && !!(d && d.revoked_all)};},function(err){return{ok:true,revoked_all:false,error:err.message};});
       return Promise.race([outcome,timeout]).then(function(result){clearTimeout(timer);return result;});
     },
     forgotPassword: function(email){ return req('/auth/forgot-password', { method:'POST', body:{ email: email }}); },
@@ -705,6 +716,27 @@ if (typeof module !== 'undefined' && module.exports) {
     });
   }
 
+  function logoutAll(opts){
+    opts = opts || {};
+    var logoutEpoch = ++sessionEpoch;
+    var hadToken = !!readToken(), timer, controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var request;
+    try { request = hadToken ? apiCall('/auth/logout-all', {method:'POST',body:{},signal:controller && controller.signal,keepalive:true,timeoutMs:0}) : Promise.resolve({revoked_all:false}); }
+    catch(err) { request = Promise.reject(err); }
+    writeToken(null); writeCache(null); state.user = null;
+    try { ['sl_token','sl_current_user','sl_auth_token','auth_token','jwt','sl_user'].forEach(function(k){ localStorage.removeItem(k); }); } catch(e){}
+    emit();
+    var timeout = new Promise(function(resolve){
+      timer = setTimeout(function(){ if(controller) controller.abort(); resolve({ok:true,revoked_all:false,error:'Session revocation timed out'}); }, 8000);
+    });
+    var outcome = Promise.resolve(request).then(function(d){ return {ok:true,revoked_all:hadToken && !!(d && d.revoked_all)}; },function(err){ return {ok:true,revoked_all:false,error:err.message}; });
+    return Promise.race([outcome,timeout]).then(function(result){
+      if(typeof clearTimeout==='function') clearTimeout(timer);
+      if(opts.reload !== false && logoutEpoch === sessionEpoch && !readToken()) window.location.href = '/';
+      return result;
+    });
+  }
+
   // ---------- modal gate ----------
   function openLogin(tab){
     if (window.SLAuthUI && typeof window.SLAuthUI.open === 'function') {
@@ -768,6 +800,7 @@ if (typeof module !== 'undefined' && module.exports) {
     loginWithApple: loginWithApple,
     forgotPassword: forgotPassword,
     logout: logout,
+    logoutAll: logoutAll,
     requireAuth: requireAuth,
     openLogin: openLogin
   };
@@ -1216,7 +1249,13 @@ if (typeof module !== 'undefined' && module.exports) {
           if (oauthAttempt && oauthAttempt.exchanging) return;
           if (!response || !response.credential) { failOAuth(epoch, 'Google did not return a credential. Please retry.'); return; }
           try {
-            var payload = JSON.parse(atob(response.credential.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+            var b64 = response.credential.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+            var pad = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+            var bin = atob(pad);
+            var bytesArr = new Uint8Array(bin.length);
+            for (var bi = 0; bi < bin.length; bi++) bytesArr[bi] = bin.charCodeAt(bi);
+            var decodedText = typeof TextDecoder !== 'undefined' ? new TextDecoder().decode(bytesArr) : bin;
+            var payload = JSON.parse(decodedText);
             if (payload.nonce !== nonce) { failOAuth(epoch, 'Sign-in session expired — please tap Continue with Google again'); return; }
           } catch (error) { failOAuth(epoch, 'Google returned an invalid credential. Please retry.'); return; }
           var attempt = oauthAttempt || beginOAuth('google', epoch);
@@ -1307,7 +1346,7 @@ if (typeof module !== 'undefined' && module.exports) {
   function safeNext(){
     try {
       var next = new URLSearchParams(window.location.search).get('next') || '';
-      if (/^\/(?!\/)[^\s\\]*$/.test(next) && !/^\/(login|signup)(\.html)?(\?|$)/.test(next)) return next;
+      if (/^\/(?!\/)[^\s\\\x00-\x1f]*$/.test(next) && !/^\/(login|signup|reset-password|verify-email)(\.html)?([?#]|$)/i.test(next)) return next;
     } catch (e) {}
     return '';
   }
@@ -1459,10 +1498,10 @@ if (typeof module !== 'undefined' && module.exports) {
       password:     f.elements.namedItem('password').value
     };
     if (!payload.display_name) { fieldError(f.elements.namedItem('display_name'), 'Enter the name you want friends to see.'); return; }
-    if (!validEmail(f.elements.namedItem('email'))) return;
     if (!/^[a-z0-9_]{3,24}$/.test(payload.username)){
       fieldError(f.elements.namedItem('username'), 'Use 3–24 letters, numbers, or underscores for your username.'); return;
     }
+    if (!validEmail(f.elements.namedItem('email'))) return;
     if (payload.password.length < 8) { fieldError(f.elements.namedItem('password'), 'Use a password with at least 8 characters.'); return; }
     if (new Blob([payload.password]).size > 72 || payload.password.indexOf('\u0000') !== -1) {
       fieldError(f.elements.namedItem('password'), 'This password is too long or contains an unsupported character. Use a shorter password.'); return;
@@ -1488,7 +1527,8 @@ if (typeof module !== 'undefined' && module.exports) {
     }).catch(function(err){
       if (!emailCurrent() || err.code === 'AUTH_SUPERSEDED') return;
       var msg = err.message || 'Sign up failed.';
-      if (/already|exists|unique/i.test(msg)) {
+      var code = err && err.body && err.body.code;
+      if (code !== 'EMAIL_TAKEN' && code !== 'USERNAME_TAKEN' && /already|exists|unique|conflict/i.test(msg)) {
         msg = 'That email or username is already taken.';
       }
       setMessage('error', msg);
@@ -2043,12 +2083,16 @@ if (typeof module !== 'undefined' && module.exports) {
         window.location.href = '/';
       }
     };
+    overlay._slEscHandler = escHandler;
     document.addEventListener('keydown', escHandler, true);
   }
 
   function hideGate(){
     var g = document.getElementById('sl-gate-overlay-el');
-    if (g) { g.remove(); document.body.style.overflow = ''; }
+    if (g) {
+      if (g._slEscHandler) { try { document.removeEventListener('keydown', g._slEscHandler, true); } catch(_){} }
+      g.remove(); document.body.style.overflow = '';
+    }
   }
 
   function enforcePage(){
@@ -2098,7 +2142,7 @@ if (typeof module !== 'undefined' && module.exports) {
       var authed = e.detail && e.detail.authed;
       if (authed) {
         hideGate();
-        // notify page scripts that auth state changed
+        enforcePage();
       } else {
         // page guard: re-lock if this page requires auth
         enforcePage();
@@ -7486,8 +7530,11 @@ if (typeof module !== 'undefined' && module.exports) {
     section.innerHTML =
       '<div class="sl-acct-card">' +
         '<h3>Account</h3>' +
-        '<p>Manage your SceneLink account preferences.</p>' +
-        '<button class="sl-acct-btn neutral" id="slAcctLogout">Sign out</button>' +
+        '<p>Manage your SceneLink account preferences and active sessions.</p>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:10px;">' +
+          '<button class="sl-acct-btn neutral" id="slAcctLogout">Sign out</button>' +
+          '<button class="sl-acct-btn neutral" id="slAcctLogoutAll">Sign out of all devices</button>' +
+        '</div>' +
       '</div>' +
       '<div class="sl-acct-card sl-acct-danger" style="margin-top:14px;">' +
         '<h3>Danger zone</h3>' +
@@ -7502,6 +7549,18 @@ if (typeof module !== 'undefined' && module.exports) {
       if (!confirm('Sign out of SceneLink?')) return;
       if (window.SLAuth && window.SLAuth.logout) {
         window.SLAuth.logout({reload:false}).then(function(){
+          if (!sessionKey()) location.href = '/';
+        });
+      }
+    });
+
+    document.getElementById('slAcctLogoutAll').addEventListener('click', function () {
+      if (!confirm('Sign out of SceneLink on all devices? You will need to sign in again everywhere.')) return;
+      var btn = document.getElementById('slAcctLogoutAll');
+      if (btn) { btn.disabled = true; btn.textContent = 'Signing out…'; }
+      var fn = (window.SLAuth && window.SLAuth.logoutAll) ? window.SLAuth.logoutAll : (window.SLApi && window.SLApi.logoutAll);
+      if (fn) {
+        fn({reload:false}).then(function(){
           if (!sessionKey()) location.href = '/';
         });
       }

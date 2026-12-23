@@ -51,7 +51,7 @@ async function setup(t, { signedIn = true, listsDelay = 0, failAdd = false } = {
     return json(200, {});
   };
   t.after(() => { assert.deepEqual(errors, []); w.close(); });
-  w.eval(source);
+  for(const k of ['member','guest'])w.localStorage.setItem('sl_concierge_ai_consent:'+k,'ai');w.eval(source);
   await until(() => w.SLConcierge, 'widget');
   w.SLConcierge.open();
   const d = w.document;
@@ -73,9 +73,9 @@ test('welcome is short, keeps the OpenAI privacy line, drops the HOME chip, and 
   assert.match(welcome.querySelector('.slc-fineprint').textContent, /missing hours or prices stay missing/);
   const personal = welcome.querySelector('.slc-personal [data-slc-personal]');
   assert.equal(personal.getAttribute('role'), 'switch');
-  assert.equal(personal.getAttribute('aria-checked'), 'true');
+  assert.equal(personal.getAttribute('aria-checked'), 'false', 'personalization is opt-in and starts off');
   personal.click();
-  assert.equal(ui.d.querySelector('.slc-personal [data-slc-personal]').getAttribute('aria-checked'), 'false');
+  assert.equal(ui.d.querySelector('.slc-personal [data-slc-personal]').getAttribute('aria-checked'), 'true');
   await until(() => ui.d.querySelectorAll('.slc-welcome-chips .slc-chip').length === 3, 'suggestions');
   const chips = [...ui.d.querySelectorAll('.slc-welcome-chips .slc-chip')];
   assert.equal(chips[0].textContent.trim(), 'Best brunch spots in Boston');
@@ -103,7 +103,7 @@ test('composer is an auto-growing textarea; Send is disabled while empty; Shift+
   await until(() => ui.d.querySelector('.slc-vcard'), 'card');
   assert.equal(input.value, '');
   assert.equal(send.disabled, true, 'cleared composer disables Send again');
-  assert.equal(ui.d.querySelector('.slc-personal'), null, 'guests see no personalization switch');
+  assert.equal(ui.d.querySelector('[data-slc-personal]'), null, 'guests see no personalization switch');
 });
 
 test('Escape closes the dialog and returns focus to the opener', async t => {
