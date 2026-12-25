@@ -84,8 +84,8 @@
     function del(base) { try { ls().removeItem(key(base)); } catch (_) {} }
     return { owner: owner, sync: sync, key: key, get: get, set: set, remove: del };
   })();
-  var AI_SCRIPT = '/js/ai-concierge-v5.js?v=connected-20261224-launch-v7';
-  var AI_CSS = ['/css/ai-concierge.css?v=connected-20261224-launch-v7','/css/ai-concierge-v5.css?v=connected-20261224-launch-v7'];
+  var AI_SCRIPT = '/js/ai-concierge-v5.js?v=connected-20261225-launch-v8';
+  var AI_CSS = ['/css/ai-concierge.css?v=connected-20261225-launch-v8','/css/ai-concierge-v5.css?v=connected-20261225-launch-v8'];
   function qs(s,r){ return (r||document).querySelector(s); }
   function qsa(s,r){ return Array.prototype.slice.call((r||document).querySelectorAll(s)); }
   function loadCss(href){
