@@ -823,10 +823,19 @@
       window.SLMapCore.decorate(L, map, { label: 'Interactive map of Boston venues and events' });
       layer = L.layerGroup().addTo(map);
       if (state.bbox) { var n = state.bbox.split(',').map(Number); programmatic = true; map.fitBounds([[n[0], n[1]], [n[2], n[3]]]); moved = true; }
+      // A drag is always the user moving the map. Layout resizes (for
+      // example the phone list panel growing back after a venue preview closes)
+      // mark the map programmatic for a short window, and that window can still
+      // be open when the user's own move finishes, which used to swallow the pan.
+      var userGesture = false, gestureActive = false;
+      map.on('dragstart', function () { userGesture = true; gestureActive = true; });
+      map.on('dragend', function () { gestureActive = false; });
       map.on('moveend', function () {
         draw();
-        var prog = programmatic || map.__slmcProgrammatic;
-        programmatic = false;
+        var dragged = userGesture && !gestureActive;
+        if (dragged) userGesture = false;
+        var prog = !dragged && (programmatic || map.__slmcProgrammatic);
+        if (!gestureActive) programmatic = false;
         if (!prog) {
           // A pan can finish before the first points response. Remember it so
           // "Search this area" still appears once those places arrive.
