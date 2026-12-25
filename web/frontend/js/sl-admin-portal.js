@@ -235,7 +235,29 @@
     $$('.sidebar-nav a[data-section]').forEach(a => { a.hidden = mod && !MODERATOR_SECTIONS.includes(a.getAttribute('data-section')); });
     $$('.sidebar-nav .nav-group-label, .sidebar-nav .ap-group').forEach(g => { g.hidden = mod; });
   }
+  const OVERVIEW_SUBS = {
+    'stat-total-sub': 'All rows, including hidden',
+    'stat-visible': 'Active, not hidden, not a duplicate',
+    'stat-active': 'is_active rows',
+    'stat-hidden': 'closed, unverifiable or admin-hidden',
+    'stat-no-photo': 'no stored image or credited photo',
+    'stat-no-web': 'quality gap'
+  };
+  function restoreOverviewPlaceholders() {
+    const subFor = { 'stat-visible': 'stat-visible', 'stat-active': 'stat-active', 'stat-hidden': 'stat-hidden', 'stat-no-photo': 'stat-no-photo', 'stat-no-web': 'stat-no-web' };
+    const totalSub = document.getElementById('stat-total-sub');
+    if (totalSub && !totalSub.textContent.trim()) totalSub.textContent = OVERVIEW_SUBS['stat-total-sub'];
+    ['stat-total','stat-visible','stat-active','stat-hidden','stat-no-photo','stat-no-web'].forEach(id => {
+      const e = document.getElementById(id);
+      if (e && !e.textContent.trim()) e.textContent = '—';
+      if (!subFor[id]) return;
+      const sub = e && e.parentElement && e.parentElement.querySelector('.stat-sub');
+      if (sub && !sub.textContent.trim()) sub.textContent = OVERVIEW_SUBS[id];
+    });
+  }
+
   function showApp() {
+    restoreOverviewPlaceholders();
     $('#sl-admin-loading').style.display = 'none';
     $('#sl-admin-gate').style.display = 'none';
     $('#sl-admin-deny').style.display = 'none';
@@ -325,40 +347,78 @@
     $('#pageSub').textContent = sub;
 
     // Lazy load data
-    if (section === 'overview') loadOverview();
     if (section === 'venues') loadVenues();
     if (section === 'data-quality') loadDataQuality();
-    if (section === 'overview') loadOverviewStats();
     if (section === 'users') { loadUserStats(); loadUsers(1, ''); }
     if (section === 'contacts') loadContacts();
     if (section === 'reports') loadReports();
     if (section === 'business') loadBusiness();
     if (section === 'events') loadEvents();
     if (section === 'api-status') loadApiStatus();
-    if (sectionHooks[section]) { try { sectionHooks[section](); } catch (err) { console.warn('[admin] section load failed', section, err && err.message); } }
+    const hookResult = sectionHooks[section] ? (() => { try { return sectionHooks[section](); } catch (err) { console.warn('[admin] section load failed', section, err && err.message); } })() : null;
 
     if (window.innerWidth < 900) $('#adminSidebar').classList.remove('open');
+    const pending = [];
+    if (section === 'overview') pending.push(loadOverview(), loadOverviewStats());
+    if (section === 'data-quality') pending.push(loadDataQuality());
+    if (hookResult && typeof hookResult.then === 'function') pending.push(hookResult);
+    return Promise.allSettled(pending);
   }
 
   // ── Overview ─────────────────────────────────
-  async function loadOverview() {
-    try {
-      const s = await api('/admin/data-quality');
-      $('#stat-total').textContent = fmtNum(s.total);
-      $('#stat-total-sub').textContent = 'All rows, including hidden';
-      $('#stat-visible').textContent = fmtNum(s.visible);
-      $('#stat-active').textContent = fmtNum(s.total - s.inactive);
-      $('#stat-hidden').textContent = fmtNum(s.hidden);
-      $('#stat-no-photo').textContent = fmtNum(s.no_photo_visible);
-      $('#stat-no-web').textContent = fmtNum(s.missing_website_visible);
-      const label = k => ({venue_website:'Venue website', flickr_cc:'Flickr (Creative Commons)', wikimedia_commons:'Wikimedia Commons', mapillary:'Mapillary street view', google_live:'Google (live)', stored_or_none:'Stored image or none'})[k] || k;
-      const rows = Array.isArray(s.photo_sources_visible) ? s.photo_sources_visible : [];
-      $('#sourcesTbody').innerHTML = rows.length ? rows.map(r => '<tr><td>' + esc(label(r.source)) + '</td><td class="num">' + fmtNum(r.n) + '</td></tr>').join('') : '<tr><td colspan="2" class="loading-state">No visible venues yet.</td></tr>';
-    } catch (err) {
-      if (err.code === 'ADMIN_SESSION_CHANGED') return;
-      toast('Failed to load overview: ' + err.message, 'error');
-      $('#sourcesTbody').innerHTML = '<tr><td colspan="2" class="loading-state">Error: ' + esc(err.message) + '</td></tr>';
+  let overviewRead = 0;
+  let overviewInflight = null;
+  function overviewErrorMessage(err) {
+    const msg = String(err && err.message || '');
+    if ((err && (err.name === 'TimeoutError' || err.name === 'AbortError')) || /timed out|aborted/i.test(msg)) {
+      return 'SceneLink service timed out. Please retry.';
     }
+    return msg || 'Please retry.';
+  }
+  function markOverviewUnavailable() {
+    ['stat-visible','stat-hidden','stat-no-photo','stat-no-web'].forEach(id => {
+      const e = document.getElementById(id);
+      if (!e) return;
+      if (!e.textContent.trim() || e.textContent.trim() === '—') {
+        e.textContent = '—';
+        const sub = e.parentElement && e.parentElement.querySelector('.stat-sub');
+        if (sub) sub.textContent = 'Unavailable. Use Refresh to retry.';
+      }
+    });
+  }
+  async function loadOverview() {
+    if (overviewInflight) return overviewInflight;
+    const read = ++overviewRead;
+    overviewInflight = (async () => {
+      restoreOverviewPlaceholders();
+      try {
+        const s = await api('/admin/data-quality');
+        if (read !== overviewRead) return;
+        $('#stat-total').textContent = fmtNum(s.total);
+        $('#stat-total-sub').textContent = 'All rows, including hidden';
+        $('#stat-visible').textContent = fmtNum(s.visible);
+        $('#stat-active').textContent = fmtNum(s.total - s.inactive);
+        $('#stat-hidden').textContent = fmtNum(s.hidden);
+        $('#stat-no-photo').textContent = fmtNum(s.no_photo_visible);
+        $('#stat-no-web').textContent = fmtNum(s.missing_website_visible);
+        restoreOverviewPlaceholders();
+        const label = k => ({venue_website:'Venue website', flickr_cc:'Flickr (Creative Commons)', wikimedia_commons:'Wikimedia Commons', mapillary:'Mapillary street view', google_live:'Google (live)', stored_or_none:'Stored image or none'})[k] || k;
+        const rows = Array.isArray(s.photo_sources_visible) ? s.photo_sources_visible : [];
+        $('#sourcesTbody').innerHTML = rows.length ? rows.map(r => '<tr><td>' + esc(label(r.source)) + '</td><td class="num">' + fmtNum(r.n) + '</td></tr>').join('') : '<tr><td colspan="2" class="loading-state">No visible venues yet.</td></tr>';
+      } catch (err) {
+        if (err.code === 'ADMIN_SESSION_CHANGED') return;
+        if (read !== overviewRead) return;
+        const message = overviewErrorMessage(err);
+        toast('Failed to load overview: ' + message, 'error');
+        markOverviewUnavailable();
+        $('#sourcesTbody').innerHTML = '<tr><td colspan="2" class="loading-state">Error: ' + esc(message) + ' <button type="button" class="btn btn-secondary btn-xs" id="overviewRetryBtn">Retry</button></td></tr>';
+        const retry = document.getElementById('overviewRetryBtn');
+        if (retry) retry.addEventListener('click', () => { loadOverview(); loadOverviewStats(); });
+      } finally {
+        if (read === overviewRead) overviewInflight = null;
+      }
+    })();
+    return overviewInflight;
   }
 
   // ── Venues ───────────────────────────────────  // ── Venues ───────────────────────────────────
@@ -721,7 +781,24 @@
     $$('[data-goto]').forEach(b => b.addEventListener('click', () => goto(b.getAttribute('data-goto'))));
 
     // Refresh
-    $('#refreshBtn').addEventListener('click', () => goto(state.section));
+    $('#refreshBtn').addEventListener('click', () => {
+      const btn = $('#refreshBtn');
+      if (btn.dataset.busy === '1') return;
+      btn.dataset.busy = '1';
+      btn.setAttribute('aria-busy', 'true');
+      const original = btn.innerHTML;
+      btn.innerHTML = '<i class="fas fa-rotate fa-spin" aria-hidden="true"></i> Refreshing';
+      Promise.resolve(goto(state.section)).finally(() => {
+        btn.dataset.busy = '0';
+        btn.removeAttribute('aria-busy');
+        btn.innerHTML = original;
+      });
+    });
+    const menuBtn = document.querySelector('.mobile-menu-btn');
+    if (menuBtn) menuBtn.addEventListener('click', () => {
+      const side = $('#adminSidebar');
+      if (side) side.classList.toggle('open');
+    });
 
     // Login gate
     $('#adminLoginBtn').addEventListener('click', handleLogin);

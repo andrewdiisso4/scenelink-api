@@ -14,7 +14,7 @@ const moderation = require('../services/moderation');
 const editor = require('../services/venue-editor');
 const csvImport = require('../services/csv-import');
 const { availableVenueSQL } = require('../services/venue-helpers');
-const { visibleDiscoveryVenueSQL } = require('../services/venue-duplicate-discovery');
+const { visibleDiscoveryVenueSQL, visibleDiscoveryHotSQL, discoverySchema } = require('../services/venue-duplicate-discovery');
 
 const router = express.Router();
 // The /api/admin gate (adminGate) already admitted admins, or moderators on allow-listed moderation routes.
@@ -297,8 +297,8 @@ router.delete('/notes/:id', wrap(async (req, res) => {
 // COALESCE keeps NULL columns from turning NOT (...) into NULL, which FILTER would silently skip.
 const USABLE_IMAGE = c => "COALESCE(NULLIF(btrim(v." + c + "), '') IS NOT NULL AND v." + c + " NOT ILIKE '%unsplash.com%' AND v." + c + " NOT ILIKE '%pexels.com%' AND v." + c + " NOT ILIKE '%placeholder-%', false)";
 const HAS_PHOTO = '(' + USABLE_IMAGE('image_url') + ' OR ' + USABLE_IMAGE('cover_image_url') + " OR COALESCE(v.photo_source, '') IN ('venue_website','flickr_cc','wikimedia_commons','mapillary','google_live'))";
-function qualitySQL() {
-  const visible = '(' + availableVenueSQL('v') + ' AND ' + visibleDiscoveryVenueSQL('v') + ')';
+function qualitySQL(visibleExpr) {
+  const visible = visibleExpr || '(' + availableVenueSQL('v') + ' AND ' + visibleDiscoveryVenueSQL('v') + ')';
   return "SELECT count(*)::int AS total, count(*) FILTER (WHERE " + visible + ")::int AS visible, " +
     "count(*) FILTER (WHERE v.hidden_at IS NOT NULL)::int AS hidden, count(*) FILTER (WHERE v.duplicate_of IS NOT NULL)::int AS duplicates, count(*) FILTER (WHERE v.is_active IS NOT TRUE)::int AS inactive, " +
     "count(*) FILTER (WHERE NOT " + USABLE_IMAGE('image_url') + ")::int AS missing_image_url_total, count(*) FILTER (WHERE " + visible + " AND NOT " + USABLE_IMAGE('image_url') + ")::int AS missing_image_url_visible, " +
@@ -307,10 +307,25 @@ function qualitySQL() {
     "count(*) FILTER (WHERE " + visible + " AND NULLIF(btrim(v.neighborhood), '') IS NULL)::int AS missing_neighborhood_visible, count(*) FILTER (WHERE NULLIF(btrim(v.neighborhood), '') IS NULL)::int AS missing_neighborhood_total " +
     "FROM venues v";
 }
+// The visibility rule serializes each venue row (to_jsonb) and is expensive.
+// qualitySQL() repeats it in five FILTER clauses, and the photo-source query
+// evaluates it again. Evaluate it once per venue, then aggregate.
+function qualityReportSQL(schema) {
+  const discovery = schema ? visibleDiscoveryHotSQL('v', schema) : visibleDiscoveryVenueSQL('v');
+  const visible = '(' + availableVenueSQL('v') + ' AND ' + discovery + ')';
+  const counts = qualitySQL(visible).replace(/ FROM venues v$/, ' FROM flagged v').split(visible).join('v.sl_visible');
+  return 'WITH flagged AS MATERIALIZED (SELECT v.*, ' + visible + ' AS sl_visible FROM venues v) ' +
+    'SELECT c.*, COALESCE((SELECT json_agg(json_build_object(\'source\', s.source, \'n\', s.n) ORDER BY s.n DESC, s.source) FROM (' +
+    "SELECT COALESCE(v.photo_source, 'stored_or_none') AS source, count(*)::int AS n FROM flagged v WHERE v.sl_visible GROUP BY 1" +
+    ') s), \'[]\'::json) AS photo_sources_visible FROM (' + counts + ') c';
+}
 router.get('/data-quality', wrap(async (req, res) => {
-  const r = await pool.query(qualitySQL());
-  const bySource = await pool.query("SELECT COALESCE(v.photo_source, 'stored_or_none') AS source, count(*)::int AS n FROM venues v WHERE " + availableVenueSQL('v') + ' AND ' + visibleDiscoveryVenueSQL('v') + ' GROUP BY 1 ORDER BY n DESC');
-  res.json({ ...r.rows[0], photo_sources_visible: bySource.rows, definitions: {
+  const schema = await discoverySchema(pool);
+  const r = await pool.query(qualityReportSQL(schema));
+  const row = r.rows[0] || {};
+  const sources = Array.isArray(row.photo_sources_visible) ? row.photo_sources_visible : [];
+  delete row.photo_sources_visible;
+  res.json({ ...row, photo_sources_visible: sources, definitions: {
     visible: 'Active, not hidden (hidden_at is null), not closed, and not a reviewed duplicate. Same rule as the public site.',
     no_photo: 'No usable image_url or cover_image_url and no photo_source of venue_website, flickr_cc, wikimedia_commons, mapillary or google_live.',
   }, generated_at: new Date().toISOString() });
@@ -455,3 +470,4 @@ router.get('/audit', wrap(async (req, res) => {
 
 module.exports = router;
 module.exports.qualitySQL = qualitySQL;
+module.exports.qualityReportSQL = qualityReportSQL;

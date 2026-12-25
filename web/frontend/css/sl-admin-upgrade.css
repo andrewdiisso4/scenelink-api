@@ -104,3 +104,36 @@ body.ap-collapsed .sidebar-logo{padding-top:14px}
 body.ap-moderator .sidebar-section{display:none}
 body.ap-moderator .sidebar-nav a[hidden],body.ap-moderator .sidebar-nav [hidden]{display:none!important}
 .chip.test-pill{color:#f0b450;border-color:rgba(240,180,80,.5);background:rgba(240,180,80,.1);font-size:.68rem;padding:1px 6px;letter-spacing:.02em;vertical-align:middle}
+
+/* iPhone admin overview (2026-12-25): keep Refresh on the toolbar row, keep toasts from covering taps,
+   and keep the drawer above page content. */
+.toast-stack, .toast-stack .toast { pointer-events: none; }
+.toast-stack .toast button, .toast-stack .toast a { pointer-events: auto; }
+@media (max-width: 900px) {
+  .admin-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 10px; margin-bottom: 18px; }
+  .ap-mobile-bar { flex-wrap: nowrap; }
+  .ap-brand--compact { flex: 0 1 auto; min-width: 0; }
+  .ap-site-link--mobile { flex: 0 0 auto; margin-left: 6px; }
+  .admin-header > div:first-child { display: contents; }
+  .ap-mobile-bar { grid-column: 1; grid-row: 1; }
+  .admin-header .header-actions { grid-column: 2; grid-row: 1; justify-self: end; }
+  .admin-header .admin-page-title { grid-column: 1 / -1; grid-row: 2; margin-top: 6px; }
+  .admin-header .admin-page-sub { grid-column: 1 / -1; grid-row: 3; }
+  .admin-sidebar.open { z-index: 1300; }
+  .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .stat-card { padding: 14px 12px; }
+  .stat-value { font-size: 26px; }
+  #sourcesTbody .btn { margin-left: 8px; }
+}
+/* The public Concierge launcher is not part of the internal admin portal.
+   admin.html used to load ai-concierge-v5.js without its stylesheet, which
+   rendered a clipped button with overflowing "Ask Concierge" text. */
+body.sl-admin-page .sl-concierge-fab,
+body.sl-admin-page .sl-concierge-panel { display: none !important; }
+
+@media (max-width: 420px) {
+  .ap-brand--compact .ap-tag { display: none; }
+  .ap-site-link--mobile { margin-left: auto; }
+}
+
+.toast-stack{top:calc(var(--slh-h, 64px) + 10px);}
