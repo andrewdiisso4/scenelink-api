@@ -68,14 +68,14 @@ html[data-sl-design] body :is(button, .sl-phase8-btn, .sl-btn-primary, .sl-btn-s
   transform: none;
 }
 /* Primary actions stay warm gold with dark, accessible text. */
-html[data-sl-design] body :is(.sl-phase8-btn.gold, .sl-primary, .sl-btn-primary, .btn-primary, .btn-header-primary, .sl-header-auth-btn, .sl-map-search-btn, .sl-filter-apply, .sl-auth-submit, .sl-auth-btn-primary, .sf-create-btn, .lists-new-btn, .lists-lo-btn, .clm-create, .tv2-build-night-cta, .tv2-plan-btn-primary, .slsp-primary, .slm-primary, .slcp-primary, .slsa-submit, button[type="submit"]):not(.sl-secondary):not(.sl-btn-secondary) {
+html[data-sl-design] body :is(.sl-phase8-btn.gold, .sl-primary, .sl-btn-primary, .btn-primary, .btn-header-primary, .sl-header-auth-btn, .sl-map-search-btn, .sl-filter-apply, .sl-auth-submit, .sl-auth-btn-primary, .sf-create-btn, .lists-new-btn, .lists-lo-btn, .clm-create, .tv2-build-night-cta, .tv2-plan-btn-primary, .slsp-primary, .slm-primary, .slcp-primary, .slsa-submit, .bz-btn-gold, .gate-btn:not(.secondary), button[type="submit"]):not(.sl-secondary):not(.sl-btn-secondary) {
   border: 1px solid var(--sl-ui-gold) !important;
   background: var(--sl-ui-gold) !important;
   color: var(--sl-ui-on-gold) !important;
   box-shadow: none !important;
   font-weight: 700 !important;
 }
-html[data-sl-design] body :is(.sl-phase8-btn.gold, .sl-primary, .sl-btn-primary, .btn-primary, .btn-header-primary, .sl-header-auth-btn, .sl-map-search-btn, .sl-filter-apply, .sl-auth-submit, .sl-auth-btn-primary, .sf-create-btn, .lists-new-btn, .lists-lo-btn, .clm-create, .tv2-build-night-cta, .tv2-plan-btn-primary, .slsp-primary, .slm-primary, .slcp-primary, .slsa-submit, button[type="submit"]):not(:disabled):not([aria-disabled="true"]):hover {
+html[data-sl-design] body :is(.sl-phase8-btn.gold, .sl-primary, .sl-btn-primary, .btn-primary, .btn-header-primary, .sl-header-auth-btn, .sl-map-search-btn, .sl-filter-apply, .sl-auth-submit, .sl-auth-btn-primary, .sf-create-btn, .lists-new-btn, .lists-lo-btn, .clm-create, .tv2-build-night-cta, .tv2-plan-btn-primary, .slsp-primary, .slm-primary, .slcp-primary, .slsa-submit, .bz-btn-gold, .gate-btn:not(.secondary), button[type="submit"]):not(:disabled):not([aria-disabled="true"]):hover {
   background: var(--sl-ui-gold-hover) !important;
   border-color: var(--sl-ui-gold-hover) !important;
   color: var(--sl-ui-on-gold) !important;

@@ -219,3 +219,37 @@ test('community scores need at least three public rankings', () => {
   assert.equal(venueCard({ ...v, community_count: 2, community_score: 9.1 }).community, null);
   assert.deepEqual(venueCard({ ...v, community_count: 3, community_score: '8.43' }).community, { score: 8.4, rankings: 3 });
 });
+
+test('multi-event schedule rewrite resets and re-emits stream when model omits an event date', async () => {
+  const { fixtures } = require('./helpers/concierge-fixture-tools.cjs');
+  const tools = createFixtureTools({ now: () => new Date('2026-12-26T20:00:00Z') });
+  let resets = 0;
+  let streamed = '';
+  let turn = 0;
+  const transport = async (body, { onTextDelta }) => {
+    turn++;
+    if (turn === 1) {
+      return {
+        id: 'resp_1',
+        output: [{ type: 'function_call', call_id: 'c1', name: 'search_events', arguments: JSON.stringify({ window: 'weekend', kinds: ['concert'], neighborhoods: [] }) }],
+        usage: { input_tokens: 100, output_tokens: 20 }
+      };
+    }
+    const outItem = body.input.find(i => i.type === 'function_call_output');
+    const parsed = JSON.parse(outItem.output);
+    const evs = parsed.results || parsed.events || [];
+    assert.ok(evs.length >= 2, 'expected >=2 weekend events');
+    const partialReply = `${evs[0].title} is coming up on ${evs[0].date}.`;
+    const finalJson = JSON.stringify({ reply: partialReply, venue_ids: [], event_ids: evs.map(e => e.id), suggestions: ['Events tonight'], needs_location: false, show_on_map: false, action: { type: 'none', venue_ids: [], name: null } });
+    if (onTextDelta) onTextDelta(finalJson);
+    return { id: 'resp_2', output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: finalJson }] }], output_text: finalJson, usage: { input_tokens: 120, output_tokens: 40 } };
+  };
+  const r = await agent.runConciergeAgent({
+    message: 'concerts this weekend', tools, signedIn: false, personalize: false, hasLocation: false, transport,
+    onDelta: t => { streamed += t; },
+    onReset: () => { resets++; streamed = ''; }
+  });
+  assert.equal(r.grounded, true);
+  assert.ok(resets >= 1, 'expected stream reset before schedule rewrite');
+  assert.equal(streamed, r.reply, 'streamed buffer must match rewritten event schedule');
+});

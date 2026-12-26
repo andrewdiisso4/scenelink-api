@@ -893,7 +893,12 @@ async function runConciergeAgent({ message, history = [], page = null, tools, sh
         }
         if (!reply) reply = safeReply(venues, events, { note: notes[0] || '' });
         if (events.length > 1 && !replyListsEveryEvent(reply, events)) {
-            reply = clip(eventSchedule(events), 700);
+            const rewritten = clip(eventSchedule(events), 700);
+            if (rewritten !== reply) {
+                reply = rewritten;
+                onReset();
+                onDelta(reply);
+            }
             if (groundingCheck(reply, { knownText, directoryNames: new Set() }).ok) grounded = true;
         }
         const actionType = final.action && ['save_to_list', 'start_plan'].includes(final.action.type) ? final.action.type : 'none';

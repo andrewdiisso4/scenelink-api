@@ -50,6 +50,10 @@
 	<true/>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>SceneLink uses your location to show bars, restaurants and events near you.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>SceneLink accesses your photo library when you choose a profile picture or attach photos to posts.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>SceneLink uses your camera if you take a photo for your profile or a post.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>UIUserInterfaceStyle</key>

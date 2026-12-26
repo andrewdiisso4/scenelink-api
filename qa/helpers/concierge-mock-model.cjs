@@ -105,7 +105,8 @@ function scriptedModel(body) {
   else if (venues.length) {
     const v = venues[0];
     reply = `${v.name}${v.neighborhood ? ' in ' + v.neighborhood : ''} is a strong pick${v.price ? ' (' + v.price + ')' : ''}${venues[1] ? ', and ' + venues[1].name + ' is a good backup' : ''}.`;
-  } else if (events.length) reply = `${events[0].title}${events[0].venue ? ' at ' + events[0].venue : ''} is coming up${events[0].date ? ' on ' + events[0].date : ''}.`;
+  } else if (events.length === 1) reply = `${events[0].title}${events[0].venue ? ' at ' + events[0].venue : ''} is coming up${events[0].date ? ' on ' + events[0].date : ''}.`;
+  else if (events.length > 1) reply = events.slice(0, 4).map(e => `${e.title}${e.venue ? ' at ' + e.venue : ''}${e.date ? ' on ' + e.date : ''}`).join('; ') + '.';
   else reply = 'I couldn’t find a SceneLink match for that. Want to try a nearby neighborhood or a different cuisine?';
   if (/INJECT-ID/.test(message)) venueIds = [FAKE_ID, ...venueIds];
   if (/INJECT-NAME/.test(message)) reply += ' Also try Phantom Supper Club around the corner.';
