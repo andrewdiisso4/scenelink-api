@@ -14,12 +14,12 @@ class EnhancedDeploymentSystem {
         ];
         
         this.requiredCSS = [
-            'css/universal-enhanced-header.css?v=connected-20261225-launch-v8',
-            'css/page-header-consistent.css?v=connected-20261225-launch-v8'
+            'css/universal-enhanced-header.css?v=connected-20261226-launch-v9',
+            'css/page-header-consistent.css?v=connected-20261226-launch-v9'
         ];
         
         this.requiredJS = [
-            'js/universal-header-consistency.js?v=connected-20261225-launch-v8'
+            'js/universal-header-consistency.js?v=connected-20261226-launch-v9'
         ];
         
         this.init();
@@ -43,10 +43,10 @@ class EnhancedDeploymentSystem {
 
     applyUniversalEnhancements() {
         // Apply universal header CSS if not already present
-        this.ensureCSSLoaded('css/universal-enhanced-header.css?v=connected-20261225-launch-v8');
+        this.ensureCSSLoaded('css/universal-enhanced-header.css?v=connected-20261226-launch-v9');
         
         // Apply universal header JavaScript
-        this.ensureJSLoaded('js/universal-header-consistency.js?v=connected-20261225-launch-v8');
+        this.ensureJSLoaded('js/universal-header-consistency.js?v=connected-20261226-launch-v9');
         
         // Apply consistent footer
         this.updateFooterBrand();
@@ -249,8 +249,8 @@ class EnhancedDeploymentSystem {
                 console.log('Enhanced filters added');
                 
                 // Load enhanced filters CSS and JS
-                this.ensureCSSLoaded('css/tonights-picks-enhanced-filters.css?v=connected-20261225-launch-v8');
-                this.ensureJSLoaded('js/enhanced-filters-interactive.js?v=connected-20261225-launch-v8');
+                this.ensureCSSLoaded('css/tonights-picks-enhanced-filters.css?v=connected-20261226-launch-v9');
+                this.ensureJSLoaded('js/enhanced-filters-interactive.js?v=connected-20261226-launch-v9');
             }
         }
     }
