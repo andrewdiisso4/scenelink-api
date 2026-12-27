@@ -166,21 +166,131 @@ function planEndAfterStops(ymd, startClock, timedStops) {
   }
   return addMinutesClock(dayOffset ? addDaysYmd(ymd, dayOffset) : ymd, lastClock, 120);
 }
+// Shared calendar rules, mirrored by the API and browser exporters.
+const CALENDAR_DATE_REQUIRED = 'A confirmed plan date is required before exporting to calendar. Choose and save a date for this plan first.';
+function calendarDay(value) {
+  let day = '';
+  if (value && typeof value === 'object' && typeof value.getFullYear === 'function') {
+    if (!Number.isFinite(value.getTime())) return null;
+    // node-postgres returns SQL DATE values as midnight in the server's local time zone.
+    day = String(value.getFullYear()).padStart(4, '0') + '-' + String(value.getMonth() + 1).padStart(2, '0') + '-' + String(value.getDate()).padStart(2, '0');
+  } else if (typeof value === 'string') {
+    const m = /^(\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z)?$/.exec(value);
+    if (!m) return null;
+    day = m[1];
+  } else return null;
+  const d = new Date(day + 'T12:00:00Z');
+  return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === day ? day : null;
+}
+function calendarEventTime(value, day) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const v = value.trim(), pad = n => String(n).padStart(2, '0');
+  const make = (d, h, m, s, absolute = false) => {
+    if (!d || h > 23 || m > 59 || s > 59) return null;
+    const hhmm = pad(h) + ':' + pad(m), ss = pad(s);
+    return {ymd:d, hhmm, ss, absolute, key:d + 'T' + hhmm + ':' + ss};
+  };
+  let m = /^(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$/.exec(v);
+  if (m) return make(day, +m[1], +m[2], +(m[3] || 0));
+  m = /^(\d{1,2})(?::(\d{2})(?::(\d{2}))?)?\s*([AP])\.?M\.?$/i.exec(v);
+  if (m) {
+    const h = +m[1];
+    if (h < 1 || h > 12) return null;
+    return make(day, h % 12 + (m[4].toUpperCase() === 'P' ? 12 : 0), +(m[2] || 0), +(m[3] || 0));
+  }
+  m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/i.exec(v);
+  if (m && calendarDay(m[1])) {
+    if (!m[5]) return make(m[1], +m[2], +m[3], +(m[4] || 0), true);
+    const d = new Date(v);
+    if (!Number.isFinite(d.getTime())) return null;
+    const p = {};
+    for (const part of new Intl.DateTimeFormat('en-US', {timeZone:'America/New_York', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'}).formatToParts(d)) p[part.type] = part.value;
+    return make(p.year + '-' + p.month + '-' + p.day, +p.hour % 24, +p.minute, +p.second, true);
+  }
+  return null;
+}
+function calendarLinkedEvent(o, planDay) {
+  if (!o || !o.event_id) return null;
+  const start = calendarEventTime(o.event_start_time, calendarDay(o.event_date) || planDay);
+  if (!start) return null;
+  let end = calendarEventTime(o.event_end_time, start.ymd);
+  if (end && end.key <= start.key) {
+    if (!end.absolute) {
+      const next = addDaysYmd(start.ymd, 1);
+      end = {...end, ymd:next, key:next + 'T' + end.hhmm + ':' + end.ss};
+    } else end = null;
+  }
+  return {start, end};
+}
+function calendarIcsTime(t) {
+  return t.ymd.replace(/-/g, '') + 'T' + t.hhmm.replace(':', '') + t.ss;
+}
+function calendarDefaultEnd(start, minutes) {
+  const e = addMinutesClock(start.ymd, start.hhmm, minutes);
+  return {ymd:e.ymd, hhmm:e.hhmm, ss:start.ss, key:e.ymd + 'T' + e.hhmm + ':' + start.ss};
+}
+function calendarLinkedSchedule(options, ymd) {
+  const linked = options.map(o => calendarLinkedEvent(o, ymd));
+  if (!linked.some(Boolean)) return null;
+  const timeline = [];
+  let day = ymd, prev = null;
+  options.forEach((o, i) => {
+    if (linked[i]) {
+      const start = linked[i].start;
+      day = start.ymd; prev = start.hhmm;
+      timeline.push({start, linked:linked[i]});
+    } else if (typeof o.start_time === 'string' && /^\d{2}:\d{2}/.test(o.start_time)) {
+      const hhmm = o.start_time.slice(0, 5);
+      if (prev !== null && hhmm < prev) day = addDaysYmd(day, 1);
+      prev = hhmm;
+      timeline.push({start:{ymd:day, hhmm, ss:'00', key:day + 'T' + hhmm + ':00'}, linked:null});
+    }
+  });
+  timeline.sort((a, b) => a.start.key < b.start.key ? -1 : a.start.key > b.start.key ? 1 : 0);
+  const first = timeline[0], last = timeline[timeline.length - 1];
+  let end = last.linked && last.linked.end ? last.linked.end : calendarDefaultEnd(last.start, timeline.length < 2 ? 180 : 120);
+  for (const t of timeline) {
+    if (t.linked && t.linked.end && t.linked.end.key > end.key) end = t.linked.end;
+  }
+  return {start:calendarIcsTime(first.start), end:calendarIcsTime(end), linked, count:timeline.length};
+}
+// Additional entries keep every linked event's exact showtime, including middle stops.
+function calendarLinkedEntries(roomId, options, schedule, stamp, planUrl) {
+  if (!schedule) return [];
+  if (schedule.count === 1) return [];
+  const lines = [];
+  schedule.linked.forEach((ev, i) => {
+    if (!ev) return;
+    const o = options[i];
+    const location = [o.name, o.address, o.city || (o.neighborhood ? o.neighborhood + ', Boston, MA' : 'Boston, MA')].filter(Boolean).join(', ');
+    const uid = String(roomId) + '-event-' + String(o.event_id) + '-' + (i + 1);
+    lines.push('BEGIN:VEVENT', 'UID:scenelink-plan-' + uid.replace(/[\r\n]/g, '') + '@scenelink.app', 'DTSTAMP:' + stamp,
+      'DTSTART;TZID=America/New_York:' + calendarIcsTime(ev.start),
+      'DTEND;TZID=America/New_York:' + calendarIcsTime(ev.end || calendarDefaultEnd(ev.start, 180)),
+      'SUMMARY:' + icsEscape(o.event_title || o.name || 'SceneLink Event'),
+      'LOCATION:' + icsEscape(location),
+      'DESCRIPTION:' + icsEscape('Linked event in your SceneLink plan.\nPlan link: ' + planUrl),
+      'URL:' + planUrl, 'END:VEVENT');
+  });
+  return lines;
+}
 function buildPlanIcs(roomData, origin = 'https://scenelink.app') {
   const baseOrigin = String(origin || 'https://scenelink.app').replace(/\/$/, '');
   const planUrl = baseOrigin + '/plan-with-friends?room_id=' + roomData.id;
   const options = Array.isArray(roomData.options) ? roomData.options : [];
   const selected = options.find(o => o.venue_id === roomData.selected_venue_id) || options[0] || null;
-  const rawDate = roomData.event_date ? String(roomData.event_date).slice(0, 10) : null;
-  const ymd = rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
-    ? rawDate
-    : new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+  const ymd = calendarDay(roomData.event_date);
+  if (!ymd) throw new H.HttpError(400, CALENDAR_DATE_REQUIRED, 'PLAN_DATE_REQUIRED');
   // Options arrive in itinerary order (ORDER BY o.position ...), so the plan
   // starts at the first timed stop, not at whichever venue happens to be selected.
   const timedStops = options.filter(o => typeof o.start_time === 'string' && /^\d{2}:\d{2}/.test(o.start_time));
   const firstTime = timedStops.length ? timedStops[0].start_time : ((selected && selected.start_time) || null);
+  const linkedSchedule = calendarLinkedSchedule(options, ymd);
   let dtStartLine, dtEndLine;
-  if (firstTime && /^\d{2}:\d{2}/.test(firstTime)) {
+  if (linkedSchedule) {
+    dtStartLine = 'DTSTART;TZID=America/New_York:' + linkedSchedule.start;
+    dtEndLine = 'DTEND;TZID=America/New_York:' + linkedSchedule.end;
+  } else if (firstTime && /^\d{2}:\d{2}/.test(firstTime)) {
     const startClock = firstTime.slice(0, 5);
     const end = planEndAfterStops(ymd, startClock, timedStops);
     dtStartLine = 'DTSTART;TZID=America/New_York:' + formatIcsTime(ymd, startClock);
@@ -200,11 +310,13 @@ function buildPlanIcs(roomData, origin = 'https://scenelink.app') {
     descLines.push('Itinerary:');
     options.forEach((o, i) => {
       const parts = [(i + 1) + '.'];
-      if (o.start_time) parts.push(o.start_time.slice(0, 5));
+      const linkedEvent = linkedSchedule && linkedSchedule.linked[i];
+      if (linkedEvent) parts.push(linkedEvent.start.hhmm);
+      else if (o.start_time) parts.push(o.start_time.slice(0, 5));
       parts.push(o.name);
       if (o.address) parts.push('(' + o.address + ')');
       else if (o.neighborhood) parts.push('(' + o.neighborhood + ')');
-      if (o.event_title) parts.push('- Event: ' + o.event_title);
+      if (o.event_title) parts.push('- Event: ' + o.event_title + (linkedEvent ? ' (' + linkedEvent.start.ymd + ' ' + linkedEvent.start.hhmm + ' America/New_York)' : ''));
       if (o.note) parts.push('[' + o.note + ']');
       const reservedNote = reservationIcsNote(o);
       if (reservedNote) parts.push(reservedNote.trim());
@@ -229,6 +341,7 @@ function buildPlanIcs(roomData, origin = 'https://scenelink.app') {
     'DESCRIPTION:' + icsEscape(descLines.join('\n')),
     'URL:' + planUrl,
     'END:VEVENT',
+    ...calendarLinkedEntries(roomData.id, options, linkedSchedule, stamp, planUrl),
     'END:VCALENDAR',
   ];
   return lines.map(icsFold).join('\r\n') + '\r\n';
@@ -273,7 +386,7 @@ async function full(db,me,rid) {
   const options=await db.query(`SELECT o.venue_id,o.position,o.event_id,to_char(o.start_time,'HH24:MI') AS start_time,o.note,v.name,v.slug,v.neighborhood,v.address,v.city,v.type,v.price_label,
     v.website,v.reservation_url,v.opentable_url,v.resy_url,
     v.lat::float AS lat,v.lng::float AS lng,(${availableVenueSQL('v')}) AS is_active,
-    ev.title AS event_title,to_char(ev.date,'YYYY-MM-DD') AS event_date,ev.start_time AS event_start_time,
+    ev.title AS event_title,to_char(ev.date,'YYYY-MM-DD') AS event_date,ev.start_time AS event_start_time,ev.end_time AS event_end_time,
     er.status AS my_event_rsvp,er.audience AS my_event_rsvp_audience,er.revision AS my_event_rsvp_revision${trackCols},
     count(*) FILTER(WHERE vote.choice='yes')::int AS yes_count,
     count(*) FILTER(WHERE vote.choice='maybe')::int AS maybe_count,
@@ -285,7 +398,7 @@ async function full(db,me,rid) {
     LEFT JOIN launch_room_votes vote ON vote.room_id=o.room_id AND vote.venue_id=o.venue_id
       AND (vote.user_id=$3 OR EXISTS(SELECT 1 FROM launch_room_members m WHERE m.room_id=o.room_id AND m.user_id=vote.user_id AND m.status='accepted'))
       AND EXISTS(SELECT 1 FROM users actor WHERE actor.id=vote.user_id AND ${H.actorSQL('actor')})
-    WHERE o.room_id=$2 GROUP BY o.room_id,o.venue_id,o.position,o.event_id,o.start_time,o.note,o.created_at,v.id,v.name,v.slug,v.neighborhood,v.address,v.city,v.type,v.price_label,v.website,v.reservation_url,v.opentable_url,v.resy_url,v.is_active,ev.id,ev.title,ev.date,ev.start_time,er.status,er.audience,er.revision${trackGroup}
+    WHERE o.room_id=$2 GROUP BY o.room_id,o.venue_id,o.position,o.event_id,o.start_time,o.note,o.created_at,v.id,v.name,v.slug,v.neighborhood,v.address,v.city,v.type,v.price_label,v.website,v.reservation_url,v.opentable_url,v.resy_url,v.is_active,ev.id,ev.title,ev.date,ev.start_time,ev.end_time,er.status,er.audience,er.revision${trackGroup}
     ORDER BY o.position,o.created_at,lower(v.name),v.id`,[me,rid,head.owner_id]);
   const ownerRsvp = head.owner_rsvp_status || 'going';
   const myMember = roster.rows.find(m => m.id === me);

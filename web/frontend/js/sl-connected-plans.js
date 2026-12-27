@@ -129,15 +129,127 @@
     if(o.reservation_code)bits.push('Conf #'+String(o.reservation_code));
     return ' ('+bits.join(' · ')+')';
   }
+  // Shared calendar rules, mirrored by the API and browser exporters.
+  const CALENDAR_DATE_REQUIRED = 'A confirmed plan date is required before exporting to calendar. Choose and save a date for this plan first.';
+  function calendarDay(value) {
+    let day = '';
+    if (value && typeof value === 'object' && typeof value.getFullYear === 'function') {
+      if (!Number.isFinite(value.getTime())) return null;
+      // node-postgres returns SQL DATE values as midnight in the server's local time zone.
+      day = String(value.getFullYear()).padStart(4, '0') + '-' + String(value.getMonth() + 1).padStart(2, '0') + '-' + String(value.getDate()).padStart(2, '0');
+    } else if (typeof value === 'string') {
+      const m = /^(\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z)?$/.exec(value);
+      if (!m) return null;
+      day = m[1];
+    } else return null;
+    const d = new Date(day + 'T12:00:00Z');
+    return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === day ? day : null;
+  }
+  function calendarEventTime(value, day) {
+    if (typeof value !== 'string' || !value.trim()) return null;
+    const v = value.trim(), pad = n => String(n).padStart(2, '0');
+    const make = (d, h, m, s, absolute = false) => {
+      if (!d || h > 23 || m > 59 || s > 59) return null;
+      const hhmm = pad(h) + ':' + pad(m), ss = pad(s);
+      return {ymd:d, hhmm, ss, absolute, key:d + 'T' + hhmm + ':' + ss};
+    };
+    let m = /^(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$/.exec(v);
+    if (m) return make(day, +m[1], +m[2], +(m[3] || 0));
+    m = /^(\d{1,2})(?::(\d{2})(?::(\d{2}))?)?\s*([AP])\.?M\.?$/i.exec(v);
+    if (m) {
+      const h = +m[1];
+      if (h < 1 || h > 12) return null;
+      return make(day, h % 12 + (m[4].toUpperCase() === 'P' ? 12 : 0), +(m[2] || 0), +(m[3] || 0));
+    }
+    m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/i.exec(v);
+    if (m && calendarDay(m[1])) {
+      if (!m[5]) return make(m[1], +m[2], +m[3], +(m[4] || 0), true);
+      const d = new Date(v);
+      if (!Number.isFinite(d.getTime())) return null;
+      const p = {};
+      for (const part of new Intl.DateTimeFormat('en-US', {timeZone:'America/New_York', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'}).formatToParts(d)) p[part.type] = part.value;
+      return make(p.year + '-' + p.month + '-' + p.day, +p.hour % 24, +p.minute, +p.second, true);
+    }
+    return null;
+  }
+  function calendarLinkedEvent(o, planDay) {
+    if (!o || !o.event_id) return null;
+    const start = calendarEventTime(o.event_start_time, calendarDay(o.event_date) || planDay);
+    if (!start) return null;
+    let end = calendarEventTime(o.event_end_time, start.ymd);
+    if (end && end.key <= start.key) {
+      if (!end.absolute) {
+        const next = addDaysYmd(start.ymd, 1);
+        end = {...end, ymd:next, key:next + 'T' + end.hhmm + ':' + end.ss};
+      } else end = null;
+    }
+    return {start, end};
+  }
+  function calendarIcsTime(t) {
+    return t.ymd.replace(/-/g, '') + 'T' + t.hhmm.replace(':', '') + t.ss;
+  }
+  function calendarDefaultEnd(start, minutes) {
+    const e = addMinutesClock(start.ymd, start.hhmm, minutes);
+    return {ymd:e.ymd, hhmm:e.hhmm, ss:start.ss, key:e.ymd + 'T' + e.hhmm + ':' + start.ss};
+  }
+  function calendarLinkedSchedule(options, ymd) {
+    const linked = options.map(o => calendarLinkedEvent(o, ymd));
+    if (!linked.some(Boolean)) return null;
+    const timeline = [];
+    let day = ymd, prev = null;
+    options.forEach((o, i) => {
+      if (linked[i]) {
+        const start = linked[i].start;
+        day = start.ymd; prev = start.hhmm;
+        timeline.push({start, linked:linked[i]});
+      } else if (typeof o.start_time === 'string' && /^\d{2}:\d{2}/.test(o.start_time)) {
+        const hhmm = o.start_time.slice(0, 5);
+        if (prev !== null && hhmm < prev) day = addDaysYmd(day, 1);
+        prev = hhmm;
+        timeline.push({start:{ymd:day, hhmm, ss:'00', key:day + 'T' + hhmm + ':00'}, linked:null});
+      }
+    });
+    timeline.sort((a, b) => a.start.key < b.start.key ? -1 : a.start.key > b.start.key ? 1 : 0);
+    const first = timeline[0], last = timeline[timeline.length - 1];
+    let end = last.linked && last.linked.end ? last.linked.end : calendarDefaultEnd(last.start, timeline.length < 2 ? 180 : 120);
+    for (const t of timeline) {
+      if (t.linked && t.linked.end && t.linked.end.key > end.key) end = t.linked.end;
+    }
+    return {start:calendarIcsTime(first.start), end:calendarIcsTime(end), linked, count:timeline.length};
+  }
+  // Additional entries keep every linked event's exact showtime, including middle stops.
+  function calendarLinkedEntries(roomId, options, schedule, stamp, planUrl) {
+    if (!schedule) return [];
+    if (schedule.count === 1) return [];
+    const lines = [];
+    schedule.linked.forEach((ev, i) => {
+      if (!ev) return;
+      const o = options[i];
+      const location = [o.name, o.address, o.city || (o.neighborhood ? o.neighborhood + ', Boston, MA' : 'Boston, MA')].filter(Boolean).join(', ');
+      const uid = String(roomId) + '-event-' + String(o.event_id) + '-' + (i + 1);
+      lines.push('BEGIN:VEVENT', 'UID:scenelink-plan-' + uid.replace(/[\r\n]/g, '') + '@scenelink.app', 'DTSTAMP:' + stamp,
+        'DTSTART;TZID=America/New_York:' + calendarIcsTime(ev.start),
+        'DTEND;TZID=America/New_York:' + calendarIcsTime(ev.end || calendarDefaultEnd(ev.start, 180)),
+        'SUMMARY:' + icsEscape(o.event_title || o.name || 'SceneLink Event'),
+        'LOCATION:' + icsEscape(location),
+        'DESCRIPTION:' + icsEscape('Linked event in your SceneLink plan.\nPlan link: ' + planUrl),
+        'URL:' + planUrl, 'END:VEVENT');
+    });
+    return lines;
+  }
   function buildClientIcs(r) {
     const link=planLink(r),options=r.options||[],sel=options.find(o=>o.venue_id===r.selected_venue_id)||options[0]||null;
-    const rawDate=dateValue(r);
-    const ymd=/^\d{4}-\d{2}-\d{2}$/.test(rawDate)?rawDate:new Date().toISOString().slice(0,10);
+    const ymd=calendarDay(r.event_date);
+    if(!ymd)throw new Error(CALENDAR_DATE_REQUIRED);
     // Options are in itinerary order: start at the first timed stop, not the selected venue.
     const timed=options.filter(o=>typeof o.start_time==='string'&&/^\d{2}:\d{2}/.test(o.start_time));
     const first=timed.length?timed[0].start_time:((sel&&sel.start_time)||null);
+    const linkedSchedule=calendarLinkedSchedule(options,ymd);
     let dtStart,dtEnd;
-    if(first&&/^\d{2}:\d{2}/.test(first)){
+    if(linkedSchedule){
+      dtStart='DTSTART;TZID=America/New_York:'+linkedSchedule.start;
+      dtEnd='DTEND;TZID=America/New_York:'+linkedSchedule.end;
+    } else if(first&&/^\d{2}:\d{2}/.test(first)){
       const s=first.slice(0,5);
       const end=planEndAfterStops(ymd,s,timed);
       dtStart='DTSTART;TZID=America/New_York:'+ymd.replace(/-/g,'')+'T'+s.replace(':','')+'00';
@@ -151,11 +263,11 @@
     if(options.length){
       if(desc.length)desc.push('');
       desc.push('Itinerary:');
-      options.forEach((o,i)=>desc.push((i+1)+'. '+(o.start_time?o.start_time.slice(0,5)+' ':'')+o.name+(o.address?' ('+o.address+')':o.neighborhood?' ('+o.neighborhood+')':'')+(o.event_title?' - Event: '+o.event_title:'')+(o.note?' ['+o.note+']':'')+reservationIcsNote(o)));
+      options.forEach((o,i)=>{const linkedEvent=linkedSchedule&&linkedSchedule.linked[i];desc.push((i+1)+'. '+(linkedEvent?linkedEvent.start.hhmm+' ':o.start_time?o.start_time.slice(0,5)+' ':'')+o.name+(o.address?' ('+o.address+')':o.neighborhood?' ('+o.neighborhood+')':'')+(o.event_title?' - Event: '+o.event_title+(linkedEvent?' ('+linkedEvent.start.ymd+' '+linkedEvent.start.hhmm+' America/New_York)':''):'')+(o.note?' ['+o.note+']':'')+reservationIcsNote(o));});
     }
     desc.push('','Plan link: '+link,'Planned on SceneLink (not a venue reservation).');
     const stamp=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z');
-    return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//SceneLink//Plan Builder//EN','CALSCALE:GREGORIAN','METHOD:PUBLISH','BEGIN:VEVENT','UID:scenelink-plan-'+r.id+'@scenelink.app','DTSTAMP:'+stamp,dtStart,dtEnd,'SUMMARY:'+icsEscape(r.name||'SceneLink Plan'),'LOCATION:'+icsEscape(loc),'DESCRIPTION:'+icsEscape(desc.join('\n')),'URL:'+link,'END:VEVENT','END:VCALENDAR'].join('\r\n')+'\r\n';
+    return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//SceneLink//Plan Builder//EN','CALSCALE:GREGORIAN','METHOD:PUBLISH','BEGIN:VEVENT','UID:scenelink-plan-'+r.id+'@scenelink.app','DTSTAMP:'+stamp,dtStart,dtEnd,'SUMMARY:'+icsEscape(r.name||'SceneLink Plan'),'LOCATION:'+icsEscape(loc),'DESCRIPTION:'+icsEscape(desc.join('\n')),'URL:'+link,'END:VEVENT',...calendarLinkedEntries(r.id,options,linkedSchedule,stamp,link),'END:VCALENDAR'].join('\r\n')+'\r\n';
   }
   function reserveButtonMarkup(o, prominent) {
     if(!o||!o.reservation_url||!o.is_active)return '';
@@ -273,7 +385,11 @@
     const planning=r.state==='planning', owner=r.is_owner, options=r.options||[];
     const accepted=(r.members||[]).filter(m=>m.status==='accepted');
     const selectedStop=r.selected_venue_id?options.find(o=>o.venue_id===r.selected_venue_id):null;
-    let html='<section class="sl-panel slp-detail-panel"><div class="slp-detail-top"><div class="slp-detail-title"><h2>'+E(r.name)+'</h2><p class="slp-meta-line"><span class="slp-meta-pill">'+E(r.event_date?String(r.event_date).slice(0,10):'Date not chosen')+'</span><span class="slp-meta-pill slp-meta-pill--state">'+E(r.state==='confirmed'?'Venue selected — not booked':r.state)+'</span></p></div><div class="slp-header-actions">'+button('export-ics','Add to Calendar','',true)+button('share-plan','Share','',true)+button('refresh-room','Refresh','',true)+'</div></div>';
+    let html='<section class="sl-panel slp-detail-panel"><div class="slp-detail-top"><div class="slp-detail-title"><h2>'+E(r.name)+'</h2><p class="slp-meta-line"><span class="slp-meta-pill">'+E(r.event_date?String(r.event_date).slice(0,10):'Date not chosen')+'</span><span class="slp-meta-pill slp-meta-pill--state">'+E(r.state==='confirmed'?'Venue selected — not booked':r.state)+'</span></p></div><div class="slp-header-actions">'+button('export-ics','Add to Calendar',calendarDay(r.event_date)?'':'disabled aria-describedby="slCalendarDateRequired"',true)+button('share-plan','Share','',true)+button('refresh-room','Refresh','',true)+'</div></div>';
+    if(!calendarDay(r.event_date)){
+      const hint=owner?(planning?'Choose and save a date using Edit plan details.':'Reopen planning, then choose and save a date using Edit plan details.'):'Ask the plan owner to choose and save a date.';
+      html+='<p class="sl-notice" id="slCalendarDateRequired">A confirmed plan date is required before exporting to calendar. '+hint+'</p>';
+    }
     if(r.description)html+='<p class="slp-desc">'+E(r.description)+'</p>';
     html+='<p class="sl-muted">Owner: '+E(r.owner_name||'Plan owner')+'. '+accepted.length+' accepted member'+(accepted.length===1?'':'s')+' besides the owner.</p>';
     if(owner&&planning&&validOwnerDetails(r,r.id))html+='<p>'+button('edit-room','Edit plan details','data-room="'+E(r.id)+'"',true)+'</p>';
@@ -486,6 +602,7 @@
     }
     if(act==='export-ics'){
       const r=detail;if(!r||r.id!==rid)return;
+      if(!calendarDay(r.event_date)){status(CALENDAR_DATE_REQUIRED);return;}
       const ics=buildClientIcs(r);
       const slug=String(r.name||'scenelink-plan').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,50)||'scenelink-plan';
       try{
