@@ -85,7 +85,7 @@ test('stops show Mark reserved and a Reserved badge with details, Edit and Clear
   assert(h.el(stopSel(V1) + ' [data-act="mark-reserved"]'), 'unreserved stop offers Mark reserved');
   assert.equal(h.el(stopSel(V1) + ' .slp-resv-badge'), null);
   const done = h.el(stopSel(V2));
-  assert.match(done.querySelector('.slp-resv-badge').textContent, /Reserved ✓/);
+  assert.match(done.querySelector('.slp-resv-badge').textContent, /Reserved \(self-reported\)/);
   assert.equal(done.querySelector('.slp-resv-details').textContent, 'OpenTable · 9:15 PM · Party of 4 · Conf #ABC123');
   assert.match(done.querySelector('.slp-resv-by').textContent, /Marked by Sam Friend/);
   assert(done.querySelector('[data-act="edit-reservation"]'));
@@ -116,7 +116,7 @@ test('Mark reserved opens an inline form prefilled from the stop time; saving PU
   assert.equal(put.path, '/rooms/' + rid + '/options/' + V1 + '/reservation');
   assert.deepEqual(put.body, { reserved: true, confirmation_code: 'R-778', reservation_time: '19:00', party_size: 3, provider: 'Resy', revision: 3 });
   assert.equal(h.el(stopSel(V1) + ' form.slp-resv-form'), null, 'form closes after save');
-  assert.match(h.el(stopSel(V1) + ' .slp-resv-badge').textContent, /Reserved ✓/);
+  assert.match(h.el(stopSel(V1) + ' .slp-resv-badge').textContent, /Reserved \(self-reported\)/);
   assert.equal(h.el(stopSel(V1) + ' .slp-resv-details').textContent, 'Resy · 7:00 PM · Party of 3 · Conf #R-778');
 });
 
@@ -199,6 +199,6 @@ test('client .ics itinerary includes saved reservation details for reserved stop
   await h.click('[data-act="export-ics"]');
   assert.equal(h.downloads.length, 1);
   const ics = (await h.downloads[0].text()).replace(/\r\n /g, '');
-  assert.match(ics, /2\. 21:00 Fictional Jazz Room \(200 Tremont St\) \(Reserved · OpenTable · 21:15 · Party of 4 · Conf #ABC123\)/);
+  assert.match(ics, /2\. 21:00 Fictional Jazz Room \(200 Tremont St\) \(Reserved \(self-reported\) · OpenTable · 21:15 · Party of 4 · Conf #ABC123\)/);
   assert.match(ics, /1\. 19:00 Fictional Oyster House \(123 Newbury St\)\\n/);
 });

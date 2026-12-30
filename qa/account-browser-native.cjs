@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const net = require('node:net');
+const https=require('node:https'), http=require('node:http'), os=require('node:os');
 const {spawn, execFileSync} = require('node:child_process');
 const {Pool} = require('pg');
 const moduleRoot = process.env.SCENELINK_BROWSER_MODULE_ROOT;
@@ -15,7 +16,7 @@ const ROOT = path.resolve(__dirname, '..');
 const OUT = path.join(ROOT, 'evidence/account-social');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const steps = [], errors = [], requests = [];
-let currentStage = 'setup', app, browser, pool, origin, page;
+let currentStage = 'setup', app, browser, pool, origin, page, tlsProxy, tlsDirectory;
 const sourceCommit = execFileSync('git', ['rev-parse', 'HEAD'], {cwd:ROOT, encoding:'utf8'}).trim();
 const accessSecret = crypto.randomBytes(32).toString('hex');
 const password = crypto.randomBytes(24).toString('base64url');
@@ -24,8 +25,13 @@ const adminID = 'b532045e-1a5f-4d78-950a-4daa0c801001';
 function note(name) { currentStage=name; console.log('[account-browser] '+name); }
 async function freePort() { const server=net.createServer();await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const port=server.address().port;await new Promise(resolve=>server.close(resolve));return port; }
 async function stage(name, action) { note(name); await action();steps.push({name,result:'passed'}); }
+// Playwright waitForFunction's string evaluator is blocked by the shipped
+// CSP. Poll through direct CDP evaluation so the policy remains enabled.
+async function waitForPageFunction(p, predicate) {
+  await waitUntil(()=>p.evaluate(predicate),'page predicate',30000);
+}
 async function context(viewport={width:1440,height:1100}) {
-  const ctx = await browser.newContext({viewport, serviceWorkers:'block', reducedMotion:'reduce'});
+  const ctx = await browser.newContext({viewport, serviceWorkers:'block', reducedMotion:'reduce', ignoreHTTPSErrors:true});
   await ctx.route('**/*', route => {
     const url = new URL(route.request().url());
     if(url.origin===origin || ['data:','blob:'].includes(url.protocol))return route.continue();
@@ -37,7 +43,7 @@ async function context(viewport={width:1440,height:1100}) {
   await p.goto(origin+'/profile.html');
   await p.locator('#access-secret').fill(accessSecret);
   await p.getByRole('button',{name:'Unlock test environment'}).click();
-  await p.waitForFunction(()=>!!window.SLAuthUI);
+  await waitForPageFunction(p,()=>!!window.SLAuthUI);
   return {ctx,p};
 }
 async function openAuth(p,mode='login') {
@@ -49,7 +55,7 @@ async function openAuth(p,mode='login') {
 async function login(p,email) {
   await openAuth(p);await p.locator('#slLoginEmail').fill(email);await p.locator('#slLoginPassword').fill(password);
   await p.locator('#slLoginForm .sl-auth-submit').click();
-  await p.waitForFunction(()=>window.SLAuth?.isAuthed()===true);
+  await waitForPageFunction(p,()=>window.SLAuth?.isAuthed()===true);
   await p.locator('.sl-auth-overlay.open').waitFor({state:'hidden'});
   await p.locator('#slSocialProfile .slsp-hero h1').waitFor();
 }
@@ -82,7 +88,21 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
   pool=new Pool({connectionString:database.href});
   assert.equal((await db("SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema='public'"))[0].n,0);
   const nativeVersion=(await db('SHOW server_version'))[0].server_version;
-  const port=await freePort();origin='http://127.0.0.1:'+port;
+  const port=await freePort();
+  // Use real TLS on the disposable browser loopback, preserving the Secure
+  // acceptance cookie. Never install the temporary certificate system-wide.
+  tlsDirectory=fs.mkdtempSync(path.join(os.tmpdir(),'scenelink-browser-tls-'));
+  const key=path.join(tlsDirectory,'key.pem'), cert=path.join(tlsDirectory,'cert.pem');
+  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',key,'-out',cert,'-days','1','-subj','/CN=127.0.0.1','-addext','subjectAltName=IP:127.0.0.1'],{stdio:'ignore'});
+  tlsProxy=https.createServer({key:fs.readFileSync(key),cert:fs.readFileSync(cert)},(req,res)=>{
+    const upstream=http.request({hostname:'127.0.0.1',port,path:req.url,method:req.method,headers:{...req.headers,'x-forwarded-proto':'https'}},response=>{
+      res.writeHead(response.statusCode,response.headers);response.pipe(res);
+    });
+    upstream.on('error',()=>{if(!res.headersSent)res.writeHead(502);res.end();});
+    req.pipe(upstream);
+  });
+  await new Promise((resolve,reject)=>{tlsProxy.once('error',reject);tlsProxy.listen(0,'127.0.0.1',resolve);});
+  origin='https://127.0.0.1:'+tlsProxy.address().port;
   const env={...process.env,NODE_ENV:'test',DATABASE_URL:database.href,PORT:String(port),
     ACCEPTANCE_MODE:'isolated-synthetic',ACCEPTANCE_ENVIRONMENT_ID:'scenelink-release-qa-20261123',
     ACCEPTANCE_DB_NAME:database.pathname.slice(1),ACCEPTANCE_DB_HOST:'127.0.0.1',ACCEPTANCE_PUBLIC_ORIGIN:origin,
@@ -90,7 +110,7 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
   for(const key of Object.keys(env))if(/^(SMTP_|OPENAI_|GOOGLE_|APPLE_|APNS_|FCM_|CLOUDINARY_|SENTRY_|TICKETMASTER_|RESEND_|SENDGRID_|MAILGUN_)/.test(key)||['ADMIN_SECRET','RUN_ALL_SQL_MIGRATIONS'].includes(key))delete env[key];
   app=spawn(process.execPath,['qa/acceptance/start.cjs'],{cwd:ROOT,env,stdio:['ignore','pipe','pipe']});
   let appLog='';for(const stream of [app.stdout,app.stderr])stream.on('data',b=>{appLog=(appLog+b.toString()).slice(-6000);});
-  await waitUntil(async()=>{if(app.exitCode!==null)throw Error('Isolated app exited: '+appLog);try{return (await fetch(origin+'/__acceptance/health')).ok;}catch{return false;}},'isolated health',30000);
+  await waitUntil(async()=>{if(app.exitCode!==null)throw Error('Isolated app exited: '+appLog);try{return (await fetch('http://127.0.0.1:'+port+'/__acceptance/health')).ok;}catch{return false;}},'isolated health',30000);
   fs.mkdirSync(OUT,{recursive:true});
   // This directory contains generated QA evidence. A failed rerun must never
   // upload a previous successful receipt or screenshots it did not recapture.
@@ -126,7 +146,7 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     await page.locator('#slspEditForm [name=city]').fill('Boston');
     await page.locator('#slspEditForm [name=social_instagram]').fill('https://www.instagram.com/scenelink_qa_fixture/');
     await page.locator('#slspEditForm [type=submit]').click();
-    await page.waitForFunction(()=>document.querySelector('#slspActionStatus')?.textContent.includes('Profile saved and read back'));
+    await waitForPageFunction(page,()=>document.querySelector('#slspActionStatus')?.textContent.includes('Profile saved and read back'));
     const saved=(await db('SELECT display_name,bio,city,social_links,profile_revision FROM users WHERE id=$1',[memberID]))[0];
     assert.equal(saved.display_name,'Casey · QA member');assert.equal(saved.city,'Boston');assert.equal(saved.social_links[0].provider,'instagram');assert(saved.profile_revision>0);
     await page.reload();await page.locator('#slSocialProfile .slsp-hero h1').waitFor();assert.equal(await page.locator('#slSocialProfile .slsp-hero h1').textContent(),saved.display_name);
@@ -154,7 +174,7 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
   await stage('Privacy settings remove messaging and blocks remove friendship',async()=>{
     await friend.p.locator('#slspTabSettings').click();await friend.p.locator('#slspSettingsForm [name=allow_messages]').selectOption('none');
     await friend.p.locator('#slspSettingsForm [name=is_private]').check();await friend.p.locator('#slspSettingsForm [type=submit]').click();
-    await friend.p.waitForFunction(()=>document.querySelector('#slspActionStatus')?.textContent.includes('Privacy settings saved and read back'));
+    await waitForPageFunction(friend.p,()=>document.querySelector('#slspActionStatus')?.textContent.includes('Privacy settings saved and read back'));
     await page.locator('[data-action=friends]').first().click();await waitUntil(async()=>(await page.locator('#slspFriends a[href*="/messages?to="]').count())===0,'message control removed');
     await page.goto(origin+'/profile?u='+adminID);await page.locator('#slSocialProfile [data-action=block]').waitFor();
     page.on('dialog',dialog=>dialog.accept());await page.locator('#slSocialProfile [data-action=block]').click();
@@ -168,11 +188,11 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     const second=await member.ctx.newPage();await second.goto(origin+'/profile');await second.locator('#slSocialProfile .slsp-hero h1').waitFor();
     const before=await page.evaluate(()=>window.SLAuth.token()); // Never recorded in logs/artifacts.
     await page.locator('#slspTabSettings').click();
-    await page.locator('#slAcctLogout').click();await second.waitForFunction(()=>!window.SLAuth?.token());
-    await second.waitForFunction(()=>!document.querySelector('#slAcctSettings'));
+    await page.locator('#slAcctLogout').click();await waitForPageFunction(second,()=>!window.SLAuth?.token());
+    await waitForPageFunction(second,()=>!document.querySelector('#slAcctSettings'));
     const hash=crypto.createHash('sha256').update(before).digest('hex');
     await waitUntil(async()=>!!(await db('SELECT 1 FROM auth_revocations WHERE token_hash=$1',[hash])).length,'canonical token revocation');
-    await page.waitForURL(origin+'/');await second.close();await page.goto(origin+'/profile');await page.waitForFunction(()=>!!window.SLAuthUI);
+    await page.waitForURL(origin+'/');await second.close();await page.goto(origin+'/profile');await waitForPageFunction(page,()=>!!window.SLAuthUI);
   });
   let newUser;
   await stage('Real signup queues one welcome email without a delivery claim',async()=>{
@@ -181,8 +201,8 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     await page.locator('#slSignupForm [name=email]').fill('qa.signup@example.invalid');await page.locator('#slSignupForm [name=password]').fill(password);
     assert.equal(await page.locator('#slSignupForm [name=display_name]').inputValue(),'Morgan · QA signup','Signup focus preserves the display name');
     assert.equal(await page.locator('#slSignupForm [name=username]').inputValue(),'qa_new_member','Signup focus preserves the username');
-    await page.locator('#slSignupForm .sl-auth-submit').click();await page.waitForFunction(()=>window.SLAuth?.isAuthed()===true);
-    await page.waitForFunction(()=>document.querySelector('[data-sl-success]')?.textContent.includes('Check your inbox to confirm your email'));
+    await page.locator('#slSignupForm .sl-auth-submit').click();await waitForPageFunction(page,()=>window.SLAuth?.isAuthed()===true);
+    await waitForPageFunction(page,()=>document.querySelector('[data-sl-success]')?.textContent.includes('Check your inbox to confirm your email'));
     await page.locator('[data-resend-verification]').waitFor();
     await page.locator('.sl-auth-close').click();
     await page.locator('.sl-auth-overlay.open').waitFor({state:'hidden'});await page.locator('#slSocialProfile .slsp-hero h1').waitFor();
@@ -196,7 +216,7 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     await page.locator('#slAcctDeleteBtn').click();await page.locator('#slAcctPw').waitFor();
     await page.setViewportSize({width:390,height:844});await shot(page,'delete-mobile');
     await page.locator('#slAcctConfirm').fill('DELETE');await page.locator('#slAcctPw').fill(password);await page.locator('#slAcctConfirmBtn').click();
-    await page.waitForFunction(()=>document.body.textContent.includes('Account deleted'));
+    await waitForPageFunction(page,()=>document.body.textContent.includes('Account deleted'));
     assert.equal((await db('SELECT 1 FROM users WHERE id=$1',[newUser.id])).length,0);
     assert.equal((await db('SELECT 1 FROM signup_welcome_emails WHERE user_id=$1',[newUser.id])).length,0);
     const receipt=(await db('SELECT user_id,email_hash,ip_address,deletion_reason FROM user_deletions WHERE user_id=$1',[newUser.id]))[0];
@@ -210,7 +230,7 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
     await shot(page,'reset-mobile');
     await page.goto(origin+'/verify-email.html#token='+'b'.repeat(64));await page.locator('.sl-account-card').waitFor();assert(!page.url().includes('token'));
     await shot(page,'verify-mobile');
-    const emailCtx=await browser.newContext({viewport:{width:900,height:1150},reducedMotion:'reduce'});const emailPage=await emailCtx.newPage();
+    const emailCtx=await browser.newContext({viewport:{width:900,height:1150},reducedMotion:'reduce',ignoreHTTPSErrors:true});const emailPage=await emailCtx.newPage();
     await emailCtx.route('**/*',route=>{
       const url=route.request().url();
       if(url==='https://scenelink.app/images/brand/scenelink-full.png')return route.fulfill({contentType:'image/png',body:fs.readFileSync(path.join(ROOT,'web/frontend/images/brand/scenelink-full.png'))});
@@ -218,7 +238,7 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
       return route.abort('blockedbyclient');
     });
     for(const variant of ['unverified','verified']){
-      await emailPage.goto(origin+'/__welcome-preview/'+variant);await emailPage.locator('img').first().waitFor();await emailPage.waitForFunction(()=>[...document.images].every(i=>i.complete&&i.naturalWidth>0));
+      await emailPage.goto(origin+'/__welcome-preview/'+variant);await emailPage.locator('img').first().waitFor();await waitForPageFunction(emailPage,()=>[...document.images].every(i=>i.complete&&i.naturalWidth>0));
       await emailPage.setViewportSize({width:900,height:1150});await shot(emailPage,'welcome-'+variant+'-desktop',true);
       await emailPage.setViewportSize({width:390,height:1100});await shot(emailPage,'welcome-'+variant+'-mobile',true);
     }
@@ -252,4 +272,6 @@ async function waitUntil(fn,label,timeoutMs=5000) {for(let i=0;i<Math.ceil(timeo
   if(browser)await browser.close();
   if(app&&app.exitCode===null){app.kill('SIGTERM');await Promise.race([new Promise(resolve=>app.once('exit',resolve)),delay(5000)]);if(app.exitCode===null)app.kill('SIGKILL');}
   if(pool)await pool.end();
+  if(tlsProxy)await new Promise(resolve=>tlsProxy.close(resolve));
+  if(tlsDirectory)fs.rmSync(tlsDirectory,{recursive:true,force:true});
 });

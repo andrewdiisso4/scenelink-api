@@ -347,6 +347,9 @@ if (typeof module !== 'undefined' && module.exports) {
       return req('/reviews', { method:'POST', body:{ venue_id: venueId, rating: rating, content: content || '' }});
     },
 
+    editReview: function(id, body){return req('/reviews/'+encodeURIComponent(id),{method:'PATCH',body:body});},
+    deleteReview: function(id, revision){return req('/reviews/'+encodeURIComponent(id),{method:'DELETE',body:{review_revision:revision}});},
+
     // ---- checkins
     checkin: function(body){
       // body: { venue_id, note?, visibility? }
@@ -3675,11 +3678,11 @@ if (typeof module !== 'undefined' && module.exports) {
         display: flex; gap: 4px; font-size: 32px; justify-content: center;
         padding: 12px 0;
       }
-      #slReviewModal .sl-rating-stars i {
-        color: rgba(255,255,255,0.2); cursor: pointer; transition: transform 0.1s;
+      #slReviewModal .sl-rating-stars button {
+        color: rgba(255,255,255,0.45); cursor: pointer; transition: transform 0.1s; border:0;background:none;font-size:inherit;padding:6px;min-width:44px;min-height:44px;
       }
-      #slReviewModal .sl-rating-stars i:hover { transform: scale(1.1); }
-      #slReviewModal .sl-rating-stars i.active { color: #D4AF37; }
+      #slReviewModal .sl-rating-stars button:hover { transform: scale(1.1); }
+      #slReviewModal .sl-rating-stars button.active { color: #D4AF37; }
       #slReviewModal .sl-rating-label {
         text-align: center; color: rgba(255,255,255,0.6); font-size: 13px;
         min-height: 18px; margin-bottom: 8px;
@@ -3702,20 +3705,22 @@ if (typeof module !== 'undefined' && module.exports) {
       '  <div class="sl-modal-body">' +
       '    <div id="slReviewVenueLabel" style="font-size:14px;color:rgba(255,255,255,0.7);margin-bottom:8px;"></div>' +
       '    <div class="sl-rating-stars" id="slRatingStars">' +
-      '      <i class="fas fa-star" data-rating="1"></i>' +
-      '      <i class="fas fa-star" data-rating="2"></i>' +
-      '      <i class="fas fa-star" data-rating="3"></i>' +
-      '      <i class="fas fa-star" data-rating="4"></i>' +
-      '      <i class="fas fa-star" data-rating="5"></i>' +
+      '      <button type="button" class="fas fa-star" data-rating="1" aria-label="1 of 5 stars" aria-pressed="false"></button>' +
+      '      <button type="button" class="fas fa-star" data-rating="2" aria-label="2 of 5 stars" aria-pressed="false"></button>' +
+      '      <button type="button" class="fas fa-star" data-rating="3" aria-label="3 of 5 stars" aria-pressed="false"></button>' +
+      '      <button type="button" class="fas fa-star" data-rating="4" aria-label="4 of 5 stars" aria-pressed="false"></button>' +
+      '      <button type="button" class="fas fa-star" data-rating="5" aria-label="5 of 5 stars" aria-pressed="false"></button>' +
       '    </div>' +
       '    <div class="sl-rating-label" id="slRatingLabel">Tap to rate</div>' +
       '    <div class="sl-form-group">' +
-      '      <label>Your review (optional)</label>' +
-      '      <textarea class="sl-input" id="slReviewText" rows="5" maxlength="2000" placeholder="Share what you loved, what stood out, or any tips for others…"></textarea>' +
-      '      <div class="sl-char-count"><span id="slReviewCount">0</span>/2000</div>' +
+      '      <label for="slReviewText">Your review (optional)</label>' +
+      '      <textarea class="sl-input" id="slReviewText" rows="5" maxlength="4000" placeholder="Share what you loved, what stood out, or any tips for others…"></textarea>' +
+      '      <div class="sl-char-count"><span id="slReviewCount">0</span>/4000</div>' +
       '    </div>' +
+      '    <p id="slReviewStatus" role="status"></p>' +
       '  </div>' +
       '  <div class="sl-modal-footer">' +
+      '    <button type="button" class="sl-btn sl-btn-secondary" id="slReviewDelete" hidden>Remove review</button>' +
       '    <button class="sl-btn sl-btn-secondary" data-close="slReviewModal">Cancel</button>' +
       '    <button class="sl-btn sl-btn-primary" id="slReviewSubmit" disabled><i class="fas fa-check"></i> Post Review</button>' +
       '  </div>' +
@@ -3726,9 +3731,12 @@ if (typeof module !== 'undefined' && module.exports) {
       b.addEventListener('click', function () { close(); });
     });
 
-    var rating = 0;
+    var rating = 0, existing = null, busy = false, loaded = false, attempt = 0, session = '', restoreOverflow = '', confirmRemove = false;
+    var status = document.getElementById('slReviewStatus'), submit = document.getElementById('slReviewSubmit'), remove = document.getElementById('slReviewDelete'), reviewText = document.getElementById('slReviewText');
+    function valid(n){return n===attempt && session===window.SLApi.getToken() && m.classList.contains('active');}
+    function updateControls(){submit.textContent=existing?'Save changes':'Post review';submit.disabled=!loaded||busy||rating<1||Boolean(existing&&existing.moderated);remove.hidden=!existing;remove.disabled=busy||!loaded;reviewText.disabled=!loaded||busy||Boolean(existing&&existing.moderated);m.querySelectorAll('[data-rating]').forEach(b=>b.disabled=reviewText.disabled);}
     var labels = ['', 'Poor', 'Fair', 'Good', 'Great', 'Excellent'];
-    m.querySelectorAll('#slRatingStars i').forEach(function (star) {
+    m.querySelectorAll('#slRatingStars button').forEach(function (star) {
       star.addEventListener('mouseenter', function () {
         var r = parseInt(this.dataset.rating, 10);
         paintStars(r);
@@ -3738,14 +3746,15 @@ if (typeof module !== 'undefined' && module.exports) {
         rating = parseInt(this.dataset.rating, 10);
         paintStars(rating);
         document.getElementById('slRatingLabel').textContent = labels[rating] || '';
-        document.getElementById('slReviewSubmit').disabled = rating < 1;
+        updateControls();
       });
     });
 
     function paintStars(r) {
-      m.querySelectorAll('#slRatingStars i').forEach(function (s) {
+      m.querySelectorAll('#slRatingStars button').forEach(function (s) {
         var v = parseInt(s.dataset.rating, 10);
         s.classList.toggle('active', v <= r);
+        s.setAttribute('aria-pressed',String(v===rating));
       });
     }
 
@@ -3753,47 +3762,63 @@ if (typeof module !== 'undefined' && module.exports) {
       document.getElementById('slReviewCount').textContent = this.value.length;
     });
 
-    document.getElementById('slReviewSubmit').addEventListener('click', function () {
-      var btn = this;
-      var venueId = m.dataset.venueId;
-      var content = document.getElementById('slReviewText').value.trim();
-      if (!venueId || rating < 1) return;
-      btn.disabled = true;
-      btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Posting…';
-      window.SLApi.postReview({
-        venue_id: venueId,
-        rating: rating,
-        content: content
-      }).then(function () {
-        if (window.SLToast) window.SLToast('Review posted 🎉', 2800, 'success');
+    async function mutate(deleting) {
+      if(!loaded||busy||(!deleting&&(rating<1||(existing&&existing.moderated)))||(deleting&&!existing))return;
+      const ticket=attempt, venueId=m.dataset.venueId;
+      busy=true;updateControls();status.textContent=deleting?'Removing review…':'Saving review…';
+      try {
+        const data=deleting?await window.SLApi.deleteReview(existing.id,existing.review_revision):
+          existing?await window.SLApi.editReview(existing.id,{rating:rating,content:reviewText.value.trim(),review_revision:existing.review_revision}):
+            await window.SLApi.postReview({venue_id:venueId,rating:rating,content:reviewText.value.trim()});
+        if(!valid(ticket))return;
+        if(deleting ? data?.deleted!==true : !data?.review?.id)throw new Error('The change could not be confirmed. Reopen to check.');
+        if(window.SLToast)window.SLToast(deleting?'Review removed':existing?'Review updated':'Review posted',2800,'success');
         close();
-        // Notify other scripts (venue detail page) to refresh
-        window.dispatchEvent(new CustomEvent('sl-review-posted', { detail: { venue_id: venueId }}));
-      }).catch(function (err) {
-        if (window.SLToast) window.SLToast(err.message || 'Could not post review', 2800, 'error');
-        btn.disabled = false;
-        btn.innerHTML = '<i class="fas fa-check"></i> Post Review';
-      });
-    });
-
-    // Expose close helper
-    m._reset = function (venueId, venueName) {
-      m.dataset.venueId = venueId || '';
-      document.getElementById('slReviewVenueLabel').textContent =
-        venueName ? 'Reviewing ' + venueName : '';
-      rating = 0;
-      paintStars(0);
-      document.getElementById('slRatingLabel').textContent = 'Tap to rate';
-      document.getElementById('slReviewText').value = '';
-      document.getElementById('slReviewCount').textContent = '0';
-      document.getElementById('slReviewSubmit').disabled = true;
-      document.getElementById('slReviewSubmit').innerHTML = '<i class="fas fa-check"></i> Post Review';
-    };
-
-    function close() {
-      m.classList.remove('active');
-      document.body.style.overflow = '';
+        window.dispatchEvent(new CustomEvent('sl-review-posted',{detail:{venue_id:venueId}}));
+      } catch(err) {
+        if(valid(ticket)){
+          busy=false;confirmRemove=false;remove.textContent='Remove review';updateControls();
+          if(err.status===409){loaded=false;updateControls();}
+          status.textContent=(err.message||'Review change failed')+(err.status===409?' Close and reopen your review before retrying.':'');
+        }
+      }
     }
+    submit.addEventListener('click',()=>mutate(false));
+    remove.addEventListener('click',()=>{
+      if(!loaded||busy||!existing)return;
+      if(!confirmRemove){confirmRemove=true;remove.textContent='Confirm removal';status.textContent='Remove this review and its text/photos from SceneLink? You can review again after 24 hours if it was not moderated.';return;}
+      mutate(true);
+    });
+    m._reset = async function (venueId, venueName) {
+      const ticket=++attempt;session=window.SLApi.getToken();restoreOverflow=document.body.style.overflow;
+      m.dataset.venueId=venueId;
+      existing=null;busy=false;loaded=false;confirmRemove=false;remove.textContent='Remove review';rating=0;paintStars(0);
+      m.querySelector('h2').textContent='Write a Review';
+      document.getElementById('slReviewVenueLabel').textContent=venueName?'Reviewing '+venueName:'';
+      document.getElementById('slRatingLabel').textContent='Tap to rate';
+      reviewText.value='';document.getElementById('slReviewCount').textContent='0';
+      status.textContent='Checking for your existing review…';updateControls();
+      try {
+        const data=await window.SLApi.reviewsForVenue(venueId);
+        if(!valid(ticket))return;
+        if(!data||!Object.hasOwn(data,'my_review'))throw new Error('Review editing is unavailable. Please reload after the update.');
+        existing=data.my_review;loaded=true;
+        if(existing){
+          m.querySelector('h2').textContent='Your review';
+          rating=Number(existing.rating)||0;paintStars(rating);
+          document.getElementById('slRatingLabel').textContent=rating+' / 5';
+          reviewText.value=existing.content||'';document.getElementById('slReviewCount').textContent=reviewText.value.length;
+        }
+        status.textContent=existing&&existing.moderated?'This review is not visible. You may remove it but cannot republish it.':'';
+        updateControls();
+      } catch(err){if(valid(ticket)){status.textContent=err.message||'Reviews are unavailable. Reopen to retry.';}}
+    };
+    function close() {
+      ++attempt;m.classList.remove('active');document.body.style.overflow=restoreOverflow;
+      busy=false;loaded=false;existing=null;reviewText.value='';status.textContent='';
+    }
+    ['sl-auth-change','sl-auth-changed','sl-auth-ready'].forEach(type=>window.addEventListener(type,()=>{if(session!==window.SLApi.getToken()&&m.classList.contains('active'))close();}));
+    window.addEventListener('storage',e=>{if(e.key==='sl_jwt_token'||e.key===null){if(session!==window.SLApi.getToken()&&m.classList.contains('active'))close();}});
   }
 
   function open(venueId, venueName) {
@@ -3810,8 +3835,8 @@ if (typeof module !== 'undefined' && module.exports) {
     }
     buildModal();
     var m = document.getElementById('slReviewModal');
-    m._reset(venueId, venueName);
     m.classList.add('active');
+    m._reset(venueId, venueName);
     document.body.style.overflow = 'hidden';
   }
 
@@ -5518,6 +5543,10 @@ if (typeof module !== 'undefined' && module.exports) {
     if (session !== visitSession) {
       visitSession = session;
       visits.clear();
+      const reviews=overlay?.querySelector('[data-venue-reviews]');
+      if(reviews){reviews.textContent='Loading submitted reviews…';if(reviews.dataset.venueId)loadReviews(reviews.dataset.venueId,generation);}
+      const reviewButton=overlay?.querySelector('[data-review-venue]');if(reviewButton)reviewButton.textContent='Write a review';
+
       if (visitView && visitView.seq === generation) { visitView.reset(); visitView.loadHistory(session); }
     }
     return session;
@@ -5806,7 +5835,7 @@ if (typeof module !== 'undefined' && module.exports) {
       '<div class="sl-row" style="margin-top:18px"><button type="button" data-save-venue>Want to Try</button><button type="button" class="sl-secondary" data-mark-been aria-controls="sl-vd-visit" aria-expanded="false">Mark Been</button><button type="button" class="sl-secondary" data-add-list>Add to list</button><a class="sl-link-button sl-secondary" href="/plan-with-friends?venue_id=' + encodeURIComponent(v.id) + '">Plan with friends</a><button type="button" class="sl-secondary" data-review-venue>Write a review</button>' +
       '<button type="button" class="sl-secondary" data-share-venue>Copy venue link</button><span data-venue-share-status role="status"></span></div>' +
       '<div data-manual-share hidden></div><section id="sl-vd-visit" class="sl-panel" data-visit-pane aria-label="Log a venue visit" hidden></section>' +
-      promosBlock + photosBlock + '<p data-venue-status role="status"></p><h2>Community reviews</h2><div data-venue-reviews>Loading submitted reviews…</div>' + claimLink;
+      promosBlock + photosBlock + '<p data-venue-status role="status"></p><h2>Community reviews</h2><div data-venue-reviews data-venue-id="' + E(v.id) + '">Loading submitted reviews…</div>' + claimLink;
     bindVisit(v, content);
     const shareButton = content.querySelector('[data-share-venue]');
     shareButton.onclick = async () => {
@@ -5870,14 +5899,38 @@ if (typeof module !== 'undefined' && module.exports) {
     };
   }
   async function loadReviews(id, seq) {
+    const session=C().token();
     try {
-      const data = await C().request('/reviews?venue_id=' + encodeURIComponent(id)); if (seq !== generation) return;
-      const reviews = data.reviews || data.items; if (!Array.isArray(reviews)) throw new Error('Reviews unavailable');
-      const host = overlay.querySelector('[data-venue-reviews]');
-      host.innerHTML = reviews.length ? reviews.map(r => '<article class="sl-item"><strong>' + E(r.display_name || r.username || 'SceneLink member') + '</strong>' +
-        (Number(r.rating)>=1 && Number(r.rating)<=5 ? '<span> · ' + E(r.rating) + '/5</span>' : '') + '<p>' + E(r.content || r.body || '') + '</p></article>').join('') : '<p>No community reviews have been submitted.</p>';
-    } catch (_) { if(seq===generation){const host=overlay.querySelector('[data-venue-reviews]');if(host)host.textContent='Community reviews are unavailable. No substitute reviews are shown.';} }
+      const data=await C().request('/reviews?venue_id='+encodeURIComponent(id));
+      if(seq!==generation||session!==C().token())return;
+      const reviews=data.reviews||data.items;if(!Array.isArray(reviews))throw new Error('Reviews unavailable');
+      const host=overlay.querySelector('[data-venue-reviews]');if(!host)return;
+      const mine=data.my_review;
+      const button=overlay.querySelector('[data-review-venue]');
+      if(button)button.textContent=mine?'Edit or remove my review':'Write a review';
+      const aggregate=data.summary;
+      const count=Number(aggregate?.count),avg=Number(aggregate?.average);
+      const headline=aggregate?.source==='visible_member_reviews'&&Number.isSafeInteger(count)&&count>0&&avg>=1&&avg<=5?
+        '<p><strong>'+E(avg.toFixed(1))+' / 5</strong> · '+E(count)+' member '+(count===1?'rating':'ratings')+' visible to you</p>':'';
+      host.innerHTML=headline+(reviews.length ? reviews.map(r=>'<article class="sl-item"><strong>'+E(r.display_name||r.username||'SceneLink member')+'</strong>'+
+        (Number(r.rating)>=1&&Number(r.rating)<=5?'<span> · '+E(r.rating)+'/5</span>':'')+
+        (r.is_comped===true?'<span> · Comped visit</span>':'')+(r.edited_at?'<span> · Edited</span>':'')+
+        '<p>'+E(r.content||r.body||'')+'</p>'+(session&&r.id&&String(r.id)!==String(mine?.id)?'<button type="button" class="sl-secondary" data-action="report" data-target-type="review" data-target-id="'+E(r.id)+'" data-target-label="this review">Report review</button>':'')+(r.owner_reply?'<aside class="sl-item"><strong>Response from '+E(r.owner_reply.venue_name||'venue management')+'</strong>'+(r.owner_reply.edited_at?'<span> · Edited</span>':'')+'<p>'+E(r.owner_reply.content)+'</p>'+(session?'<button type="button" class="sl-secondary" data-action="report" data-target-type="review_reply" data-target-id="'+E(r.owner_reply.id)+'" data-target-label="this owner reply">Report response</button>':'')+'</aside>':'')+'</article>').join(''):'<p>No community reviews are visible yet. Share your own genuine experience.</p>');
+    }catch(_){if(seq===generation&&session===C().token()){const host=overlay.querySelector('[data-venue-reviews]');if(host)host.textContent='Community reviews are unavailable. No substitute reviews are shown.';}}
   }
+  window.addEventListener('sl-content-reported',e=>{
+    if(!['review','review_reply'].includes(e.detail?.target_type)||!overlay?.classList.contains('sl-open'))return;
+    const host=overlay.querySelector('[data-venue-reviews]');
+    if(host&&Array.from(host.querySelectorAll('[data-target-id]')).some(b=>b.dataset.targetId===String(e.detail.target_id)))loadReviews(host.dataset.venueId,generation);
+  });
+  window.addEventListener('sl-review-posted',e=>{
+    if(overlay&&overlay.classList.contains('sl-open')&&e.detail?.venue_id){
+      // Refresh the existing venue only: a delayed write cannot replace another venue's reviews.
+      const host=overlay.querySelector('[data-venue-reviews]');
+      if(host&&String(host.dataset.venueId)===String(e.detail.venue_id))loadReviews(e.detail.venue_id,generation);
+    }
+  });
+
   function fromLocation() {
     const url = new URL(location.href), match = url.hash.match(/^#venue=(.+)$/);
     let id;
@@ -6249,116 +6302,107 @@ if (typeof module !== 'undefined' && module.exports) {
 /**
  * SceneLink First-Party Analytics
  *
- * Lightweight event tracker. Stores events in localStorage (queue),
+ * Lightweight event tracker. Keeps pending events in memory, isolated by auth session,
  * best-effort POSTs to /api/analytics/event, non-blocking.
  * Respects Do Not Track header.
  */
 (function(){
     'use strict';
 
+    // Legacy queues were persisted across account changes. Never replay them.
+    try { localStorage.removeItem('sl_analytics_queue'); } catch(_) {}
+    try { sessionStorage.removeItem('sl_analytics_session'); } catch(_) {}
+
     if (navigator.doNotTrack === '1' || window.doNotTrack === '1') {
         window.SLAnalytics = { track: function(){}, flush: function(){}, disabled: true };
         return;
     }
 
-    var SESSION_KEY = 'sl_analytics_session';
-    var QUEUE_KEY = 'sl_analytics_queue';
     var MAX_QUEUE = 50;
-    var FLUSH_DELAY_MS = 5000; // debounce
-    var FLUSH_ENDPOINT = '/api/analytics/event'; // best-effort, non-blocking
+    var FLUSH_DELAY_MS = 5000;
+    var FLUSH_ENDPOINT = '/api/analytics/event';
+    var scope, flushTimer;
 
-    // Session management: new session every 30min of inactivity
+    function syncScope(){
+        var token;
+        try { token = localStorage.getItem('sl_jwt_token') || ''; } catch(_) { token = null; }
+        if (!scope || scope.token !== token) {
+            clearTimeout(flushTimer);
+            scope = { token: token, queue: [], session: null, inflight: false };
+        }
+        return scope;
+    }
+
     function getSession(){
-        var s;
-        try { s = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null'); } catch(_){}
+        var current = syncScope();
+        var s = current.session;
         if (!s || (Date.now() - s.last) > 30 * 60 * 1000) {
             s = {
                 id: 'sess_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8),
                 start: Date.now(),
                 last: Date.now()
             };
+            current.session = s;
         }
         s.last = Date.now();
-        try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch(_){}
         return s;
     }
 
-    function getUserId(){
-        // Prefer real auth user, fall back to anonymous ID
-        try {
-            var uc = JSON.parse(localStorage.getItem('sl_user_cache') || 'null');
-            if (uc && uc.id) return { user_id: uc.id, anon: false };
-        } catch(_){}
-        var aid = localStorage.getItem('sl_anon_id');
-        if (!aid) {
-            aid = 'anon_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
-            try { localStorage.setItem('sl_anon_id', aid); } catch(_){}
-        }
-        return { user_id: aid, anon: true };
-    }
+    function getQueue(){ return syncScope().queue.slice(); }
 
-    function getQueue(){
-        try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); } catch(_){ return []; }
-    }
-    function setQueue(q){
-        try { localStorage.setItem(QUEUE_KEY, JSON.stringify(q.slice(-MAX_QUEUE))); } catch(_){}
-    }
-
-    var flushTimer;
     function scheduleFlush(){
         clearTimeout(flushTimer);
         flushTimer = setTimeout(flush, FLUSH_DELAY_MS);
     }
 
     function flush(){
-        var q = getQueue();
-        if (!q.length) return;
-        // Best-effort POST; keep in queue on failure
-        var toSend = q.slice();
+        var current = syncScope();
+        if (current.token === null || !current.queue.length || current.inflight) return;
+        var toSend = current.queue.slice();
+        current.inflight = true;
+        var succeeded = false;
         try {
             var body = JSON.stringify({ events: toSend });
             var headers = { 'Content-Type': 'application/json' };
-            var token = localStorage.getItem('sl_jwt_token');
-            if (token) headers['Authorization'] = 'Bearer ' + token;
+            if (current.token) headers['Authorization'] = 'Bearer ' + current.token;
 
-            // Use sendBeacon for reliability on page unload
-            if (navigator.sendBeacon && document.visibilityState === 'hidden') {
-                var blob = new Blob([body], { type: 'application/json' });
-                navigator.sendBeacon(FLUSH_ENDPOINT, blob);
-                setQueue([]);
-                return;
-            }
+            // Beacon cannot attach Authorization. Use the captured session's
+            // bearer even on pagehide. Late responses must not touch a new scope.
             fetch(FLUSH_ENDPOINT, {
                 method: 'POST',
                 headers: headers,
                 body: body,
                 keepalive: true
             }).then(function(r){
-                if (r.ok) setQueue([]);
-                // On non-ok, leave queue for retry
-            }).catch(function(){
-                // Network error — keep queue
+                if (r.ok) {
+                    succeeded = true;
+                    current.queue = current.queue.filter(function(e){ return !toSend.includes(e); });
+                }
+            }).catch(function(){}).finally(function(){
+                current.inflight = false;
+                if (syncScope() === current && current.queue.length &&
+                    (succeeded || current.queue.some(function(e){ return !toSend.includes(e); }))) {
+                    scheduleFlush();
+                }
             });
-        } catch(_){}
+        } catch(_) { current.inflight = false; }
     }
 
     function track(event, properties){
         try {
+            var current = syncScope();
+            if (current.token === null) return;
             var sess = getSession();
-            var who = getUserId();
             var evt = {
                 event: event,
                 ts: Date.now(),
                 session_id: sess.id,
-                user_id: who.user_id,
-                anon: who.anon,
                 url: location.pathname + location.search,
                 referrer: document.referrer || null,
                 ...(properties || {})
             };
-            var q = getQueue();
-            q.push(evt);
-            setQueue(q);
+            current.queue.push(evt);
+            current.queue = current.queue.slice(-MAX_QUEUE);
             scheduleFlush();
             // Also console-log in dev for debugging (detect non-production by hostname)
             if (/localhost|127\.0\.0\.1/.test(location.hostname)) {
@@ -6388,6 +6432,9 @@ if (typeof module !== 'undefined' && module.exports) {
         window.addEventListener('sl:booking-click',function(e){ track('booking_click', { venue_id: e.detail && e.detail.venue_id, provider: e.detail && e.detail.provider }); });
         window.addEventListener('sl:auth-login',   function(e){ track('auth_login',    { method: e.detail && e.detail.method }); });
         window.addEventListener('sl:auth-signup',  function(e){ track('auth_signup',   { method: e.detail && e.detail.method }); });
+
+        window.addEventListener('sl-auth-changed', syncScope);
+        window.addEventListener('storage', function(e){ if (e.key === null || e.key === 'sl_jwt_token') syncScope(); });
 
         // Flush on visibility change (page leave)
         document.addEventListener('visibilitychange', function(){
@@ -7112,6 +7159,7 @@ if (typeof module !== 'undefined' && module.exports) {
 
       window.SLApi.reportContent(targetType, targetId, chosen, details).then(function (r) {
         close();
+        window.dispatchEvent(new CustomEvent('sl-content-reported',{detail:{target_type:targetType,target_id:targetId}}));
         if (r && r.already_reported) {
           toast('Already reported — thanks for letting us know.', 'success');
         } else {

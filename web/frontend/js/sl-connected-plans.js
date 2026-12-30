@@ -4,7 +4,7 @@
   const host = document.getElementById('slConnectedPlans'); if (!host) return;
   const C = window.SLConnected, E = C.esc, enc = encodeURIComponent;
   let generation=0, searchGeneration=0, selected=null, detail=null, friends=[], rooms=[], pendingId=null, pendingBody=null, notice='', loadMore=false, busy=false;
-  const drafts=new Map();let createDraft={name:'',description:'',date:''},friendsMore=false,friendsOffset=0,friendsBusy=false;
+  const drafts=new Map(),rsvpRequests=new Set();let createDraft={name:'',description:'',date:''},friendsMore=false,friendsOffset=0,friendsBusy=false;
   let managed=null, operationSerial=0, accountSession=C.token();
   let stopEdit=null, reserveEdit=null, pendingFocus=null, planMap=null, resultLayer=null, searchHits=[];
   let eventRsvps=[], lastInv=[], lastRequests={incoming:[],outgoing:[]}, toastTimer=null;
@@ -70,6 +70,14 @@
     el.textContent=text;el.classList.add('slp-toast--show');
     clearTimeout(toastTimer);toastTimer=setTimeout(()=>{el.classList.remove('slp-toast--show');},2800);
   }
+  function rsvpKey(session,kind,id){return JSON.stringify([session,kind,id]);}
+  function rsvpPending(kind,id){return rsvpRequests.has(rsvpKey(C.token(),kind,id));}
+  function beginRsvp(session,kind,id){
+    const key=rsvpKey(session,kind,id);
+    if(rsvpRequests.has(key))return null;
+    rsvpRequests.add(key);status('Saving RSVP…');return key;
+  }
+  function endRsvp(key){rsvpRequests.delete(key);}
   function rsvpBadge(st) {
     if(st==='going')return '<span class="slp-badge slp-badge--going">Going</span>';
     if(st==='maybe')return '<span class="slp-badge slp-badge--maybe">Maybe</span>';
@@ -106,23 +114,10 @@
   }
   function icsEscape(v){return String(v==null?'':v).replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\r\n|\r|\n/g,'\\n');}
   function addDaysYmd(ymd,days){const d=new Date(ymd+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);}
-  function addMinutesClock(ymd,hhmm,mins){
-    const p=hhmm.split(':').map(Number),tot=p[0]*60+p[1]+mins,ds=Math.floor(tot/1440),rem=((tot%1440)+1440)%1440;
-    return {ymd:ds?addDaysYmd(ymd,ds):ymd,hhmm:String(Math.floor(rem/60)).padStart(2,'0')+':'+String(rem%60).padStart(2,'0')};
-  }
-  // Roll the date forward whenever a timed stop's clock is earlier than the previous
-  // timed stop's clock (the itinerary crossed midnight). Mirrors buildPlanIcs on the API.
-  function planEndAfterStops(ymd,startClock,timed){
-    if(timed.length<2)return addMinutesClock(ymd,startClock,180);
-    const mins=t=>{const p=t.split(':').map(Number);return p[0]*60+p[1];};
-    let off=0,prev=mins(startClock),last=startClock;
-    for(let i=1;i<timed.length;i++){const c=timed[i].start_time.slice(0,5),cur=mins(c);if(cur<prev)off++;prev=cur;last=c;}
-    return addMinutesClock(off?addDaysYmd(ymd,off):ymd,last,120);
-  }
   // Mirrors reservationIcsNote on the API: "(Reserved · OpenTable · 19:30 · Party of 4 · Conf #ABC123)".
   function reservationIcsNote(o){
     if(!o||o.reservation_status!=='reserved')return '';
-    const bits=['Reserved'];
+    const bits=['Reserved (self-reported)'];
     if(o.reservation_booked_provider)bits.push(String(o.reservation_booked_provider));
     if(o.reservation_time&&/^\d{2}:\d{2}/.test(String(o.reservation_time)))bits.push(String(o.reservation_time).slice(0,5));
     if(o.reservation_party_size)bits.push('Party of '+Number(o.reservation_party_size));
@@ -145,30 +140,61 @@
     const d = new Date(day + 'T12:00:00Z');
     return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === day ? day : null;
   }
+  function calendarTimeError(message) { return new Error(message); }
+  const calendarBostonFormatter = new Intl.DateTimeFormat('en-US', {timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+  function calendarMakeTime(d, h, m, s, absolute = false, epoch = null) {
+    if (!d || ![h,m,s].every(Number.isInteger) || h < 0 || h > 23 || m < 0 || m > 59 || s < 0 || s > 59) return null;
+    const pad = n => String(n).padStart(2,'0');
+    const hhmm = pad(h) + ':' + pad(m), ss = pad(s);
+    return {ymd:d, hhmm, ss, absolute, epoch, key:d + 'T' + hhmm + ':' + ss};
+  }
+  function calendarBostonTime(epoch) {
+    const p = {};
+    for (const part of calendarBostonFormatter.formatToParts(new Date(epoch))) p[part.type] = part.value;
+    return calendarMakeTime(p.year + '-' + p.month + '-' + p.day, +p.hour % 24, +p.minute, +p.second, true, epoch);
+  }
+  // Resolve a local wall clock against offsets on the nearby days (which bracket
+  // a DST transition). Round-trip validation detects both repeated and skipped hours.
+  function calendarLocalCandidates(t) {
+    const nominal = Date.parse(t.key + 'Z');
+    if (!Number.isFinite(nominal)) return [];
+    const candidates = new Set();
+    for (const day of [-1,0,1]) {
+      const sample = nominal + day*86400000;
+      const offset = Date.parse(calendarBostonTime(sample).key + 'Z') - sample;
+      const candidate = nominal - offset;
+      if (calendarBostonTime(candidate).key === t.key) candidates.add(candidate);
+    }
+    return [...candidates].sort((a,b)=>a-b);
+  }
+  function calendarEpoch(t) {
+    if (Number.isFinite(t.epoch)) return t.epoch;
+    const candidates = calendarLocalCandidates(t);
+    if (candidates.length !== 1) {
+      const issue = candidates.length === 0 ? 'does not exist because the clocks change' : 'occurs twice because the clocks change';
+      throw calendarTimeError(t.ymd + ' ' + t.hhmm + ' in Boston ' + issue + '. Choose an unambiguous itinerary time or use a linked event with an exact offset.');
+    }
+    return candidates[0];
+  }
   function calendarEventTime(value, day) {
     if (typeof value !== 'string' || !value.trim()) return null;
-    const v = value.trim(), pad = n => String(n).padStart(2, '0');
-    const make = (d, h, m, s, absolute = false) => {
-      if (!d || h > 23 || m > 59 || s > 59) return null;
-      const hhmm = pad(h) + ':' + pad(m), ss = pad(s);
-      return {ymd:d, hhmm, ss, absolute, key:d + 'T' + hhmm + ':' + ss};
-    };
+    const v = value.trim();
     let m = /^(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$/.exec(v);
-    if (m) return make(day, +m[1], +m[2], +(m[3] || 0));
+    if (m) return calendarMakeTime(day, +m[1], +m[2], +(m[3] || 0));
     m = /^(\d{1,2})(?::(\d{2})(?::(\d{2}))?)?\s*([AP])\.?M\.?$/i.exec(v);
     if (m) {
       const h = +m[1];
       if (h < 1 || h > 12) return null;
-      return make(day, h % 12 + (m[4].toUpperCase() === 'P' ? 12 : 0), +(m[2] || 0), +(m[3] || 0));
+      return calendarMakeTime(day, h % 12 + (m[4].toUpperCase() === 'P' ? 12 : 0), +(m[2] || 0), +(m[3] || 0));
     }
     m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/i.exec(v);
     if (m && calendarDay(m[1])) {
-      if (!m[5]) return make(m[1], +m[2], +m[3], +(m[4] || 0), true);
-      const d = new Date(v);
-      if (!Number.isFinite(d.getTime())) return null;
-      const p = {};
-      for (const part of new Intl.DateTimeFormat('en-US', {timeZone:'America/New_York', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'}).formatToParts(d)) p[part.type] = part.value;
-      return make(p.year + '-' + p.month + '-' + p.day, +p.hour % 24, +p.minute, +p.second, true);
+      const dated = calendarMakeTime(m[1], +m[2], +m[3], +(m[4] || 0), true);
+      if (!dated) return null;
+      if (!m[5]) return dated;
+      const instant = Date.parse(v);
+      if (!Number.isFinite(instant)) return null;
+      return calendarBostonTime(Math.floor(instant/1000)*1000);
     }
     return null;
   }
@@ -176,46 +202,71 @@
     if (!o || !o.event_id) return null;
     const start = calendarEventTime(o.event_start_time, calendarDay(o.event_date) || planDay);
     if (!start) return null;
+    start.epoch = calendarEpoch(start);
     let end = calendarEventTime(o.event_end_time, start.ymd);
-    if (end && end.key <= start.key) {
-      if (!end.absolute) {
-        const next = addDaysYmd(start.ymd, 1);
-        end = {...end, ymd:next, key:next + 'T' + end.hhmm + ':' + end.ss};
-      } else end = null;
+    if (end && !end.absolute && end.key <= start.key) {
+      const next = addDaysYmd(start.ymd, 1);
+      end = {...end, ymd:next, key:next + 'T' + end.hhmm + ':' + end.ss};
+    }
+    if (end) {
+      end.epoch = calendarEpoch(end);
+      if (end.epoch <= start.epoch) end = null;
     }
     return {start, end};
   }
-  function calendarIcsTime(t) {
-    return t.ymd.replace(/-/g, '') + 'T' + t.hhmm.replace(':', '') + t.ss;
+  // Keep ordinary local times readable. A known instant in the repeated fall-back
+  // hour must use UTC to preserve which of the two identical wall clocks it means.
+  function calendarIcsProperty(name, t) {
+    const epoch = calendarEpoch(t);
+    if (calendarLocalCandidates(t).length !== 1) {
+      return name + ':' + new Date(epoch).toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z');
+    }
+    return name + ';TZID=America/New_York:' + t.ymd.replace(/-/g,'') + 'T' + t.hhmm.replace(':','') + t.ss;
   }
   function calendarDefaultEnd(start, minutes) {
-    const e = addMinutesClock(start.ymd, start.hhmm, minutes);
-    return {ymd:e.ymd, hhmm:e.hhmm, ss:start.ss, key:e.ymd + 'T' + e.hhmm + ':' + start.ss};
+    return calendarBostonTime(calendarEpoch(start) + minutes*60000);
+  }
+  function calendarManualSchedule(options, ymd) {
+    const timeline = [];
+    let day = ymd, prev = null;
+    for (const o of options) {
+      if (typeof o.start_time !== 'string' || !/^\d{2}:\d{2}/.test(o.start_time)) continue;
+      const hhmm = o.start_time.slice(0,5);
+      if (prev !== null && hhmm < prev) day = addDaysYmd(day,1);
+      prev = hhmm;
+      const start = calendarEventTime(hhmm,day);
+      if (!start) throw calendarTimeError('Choose a valid itinerary time before exporting to calendar.');
+      start.epoch = calendarEpoch(start);
+      timeline.push(start);
+    }
+    if (!timeline.length) return null;
+    return {start:timeline[0],end:calendarDefaultEnd(timeline[timeline.length-1],timeline.length<2?180:120)};
   }
   function calendarLinkedSchedule(options, ymd) {
     const linked = options.map(o => calendarLinkedEvent(o, ymd));
     if (!linked.some(Boolean)) return null;
     const timeline = [];
     let day = ymd, prev = null;
-    options.forEach((o, i) => {
+    options.forEach((o,i)=>{
       if (linked[i]) {
         const start = linked[i].start;
         day = start.ymd; prev = start.hhmm;
-        timeline.push({start, linked:linked[i]});
+        timeline.push({start,linked:linked[i]});
       } else if (typeof o.start_time === 'string' && /^\d{2}:\d{2}/.test(o.start_time)) {
-        const hhmm = o.start_time.slice(0, 5);
-        if (prev !== null && hhmm < prev) day = addDaysYmd(day, 1);
+        const hhmm = o.start_time.slice(0,5);
+        if (prev !== null && hhmm < prev) day = addDaysYmd(day,1);
         prev = hhmm;
-        timeline.push({start:{ymd:day, hhmm, ss:'00', key:day + 'T' + hhmm + ':00'}, linked:null});
+        const start = calendarEventTime(hhmm,day);
+        if (!start) throw calendarTimeError('Choose a valid itinerary time before exporting to calendar.');
+        start.epoch = calendarEpoch(start);
+        timeline.push({start,linked:null});
       }
     });
-    timeline.sort((a, b) => a.start.key < b.start.key ? -1 : a.start.key > b.start.key ? 1 : 0);
-    const first = timeline[0], last = timeline[timeline.length - 1];
-    let end = last.linked && last.linked.end ? last.linked.end : calendarDefaultEnd(last.start, timeline.length < 2 ? 180 : 120);
-    for (const t of timeline) {
-      if (t.linked && t.linked.end && t.linked.end.key > end.key) end = t.linked.end;
-    }
-    return {start:calendarIcsTime(first.start), end:calendarIcsTime(end), linked, count:timeline.length};
+    timeline.sort((a,b)=>a.start.epoch-b.start.epoch);
+    const first = timeline[0], last = timeline[timeline.length-1];
+    let end = last.linked && last.linked.end ? last.linked.end : calendarDefaultEnd(last.start,timeline.length<2?180:120);
+    for (const t of timeline) if (t.linked && t.linked.end && t.linked.end.epoch > end.epoch) end = t.linked.end;
+    return {start:first.start,end,linked,count:timeline.length};
   }
   // Additional entries keep every linked event's exact showtime, including middle stops.
   function calendarLinkedEntries(roomId, options, schedule, stamp, planUrl) {
@@ -228,8 +279,8 @@
       const location = [o.name, o.address, o.city || (o.neighborhood ? o.neighborhood + ', Boston, MA' : 'Boston, MA')].filter(Boolean).join(', ');
       const uid = String(roomId) + '-event-' + String(o.event_id) + '-' + (i + 1);
       lines.push('BEGIN:VEVENT', 'UID:scenelink-plan-' + uid.replace(/[\r\n]/g, '') + '@scenelink.app', 'DTSTAMP:' + stamp,
-        'DTSTART;TZID=America/New_York:' + calendarIcsTime(ev.start),
-        'DTEND;TZID=America/New_York:' + calendarIcsTime(ev.end || calendarDefaultEnd(ev.start, 180)),
+        calendarIcsProperty('DTSTART',ev.start),
+        calendarIcsProperty('DTEND',ev.end || calendarDefaultEnd(ev.start,180)),
         'SUMMARY:' + icsEscape(o.event_title || o.name || 'SceneLink Event'),
         'LOCATION:' + icsEscape(location),
         'DESCRIPTION:' + icsEscape('Linked event in your SceneLink plan.\nPlan link: ' + planUrl),
@@ -247,13 +298,12 @@
     const linkedSchedule=calendarLinkedSchedule(options,ymd);
     let dtStart,dtEnd;
     if(linkedSchedule){
-      dtStart='DTSTART;TZID=America/New_York:'+linkedSchedule.start;
-      dtEnd='DTEND;TZID=America/New_York:'+linkedSchedule.end;
+      dtStart=calendarIcsProperty('DTSTART',linkedSchedule.start);
+      dtEnd=calendarIcsProperty('DTEND',linkedSchedule.end);
     } else if(first&&/^\d{2}:\d{2}/.test(first)){
-      const s=first.slice(0,5);
-      const end=planEndAfterStops(ymd,s,timed);
-      dtStart='DTSTART;TZID=America/New_York:'+ymd.replace(/-/g,'')+'T'+s.replace(':','')+'00';
-      dtEnd='DTEND;TZID=America/New_York:'+end.ymd.replace(/-/g,'')+'T'+end.hhmm.replace(':','')+'00';
+      const schedule=calendarManualSchedule(timed.length?timed:[{start_time:first}],ymd);
+      dtStart=calendarIcsProperty('DTSTART',schedule.start);
+      dtEnd=calendarIcsProperty('DTEND',schedule.end);
     } else {
       dtStart='DTSTART;VALUE=DATE:'+ymd.replace(/-/g,'');
       dtEnd='DTEND;VALUE=DATE:'+addDaysYmd(ymd,1).replace(/-/g,'');
@@ -270,9 +320,9 @@
     return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//SceneLink//Plan Builder//EN','CALSCALE:GREGORIAN','METHOD:PUBLISH','BEGIN:VEVENT','UID:scenelink-plan-'+r.id+'@scenelink.app','DTSTAMP:'+stamp,dtStart,dtEnd,'SUMMARY:'+icsEscape(r.name||'SceneLink Plan'),'LOCATION:'+icsEscape(loc),'DESCRIPTION:'+icsEscape(desc.join('\n')),'URL:'+link,'END:VEVENT',...calendarLinkedEntries(r.id,options,linkedSchedule,stamp,link),'END:VCALENDAR'].join('\r\n')+'\r\n';
   }
   function reserveButtonMarkup(o, prominent) {
-    if(!o||!o.reservation_url||!o.is_active)return '';
+    if(!o||!o.is_active||typeof o.reservation_url!=='string'||!/^https:\/\//i.test(o.reservation_url))return '';
     const prov=o.reservation_provider&&o.reservation_provider!=='External site'&&o.reservation_provider!=='Website'?' · '+o.reservation_provider:'';
-    const label=o.reservation_provider==='Website'?'Reserve / Website ↗':'Reserve'+prov+' ↗';
+    const label=o.reservation_provider==='Website'?'Venue website ↗':'Reserve'+prov+' ↗';
     const where=o.reservation_provider&&o.reservation_provider!=='External site'&&o.reservation_provider!=='Website'?o.reservation_provider+'’s site':'the venue’s website';
     // External provider link: SceneLink does not book or confirm anything here.
     return '<a class="slp-reserve-btn'+(prominent?' slp-reserve-btn--lg':'')+'" href="'+E(o.reservation_url)+'" target="_blank" rel="noopener noreferrer" data-act="reserve-click" data-venue="'+E(o.venue_id)+'" title="'+E('Opens '+where+' in a new tab. SceneLink does not book for you.')+'" aria-label="'+E(label.replace(' ↗','')+' — opens '+where+' in a new tab (external link)')+'">'+E(label)+'<span class="slp-ext-tag" aria-hidden="true">external</span></a>';
@@ -282,20 +332,20 @@
     const segs=[{key:'going',label:'✓ Going',cls:'going'},{key:'maybe',label:'? Maybe',cls:'maybe'},{key:'declined',label:'✕ Can’t go',cls:'declined'}];
     let h='<section class="slp-rsvp-card" aria-labelledby="slRsvpTitle"><div class="slp-rsvp-head"><h3 id="slRsvpTitle">Attendance RSVP</h3><span class="slp-headcount" id="slHeadcountPill">'+E(headcountText(sum))+'</span></div>';
     if(cancelled)h+='<p class="sl-muted">This plan was cancelled. Attendance RSVPs are closed.</p>';
-    else h+='<div class="slp-rsvp-seg" role="group" aria-label="Your attendance RSVP">'+segs.map(s=>'<button type="button" class="slp-rsvp-opt slp-rsvp-opt--'+s.cls+(cur===s.key?' is-active':'')+'" data-act="plan-rsvp" data-status="'+s.key+'" aria-pressed="'+(cur===s.key)+'">'+s.label+'</button>').join('')+'</div>';
+    else h+='<div class="slp-rsvp-seg" role="group" aria-label="Your attendance RSVP">'+segs.map(s=>'<button type="button" class="slp-rsvp-opt slp-rsvp-opt--'+s.cls+(cur===s.key?' is-active':'')+'" data-act="plan-rsvp" data-status="'+s.key+'" aria-pressed="'+(cur===s.key)+'"'+(rsvpPending('plan',r.id)?' disabled':'')+'>'+s.label+'</button>').join('')+'</div>';
     return h+'</section>';
   }
   function renderEventRsvpsPanel() {
     let h='<section class="sl-panel slp-ev-panel" aria-labelledby="slEvRsvpsTitle"><div class="sl-row sl-between"><h2 id="slEvRsvpsTitle">Your Event RSVPs</h2><a class="sl-secondary slp-browse-ev" href="/events">Browse events</a></div>';
     if(!eventRsvps.length)return h+'<div class="slp-empty"><p><strong>No event RSVPs yet.</strong></p><p>RSVP to any Boston event on its event page or from an event stop inside a plan — it will appear right here.</p><p><a href="/events">Explore upcoming events</a></p></div></section>';
-    h+='<p class="sl-muted">Events you marked Going or Interested on SceneLink. RSVPs track your attendance intent and are not venue reservations.</p><ul class="slp-ev-list">';
+    h+='<p class="sl-muted">Events you marked Going, Interested or Not going on SceneLink. RSVPs track your attendance intent and are not venue reservations.</p><ul class="slp-ev-list">';
     h+=eventRsvps.map(ev=>{
       const title=ev.title||'Event no longer published';
       const meta=[ev.date?fmtDay(ev.date):'',ev.start_time?fmtTime(ev.start_time):'',ev.venue_name,ev.neighborhood].filter(Boolean).join(' · ');
       const titleHtml=ev.event_available?'<a class="slp-ev-title" href="/events/'+enc(ev.event_id)+'">'+E(title)+' ↗</a>':'<span class="slp-ev-title sl-muted">'+E(title)+'</span>';
       const badgeCls=ev.status==='going'?'going':ev.status==='interested'?'maybe':'declined';
       const badgeTxt=ev.status==='going'?'Going':ev.status==='interested'?'Interested':'Not going';
-      return '<li class="sl-item slp-ev-card"><div class="slp-ev-card-head"><div>'+titleHtml+(meta?'<p class="sl-muted">'+E(meta)+'</p>':'')+'</div><span class="slp-badge slp-badge--'+badgeCls+'">'+E(badgeTxt)+'</span></div><div class="sl-row slp-ev-actions">'+(ev.event_available?button('my-event-rsvp','Going','data-event="'+E(ev.event_id)+'" data-status="going" aria-pressed="'+(ev.status==='going')+'"',ev.status!=='going')+button('my-event-rsvp','Interested','data-event="'+E(ev.event_id)+'" data-status="interested" aria-pressed="'+(ev.status==='interested')+'"',ev.status!=='interested'):'')+button('remove-event-rsvp','Remove','data-event="'+E(ev.event_id)+'"',true)+'</div></li>';
+      return '<li class="sl-item slp-ev-card"><div class="slp-ev-card-head"><div>'+titleHtml+(meta?'<p class="sl-muted">'+E(meta)+'</p>':'')+'</div><span class="slp-badge slp-badge--'+badgeCls+'">'+E(badgeTxt)+'</span></div><div class="sl-row slp-ev-actions">'+(ev.event_available?button('my-event-rsvp','Going','data-event="'+E(ev.event_id)+'" data-status="going" aria-pressed="'+(ev.status==='going')+'"',ev.status!=='going')+button('my-event-rsvp','Interested','data-event="'+E(ev.event_id)+'" data-status="interested" aria-pressed="'+(ev.status==='interested')+'"',ev.status!=='interested')+button('my-event-rsvp','Not going','data-event="'+E(ev.event_id)+'" data-status="not_going" aria-pressed="'+(ev.status==='not_going')+'"',ev.status!=='not_going'):'')+button('remove-event-rsvp','Remove','data-event="'+E(ev.event_id)+'"',true)+'</div></li>';
     }).join('');
     return h+'</ul></section>';
   }
@@ -427,7 +477,7 @@
     if(reserved){
       const by=o.reservation_confirmed_by_name?'<span class="slp-resv-by">Marked by '+E(o.reservation_confirmed_by_name)+'</span>':'';
       const details=reservationDetails(o);
-      h+='<div class="slp-resv-row"><span class="slp-resv-badge">Reserved ✓</span>'+(details?'<span class="slp-resv-details">'+details+'</span>':'')+by+'</div>';
+      h+='<div class="slp-resv-row"><span class="slp-resv-badge">Reserved (self-reported)</span>'+(details?'<span class="slp-resv-details">'+details+'</span>':'')+by+'</div><p class="sl-muted slp-resv-caption">Recorded by a plan member; not verified by the venue or SceneLink.</p>';
       if(!editing)h+='<div class="slp-resv-actions">'+button('edit-reservation','Edit',v+' aria-label="Edit reservation details for '+name+'"',true)+button('clear-reservation','Clear',v+' aria-label="Clear reservation for '+name+'"',true)+'</div>';
     } else if(!editing){
       h+='<div class="slp-resv-actions">'+button('mark-reserved','Mark reserved',v+' aria-label="Mark '+name+' as reserved" aria-expanded="false"',true)+'</div>';
@@ -458,7 +508,7 @@
     if(o.event_id&&o.event_title){
       const curEv=o.my_event_rsvp||null;
       const evBtns=[{key:'going',label:'Going'},{key:'interested',label:'Interested'},{key:'not_going',label:'Not going'}];
-      h+='<div class="slp-event-rsvp-row"><span class="slp-event-rsvp-label">Event RSVP</span><div class="slp-event-rsvp-pills" role="group" aria-label="Event RSVP for '+E(o.event_title)+'">'+evBtns.map(eb=>'<button type="button" class="slp-ev-pill'+(curEv===eb.key?' is-active':'')+'" data-act="event-rsvp" data-event="'+E(o.event_id)+'" data-venue="'+E(o.venue_id)+'" data-status="'+eb.key+'" aria-pressed="'+(curEv===eb.key)+'">'+eb.label+'</button>').join('')+'</div></div>';
+      h+='<div class="slp-event-rsvp-row"><span class="slp-event-rsvp-label">Event RSVP</span><div class="slp-event-rsvp-pills" role="group" aria-label="Event RSVP for '+E(o.event_title)+'">'+evBtns.map(eb=>'<button type="button" class="slp-ev-pill'+(curEv===eb.key?' is-active':'')+'" data-act="event-rsvp" data-event="'+E(o.event_id)+'" data-venue="'+E(o.venue_id)+'" data-status="'+eb.key+'" aria-pressed="'+(curEv===eb.key)+'"'+(rsvpPending('event',o.event_id)?' disabled':'')+'>'+eb.label+'</button>').join('')+'</div></div>';
     }
     h+=reservationBlock(r,o);
     if(r.selected_venue_id===o.venue_id)h+='<p class="sl-notice">Selected by your group. <strong>Not a venue booking.</strong></p>';
@@ -603,7 +653,7 @@
     if(act==='export-ics'){
       const r=detail;if(!r||r.id!==rid)return;
       if(!calendarDay(r.event_date)){status(CALENDAR_DATE_REQUIRED);return;}
-      const ics=buildClientIcs(r);
+      let ics;try{ics=buildClientIcs(r);}catch(err){status(err.message||'Choose a valid itinerary time before exporting to calendar.');return;}
       const slug=String(r.name||'scenelink-plan').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,50)||'scenelink-plan';
       try{
         const blob=new Blob([ics],{type:'text/calendar;charset=utf-8'});
@@ -628,6 +678,7 @@
     if(act==='plan-rsvp'){
       const r=detail,nextSt=b.dataset.status;
       if(!r||r.id!==rid||!['going','maybe','declined'].includes(nextSt)||r.state==='cancelled')return;
+      const key=beginRsvp(session,'plan',rid);if(!key)return;
       const prev={my_rsvp:r.my_rsvp,owner_rsvp_status:r.owner_rsvp_status,rsvp_summary:r.rsvp_summary?{...r.rsvp_summary}:null,members:(r.members||[]).map(m=>({...m}))};
       r.my_rsvp=nextSt;
       if(r.is_owner)r.owner_rsvp_status=nextSt;
@@ -636,7 +687,7 @@
       redrawRoom(rid,'[data-act="plan-rsvp"][data-status="'+nextSt+'"]');
       try{
         const res=await C.request('/rooms/'+enc(rid)+'/rsvp',{method:'PUT',body:{status:nextSt}});
-        if(!currentAccount(session)||!detail||detail.id!==rid)return;
+        endRsvp(key);if(!currentAccount(session)||!detail||detail.id!==rid)return;
         if(res.revision)detail.revision=res.revision;
         if(res.my_rsvp)detail.my_rsvp=res.my_rsvp;
         if(res.owner_rsvp_status)detail.owner_rsvp_status=res.owner_rsvp_status;
@@ -648,22 +699,23 @@
         const label=nextSt==='going'?'Going':nextSt==='maybe'?'Maybe':'Can’t go';
         status('RSVP updated: '+label+'.');toast('RSVP updated: '+label);
       }catch(err){
-        if(!currentAccount(session)||!detail||detail.id!==rid)return;
+        endRsvp(key);if(!currentAccount(session)||!detail||detail.id!==rid)return;
         detail.my_rsvp=prev.my_rsvp;detail.owner_rsvp_status=prev.owner_rsvp_status;detail.rsvp_summary=prev.rsvp_summary;detail.members=prev.members;
         redrawRoom(rid);status(err.message||'Could not update RSVP.');
-      }
+      }finally{endRsvp(key);}
       return;
     }
     if(act==='event-rsvp'){
       const nextSt=b.dataset.status;
       if(!evId||!['going','interested','not_going'].includes(nextSt)||!detail||detail.id!==rid)return;
+      const key=beginRsvp(session,'event',evId);if(!key)return;
       const stop=(detail.options||[]).find(o=>o.event_id===evId&&(!vid||o.venue_id===vid));
       const prevSt=stop?stop.my_event_rsvp:null;
       if(stop){stop.my_event_rsvp=nextSt;redrawRoom(rid,'[data-act="event-rsvp"][data-event="'+evId+'"][data-status="'+nextSt+'"]');}
       try{
         const res=await C.request('/events/'+enc(evId)+'/rsvp',{method:'PUT',body:{status:nextSt}});
-        if(!currentAccount(session))return;
-        if(stop){stop.my_event_rsvp=res.my_rsvp||nextSt;stop.my_event_rsvp_revision=res.my_rsvp_revision??stop.my_event_rsvp_revision;redrawRoom(rid,'[data-act="event-rsvp"][data-event="'+evId+'"][data-status="'+nextSt+'"]');}
+        endRsvp(key);if(!currentAccount(session))return;
+        if(stop&&detail&&detail.id===rid){stop.my_event_rsvp=res.my_rsvp||nextSt;stop.my_event_rsvp_revision=res.my_rsvp_revision??stop.my_event_rsvp_revision;redrawRoom(rid,'[data-act="event-rsvp"][data-event="'+evId+'"][data-status="'+nextSt+'"]');}
         const existing=eventRsvps.find(x=>x.event_id===evId);
         if(existing){existing.status=res.my_rsvp||nextSt;}
         else if(stop){eventRsvps.unshift({event_id:evId,status:res.my_rsvp||nextSt,event_available:true,title:stop.event_title,date:stop.event_date,start_time:stop.event_start_time,venue_id:stop.venue_id,venue_name:stop.name,neighborhood:stop.neighborhood});}
@@ -671,32 +723,34 @@
         const label=nextSt==='going'?'Going':nextSt==='interested'?'Interested':'Not going';
         status('Event RSVP saved: '+label+'.');toast('Event RSVP saved: '+label);
       }catch(err){
-        if(!currentAccount(session))return;
+        endRsvp(key);if(!currentAccount(session))return;
         if(stop&&detail&&detail.id===rid){stop.my_event_rsvp=prevSt;redrawRoom(rid);}
         status(err.message||'Could not update event RSVP.');
-      }
+      }finally{endRsvp(key);}
       return;
     }
     if(act==='my-event-rsvp'){
       const nextSt=b.dataset.status;if(!evId||!['going','interested','not_going'].includes(nextSt))return;
+      const key=beginRsvp(session,'event',evId);if(!key)return;
       b.disabled=true;
       try{
         const res=await C.request('/events/'+enc(evId)+'/rsvp',{method:'PUT',body:{status:nextSt}});
-        if(!currentAccount(session))return;
+        endRsvp(key);if(!currentAccount(session))return;
         const item=eventRsvps.find(x=>x.event_id===evId);if(item)item.status=res.my_rsvp||nextSt;
         renderWorkspace();toast('Event RSVP updated');
-      }catch(err){if(currentAccount(session))status(err.message);}finally{if(b.isConnected)b.disabled=false;}
+      }catch(err){if(currentAccount(session))status(err.message);}finally{endRsvp(key);if(b.isConnected)b.disabled=false;}
       return;
     }
     if(act==='remove-event-rsvp'){
       if(!evId)return;
+      const key=beginRsvp(session,'event',evId);if(!key)return;
       b.disabled=true;
       try{
         await C.request('/events/'+enc(evId)+'/rsvp',{method:'DELETE'});
-        if(!currentAccount(session))return;
+        endRsvp(key);if(!currentAccount(session))return;
         eventRsvps=eventRsvps.filter(x=>x.event_id!==evId);
         renderWorkspace();toast('Event RSVP removed');
-      }catch(err){if(currentAccount(session))status(err.message);}finally{if(b.isConnected)b.disabled=false;}
+      }catch(err){if(currentAccount(session))status(err.message);}finally{endRsvp(key);if(b.isConnected)b.disabled=false;}
       return;
     }
     if(act==='drop-carried-venue'){carriedVenue=null;dropCarriedFromUrl();const box=document.getElementById('slCarriedVenue');if(box)box.remove();status('Venue removed. The new plan will start with no stops.');return;}
@@ -835,7 +889,7 @@
     d.name=form.elements.name.value;d.description=form.elements.description.value;d.event_date=form.elements.event_date.value;
   });
   function authChanged(){
-    if(accountSession!==C.token()){accountSession=C.token();drafts.clear();managed=null;detail=null;selected=null;reserveEdit=null;rooms=[];friends=[];pendingId=null;pendingBody=null;createDraft={name:'',description:'',date:''};friendsMore=false;friendsOffset=0;friendsBusy=false;operationSerial++;busy=false;skeleton();}
+    if(accountSession!==C.token()){accountSession=C.token();drafts.clear();rsvpRequests.clear();managed=null;detail=null;selected=null;reserveEdit=null;rooms=[];friends=[];pendingId=null;pendingBody=null;createDraft={name:'',description:'',date:''};friendsMore=false;friendsOffset=0;friendsBusy=false;operationSerial++;busy=false;skeleton();}
     ++searchGeneration;notice='';load();
   }
   ['sl-auth-changed','sl-auth-change','sl-auth-ready'].forEach(type=>{window.addEventListener(type,authChanged);document.addEventListener(type,authChanged);});

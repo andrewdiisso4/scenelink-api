@@ -37,10 +37,10 @@ test('unit: parseStopReservation validation and reservationIcsNote formatting', 
 
   assert.equal(Rooms.reservationIcsNote({ reservation_status: null }), '');
   assert.equal(Rooms.reservationIcsNote({}), '');
-  assert.equal(Rooms.reservationIcsNote({ reservation_status: 'reserved' }), ' (Reserved)');
+  assert.equal(Rooms.reservationIcsNote({ reservation_status: 'reserved' }), ' (Reserved (self-reported))');
   assert.equal(
     Rooms.reservationIcsNote({ reservation_status: 'reserved', reservation_booked_provider: 'OpenTable', reservation_time: '19:30', reservation_party_size: 4, reservation_code: 'ABC123' }),
-    ' (Reserved · OpenTable · 19:30 · Party of 4 · Conf #ABC123)'
+    ' (Reserved (self-reported) · OpenTable · 19:30 · Party of 4 · Conf #ABC123)'
   );
   const ics = Rooms.buildPlanIcs({
     id: 'a0000000-abcd-4000-8000-000000000001', name: 'Plan', event_date: '2026-12-18',
@@ -50,7 +50,7 @@ test('unit: parseStopReservation validation and reservationIcsNote formatting', 
     ],
   });
   const unfolded = ics.replace(/\r\n /g, '');
-  assert.match(unfolded, /1\. 19:00 Stop One \(Reserved · 19:30 · Party of 4 · Conf #A\\,B\\;C\)/);
+  assert.match(unfolded, /1\. 19:00 Stop One \(Reserved \(self-reported\) · 19:30 · Party of 4 · Conf #A\\,B\\;C\)/);
   assert.doesNotMatch(unfolded, /Stop Two \(Reserved/);
 });
 
@@ -174,7 +174,7 @@ test('integration (PGlite): migration 058, save/edit/clear stop reservations, va
   // .ics includes reservation details
   const ics = await api('GET', '/api/rooms/' + rid + '/calendar.ics', U_OWNER);
   assert.equal(ics.status, 200);
-  assert.match(ics.data.replace(/\r\n /g, ''), /\(Reserved · Resy · 19:30 · Party of 4 · Conf #ABC123\)/);
+  assert.match(ics.data.replace(/\r\n /g, ''), /\(Reserved \(self-reported\) · Resy · 19:30 · Party of 4 · Conf #ABC123\)/);
 
   // Edit (owner)
   const edit = await put(U_OWNER, V1, { reserved: true, confirmation_code: 'XYZ-9', reservation_time: '20:00', party_size: 6, revision: await rev() });
@@ -220,7 +220,7 @@ test('integration (PGlite): migration 058, save/edit/clear stop reservations, va
   assert.equal(clear.data.stop.reservation_code, null);
   assert.equal(clear.data.stop.reservation_confirmed_by, null);
   const afterClear = await api('GET', '/api/rooms/' + rid + '/calendar.ics', U_OWNER);
-  assert.doesNotMatch(afterClear.data, /Reserved ·/);
+  assert.doesNotMatch(afterClear.data, /Reserved (self-reported) ·/);
 
   // Confirmed (venue selected) plans still allow tracking; cancelled plans do not
   assert.equal((await api('PUT', '/api/rooms/' + rid + '/decision', U_OWNER, { venue_id: V2, revision: await rev() })).status, 200);

@@ -267,6 +267,9 @@
       return req('/reviews', { method:'POST', body:{ venue_id: venueId, rating: rating, content: content || '' }});
     },
 
+    editReview: function(id, body){return req('/reviews/'+encodeURIComponent(id),{method:'PATCH',body:body});},
+    deleteReview: function(id, revision){return req('/reviews/'+encodeURIComponent(id),{method:'DELETE',body:{review_revision:revision}});},
+
     // ---- checkins
     checkin: function(body){
       // body: { venue_id, note?, visibility? }

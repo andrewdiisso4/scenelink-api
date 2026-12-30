@@ -73,6 +73,10 @@
     if (session !== visitSession) {
       visitSession = session;
       visits.clear();
+      const reviews=overlay?.querySelector('[data-venue-reviews]');
+      if(reviews){reviews.textContent='Loading submitted reviews…';if(reviews.dataset.venueId)loadReviews(reviews.dataset.venueId,generation);}
+      const reviewButton=overlay?.querySelector('[data-review-venue]');if(reviewButton)reviewButton.textContent='Write a review';
+
       if (visitView && visitView.seq === generation) { visitView.reset(); visitView.loadHistory(session); }
     }
     return session;
@@ -361,7 +365,7 @@
       '<div class="sl-row" style="margin-top:18px"><button type="button" data-save-venue>Want to Try</button><button type="button" class="sl-secondary" data-mark-been aria-controls="sl-vd-visit" aria-expanded="false">Mark Been</button><button type="button" class="sl-secondary" data-add-list>Add to list</button><a class="sl-link-button sl-secondary" href="/plan-with-friends?venue_id=' + encodeURIComponent(v.id) + '">Plan with friends</a><button type="button" class="sl-secondary" data-review-venue>Write a review</button>' +
       '<button type="button" class="sl-secondary" data-share-venue>Copy venue link</button><span data-venue-share-status role="status"></span></div>' +
       '<div data-manual-share hidden></div><section id="sl-vd-visit" class="sl-panel" data-visit-pane aria-label="Log a venue visit" hidden></section>' +
-      promosBlock + photosBlock + '<p data-venue-status role="status"></p><h2>Community reviews</h2><div data-venue-reviews>Loading submitted reviews…</div>' + claimLink;
+      promosBlock + photosBlock + '<p data-venue-status role="status"></p><h2>Community reviews</h2><div data-venue-reviews data-venue-id="' + E(v.id) + '">Loading submitted reviews…</div>' + claimLink;
     bindVisit(v, content);
     const shareButton = content.querySelector('[data-share-venue]');
     shareButton.onclick = async () => {
@@ -425,14 +429,38 @@
     };
   }
   async function loadReviews(id, seq) {
+    const session=C().token();
     try {
-      const data = await C().request('/reviews?venue_id=' + encodeURIComponent(id)); if (seq !== generation) return;
-      const reviews = data.reviews || data.items; if (!Array.isArray(reviews)) throw new Error('Reviews unavailable');
-      const host = overlay.querySelector('[data-venue-reviews]');
-      host.innerHTML = reviews.length ? reviews.map(r => '<article class="sl-item"><strong>' + E(r.display_name || r.username || 'SceneLink member') + '</strong>' +
-        (Number(r.rating)>=1 && Number(r.rating)<=5 ? '<span> · ' + E(r.rating) + '/5</span>' : '') + '<p>' + E(r.content || r.body || '') + '</p></article>').join('') : '<p>No community reviews have been submitted.</p>';
-    } catch (_) { if(seq===generation){const host=overlay.querySelector('[data-venue-reviews]');if(host)host.textContent='Community reviews are unavailable. No substitute reviews are shown.';} }
+      const data=await C().request('/reviews?venue_id='+encodeURIComponent(id));
+      if(seq!==generation||session!==C().token())return;
+      const reviews=data.reviews||data.items;if(!Array.isArray(reviews))throw new Error('Reviews unavailable');
+      const host=overlay.querySelector('[data-venue-reviews]');if(!host)return;
+      const mine=data.my_review;
+      const button=overlay.querySelector('[data-review-venue]');
+      if(button)button.textContent=mine?'Edit or remove my review':'Write a review';
+      const aggregate=data.summary;
+      const count=Number(aggregate?.count),avg=Number(aggregate?.average);
+      const headline=aggregate?.source==='visible_member_reviews'&&Number.isSafeInteger(count)&&count>0&&avg>=1&&avg<=5?
+        '<p><strong>'+E(avg.toFixed(1))+' / 5</strong> · '+E(count)+' member '+(count===1?'rating':'ratings')+' visible to you</p>':'';
+      host.innerHTML=headline+(reviews.length ? reviews.map(r=>'<article class="sl-item"><strong>'+E(r.display_name||r.username||'SceneLink member')+'</strong>'+
+        (Number(r.rating)>=1&&Number(r.rating)<=5?'<span> · '+E(r.rating)+'/5</span>':'')+
+        (r.is_comped===true?'<span> · Comped visit</span>':'')+(r.edited_at?'<span> · Edited</span>':'')+
+        '<p>'+E(r.content||r.body||'')+'</p>'+(session&&r.id&&String(r.id)!==String(mine?.id)?'<button type="button" class="sl-secondary" data-action="report" data-target-type="review" data-target-id="'+E(r.id)+'" data-target-label="this review">Report review</button>':'')+(r.owner_reply?'<aside class="sl-item"><strong>Response from '+E(r.owner_reply.venue_name||'venue management')+'</strong>'+(r.owner_reply.edited_at?'<span> · Edited</span>':'')+'<p>'+E(r.owner_reply.content)+'</p>'+(session?'<button type="button" class="sl-secondary" data-action="report" data-target-type="review_reply" data-target-id="'+E(r.owner_reply.id)+'" data-target-label="this owner reply">Report response</button>':'')+'</aside>':'')+'</article>').join(''):'<p>No community reviews are visible yet. Share your own genuine experience.</p>');
+    }catch(_){if(seq===generation&&session===C().token()){const host=overlay.querySelector('[data-venue-reviews]');if(host)host.textContent='Community reviews are unavailable. No substitute reviews are shown.';}}
   }
+  window.addEventListener('sl-content-reported',e=>{
+    if(!['review','review_reply'].includes(e.detail?.target_type)||!overlay?.classList.contains('sl-open'))return;
+    const host=overlay.querySelector('[data-venue-reviews]');
+    if(host&&Array.from(host.querySelectorAll('[data-target-id]')).some(b=>b.dataset.targetId===String(e.detail.target_id)))loadReviews(host.dataset.venueId,generation);
+  });
+  window.addEventListener('sl-review-posted',e=>{
+    if(overlay&&overlay.classList.contains('sl-open')&&e.detail?.venue_id){
+      // Refresh the existing venue only: a delayed write cannot replace another venue's reviews.
+      const host=overlay.querySelector('[data-venue-reviews]');
+      if(host&&String(host.dataset.venueId)===String(e.detail.venue_id))loadReviews(e.detail.venue_id,generation);
+    }
+  });
+
   function fromLocation() {
     const url = new URL(location.href), match = url.hash.match(/^#venue=(.+)$/);
     let id;

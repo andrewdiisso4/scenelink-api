@@ -11,7 +11,7 @@ const {upgradeInterestEmail} = require('../business/upgrade-email');
 const router = express.Router();
 
 // Rate limiters for sensitive endpoints
-const { authLimiter, passwordResetLimiter, contactLimiter, businessSearchLimiter } = require('../middleware/rateLimits');
+const { authLimiter, passwordResetLimiter, contactLimiter, businessSearchLimiter, writeLimiter } = require('../middleware/rateLimits');
 
 // ═══════════════════════════════════════════════════════════════════
 // Ensure business_users table exists (idempotent)
@@ -634,19 +634,43 @@ router.get('/reviews', H.noStore, requireAuth, requireBusiness, async (req, res)
             `SELECT r.id, r.rating, r.content, r.created_at,
                     u.display_name AS user_display_name, u.username
              FROM reviews r
-             LEFT JOIN users u ON u.id = r.user_id
-             WHERE r.venue_id = $1
+             JOIN users u ON u.id = r.user_id
+             WHERE r.venue_id = $1 AND ${H.reviewAudienceSQL('u','NULL')} AND ${H.reviewModerationSQL('r')} AND ${H.reviewReportSQL('r')}
              ORDER BY r.created_at DESC
              LIMIT $2`,
             [venue_id, limit]
         );
-        res.json({ reviews: result.rows, linked: true, venue_id });
+        res.json({ reviews: await require('../services/review-owner-replies').dashboardReplies(pool,result.rows,req.user.id,venue_id), linked: true, venue_id });
     } catch (err) {
         if (err instanceof H.HttpError) return res.status(err.status).json({error:err.message});
         console.error('[business/reviews]', err);
         res.status(500).json({ error: 'Failed to fetch reviews' });
     }
 });
+
+// Owner response lifecycle: authorization and ownership are checked again inside the transaction.
+for (const [method,action] of [['post','create'],['patch','edit'],['delete','delete']]) {
+  router[method]('/reviews/:reviewId/reply', H.noStore, requireAuth, requireBusiness, writeLimiter, async(req,res)=>{
+    try {
+      const review=H.id(req.params.reviewId,'review'), body=req.body||{};
+      const expected=action==='create'?null:H.integer(body.revision,null,0,2147483647,'revision');
+      if(action!=='create'&&expected===null)throw new H.HttpError(400,'Reply revision required');
+      const content=action==='delete'?null:H.text(body.content,'reply',2000,{required:true});
+      const result=await H.transaction(pool,async db=>{
+        await lockBusinessOwner(db,req.user.id);
+        const venue=await resolveActiveVenueId(req,db);
+        if(!venue||!body.expected_active_venue_id)throw new H.HttpError(400,'Active venue required');
+        requireExpectedLocation(venue,expectedActiveVenueId(req));
+        return require('../services/review-owner-replies').mutate(db,{business:req.user.id,venue,review,expected,content,action});
+      });
+      res.status(action==='create'&&!result.replayed?201:200).json(result);
+    } catch(err) {
+      if(err instanceof H.HttpError)return res.status(err.status).json({error:err.message,code:err.code});
+      console.error('[business/reply]',err?.code||'error');
+      res.status(500).json({error:'Could not save owner reply'});
+    }
+  });
+}
 
 // ═══════════════════════════════════════════════════════════════════
 // GET /api/business/health — public health check

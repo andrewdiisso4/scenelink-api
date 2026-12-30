@@ -231,3 +231,10 @@ test('integration (PGlite): calendar endpoint requires a date and reads linked e
   })).status, 200);
   assert.equal((await api('GET', url + '/calendar.ics', U_OWNER)).status, 400);
 });
+
+test('DST gaps are rejected and explicit repeated-hour instants remain distinct', () => {
+  assert.throws(() => events({event_date:'2027-03-14',options:[stop(1,'02:30')]}), /does not exist/);
+  const got=events({event_date:'2027-11-07',options:[linked(1,{event_date:'2027-11-07',event_start_time:'2027-11-07T05:30:00Z',event_end_time:'2027-11-07T06:30:00Z'})]});
+  assert.equal(got[0].start,':20271107T053000Z');
+  assert.equal(got[0].end,':20271107T063000Z');
+});

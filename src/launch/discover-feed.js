@@ -132,32 +132,124 @@ function install({ router, pool, auth, write }) {
     res.json({ items: page.items.map(present).filter(Boolean), has_more: page.has_more, next_cursor: page.next_cursor, role, neighborhood });
   }));
 
+  // One current review per member and venue. Identical retries reuse the existing row;
+  // different text must go through author-owned, versioned editing.
+  const fields = 'id, user_id, venue_id, rating, content, created_at, edited_at, review_revision, author_deleted_at, is_hidden, moderation_status, standout_dishes, vibe_tags, visit_date, is_comped, discover_opt_in, photo_urls';
+  const lockReview = (db, member, venue) => db.query(
+    'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+    ['scenelink:review:' + member + ':' + venue]);
+  async function reviewActor(db, member) {
+    const actor = await db.query(`SELECT id, is_private FROM users u WHERE u.id=$1 AND u.is_active IS TRUE AND COALESCE(u.is_suspended,false)=false AND NOT ${H.fixtureAccountSQL('u')} FOR SHARE`, [member]);
+    if (!actor.rows.length) throw new H.HttpError(403, 'This account cannot publish reviews');
+    return actor.rows[0];
+  }
+  function reviewInput(body, previous = {}) {
+    const take = name => body[name] === undefined ? previous[name] : body[name];
+    return {
+      rating: ratingOf(take('rating')),
+      content: H.text(take('content'), 'review', 4000),
+      standout_dishes: phraseList(take('standout_dishes'), 'standout dishes', 6, /^[\p{L}\p{N}][\p{L}\p{N} '&.,-]{0,78}$/u),
+      vibe_tags: phraseList(take('vibe_tags'), 'vibe tags', 8, /^[a-z0-9][a-z0-9 -]{0,31}$/i).map(tag => tag.toLowerCase()),
+      visit_date: visitDate(body.visit_date === undefined ? dateOnly(previous.visit_date) : body.visit_date),
+      is_comped: flag(take('is_comped'), 'is_comped'),
+      discover_opt_in: flag(take('discover_opt_in'), 'discover_opt_in'),
+      photo_urls: photoList(take('photo_urls'))
+    };
+  }
+  function reviewValues(input) {
+    return [input.rating, input.content || '', JSON.stringify(input.standout_dishes), JSON.stringify(input.vibe_tags), input.visit_date, input.is_comped, input.discover_opt_in, JSON.stringify(input.photo_urls)];
+  }
+  function matchesInput(row, input) {
+    return Number(row.rating) === input.rating &&
+      (row.content || '') === input.content && dateOnly(row.visit_date) === input.visit_date &&
+      Boolean(row.is_comped) === input.is_comped && Boolean(row.discover_opt_in) === input.discover_opt_in &&
+      ['standout_dishes','vibe_tags','photo_urls'].every(k => JSON.stringify(asList(row[k])) === JSON.stringify(input[k]));
+  }
+  function revision(body) {
+    if (!Number.isSafeInteger(body.review_revision) || body.review_revision < 0) throw new H.HttpError(400, 'Review revision is required');
+    return body.review_revision;
+  }
+  async function ownReview(db, me, rid) {
+    const found = await db.query('SELECT ' + fields + ' FROM reviews WHERE id=$1 AND user_id=$2', [rid, me]);
+    if (!found.rows.length) throw new H.HttpError(404, 'Review unavailable');
+    return found.rows[0];
+  }
+  async function canChange(db, id) {
+    const r = await db.query(`SELECT 1 FROM reviews r WHERE id=$1 AND ${H.reviewModerationSQL('r')} AND ${H.reviewReportSQL('r')}`, [id]);
+    return r.rows.length > 0;
+  }
+  async function setReview(db, id, me, input) {
+    const result = await db.query(`UPDATE reviews SET rating=$3, content=$4, standout_dishes=$5::jsonb, vibe_tags=$6::jsonb,
+      visit_date=$7, is_comped=$8, discover_opt_in=$9, photo_urls=$10::jsonb, edited_at=NOW(), review_revision=review_revision+1
+      WHERE id=$1 AND user_id=$2 RETURNING ${fields}`, [id, me, ...reviewValues(input)]);
+    return result.rows[0];
+  }
   router.post('/reviews', auth.requireAuth, H.noStore, write, H.wrap(async (req, res) => {
-    const body = req.body || {};
-    const venueId = H.id(body.venue_id, 'venue');
-    const rating = ratingOf(body.rating);
-    const content = H.text(body.content, 'review', 4000);
-    const dishes = phraseList(body.standout_dishes, 'standout dishes', 6, /^[\p{L}\p{N}][\p{L}\p{N} '&.,-]{0,78}$/u);
-    const tags = phraseList(body.vibe_tags, 'vibe tags', 8, /^[a-z0-9][a-z0-9 -]{0,31}$/i).map(tag => tag.toLowerCase());
-    const visited = visitDate(body.visit_date);
-    const comped = flag(body.is_comped, 'is_comped');
-    const discover = flag(body.discover_opt_in, 'discover_opt_in');
-    const photos = photoList(body.photo_urls);
-    const review = await H.transaction(pool, async db => {
-      const actor = await db.query(`SELECT id, is_private FROM users u WHERE u.id=$1 AND u.is_active IS TRUE AND COALESCE(u.is_suspended,false)=false AND NOT ${H.fixtureAccountSQL('u')}`, [req.user.id]);
-      if (!actor.rows.length) throw new H.HttpError(403, 'This account cannot publish reviews');
-      if (discover && actor.rows[0].is_private) throw new H.HttpError(400, 'Public profiles can share reviews on Discover. Private profiles stay off Discover.');
-      const venue = await db.query(`SELECT id FROM venues WHERE id=$1 AND is_active IS TRUE AND COALESCE(business_status,'') NOT ILIKE 'CLOSED%' AND lower(COALESCE(business_status,'')) NOT IN ('temporarily_closed','permanently_closed')`, [venueId]);
-      if (!venue.rows.length) throw new H.HttpError(404, 'Venue unavailable');
+    const body = req.body || {}, me=req.user.id;
+    const venue = H.id(body.venue_id, 'venue');
+    const input = reviewInput(body);
+    const result = await H.transaction(pool, async db => {
+      await lockReview(db, me, venue);
+      const actor = await reviewActor(db, me);
+      if (input.discover_opt_in && actor.is_private) throw new H.HttpError(400, 'Public profiles can share reviews on Discover. Private profiles stay off Discover.');
+      const venueRow = await db.query(`SELECT id FROM venues v WHERE id=$1 AND is_active IS TRUE AND COALESCE(business_status,'') NOT ILIKE 'CLOSED%' AND lower(COALESCE(business_status,'')) NOT IN ('temporarily_closed','permanently_closed') AND (to_jsonb(v)->>'hidden_at') IS NULL`, [venue]);
+      if (!venueRow.rows.length) throw new H.HttpError(404, 'Venue unavailable');
+      const existing = await db.query('SELECT ' + fields + ' FROM reviews WHERE user_id=$1 AND venue_id=$2 ORDER BY created_at DESC,id DESC FOR UPDATE', [me,venue]);
+      const current = existing.rows.find(r => !r.author_deleted_at);
+      if (current) {
+        if (matchesInput(current,input) && await canChange(db,current.id)) return {review:current,replayed:true};
+        throw new H.HttpError(409, 'You already have a review for this venue. Edit your existing review instead.', 'REVIEW_ALREADY_EXISTS');
+      }
+      const deleted = existing.rows[0];
+      if (deleted) {
+        const reports = await db.query(`SELECT 1 FROM content_reports WHERE target_type='review' AND target_id=$1 LIMIT 1`,[deleted.id]);
+        if (deleted.moderation_status !== 'visible' || reports.rows.length) throw new H.HttpError(409, 'This review cannot be republished.', 'REVIEW_MODERATION_REQUIRED');
+        if (Date.now()-new Date(deleted.author_deleted_at).getTime() < 86400000) throw new H.HttpError(409, 'Please wait 24 hours before reviewing this venue again.', 'REVIEW_COOLDOWN');
+        const restored = await db.query(`UPDATE reviews SET author_deleted_at=NULL,is_hidden=false,created_at=NOW()
+          WHERE id=$1 AND user_id=$2 RETURNING id`, [deleted.id,me]);
+        return {review:await setReview(db,restored.rows[0].id,me,input),replayed:false};
+      }
       const inserted = await db.query(`INSERT INTO reviews (user_id, venue_id, rating, content, standout_dishes, vibe_tags, visit_date, is_comped, discover_opt_in, photo_urls)
-        VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7,$8,$9,$10::jsonb)
-        RETURNING id, rating, content, created_at, standout_dishes, vibe_tags, visit_date, is_comped, discover_opt_in, photo_urls`,
-        [req.user.id, venueId, rating, content || '', JSON.stringify(dishes), JSON.stringify(tags), visited, comped, discover, JSON.stringify(photos)]);
-      return inserted.rows[0];
+        VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7,$8,$9,$10::jsonb) RETURNING ${fields}`,
+        [me, venue, ...reviewValues(input)]);
+      return {review:inserted.rows[0],replayed:false};
     });
-    try { await require('../loyalty/service').afterReview(pool, req.user.id, Object.assign({ venue_id: venueId }, review)); }
+    if (!result.replayed) try { await require('../loyalty/service').afterReview(pool, me, Object.assign({venue_id:venue},result.review)); }
     catch (err) { console.error('[loyalty] review', err && err.message); }
-    res.status(201).json({ review });
+    res.status(result.replayed ? 200 : 201).json(result);
+  }));
+  router.patch('/reviews/:reviewId', auth.requireAuth, H.noStore, write, H.wrap(async(req,res) => {
+    const body=req.body||{}, me=req.user.id, rid=H.id(req.params.reviewId,'review'), expected=revision(body);
+    const review=await H.transaction(pool, async db=>{
+      const venue=(await ownReview(db,me,rid)).venue_id;
+      await lockReview(db,me,venue);
+      const actor=await reviewActor(db,me), current=await ownReview(db,me,rid);
+      if (current.author_deleted_at) throw new H.HttpError(404,'Review unavailable');
+      if (current.review_revision!==expected) throw new H.HttpError(409,'Review changed. Reload before editing.','STALE_REVIEW');
+      if (!await canChange(db,rid)) throw new H.HttpError(409,'A hidden or moderated review cannot be edited. You can remove it.','REVIEW_MODERATION_REQUIRED');
+      const input=reviewInput(body,current);
+      if(input.discover_opt_in && actor.is_private)throw new H.HttpError(400,'Public profiles can share reviews on Discover. Private profiles stay off Discover.');
+      return matchesInput(current,input)?current:setReview(db,rid,me,input);
+    });
+    res.json({review});
+  }));
+  router.delete('/reviews/:reviewId', auth.requireAuth, H.noStore, write, H.wrap(async(req,res) => {
+    const me=req.user.id, rid=H.id(req.params.reviewId,'review'), expected=revision(req.body||{});
+    const result=await H.transaction(pool,async db=>{
+      const venue=(await ownReview(db,me,rid)).venue_id;
+      await lockReview(db,me,venue);
+      const current=await ownReview(db,me,rid);
+      if(current.author_deleted_at)return {deleted:true,replayed:true};
+      if(current.review_revision!==expected)throw new H.HttpError(409,'Review changed. Reload before removing.','STALE_REVIEW');
+      // Preserve moderation and minimal anti-abuse tombstone, not the authored text/media.
+      const eligible=await canChange(db,rid);
+      await db.query(`UPDATE reviews SET content='',photo_urls='[]'::jsonb,standout_dishes='[]'::jsonb,vibe_tags='[]'::jsonb,
+        visit_date=NULL,is_comped=false,discover_opt_in=false,is_hidden=true,author_deleted_at=NOW(),review_revision=review_revision+1,
+        moderation_status=CASE WHEN $3 THEN moderation_status ELSE 'hidden' END
+        WHERE id=$1 AND user_id=$2`,[rid,me,eligible]);
+      return {deleted:true,replayed:false};
+    });
+    res.json(result);
   }));
 
   router.post('/badge-applications', auth.requireAuth, H.noStore, write, H.wrap(async (req, res) => {
