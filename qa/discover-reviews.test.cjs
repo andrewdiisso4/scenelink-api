@@ -152,9 +152,13 @@ test('review privacy, venue rating integrity, and Discover use real rows only', 
   assert.deepEqual(await venueReviews(fixture), [visible].sort());
   assert.equal((await venueReviews(privateAuthor)).includes(secret), true);
 
-  const posted = await api(author, 'POST', '/reviews', {
+  await api(author, 'POST', '/reviews', {
     venue_id: venue, rating: 5, content: 'A second real note', discover_opt_in: true, is_comped: true,
-    photo_urls: ['https://images.example.test/second.jpg'], visit_date: '2026-12-10'
+    visit_date: '2026-12-10'
+  }, 409);
+  const posted = await api(viewer, 'POST', '/reviews', {
+    venue_id: venue, rating: 4, content: 'A second real note', discover_opt_in: true, is_comped: true,
+    visit_date: '2026-12-10'
   }, 201);
   assert.equal(posted.review.discover_opt_in, true);
   const after = (await db.query('SELECT rating, review_count FROM venues WHERE id=$1', [venue])).rows[0];

@@ -632,19 +632,112 @@ router.get('/reviews', H.noStore, requireAuth, requireBusiness, async (req, res)
         const limit = H.integer(req.query.limit, 20, 1, 50, 'limit');
         const result = await pool.query(
             `SELECT r.id, r.rating, r.content, r.created_at,
+                    COALESCE((to_jsonb(r)->>'updated_at')::timestamptz, r.created_at) AS updated_at,
+                    COALESCE(to_jsonb(r)->'photo_urls', '[]'::jsonb) AS photo_urls,
                     u.display_name AS user_display_name, u.username
              FROM reviews r
              LEFT JOIN users u ON u.id = r.user_id
              WHERE r.venue_id = $1
+               AND COALESCE((to_jsonb(r)->>'is_hidden')::boolean, false) IS NOT TRUE
+               AND COALESCE(NULLIF(to_jsonb(r)->>'moderation_status', ''), 'visible') = 'visible'
              ORDER BY r.created_at DESC
              LIMIT $2`,
             [venue_id, limit]
         );
-        res.json({ reviews: result.rows, linked: true, venue_id });
+        const reviews = result.rows;
+        try {
+            const ids = reviews.map(row => row.id);
+            if (ids.length) {
+                const responses = await pool.query(
+                    `SELECT id, review_id, content, created_at, updated_at FROM review_owner_responses WHERE review_id = ANY($1::uuid[])`,
+                    [ids]
+                );
+                const byReview = new Map(responses.rows.map(row => [row.review_id, row]));
+                for (const review of reviews) review.owner_response = byReview.get(review.id) || null;
+            }
+        } catch (_) {
+            for (const review of reviews) review.owner_response = null;
+        }
+        res.json({ reviews, linked: true, venue_id });
     } catch (err) {
         if (err instanceof H.HttpError) return res.status(err.status).json({error:err.message});
         console.error('[business/reviews]', err);
         res.status(500).json({ error: 'Failed to fetch reviews' });
+    }
+});
+
+function ownerResponseText(value) {
+    const text = H.text(value, 'response', 1500, { required: true });
+    if (text.length < 8) throw new H.HttpError(400, 'Write a little more in the response');
+    return text;
+}
+
+async function ownedReviewForBusiness(req, reviewId) {
+    const venue_id = await resolveActiveVenueId(req);
+    if (!venue_id) throw new H.HttpError(404, 'Review unavailable');
+    await lockBusinessOwner(pool, req.user.id);
+    const review = await pool.query(
+        `SELECT r.id, r.venue_id FROM reviews r
+          WHERE r.id=$1 AND r.venue_id=$2
+            AND COALESCE((to_jsonb(r)->>'is_hidden')::boolean, false) IS NOT TRUE
+            AND COALESCE(NULLIF(to_jsonb(r)->>'moderation_status', ''), 'visible') = 'visible'`,
+        [H.id(reviewId, 'review'), venue_id]
+    );
+    if (!review.rows.length) throw new H.HttpError(404, 'Review unavailable');
+    return review.rows[0];
+}
+
+router.post('/reviews/:id/response', H.noStore, requireAuth, requireBusiness, async (req, res) => {
+    try {
+        const review = await ownedReviewForBusiness(req, req.params.id);
+        const content = ownerResponseText(req.body?.content);
+        const saved = await pool.query(
+            `INSERT INTO review_owner_responses(review_id, venue_id, business_user_id, content)
+             VALUES ($1,$2,$3,$4)
+             ON CONFLICT (review_id) DO UPDATE SET content=EXCLUDED.content, business_user_id=EXCLUDED.business_user_id, updated_at=clock_timestamp()
+             RETURNING id, review_id, venue_id, content, created_at, updated_at`,
+            [review.id, review.venue_id, req.user.id, content]
+        );
+        res.status(201).json({ response: saved.rows[0] });
+    } catch (err) {
+        if (err instanceof H.HttpError) return res.status(err.status).json({error:err.message});
+        console.error('[business/reviews/response]', err);
+        res.status(500).json({ error: 'Failed to save response' });
+    }
+});
+
+router.patch('/reviews/:id/response', H.noStore, requireAuth, requireBusiness, async (req, res) => {
+    try {
+        const review = await ownedReviewForBusiness(req, req.params.id);
+        const content = ownerResponseText(req.body?.content);
+        const saved = await pool.query(
+            `UPDATE review_owner_responses SET content=$3, business_user_id=$4, updated_at=clock_timestamp()
+              WHERE review_id=$1 AND venue_id=$2
+              RETURNING id, review_id, venue_id, content, created_at, updated_at`,
+            [review.id, review.venue_id, content, req.user.id]
+        );
+        if (!saved.rows.length) throw new H.HttpError(404, 'Response unavailable');
+        res.json({ response: saved.rows[0] });
+    } catch (err) {
+        if (err instanceof H.HttpError) return res.status(err.status).json({error:err.message});
+        console.error('[business/reviews/response]', err);
+        res.status(500).json({ error: 'Failed to update response' });
+    }
+});
+
+router.delete('/reviews/:id/response', H.noStore, requireAuth, requireBusiness, async (req, res) => {
+    try {
+        const review = await ownedReviewForBusiness(req, req.params.id);
+        const deleted = await pool.query(
+            'DELETE FROM review_owner_responses WHERE review_id=$1 AND venue_id=$2 RETURNING id',
+            [review.id, review.venue_id]
+        );
+        if (!deleted.rows.length) throw new H.HttpError(404, 'Response unavailable');
+        res.json({ deleted: true, id: deleted.rows[0].id, review_id: review.id });
+    } catch (err) {
+        if (err instanceof H.HttpError) return res.status(err.status).json({error:err.message});
+        console.error('[business/reviews/response]', err);
+        res.status(500).json({ error: 'Failed to delete response' });
     }
 });
 

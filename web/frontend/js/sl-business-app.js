@@ -381,14 +381,44 @@
                             (i < Math.round(r.rating || 0) ? 'var(--gold)' : 'rgba(255,255,255,0.12)') +
                             ';font-size:11px;margin-right:2px"></i>';
                     }
-                    return '<div class="bd-review">' +
+                    var response = r.owner_response && r.owner_response.content
+                        ? '<div class="bd-review-response"><strong>Your response</strong><p>' + esc(r.owner_response.content) + '</p></div>'
+                        : '';
+                    return '<div class="bd-review" data-review-id="' + esc(r.id) + '">' +
                         '<div class="bd-review-top">' +
                         '<div><span class="bd-review-u">' + esc(r.user_display_name || r.username || 'Guest') + '</span> ' + stars + '</div>' +
                         '<div class="bd-review-t">' + timeAgo(r.created_at) + '</div>' +
                         '</div>' +
                         '<div class="bd-review-txt">' + esc(r.content || r.text || '') + '</div>' +
+                        response +
+                        '<form class="bd-review-reply" data-review-id="' + esc(r.id) + '">' +
+                        '<label>Respond as the verified venue<textarea name="content" maxlength="1500" rows="3" required minlength="8" placeholder="Thank the guest or add a factual note. Only this venue’s approved owner can reply.">' + esc(r.owner_response && r.owner_response.content || '') + '</textarea></label>' +
+                        '<div><button type="submit" class="bd-b bd-b-g">' + (r.owner_response ? 'Update response' : 'Post response') + '</button>' +
+                        (r.owner_response ? ' <button type="button" class="bd-b" data-delete-response="' + esc(r.id) + '">Delete response</button>' : '') +
+                        '</div><p class="bd-review-status" role="status"></p></form>' +
                         '</div>';
                 }).join('');
+                c.querySelectorAll('.bd-review-reply').forEach(function (form) {
+                    form.addEventListener('submit', function (e) {
+                        e.preventDefault();
+                        var id = form.getAttribute('data-review-id');
+                        var status = form.querySelector('.bd-review-status');
+                        var content = form.querySelector('[name=content]').value.trim();
+                        businessFetch(API + '/reviews/' + encodeURIComponent(id) + '/response', {
+                            method: 'POST', headers: authHeaders(), body: JSON.stringify({ content: content, venue_id: venueId })
+                        }).then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || 'Could not save response'); return d; }); })
+                          .then(function () { loadReviews(); })
+                          .catch(function (err) { status.textContent = err.message || 'Could not save response'; });
+                    });
+                });
+                c.querySelectorAll('[data-delete-response]').forEach(function (btn) {
+                    btn.addEventListener('click', function () {
+                        businessFetch(API + '/reviews/' + encodeURIComponent(btn.getAttribute('data-delete-response')) + '/response', {
+                            method: 'DELETE', headers: authHeaders()
+                        }).then(function (r) { if (!r.ok) throw new Error('Could not delete response'); loadReviews(); })
+                          .catch(function () { btn.textContent = 'Could not delete'; });
+                    });
+                });
             })
             .catch(function () {
                 if (token === getToken() && venueId === operator.venue_id)

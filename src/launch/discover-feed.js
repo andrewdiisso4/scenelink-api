@@ -136,24 +136,34 @@ function install({ router, pool, auth, write }) {
     const body = req.body || {};
     const venueId = H.id(body.venue_id, 'venue');
     const rating = ratingOf(body.rating);
-    const content = H.text(body.content, 'review', 4000);
+    const Reviews = require('./reviews');
+    const content = Reviews.reviewContent(body.content);
     const dishes = phraseList(body.standout_dishes, 'standout dishes', 6, /^[\p{L}\p{N}][\p{L}\p{N} '&.,-]{0,78}$/u);
     const tags = phraseList(body.vibe_tags, 'vibe tags', 8, /^[a-z0-9][a-z0-9 -]{0,31}$/i).map(tag => tag.toLowerCase());
     const visited = visitDate(body.visit_date);
     const comped = flag(body.is_comped, 'is_comped');
     const discover = flag(body.discover_opt_in, 'discover_opt_in');
-    const photos = photoList(body.photo_urls);
     const review = await H.transaction(pool, async db => {
       const actor = await db.query(`SELECT id, is_private FROM users u WHERE u.id=$1 AND u.is_active IS TRUE AND COALESCE(u.is_suspended,false)=false AND NOT ${H.fixtureAccountSQL('u')}`, [req.user.id]);
       if (!actor.rows.length) throw new H.HttpError(403, 'This account cannot publish reviews');
       if (discover && actor.rows[0].is_private) throw new H.HttpError(400, 'Public profiles can share reviews on Discover. Private profiles stay off Discover.');
       const venue = await db.query(`SELECT id FROM venues WHERE id=$1 AND is_active IS TRUE AND COALESCE(business_status,'') NOT ILIKE 'CLOSED%' AND lower(COALESCE(business_status,'')) NOT IN ('temporarily_closed','permanently_closed')`, [venueId]);
       if (!venue.rows.length) throw new H.HttpError(404, 'Venue unavailable');
-      const inserted = await db.query(`INSERT INTO reviews (user_id, venue_id, rating, content, standout_dishes, vibe_tags, visit_date, is_comped, discover_opt_in, photo_urls)
+      const photos = await Reviews.ownedPhotos(db, req.user.id, body.photo_urls);
+      const existing = await db.query('SELECT id FROM reviews WHERE user_id=$1 AND venue_id=$2 LIMIT 1', [req.user.id, venueId]);
+      if (existing.rows.length) throw new H.HttpError(409, 'You already reviewed this venue. Edit your review instead.', 'REVIEW_EXISTS');
+      const recent = await db.query(`SELECT count(*)::int AS n FROM reviews WHERE user_id=$1 AND created_at > NOW() - interval '1 hour'`, [req.user.id]);
+      if ((recent.rows[0]?.n || 0) >= 8) throw new H.HttpError(429, 'Too many reviews just now. Try again later.');
+      try {
+        const inserted = await db.query(`INSERT INTO reviews (user_id, venue_id, rating, content, standout_dishes, vibe_tags, visit_date, is_comped, discover_opt_in, photo_urls)
         VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7,$8,$9,$10::jsonb)
         RETURNING id, rating, content, created_at, standout_dishes, vibe_tags, visit_date, is_comped, discover_opt_in, photo_urls`,
         [req.user.id, venueId, rating, content || '', JSON.stringify(dishes), JSON.stringify(tags), visited, comped, discover, JSON.stringify(photos)]);
-      return inserted.rows[0];
+        return inserted.rows[0];
+      } catch (err) {
+        if (err && err.code === '23505') throw new H.HttpError(409, 'You already reviewed this venue. Edit your review instead.', 'REVIEW_EXISTS');
+        throw err;
+      }
     });
     try { await require('../loyalty/service').afterReview(pool, req.user.id, Object.assign({ venue_id: venueId }, review)); }
     catch (err) { console.error('[loyalty] review', err && err.message); }
