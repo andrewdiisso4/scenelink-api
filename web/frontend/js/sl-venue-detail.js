@@ -429,10 +429,32 @@
       const data = await C().request('/reviews?venue_id=' + encodeURIComponent(id)); if (seq !== generation) return;
       const reviews = data.reviews || data.items; if (!Array.isArray(reviews)) throw new Error('Reviews unavailable');
       const host = overlay.querySelector('[data-venue-reviews]');
-      host.innerHTML = reviews.length ? reviews.map(r => '<article class="sl-item"><strong>' + E(r.display_name || r.username || 'SceneLink member') + '</strong>' +
-        (Number(r.rating)>=1 && Number(r.rating)<=5 ? '<span> · ' + E(r.rating) + '/5</span>' : '') + '<p>' + E(r.content || r.body || '') + '</p></article>').join('') : '<p>No community reviews have been submitted.</p>';
-    } catch (_) { if(seq===generation){const host=overlay.querySelector('[data-venue-reviews]');if(host)host.textContent='Community reviews are unavailable. No substitute reviews are shown.';} }
+      const venue = { id: id, name: (overlay.querySelector('h1') && overlay.querySelector('h1').textContent) || '' };
+      if (window.SLVenueReviews) { window.SLVenueReviews.injectStyles(); window.SLVenueReviews.render(host, data, venue); bindReviewActions(host, venue); }
+      else host.innerHTML = reviews.length ? reviews.map(r => '<article class="sl-item"><strong>' + E(r.display_name || r.username || 'SceneLink member') + '</strong>' +
+        (Number(r.rating)>=1 && Number(r.rating)<=5 ? '<span> · ' + E(r.rating) + '/5</span>' : '') + '<p>' + E(r.content || r.body || '') + '</p></article>').join('') : '<p>No community reviews yet. Be the first to share a real visit. SceneLink does not invent ratings.</p>';
+    } catch (_) { if(seq===generation){const host=overlay.querySelector('[data-venue-reviews]');if(host){if(window.SLVenueReviews)window.SLVenueReviews.unavailable(host);else host.textContent='Community reviews are unavailable. No substitute reviews are shown.';}} }
   }
+  function bindReviewActions(host, venue) {
+    if (!host) return;
+    host.querySelectorAll('[data-review-venue]').forEach(btn => { btn.onclick = () => { if (window.SLReviewModal) window.SLReviewModal.open(venue.id, venue.name); }; });
+    host.querySelectorAll('[data-edit-review]').forEach(btn => { btn.onclick = () => { if (window.SLReviewModal) window.SLReviewModal.open(venue.id, venue.name); }; });
+    host.querySelectorAll('[data-delete-review]').forEach(btn => {
+      btn.onclick = async () => {
+        if (!window.confirm('Delete your review of this venue?')) return;
+        try {
+          if (window.SLApi && window.SLApi.deleteReview) await window.SLApi.deleteReview(btn.getAttribute('data-delete-review'));
+          else await C().request('/reviews/' + encodeURIComponent(btn.getAttribute('data-delete-review')), { method: 'DELETE' });
+          window.dispatchEvent(new CustomEvent('sl-review-posted', { detail: { venue_id: venue.id } }));
+          loadReviews(venue.id, generation);
+        } catch (e) { const status = overlay.querySelector('[data-venue-status]'); if (status) status.textContent = e.message || 'Could not delete review'; }
+      };
+    });
+  }
+  window.addEventListener('sl-review-posted', function (e) {
+    const id = e.detail && e.detail.venue_id;
+    if (id && openedId === id) loadReviews(id, generation);
+  });
   function fromLocation() {
     const url = new URL(location.href), match = url.hash.match(/^#venue=(.+)$/);
     let id;

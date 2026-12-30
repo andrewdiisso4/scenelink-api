@@ -266,6 +266,14 @@
       }
       return req('/reviews', { method:'POST', body:{ venue_id: venueId, rating: rating, content: content || '' }});
     },
+    updateReview: function(id, body){
+      return req('/reviews/' + encodeURIComponent(id), { method:'PATCH', body: body || {} });
+    },
+    deleteReview: function(id){
+      return req('/reviews/' + encodeURIComponent(id), { method:'DELETE' });
+    },
+    mediaCapability: function(){ return req('/media/capability'); },
+    uploadMedia: function(body){ return req('/media/upload', { method:'POST', body: body || {} }); },
 
     // ---- checkins
     checkin: function(body){

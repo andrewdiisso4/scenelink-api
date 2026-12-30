@@ -35,6 +35,9 @@ test('a venue page is crawlable and does not mark unverified facts as schema fac
     '<script src="/js/sl-header-boot.js">',
     '<script src="/js/config.js" defer>',
     '<script src="/js/sl-api.js" defer>',
+    '<script src="/js/sl-venue-reviews.js" defer>',
+    '<script src="/js/sl-review-modal.js" defer>',
+    '<script src="/js/sl-venue-page-reviews.js" defer>',
     '<script src="/js/sl-auth-core.js" defer>',
     '<script src="/js/sl-auth-ui.js" defer>',
     '<script src="/js/sl-connected-api.js" defer>',
@@ -61,6 +64,9 @@ test('a venue page is crawlable and does not mark unverified facts as schema fac
   assert.equal(json.address, undefined);
   assert.equal(json.openingHours, undefined);
   assert.equal(json.name, 'Harbor <Room>');
+  assert.match(html, /Community reviews/);
+  assert.match(html, /SceneLink does not invent ratings/);
+  assert.doesNotMatch(html, /aggregateRating/);
 });
 
 test('the venue sitemap lists only safe slugs', () => {

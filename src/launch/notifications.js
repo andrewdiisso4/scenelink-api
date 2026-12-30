@@ -55,9 +55,7 @@ function install({router,pool,auth,write}) {
     res.json({activities:r.rows.map(x=>({...x,type:x.kind,content:x.body,user_name:x.username,user_display_name:x.display_name,user_avatar:x.avatar_url})),total:r.rows.length,source:'permission-filtered'});
   }));
   router.get('/reviews',auth.optionalAuth,H.noStore,H.wrap(async(req,res)=>{
-    const vid=H.id(req.query.venue_id,'venue'),r=await pool.query(`SELECT r.id,r.user_id,r.rating,r.content,r.created_at,u.username,u.display_name,u.avatar_url
-      FROM reviews r JOIN users u ON u.id=r.user_id WHERE r.venue_id=$2 AND ${H.reviewAudienceSQL()} AND ${H.notMutedSQL()} AND ${H.reviewModerationSQL('r')} AND ${H.reviewReportSQL('r')}
-      ORDER BY r.created_at DESC,r.id DESC LIMIT 50`,[req.user?.id||null,vid]);res.json({reviews:r.rows});
+    res.json(await require('./reviews').listVenueReviews(pool, req.user?.id || null, req.query.venue_id));
   }));
 }
 module.exports={install,summary,ROOM_NOTICE};

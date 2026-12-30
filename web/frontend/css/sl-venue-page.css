@@ -29,6 +29,8 @@ body.sl-venue-page{margin:0;background:#0b0d10;color:#f5f6f7;font:16px/1.55 Inte
 .slv-ask{min-height:44px;padding:8px 16px;border-radius:999px;border:1px solid #e3bc54;background:transparent;color:#e3bc54;font:inherit;font-weight:600;cursor:pointer}
 /* The shared footer clears the floating Concierge launcher. Keep a short gap above it. */
 .sl-venue-page main{padding-bottom:28px}
+.slv-reviews{margin:22px 0;padding-top:8px}
+.slv-reviews h2{font-size:20px;margin:0 0 10px}
 /* Match the floating Concierge pill on design-system pages: same type and padding. */
 html body.sl-venue-page button.sl-concierge-launcher{font:750 13px/1.35 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 @media (min-width:861px){html body.sl-venue-page button.sl-concierge-launcher{padding:0 12px}}
