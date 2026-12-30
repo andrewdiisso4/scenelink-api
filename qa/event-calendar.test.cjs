@@ -42,7 +42,7 @@ test('listing, new RSVPs, concierge and admin use shared calendar; historical ac
   assert.match(events,/upcoming\?`AND e.date>=\$\{EVENT_TODAY_SQL\}/);
   assert.match(source('src/routes/concierge.js'),/queryConciergeEvents\(pool, intent/);
   assert.match(concierge,/EVENT_TODAY_SQL/);
-  const history=events.split("router.get('/events/rsvps/mine'")[1].split("router.get('/events/:eventId'")[0];
+  const history=events.split("router.get('/events/rsvps/mine'")[1].split("router.get('/events/:eventId/calendar.ics'")[0];
   assert.doesNotMatch(history,/EVENT_TODAY_SQL|DELETE FROM|UPDATE events/);
 });
 

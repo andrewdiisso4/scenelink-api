@@ -45,6 +45,7 @@ test('event page: canonical, large share image, JSON-LD Event, hero, CTA, RSVP, 
   assert.equal(ld['@type'],'Event');assert.equal(ld.name,'Fictional Hockey Night');assert.match(ld.startDate,/^2026-12-21T19:00/);assert.equal(ld.location.name,'Fictional Arena');assert.equal(ld.offers.url,'https://tickets.example/e/1');
   assert.match(html,/sle-hero--tile/);assert.match(html,/https:\/\/tickets\.example\/e\/1/);
   assert.match(html,/data-sle-rsvp="going"|data-rsvp="going"/);assert.match(html,/[Ss]hare/);
+  assert.match(html,/calendar\.ics/);assert.match(html,/Plan with friends/);
   assert.match(html,/\/events\/44444444-4444-4444-8444-444444444444/);assert.match(html,/\/venues\/fictional-arena/);
   assert.doesNotMatch(html,/feed\.example|artwork/);
   const withPhoto=renderEventPage({...ev,venue_photo:{url:'https://fictional.example/hall.jpg',kind:'credited',credit:{kind:'venue_website',text:'Photo via venue website',source_url:'https://fictional.example/'}}});

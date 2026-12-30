@@ -3,6 +3,7 @@
 // its linked venue. The hero is the venue's own photo (credited first) or a branded tile, never feed artwork.
 const {esc, ASSET_TAG, ORIGIN, siteChrome} = require('./venue-html');
 const {eventTileKind} = require('./event-photo');
+const {googleCalendarUrl, outlookCalendarUrl, directionsLinks, rideshareLinks} = require('./event-actions');
 
 const OG_DEFAULT = ORIGIN + '/images/og/scenelink-og-1200x630.png';
 const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -180,10 +181,13 @@ ${ticket ? '<a class="sle-btn sle-btn--primary sl-press" href="' + esc(ticket) +
 <button type="button" class="sle-btn sle-btn--icon sl-press" data-sle-share aria-label="Share this event"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3.5M7.5 8 12 3.5 16.5 8M5 12.5V20h14v-7.5"/></svg><span>Share</span></button>
 </div>
 <p class="sle-fineprint">RSVPs are saved on SceneLink only and are private unless you choose otherwise. Tickets are sold by ${esc(ticketHost(event))}.</p>
+${actionLinks(event)}
+<div class="sle-social" id="sleFriendsGoing" hidden></div>
 </div>
 ${slots.length ? '<section class="sle-section" aria-labelledby="sleTimes"><h2 id="sleTimes">More times on ' + esc(shortDate(event.date)) + '</h2><ul class="sle-times">' + slots.map(s => '<li><a class="sl-press" href="/events/' + esc(encodeURIComponent(s.id)) + '"' + (s.id === event.id ? ' aria-current="page"' : '') + '>' + esc(clock(s.start_time) || 'Time TBA') + '</a></li>').join('') + '</ul></section>' : ''}
 <section class="sle-section" aria-labelledby="sleAbout"><h2 id="sleAbout">About</h2>${about}</section>
 ${event.venue_name ? '<section class="sle-section sle-venue" aria-labelledby="sleVenue"><h2 id="sleVenue">Venue</h2><div class="sle-venue-card">' + (located ? '<div class="sl-minimap sle-minimap" data-sl-minimap data-lat="' + esc(lat) + '" data-lng="' + esc(lng) + '" data-label="' + esc(event.venue_name) + '" data-kind="event" role="img" aria-label="' + esc('Map showing ' + event.venue_name) + '"></div>' : '') + '<div class="sle-venue-copy"><strong>' + esc(event.venue_name) + '</strong>' + (event.venue_neighborhood ? '<span>' + esc(event.venue_neighborhood) + ', Boston</span>' : '') + '<p>' + (venueLink ? '<a href="' + esc(venueLink) + '">Venue page</a> · ' : '') + (located ? '<a href="' + esc(mapLink) + '">Open on the SceneLink map</a>' : '') + '</p></div></div></section>' : ''}
+<section class="sle-section" id="sleNearby" hidden aria-labelledby="sleNearbyTitle"><h2 id="sleNearbyTitle">Eat or drink nearby</h2><p class="sle-nearby-note">Listed SceneLink places within walking distance. Hours and availability are not confirmed here.</p><ul class="sle-nearby" id="sleNearbyList"></ul></section>
 ${more.length ? '<section class="sle-section" aria-labelledby="sleMore"><div class="sle-section-head"><h2 id="sleMore">More like this</h2><a href="/events">See all</a></div><ul class="sle-more">' + more.map(moreCard).join('') + '</ul></section>' : ''}
 </main>
 ${siteChrome.footer}
@@ -204,8 +208,27 @@ ${siteChrome.footer}
 `;
 }
 
+function actionLinks(event) {
+  const google = googleCalendarUrl(event), outlook = outlookCalendarUrl(event);
+  const dirs = directionsLinks(event), ride = rideshareLinks(event);
+  const bits = [];
+  if (event.id) bits.push('<a class="sle-btn sl-press" href="/api/events/' + esc(encodeURIComponent(event.id)) + '/calendar.ics">Apple / .ics calendar</a>');
+  if (google) bits.push('<a class="sle-btn sl-press" href="' + esc(google) + '" target="_blank" rel="noopener noreferrer">Google Calendar</a>');
+  if (outlook) bits.push('<a class="sle-btn sl-press" href="' + esc(outlook) + '" target="_blank" rel="noopener noreferrer">Outlook</a>');
+  if (dirs) {
+    bits.push('<a class="sle-btn sl-press" href="' + esc(dirs.google) + '" target="_blank" rel="noopener noreferrer">Google Maps</a>');
+    bits.push('<a class="sle-btn sl-press" href="' + esc(dirs.apple) + '" target="_blank" rel="noopener noreferrer">Apple Maps</a>');
+  }
+  if (ride) {
+    bits.push('<a class="sle-btn sl-press" href="' + esc(ride.uber) + '" target="_blank" rel="noopener noreferrer">Uber</a>');
+    bits.push('<a class="sle-btn sl-press" href="' + esc(ride.lyft) + '" target="_blank" rel="noopener noreferrer">Lyft</a>');
+  }
+  bits.push('<a class="sle-btn sl-press" href="/plan-with-friends">Plan with friends</a>');
+  return bits.length ? '<div class="sle-actions-extra" aria-label="Calendar, directions, and planning">' + bits.join('') + '</div>' : '';
+}
+
 function renderEventNotFound() {
   return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Event not found | SceneLink</title><meta name="robots" content="noindex"></head><body style="background:#0b0d10;color:#f5f6f7;font-family:system-ui;padding:40px 20px"><h1>Event not found</h1><p>This event has ended or is no longer listed.</p><p><a style="color:#e3bc54" href="' + ORIGIN + '/events">See upcoming events</a></p></body></html>';
 }
 
-module.exports = {renderEventPage, renderEventNotFound, isoStart, longDate, clock, tile, TILE_ICONS};
+module.exports = {renderEventPage, renderEventNotFound, isoStart, longDate, clock, tile, TILE_ICONS, actionLinks};
