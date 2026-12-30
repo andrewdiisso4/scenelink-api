@@ -252,8 +252,9 @@ async function directoryEvents(db) {
         lower(btrim(COALESCE(CASE WHEN e.venue_id IS NOT NULL THEN v.neighborhood ELSE e.venue_neighborhood END,''))) AS label,
         to_char(e.date,'YYYY-MM-DD') AS date,
         (e.date = ${EVENT_TODAY_SQL}) AS tonight,
-        e.id, e.title, e.category, e.start_time,
-        CASE WHEN e.venue_id IS NOT NULL THEN v.name ELSE e.venue_name END AS venue_name
+        e.id, e.title, e.category, e.start_time, e.venue_id,
+        CASE WHEN e.venue_id IS NOT NULL THEN v.name ELSE e.venue_name END AS venue_name,
+        e.attraction_key, e.event_class
       FROM events e LEFT JOIN venues v ON v.id = e.venue_id
       WHERE ${PUBLIC_EVENT()} AND e.date >= ${EVENT_TODAY_SQL}`);
     return result.rows.map(row => ({...row, tonight: row.tonight === true || row.tonight === 't'}));
@@ -443,12 +444,14 @@ function summary(neighborhood, directory, {detail = false} = {}) {
   const vibes = [...vibeCounts.entries()].filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name, count]) => ({name, count}));
   const prices = [...new Set(mine.map(row => Number(row.price_level)).filter(n => Number.isInteger(n) && n >= 1 && n <= 4))].sort((a, b) => a - b);
   const updated = mine.map(row => row.updated_at).filter(Boolean).sort().at(-1) || null;
-  const tonight = directory.events.filter(row => row.tonight && (
+  const { groupEventSlots } = require('../services/event-grouping');
+  const tonight = groupEventSlots(directory.events.filter(row => row.tonight && (
     (row.neighborhood_slug && N.groupSlugs(neighborhood).includes(row.neighborhood_slug))
     || (!row.neighborhood_slug && N.legacyLabels(neighborhood).has(String(row.label || '')))
-  )).slice(0, 6).map(row => ({
+  ))).slice(0, 6).map(row => ({
     id: row.id, title: row.title, category: row.category || null, date: row.date,
     start_time: row.start_time || null, venue_name: row.venue_name || null,
+    grouped: !!row.grouped, slot_count: row.slot_count || 1,
   }));
   const geometry = neighborhood.polygons.length === 1
     ? {type: 'Polygon', coordinates: neighborhood.polygons[0]}

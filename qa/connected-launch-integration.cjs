@@ -211,7 +211,8 @@ async function main(){
   const events=await api('GET','/events');assert.equal(events.total,1);
   const e=events.events[0];assert.equal(e.id,eventId);assert.equal(e.attending_count,0);assert.equal(e.rating,null);assert.equal(e.venue_name,'Harbor & Pine');
   assert.equal(e.attending_count_source,'public_scenelink_rsvps');assert.equal(e.rsvp_is_reservation,false);assert.equal(e.booking_status,'not_booked');assert.equal(e.booking.reservation_confirmed,false);
-  assert.equal((await api('GET','/events?include_past=true')).total,2);
+  assert.equal((await api('GET','/events?include_past=true')).total,1);
+  assert.equal((await api('GET','/events/'+eventPast)).event.ended,true);
   assert.equal((await pool.query('SELECT count(*)::int n FROM event_source_reviews')).rows[0].n,2);
   await api('GET','/events?date=2026-02-31',undefined,null,400);
   await api('GET','/events?venue_id=invalid',undefined,null,400);

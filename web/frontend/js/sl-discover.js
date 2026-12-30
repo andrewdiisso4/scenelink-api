@@ -153,13 +153,13 @@
     var cat = String(e.category || '').replace(/_/g, ' ');
     return '<article class="sld-event"><div class="sld-date" aria-hidden="true"><span>' + esc(mon) + '</span><strong>' + day + '</strong><span>' + esc(wk) + '</span></div>' +
       '<div class="sld-event-body">' + (cat ? '<span class="sld-event-cat">' + esc(cat) + '</span>' : '') +
-      '<h3><a href="/events?q=' + encodeURIComponent(String(e.title || '').slice(0, 80)) + '">' + esc(e.title) + '</a></h3>' +
+      '<h3><a href="/events/' + encodeURIComponent(e.id || '') + '">' + esc(e.title) + '</a></h3>' +
       '<p class="sld-event-meta"><span class="sld-visually-hidden">' + esc(d.toDateString()) + ' </span>' + [time ? esc(time) : '', venue, esc(e.venue_neighborhood || '')].filter(Boolean).join(' · ') + '</p>' + tickets + '</div></article>';
   }
   function loadEvents() {
     var grid = $('sldEventGrid'); if (!grid) return Promise.resolve();
     grid.innerHTML = skeletons(6, 'sld-event');
-    return api('/api/events').then(function (data) {
+    return api('/api/events?group=slots&limit=24').then(function (data) {
       var today = new Date(), end = new Date(); end.setDate(today.getDate() + 7);
       var from = ymd(today), to = ymd(end), titles = {};
       var rows = (Array.isArray(data.events) ? data.events : []).filter(function (e) {

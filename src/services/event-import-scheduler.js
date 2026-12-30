@@ -7,6 +7,7 @@ const { stageTicketmaster } = require('./ticketmaster-staging');
 const { confirmedTimedEntry } = require('./event-grouping');
 const { ticketmasterKey, TICKETMASTER_KEY_NAMES } = require('./ticketmaster-key');
 const { assignNeighborhood } = require('./neighborhoods');
+const { isHiddenListing } = require('./event-listing-filter');
 
 const LOCK_KEY = 728341901; // pg advisory lock: one import at a time across instances
 const SEGMENTS = { music: 'music', sports: 'sports', 'arts & theatre': 'arts', film: 'film', miscellaneous: 'other' };
@@ -37,6 +38,7 @@ function toEventRow(rec, today) {
   const source_url = https(rec.source_url), title = clip(rec.title, 500);
   if (!source_url || !title) return null;
   const raw = rec.raw || {}, venue = raw._embedded?.venues?.[0] || {};
+  if (isHiddenListing({ title, event_class: classification(raw) })) return null;
   const segment = String(raw.classifications?.[0]?.segment?.name || '').toLowerCase();
   return {
     external_id: rec.external_id.slice(0, 200), title, date: rec.local_date,
@@ -89,8 +91,9 @@ async function importOnce(pool, { env = process.env, collect = stageTicketmaster
       for (const rec of batch.records) {
         const row = toEventRow(rec, today);
         if (!row) {
-          // A listing the provider now reports cancelled/postponed is withdrawn if we published it.
-          if (rec && rec.external_id && (rec.cancelled || /^(cancel|postpon)/i.test(String(rec.provider_status)))) {
+          // A listing the provider now reports cancelled/postponed, or that is a
+          // test/placeholder/add-on, is withdrawn if we published it. Rows stay.
+          if (rec && rec.external_id && (rec.cancelled || /^(cancel|postpon)/i.test(String(rec.provider_status)) || isHiddenListing(rec))) {
             const d = await client.query(`UPDATE events SET is_active=false,updated_at=NOW() WHERE source='ticketmaster' AND external_id=$1 AND is_active IS TRUE`, [rec.external_id]);
             stats.deactivated += d.rowCount;
           }

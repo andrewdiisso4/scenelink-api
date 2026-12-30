@@ -43,6 +43,8 @@ test('provider records map to public rows; past, undated, cancelled and non-http
   assert.equal(toEventRow(rec('e', { provider_status: 'postponed' }), '2026-12-09'), null);
   assert.equal(toEventRow(rec('f', { source_url: 'http://insecure.example/x' }), '2026-12-09'), null);
   assert.equal(toEventRow({ ...rec('g'), source: 'other' }, '2026-12-09'), null);
+  assert.equal(toEventRow(rec('h', { title: 'Test - EventFlow 1' }), '2026-12-09'), null);
+  assert.equal(toEventRow(rec('i', { title: 'Crash Test Dummies' }), '2026-12-09').title, 'Crash Test Dummies');
 });
 
 test('import dedupes by provider id: updates known events, inserts new ones, withdraws cancelled ones', async () => {

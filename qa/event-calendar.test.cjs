@@ -37,7 +37,8 @@ test('listing, new RSVPs, concierge and admin use shared calendar; historical ac
   for(const text of [events,concierge,source('src/routes/adminEvents.js')]) {
     assert.match(text,/EVENT_TODAY_SQL/);assert.doesNotMatch(text,/CURRENT_DATE/);
   }
-  assert.match(events,/include_past!=='true'/);
+  assert.match(events,/conditions\.push\(`e\.date>=\$\{EVENT_TODAY_SQL\}`\)/);
+  assert.doesNotMatch(events,/include_past/);
   assert.match(events,/upcoming\?`AND e.date>=\$\{EVENT_TODAY_SQL\}/);
   assert.match(source('src/routes/concierge.js'),/queryConciergeEvents\(pool, intent/);
   assert.match(concierge,/EVENT_TODAY_SQL/);

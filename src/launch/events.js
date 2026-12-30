@@ -8,13 +8,15 @@ const {groupEventSlots, collapseRecurring}=require('../services/event-grouping')
 const {safePublicHttps,availableVenueSQL}=require('../services/venue-helpers');
 const {applyReviewedEventCoords}=require('../services/event-venue-coords');
 const {eventVenuePhoto,publicEventPhoto,eventTileKind}=require('../services/event-photo');
+const {hiddenListingSQL}=require('../services/event-listing-filter');
 const SOURCES=new Set(['official_venue','organizer','ticketmaster','eventbrite']);
 const STATUSES=new Set(['going','interested','not_going']);
 function PUBLIC_EVENT(e='e',v='v') {
   return `${e}.is_active IS TRUE AND ${e}.source_review_status='reviewed' AND ${e}.source_reviewed_at IS NOT NULL
     AND ${e}.source IN ('official_venue','organizer','ticketmaster','eventbrite')
     AND ${e}.source_url ~ '^https://[^[:space:]]+$' AND ${e}.date IS NOT NULL
-    AND (${e}.venue_id IS NULL OR (${availableVenueSQL(v)}))`;
+    AND (${e}.venue_id IS NULL OR (${availableVenueSQL(v)}))
+    AND ${hiddenListingSQL(e)}`;
 }
 // Counts deliberately exclude private RSVPs, private accounts, suspended/deleted users,
 // seeded attendance metrics and individual identities. This is not venue attendance.
@@ -69,7 +71,8 @@ function install({router,pool,auth,write}) {
   router.get('/events',auth.optionalAuth,H.noStore,H.wrap(async(req,res)=>{
     const values=[req.user?.id||null],conditions=[PUBLIC_EVENT()];
     const add=x=>{values.push(x);return '$'+values.length;};
-    if(req.query.include_past!=='true')conditions.push(`e.date>=${EVENT_TODAY_SQL}`);
+    // Public lists never include ended listings, even if a client asks for them.
+    conditions.push(`e.date>=${EVENT_TODAY_SQL}`);
     if(req.query.date)conditions.push('e.date='+add(calendarDate(req.query.date))+'::date');
     if(req.query.venue_id)conditions.push('e.venue_id='+add(H.id(req.query.venue_id,'venue'))+'::uuid');
     if(req.query.category&&req.query.category!=='all')conditions.push('e.category ILIKE '+add('%'+H.like(H.text(req.query.category,'category',100))+'%'));
@@ -135,6 +138,8 @@ function install({router,pool,auth,write}) {
       LEFT JOIN event_rsvps mine ON mine.event_id=e.id AND mine.user_id=$1 WHERE e.id=$2 AND ${PUBLIC_EVENT()}`,[req.user?.id||null,eventId]);
     if(!r.rows.length)throw new H.HttpError(404,'Event unavailable');
     const one=publicEvent(r.rows[0]);
+    const today=(await pool.query(`SELECT to_char(${EVENT_TODAY_SQL},'YYYY-MM-DD') AS day`)).rows[0].day;
+    one.ended=String(one.date||'')<today;
     if(req.query.with_slots!=='1')return res.json({event:one});
     // Sibling time slots of the same listing on the same day (same grouping rule as the list).
     const sib=await pool.query(`SELECT ${EVENT_COLUMNS},${personal} FROM events e LEFT JOIN venues v ON v.id=e.venue_id

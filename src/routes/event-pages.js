@@ -20,6 +20,10 @@ router.get('/events/:key', async (req, res, next) => {
       WHERE e.id=$1 AND ${PUBLIC_EVENT()}`, [id]);
     if (!r.rows.length) return res.status(404).set('Cache-Control', 'public, max-age=60').type('html').send(renderEventNotFound());
     const event = publicEvent(r.rows[0]);
+    const today = (await pool.query(`SELECT to_char(${EVENT_TODAY_SQL}, 'YYYY-MM-DD') AS day`)).rows[0].day;
+    if (String(event.date || '') < today) {
+      return res.status(404).set('Cache-Control', 'public, max-age=60').set('X-Robots-Tag', 'noindex').type('html').send(renderEventNotFound());
+    }
     const sib = await pool.query(`SELECT ${EVENT_COLUMNS} FROM events e LEFT JOIN venues v ON v.id=e.venue_id
       WHERE ${PUBLIC_EVENT()} AND e.date=$1::date AND lower(e.title)=lower($2) ORDER BY e.start_time NULLS LAST, e.id LIMIT 60`, [event.date, event.title]);
     const card = groupEventSlots(sib.rows.map(publicEvent)).find(c => c.slots.some(s => s.id === event.id));
