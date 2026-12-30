@@ -395,6 +395,7 @@
     if(owner&&planning&&validOwnerDetails(r,r.id))html+='<p>'+button('edit-room','Edit plan details','data-room="'+E(r.id)+'"',true)+'</p>';
     html+=renderEditor(r);
     html+=renderRsvpCard(r);
+    html+='<ol class="slp-night-flow" aria-label="How this night comes together"><li><strong>Invite</strong> accepted friends</li><li><strong>RSVP</strong> going, maybe, or can’t go</li><li><strong>Vote</strong> on the stops</li><li><strong>Book outside SceneLink</strong> with the venue or provider. SceneLink does not confirm reservations.</li></ol>';
     if(selectedStop){
       html+='<div class="slp-selected-banner"><div><span class="slp-selected-kicker">Selected by your group</span><strong>'+E(selectedStop.name)+'</strong><p class="sl-muted">'+E([selectedStop.neighborhood,selectedStop.address].filter(Boolean).join(' · '))+' · <strong>Not a venue booking.</strong></p></div>'+reserveButtonMarkup(selectedStop,true)+'</div>';
     }

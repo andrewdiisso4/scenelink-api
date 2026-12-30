@@ -3575,6 +3575,7 @@ if (typeof module !== 'undefined' && module.exports) {
         href = n.actor_username ? '/profile?u=' + encodeURIComponent(n.actor_username) : '/profile';
         break;
       case 'friend_accept':
+      case 'friend_accepted':
         text = '<b>' + esc(actor) + '</b> accepted your friend request';
         href = '/profile.html';
         break;
@@ -3599,12 +3600,22 @@ if (typeof module !== 'undefined' && module.exports) {
         href = postHref(n);
         break;
       case 'plan_invite':
+      case 'room_invitation':
         text = '<b>' + esc(actor) + '</b> invited you to a plan';
-        href = '/plan-with-friends.html';
+        href = n.ref_id ? '/plan-with-friends.html?room_id=' + encodeURIComponent(n.ref_id) : '/plan-with-friends.html';
         break;
       case 'plan_accept':
+      case 'room_accepted':
         text = '<b>' + esc(actor) + '</b> joined your plan';
-        href = '/plan-with-friends.html';
+        href = n.ref_id ? '/plan-with-friends.html?room_id=' + encodeURIComponent(n.ref_id) : '/plan-with-friends.html';
+        break;
+      case 'room_rsvp':
+        text = '<b>' + esc(actor) + '</b> updated their plan RSVP';
+        href = n.ref_id ? '/plan-with-friends.html?room_id=' + encodeURIComponent(n.ref_id) : '/plan-with-friends.html';
+        break;
+      case 'room_confirmed':
+        text = 'Your group selected a venue. This is not a reservation.';
+        href = n.ref_id ? '/plan-with-friends.html?room_id=' + encodeURIComponent(n.ref_id) : '/plan-with-friends.html';
         break;
       default:
         text = '<b>' + esc(actor) + '</b> — ' + esc(n.type);
