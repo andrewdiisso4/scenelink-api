@@ -136,7 +136,7 @@ test('canonical friendship routes preserve consent, message permissions and sear
     await api(b, 'POST', '/users/' + a.id + '/block', {}, 201); await api(a, 'DELETE', '/users/' + b.id + '/block');
     await api(a, 'GET', '/users/' + b.id, undefined, 404);
     await api(b, 'DELETE', '/users/' + a.id + '/block');
-    const after = await api(a, 'GET', '/users/' + b.id); assert.equal(after.friendship_status.status, 'declined'); assert.equal(after.can_view, false); assert.equal(after.can_message, false);
+    const after = await api(a, 'GET', '/users/' + b.id); assert.equal(after.friendship_status, null); assert.equal(after.can_view, false); assert.equal(after.can_message, false);
     assert.equal((await db.query('SELECT status FROM list_members WHERE list_id=$1', [list])).rows[0].status, 'removed');
   });
 });
