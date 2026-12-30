@@ -160,10 +160,9 @@ test('profile, friends, messages, and block rules stay atomic and bidirectional'
     const b = await account('dm_b', { allow_messages: 'everyone' });
     const pending = await api(a, 'POST', '/friends/request', { user_id: b.id });
     await api(b, 'POST', '/users/' + a.id + '/block', {}, 201);
-    assert.equal((await db.query('SELECT status FROM friendships WHERE id=$1', [pending.friendship_id])).rows[0].status, 'declined');
+    assert.equal((await db.query('SELECT status FROM friendships WHERE id=$1', [pending.friendship_id])).rows.length, 0);
     assert.deepEqual((await api(a, 'GET', '/friends/pending')).outgoing, []);
     await api(b, 'DELETE', '/users/' + a.id + '/block');
-    await db.query("UPDATE friendships SET updated_at=NOW()-interval '2 days' WHERE id=$1", [pending.friendship_id]);
     const sent = await api(a, 'POST', '/friends/request', { user_id: b.id });
     await api(b, 'POST', '/friends/accept', { friendship_id: sent.friendship_id });
     const opened = await api(a, 'POST', '/conversations', { user_id: b.id }, 201);
@@ -174,7 +173,7 @@ test('profile, friends, messages, and block rules stay atomic and bidirectional'
     await api(a, 'POST', '/conversations/' + cid + '/read', { through_id: message.message.id });
     assert.equal((await api(a, 'GET', '/conversations/unread-count')).unread, 0);
     await api(a, 'POST', '/users/' + b.id + '/block', {}, 201);
-    assert.equal((await db.query("SELECT status FROM friendships WHERE user_a_id=LEAST($1::uuid,$2::uuid) AND user_b_id=GREATEST($1::uuid,$2::uuid)", [a.id, b.id])).rows[0].status, 'declined');
+    assert.equal((await db.query("SELECT status FROM friendships WHERE user_a_id=LEAST($1::uuid,$2::uuid) AND user_b_id=GREATEST($1::uuid,$2::uuid)", [a.id, b.id])).rows.length, 0);
     assert.deepEqual((await api(a, 'GET', '/friends')).friends, []);
     assert.deepEqual((await api(a, 'GET', '/conversations')).conversations, []);
     assert.deepEqual((await api(b, 'GET', '/conversations')).conversations, []);
@@ -183,8 +182,8 @@ test('profile, friends, messages, and block rules stay atomic and bidirectional'
     await api(b, 'DELETE', '/users/' + a.id + '/block');
     await api(a, 'DELETE', '/users/' + b.id + '/block');
     const after = await api(a, 'GET', '/users/' + b.id);
-    assert.equal(after.friendship_status.status, 'declined');
-    assert.notEqual(after.friendship_status.status, 'accepted');
+    assert.equal(after.friendship_status, null);
+    assert.equal(after.can_view, true);
   });
 
   await t.test('blocks and mutes hide feed, reviews, comments, likes, and notifications without inventing rows', async () => {

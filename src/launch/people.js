@@ -62,7 +62,9 @@ function install({router,pool,auth,write}) {
       await H.lockPair(db,me,target);
       const exists=await db.query('SELECT id FROM users WHERE id=$1',[target]);if(!exists.rows.length)throw new H.HttpError(404,'User unavailable');
       const r=await db.query('INSERT INTO user_blocks(blocker_id,blocked_id,reason) VALUES($1,$2,$3) ON CONFLICT(blocker_id,blocked_id) DO NOTHING RETURNING id',[me,target,reason||null]);
-      await db.query("UPDATE friendships SET status='declined',updated_at=NOW() WHERE user_a_id=LEAST($1::uuid,$2::uuid) AND user_b_id=GREATEST($1::uuid,$2::uuid)",[me,target]);
+      // Blocking ends the friendship entirely. A later unblock should not leave a
+      // decline cooldown that prevents either person from sending a new request.
+      await db.query('DELETE FROM friendships WHERE user_a_id=LEAST($1::uuid,$2::uuid) AND user_b_id=GREATEST($1::uuid,$2::uuid)',[me,target]);
       await Lists.revokePair(db,me,target);
       // Blocking ends follows in both directions, including pending requests.
       await db.query('DELETE FROM user_follows WHERE (follower_id=$1 AND followee_id=$2) OR (follower_id=$2 AND followee_id=$1)',[me,target]);
