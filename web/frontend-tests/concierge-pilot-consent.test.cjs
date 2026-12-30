@@ -3,6 +3,19 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { readFileSync } = require('node:fs');
 const { JSDOM } = require('jsdom');
+function seedConsent(w, v) {
+  // Consent is stored per account (or guest) on this device; seed the current owner's key.
+  v = v || 'ai';
+  const ls = w.localStorage;
+  ls.setItem('sl_concierge_ai_consent:guest', v);
+  const token = (w.SLAuth && typeof w.SLAuth.getToken === 'function' && w.SLAuth.getToken()) || ls.getItem('sl_jwt_token') || ls.getItem('sl_auth_token') || '';
+  if (!token) return;
+  let id = null;
+  const parts = String(token).split('.');
+  if (parts.length === 3) { try { id = JSON.parse(Buffer.from(parts[1], 'base64url').toString()).id || null; } catch (_) {} }
+  if (!id) { try { const c = JSON.parse(ls.getItem('sl_user_cache') || ls.getItem('sl_user') || 'null'); const u = c && (c.user || c); if (u && u.id) id = String(u.id); } catch (_) {} }
+  ls.setItem('sl_concierge_ai_consent:' + (id ? 'user:' + id : 'session:' + token), v);
+}
 const script = readFileSync(require.resolve('../frontend/js/ai-concierge-v5.js'), 'utf8');
 const reply = (obj, ok = true) => ({ ok, status: ok ? 200 : 404, json: async () => obj });
 
@@ -20,21 +33,23 @@ async function browser(t, opts = {}) {
     w.fetch = async (url, req = {}) => {
         const body = req.body && JSON.parse(req.body);
         calls.push({ url, body, token: req.headers?.Authorization });
+        if (url.endsWith('/concierge/chat')) return reply({ error: 'not found' }, false, 404);
         if (url.endsWith('/capabilities')) return opts.capability ? opts.capability() : reply({ ai_pilot: !opts.denied });
         if (opts.request) return opts.request(url, req, body);
         if (!body) return reply({}, false);
         if (opts.post) return opts.post(body);
         return reply({ ok: true, response: 'Test response', source: body.ai ? 'openai' : 'rule-based' });
     };
-    w.eval(script);
+    if(opts.consent!=='none')seedConsent(w, opts.consent||'ai');w.eval(script);
     await until(() => w.SLConcierge);
     const button = text => [...w.document.querySelectorAll('button')].find(b => b.textContent.trim() === text);
     const click = text => { const b = button(text); assert.ok(b, text); b.click(); };
     const input = w.document.querySelector('.slc-input');
     const type = msg => { input.value = msg; input.dispatchEvent(new w.Event('input', { bubbles: true })); };
     const send = () => w.document.querySelector('.slc-send').click();
-    const posts = () => calls.filter(c => c.body);
-    return { w, token: v => { token = v; }, button, click, input, type, send, posts, calls, notices, app: w.SLConcierge };
+    const posts = () => calls.filter(c => c.body && !c.url.endsWith('/concierge/chat'));
+    const chatPosts = () => calls.filter(c => c.url.endsWith('/concierge/chat'));
+    return { w, token: v => { token = v; }, button, click, input, type, send, posts, chatPosts, calls, notices, app: w.SLConcierge };
 }
 function pause(ms = 20) { return new Promise(resolve => setTimeout(resolve, ms)); }
 async function until(fn) {
@@ -138,18 +153,20 @@ test('cross-page quick actions draft only; guided dinner/drinks shortcut stays d
 
 test('guests and non-pilot accounts use only the directory', async t => {
     for (const guest of [true, false]) {
-        const b = await browser(t, { guest, denied: true });
+        const b = await browser(t, { guest, denied: true , consent: 'directory' });
         b.app.draft('Back Bay dinner');
         b.send();
         await until(() => b.posts().length);
         assert.equal(b.posts()[0].body.ai, false);
         assert.equal(b.button('Use AI once'), undefined);
         assert.equal(b.calls.some(c => c.url.endsWith('/capabilities')), !guest);
+        assert.equal(b.chatPosts().length, 1, 'v2 chat tried once, then the directory route');
+        assert.equal(b.chatPosts()[0].body.ai, false, 'streaming chat carries the explicit no-share choice');
     }
 });
 
 test('an older backend without the capabilities route never opts in and still serves directory results', async t => {
-    const b = await browser(t, { capability: () => reply({}, false) });
+    const b = await browser(t, { capability: () => reply({}, false) , consent: 'directory' });
     b.app.draft('Find restaurants in Seaport');
     b.send();
     await until(() => b.w.document.body.textContent.includes('Test response'));
@@ -216,7 +233,14 @@ test('a typed edit needs fresh consent, and the envelope stays off directory req
     await send('Plan dinner then drinks in Seaport', 'Use AI once');
     b.token('test-account-b');
     b.w.dispatchEvent(new b.w.Event('sl:auth-changed'));
-    const changed = await send('Swap the drinks stop', 'Use AI once');
+    // Account B on the same browser does not inherit account A's OpenAI sharing choice:
+    // B is asked for its own choice before anything is sent.
+    b.app.open(); b.app.draft('Swap the drinks stop'); b.send();
+    await until(() => b.button('Share with OpenAI'));
+    assert.equal(b.posts().length, 5, 'nothing is sent for B before B chooses');
+    b.click('Share with OpenAI');
+    await until(() => b.posts().length === 6);
+    const changed = b.posts().at(-1);
     assert.equal(changed.token, 'Bearer test-account-b');
     assert.equal(changed.body.context.typedPlan, undefined);
     await send('Plan dinner then drinks in Seaport', 'Use AI once');

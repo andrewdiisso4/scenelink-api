@@ -26,6 +26,29 @@
     return n;
   }
 
+  function inAppBrowser(){
+    var ua = navigator.userAgent || '';
+    if (/Instagram|FBAN|FBAV|FB_IAB|FBIOS|Messenger|Line\/|TikTok|musical_ly|Bytedance|LinkedInApp|Twitter|Snapchat|Pinterest|MicroMessenger|WhatsApp|GSA\/|Slack|Reddit|KAKAOTALK|Discord|Telegram|Gmail/i.test(ua)) return true;
+    if (/Android/i.test(ua) && /;\s*wv\)/i.test(ua)) return true;
+    var ios = /iPhone|iPad|iPod/i.test(ua);
+    if (!ios) return false;
+    if (/CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua)) return false;
+    if (/Safari\//i.test(ua) && /Version\//i.test(ua)) return false;
+    return /AppleWebKit/i.test(ua);
+  }
+  function inAppBannerHTML(){
+    if (!inAppBrowser()) return '';
+    return [
+      '<div class="sl-inapp-banner" data-inapp-banner>',
+      '  <p>Using an in-app browser? Open SceneLink in Safari for Google or Apple sign-in, or continue with email below.</p>',
+      '  <div class="sl-inapp-actions">',
+      '    <button type="button" data-copy-link>Copy link</button>',
+      '    <span data-copy-status role="status" aria-live="polite"></span>',
+      '  </div>',
+      '  <input class="sl-auth-input" data-copy-fallback readonly hidden aria-label="Page link to open in Safari">',
+      '</div>'
+    ].join('');
+  }
   function oauthButtonsHTML(){
     var appleEnabled = !!(window.SL_CONFIG && window.SL_CONFIG.APPLE_ENABLED);
     var googleEnabled = !!(window.SL_CONFIG && window.SL_CONFIG.GOOGLE_CLIENT_ID);
@@ -34,8 +57,9 @@
       html += '<div data-google-host aria-label="Sign in with Google"></div>' +
         '<button type="button" class="sl-oauth-btn" data-oauth="google-retry">Loading Google…</button>';
     }
-    if (appleEnabled || (window.SL_CONFIG && window.SL_CONFIG.APPLE_CLIENT_ID)) {
-      var disabled = !appleEnabled;
+    // Apple shows only when it is switched on in config.js (backend APPLE_CLIENT_ID + Apple return URL set up). No "coming soon" button.
+    if (appleEnabled && window.SL_CONFIG.APPLE_CLIENT_ID) {
+      var disabled = false;
       html += [
         '<button type="button" class="sl-oauth-btn sl-oauth-apple' + (disabled ? ' is-disabled' : '') + '" ',
         '        data-oauth="apple"' + (disabled ? ' aria-disabled="true"' : '') + '>',
@@ -75,7 +99,7 @@
       '  <div class="sl-auth-error" id="slAuthError" data-sl-error role="alert" aria-atomic="true"></div>',
       '  <div class="sl-auth-success" data-sl-success role="status" aria-live="polite"></div>',
 
-      '  <div data-sl-oauth-slot>' + oauthButtonsHTML() + '</div>',
+      '  <div data-sl-oauth-slot>' + inAppBannerHTML() + oauthButtonsHTML() + '</div>',
       '  <button type="button" class="sl-auth-link" data-oauth-cancel hidden>Cancel sign-in and retry</button>',
 
       '  <form class="sl-auth-form active" data-form="login" id="slLoginForm" aria-labelledby="slAuthLoginTab" autocomplete="on" novalidate>',
@@ -94,6 +118,7 @@
       '    <div class="sl-auth-foot">',
       '      <button type="button" class="sl-auth-link" data-action="forgot">Forgot password?</button>',
       '    </div>',
+      '    <p class="sl-auth-switch" hidden>New to SceneLink? <button type="button" class="sl-auth-link" data-switch="signup">Create an account</button></p>',
       '  </form>',
 
       '  <form class="sl-auth-form" data-form="signup" id="slSignupForm" aria-labelledby="slAuthSignupTab" autocomplete="on" novalidate>',
@@ -121,11 +146,14 @@
       '      <div class="sl-auth-hint" id="slSignupPasswordHint">Use at least 8 characters. A longer, unique password is best.</div>',
       '    </div>',
       '    <button type="submit" class="sl-auth-submit">Create account</button>',
+      '    <button type="button" class="sl-auth-link" data-resend-verification hidden>Resend verification email</button>',
+      '    <p class="sl-auth-hint" data-resend-status role="status" aria-live="polite"></p>',
       '    <p class="sl-auth-terms">',
       '      By creating an account, you agree to our ',
       '      <a href="/terms.html" target="_blank" rel="noopener noreferrer">Terms</a> and ',
       '      <a href="/privacy.html" target="_blank" rel="noopener noreferrer">Privacy Policy</a>.',
       '    </p>',
+      '    <p class="sl-auth-switch" hidden>Already have an account? <button type="button" class="sl-auth-link" data-switch="login">Sign in</button></p>',
       '  </form>',
 
       '  <form class="sl-auth-form" data-form="forgot" id="slRecoveryForm" aria-labelledby="slAuthTitle" autocomplete="on" novalidate>',
@@ -146,7 +174,7 @@
 
     // events
     overlay.addEventListener('click', function(e){
-      if (e.target === overlay) close();
+      if (e.target === overlay && !inline) close();
     });
     overlay.querySelector('.sl-auth-close').addEventListener('click', close);
 
@@ -165,6 +193,9 @@
     overlay.querySelector('[data-form="forgot"]').addEventListener('submit', onForgot);
 
     overlay.querySelector('[data-oauth-cancel]').addEventListener('click', function(){ failOAuth(oauthEpoch, ''); });
+    var copy = overlay.querySelector('[data-copy-link]');
+    if (copy) copy.addEventListener('click', copyPageLink);
+    overlay.querySelector('[data-resend-verification]').addEventListener('click', resendVerification);
 
     // OAuth buttons (delegated so re-renders still work)
     overlay.addEventListener('click', function(e){
@@ -193,15 +224,29 @@
     overlay.addEventListener('input', function(event){
       if (event.target.matches('input')) clearFieldError(event.target);
     });
+    overlay.addEventListener('click', function(event){
+      var sw = event.target.closest('[data-switch]');
+      if (sw) { event.preventDefault(); switchTab(sw.getAttribute('data-switch'), true); }
+    });
+    // Inline validation when a field is left, without stealing focus.
+    overlay.addEventListener('focusout', function(event){
+      var input = event.target;
+      if (!input.matches || !input.matches('input') || !input.value) return;
+      var bad = '';
+      if (input.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.value.trim())) bad = 'Enter a valid email address.';
+      else if (input.id === 'slSignupPassword' && input.value.length < 8) bad = 'Use a password with at least 8 characters.';
+      else if (input.id === 'slSignupUsername' && !/^[A-Za-z0-9_]{3,24}$/.test(input.value)) bad = 'Use 3–24 letters, numbers, or underscores for your username.';
+      if (bad) { input.setAttribute('aria-invalid', 'true'); setMessage('error', bad); }
+    });
     overlay.addEventListener('keydown', function(event){
-      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); return; }
+      if (event.key === 'Escape') { if (inline) return; event.preventDefault(); event.stopPropagation(); close(); return; }
       var tab = event.target.closest('[role="tab"]');
       if (tab && ['ArrowLeft','ArrowRight','Home','End'].indexOf(event.key) !== -1) {
         event.preventDefault();
         var next = event.key === 'Home' ? 'login' : event.key === 'End' ? 'signup' : tab.dataset.tab === 'login' ? 'signup' : 'login';
         switchTab(next, true); return;
       }
-      if (event.key !== 'Tab') return;
+      if (event.key !== 'Tab' || inline) return;
       var controls = focusable();
       var first = controls[0], last = controls[controls.length - 1];
       if (!first) { event.preventDefault(); overlay.focus(); return; }
@@ -212,7 +257,7 @@
       }
     });
     document.addEventListener('focusin', function(event){
-      if (overlay.classList.contains('open') && !overlay.contains(event.target)) (focusable()[0] || overlay).focus();
+      if (!inline && overlay.classList.contains('open') && !overlay.contains(event.target)) (focusable()[0] || overlay).focus();
     });
 
     MOUNTED = true;
@@ -277,6 +322,7 @@
     var previousEmail = previous && previous.value;
     resetRecovery();
     resetOAuth();
+    hideVerificationResend();
     setMessage();
     overlay.querySelectorAll('[aria-invalid]').forEach(function(input){ input.removeAttribute('aria-invalid'); });
     var titles = {
@@ -318,18 +364,8 @@
   }
 
   // SDK loads are shared; modal lifetimes and sign-in attempts are not.
-  var emailSequence = 0, oauthEpoch = 0, oauthAttempt = null, appleReady = false, appleChallenge = null, sdkLoads = {};
+  var emailSequence = 0, oauthEpoch = 0, oauthAttempt = null, appleReady = false, sdkLoads = {};
   function sessionToken(){ return window.SLAuth && window.SLAuth.token ? window.SLAuth.token() : ''; }
-  function accountSession(){
-    var auth = window.SLAuth;
-    return {token: sessionToken(), generation: auth && typeof auth.accountSessionGeneration === 'function' ? auth.accountSessionGeneration() : null};
-  }
-  function sameAccountSession(session){
-    var current = accountSession();
-    // A popup starts before auth-core's exchange request. Token equality alone
-    // misses queued cross-tab changes whose final token has returned to A.
-    return current.token === session.token && current.generation === session.generation;
-  }
   function isCurrent(epoch){ return epoch === oauthEpoch && overlay && overlay.classList.contains('open'); }
   function restoreOAuth(){
     var slot = overlay.querySelector('[data-sl-oauth-slot]');
@@ -340,7 +376,7 @@
   function resetOAuth(){
     oauthEpoch++; emailSequence++;
     if (oauthAttempt) clearTimeout(oauthAttempt.timer);
-    oauthAttempt = null; appleReady = false; appleChallenge = null;
+    oauthAttempt = null; appleReady = false;
     if (overlay) {
       restoreOAuth(); overlay.querySelector('[data-oauth-cancel]').hidden = true;
       ['login', 'signup'].forEach(function(name){
@@ -381,16 +417,21 @@
       if (!isCurrent(epoch)) return;
       // Reject old popups even when GIS delivers them to its latest callback.
       var bytes = new Uint32Array(4); window.crypto.getRandomValues(bytes);
-      var nonce = Array.from(bytes).map(function(n){ return n.toString(16); }).join('-'), startingSession = accountSession();
+      var nonce = Array.from(bytes).map(function(n){ return n.toString(16); }).join('-'), startingToken = sessionToken();
       googleSDK().initialize({client_id: config.GOOGLE_CLIENT_ID, ux_mode: 'popup', auto_select: false, nonce: nonce,
         callback: function(response){
-          if (!isCurrent(epoch) || oauthAttempt && oauthAttempt.provider !== 'google') return;
+          if (!isCurrent(epoch) || sessionToken() !== startingToken || oauthAttempt && oauthAttempt.provider !== 'google') return;
           if (oauthAttempt && oauthAttempt.exchanging) return;
-          if (!sameAccountSession(startingSession)) { failOAuth(epoch, 'Your sign-in changed while this popup was open. Start a new sign-in.'); return; }
           if (!response || !response.credential) { failOAuth(epoch, 'Google did not return a credential. Please retry.'); return; }
           try {
-            var payload = JSON.parse(atob(response.credential.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
-            if (payload.nonce !== nonce) return;
+            var b64 = response.credential.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+            var pad = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+            var bin = atob(pad);
+            var bytesArr = new Uint8Array(bin.length);
+            for (var bi = 0; bi < bin.length; bi++) bytesArr[bi] = bin.charCodeAt(bi);
+            var decodedText = typeof TextDecoder !== 'undefined' ? new TextDecoder().decode(bytesArr) : bin;
+            var payload = JSON.parse(decodedText);
+            if (payload.nonce !== nonce) { failOAuth(epoch, 'Sign-in session expired — please tap Continue with Google again'); return; }
           } catch (error) { failOAuth(epoch, 'Google returned an invalid credential. Please retry.'); return; }
           var attempt = oauthAttempt || beginOAuth('google', epoch);
           if (!attempt) return;
@@ -398,7 +439,8 @@
           exchange(attempt, function(options){ return window.SLAuth.loginWithGoogle(response.credential, options); });
         }
       });
-      googleSDK().renderButton(host, {theme: 'filled_black', size: 'large', type: 'standard',
+      googleSDK().renderButton(host, {theme: 'filled_black', size: 'large', type: 'standard', shape: 'pill', text: 'continue_with', logo_alignment: 'center',
+        width: Math.max(240, Math.min(400, Math.floor((host.parentNode && host.parentNode.clientWidth) || 320))),
         click_listener: function(){ if (isCurrent(epoch) && !oauthAttempt) beginOAuth('google', epoch); }
       });
       retry.hidden = true; retry.disabled = false; retry.textContent = 'Retry Google sign-in';
@@ -412,23 +454,13 @@
     var config = window.SL_CONFIG || {}, btn = overlay.querySelector('[data-oauth="apple"]');
     if (!btn || !config.APPLE_ENABLED || !config.APPLE_CLIENT_ID) return;
     btn.disabled = true; btn.querySelector('span:last-child').textContent = 'Loading Apple…';
-    var bytes = new Uint8Array(32); window.crypto.getRandomValues(bytes);
-    var verifier = Array.from(bytes).map(function(n){ return n.toString(16).padStart(2,'0'); }).join('');
-    var prepared = window.SLAuth && typeof window.SLAuth.prepareAppleChallenge === 'function' ? window.SLAuth.prepareAppleChallenge(verifier) : Promise.reject(new Error('Apple sign-in needs a page update. Reload and retry.'));
-    Promise.all([loadSDK('Apple', 'https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js', appleSDK),prepared]).then(function(values){
+    loadSDK('Apple', 'https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js', appleSDK).then(function(){
       if (!isCurrent(epoch)) return;
-      var challenge = values[1], options = {clientId: config.APPLE_CLIENT_ID, scope: 'name email', redirectURI: config.APPLE_REDIRECT_URI || window.location.origin + '/', usePopup: true};
-      if (!challenge || ['legacy','authorization_code'].indexOf(challenge.mode) < 0) throw new Error('Apple sign-in configuration could not be confirmed.');
-      if (challenge.mode === 'authorization_code') {
-        if (challenge.client_id !== options.clientId || challenge.redirect_uri !== options.redirectURI || !/^[a-f0-9-]{36}$/.test(challenge.challenge_id || '') || !/^[a-f0-9]{64}$/.test(challenge.nonce || '') || !/^[a-f0-9]{64}$/.test(challenge.state || '') || challenge.expires_in !== 300) throw new Error('Apple sign-in configuration needs updating.');
-        options.nonce = challenge.nonce; options.state = challenge.state;
-        appleChallenge = {id:challenge.challenge_id,state:challenge.state,verifier:verifier,expires:Date.now()+290000};
-      } else appleChallenge = {legacy:true};
-      window.AppleID.auth.init(options);
+      window.AppleID.auth.init({clientId: config.APPLE_CLIENT_ID, scope: 'name email', redirectURI: config.APPLE_REDIRECT_URI || window.location.origin + '/', usePopup: true});
       appleReady = true; btn.disabled = false; btn.querySelector('span:last-child').textContent = 'Continue with Apple';
     }).catch(function(error){
       if (!isCurrent(epoch)) return;
-      appleReady = false; appleChallenge = null; btn.disabled = false; btn.querySelector('span:last-child').textContent = 'Retry loading Apple';
+      appleReady = false; btn.disabled = false; btn.querySelector('span:last-child').textContent = 'Retry loading Apple';
       setMessage('error', error.message || 'Apple sign-in could not load. Please retry.');
     });
   }
@@ -436,7 +468,7 @@
     if (!isCurrent(epoch) || oauthAttempt) return null;
     setMessage();
     emailSequence++;
-    var attempt = {provider: provider, epoch: epoch, exchanging: false, startingSession: accountSession()};
+    var attempt = {provider: provider, epoch: epoch, exchanging: false, startingToken: sessionToken()};
     oauthAttempt = attempt; overlay.querySelector('[data-oauth-cancel]').hidden = false;
     var slot = overlay.querySelector('[data-sl-oauth-slot]');
     slot.inert = true; slot.setAttribute('inert', ''); slot.setAttribute('aria-busy', 'true'); slot.style.pointerEvents = 'none';
@@ -451,9 +483,8 @@
   }
   function exchange(attempt, request){
     Promise.resolve().then(function(){
-      if (!currentAttempt(attempt)) return null;
-      if (!sameAccountSession(attempt.startingSession)) { failOAuth(attempt.epoch, 'Your sign-in changed while this popup was open. Start a new sign-in.'); return null; }
-      return request({isCurrent: function(){ return currentAttempt(attempt) && sameAccountSession(attempt.startingSession); }});
+      if (!currentAttempt(attempt) || sessionToken() !== attempt.startingToken) return null;
+      return request({isCurrent: function(){ return currentAttempt(attempt) && sessionToken() === attempt.startingToken; }});
     }).then(function(user){
       if (!currentAttempt(attempt) || !user) return;
       clearTimeout(attempt.timer);
@@ -465,24 +496,16 @@
     var config = window.SL_CONFIG || {};
     if (!config.APPLE_ENABLED || !config.APPLE_CLIENT_ID || oauthAttempt) return;
     if (!appleReady) { prepareApple(oauthEpoch); return; }
-    if (!appleChallenge || !appleChallenge.legacy && appleChallenge.expires < Date.now()) { appleReady = false; prepareApple(oauthEpoch); return; }
-    var challenge = appleChallenge; appleChallenge = null; appleReady = false;
     var attempt = beginOAuth('apple', oauthEpoch);
     if (!attempt) return;
     var result;
     // Preserve user activation: signIn is synchronous within this ready-button click.
     try { result = window.AppleID.auth.signIn(); } catch (error) { result = Promise.reject(error); }
     Promise.resolve(result).then(function(data){
-      if (!currentAttempt(attempt)) return;
-      if (!sameAccountSession(attempt.startingSession)) { failOAuth(attempt.epoch, 'Your sign-in changed while this popup was open. Start a new sign-in.'); return; }
+      if (!currentAttempt(attempt) || sessionToken() !== attempt.startingToken) return;
       if (!data || !data.authorization || !data.authorization.id_token) throw new Error('Apple did not return an ID token.');
-      var payload = {id_token:data.authorization.id_token,user:data.user||undefined};
-      if (!challenge.legacy) {
-        if (data.authorization.state !== challenge.state || typeof data.authorization.code !== 'string' || !data.authorization.code) throw new Error('Apple sign-in response did not match this attempt. Please retry.');
-        payload.authorization_code=data.authorization.code;payload.challenge_id=challenge.id;payload.browser_verifier=challenge.verifier;payload.state=challenge.state;
-      }
       attempt.exchanging = true;
-      exchange(attempt, function(options){ return window.SLAuth.loginWithApple(payload, options); });
+      exchange(attempt, function(options){ return window.SLAuth.loginWithApple({id_token: data.authorization.id_token, user: data.user || undefined}, options); });
     }).catch(function(error){
       if (!currentAttempt(attempt)) return;
       var message = error && (error.message || error.error) || 'Apple sign-in failed.';
@@ -490,6 +513,108 @@
       else if (/invalid_client/i.test(message)) message = 'Apple sign-in is unavailable because its provider configuration needs updating. Please use Google or email.';
       failOAuth(attempt.epoch, message);
     });
+  }
+
+  // After an email signup the account exists and the person is signed in.
+  // Replace the filled-in form with a clear "you're in" moment and next steps
+  // (top apps never leave a finished form on screen).
+  function safeNext(){
+    try {
+      var next = new URLSearchParams(window.location.search).get('next') || '';
+      if (/^\/(?!\/)[^\s\\\x00-\x1f]*$/.test(next) && !/^\/(login|signup|reset-password|verify-email)(\.html)?([?#]|$)/i.test(next)) return next;
+    } catch (e) {}
+    return '';
+  }
+  function showWelcome(user, email){
+    if (!overlay) return;
+    var name = (user && (user.display_name || user.username)) || '';
+    var first = String(name).trim().split(/\s+/)[0] || '';
+    var title = overlay.querySelector('[data-sl-title]');
+    var sub = overlay.querySelector('[data-sl-sub]');
+    if (title) title.textContent = first ? 'You’re in, ' + first + '!' : 'You’re in!';
+    if (sub) sub.textContent = 'Your SceneLink account is ready.';
+    var box = overlay.querySelector('[data-sl-welcome]');
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'sl-auth-welcome';
+      box.setAttribute('data-sl-welcome', '');
+      var form = overlay.querySelector('#slSignupForm');
+      var anchor = form && form.querySelector('[data-resend-verification]');
+      if (anchor) form.insertBefore(box, anchor); else if (form) form.appendChild(box);
+    }
+    var onAuthPage = /^\/(login|signup)(\.html)?$/.test(window.location.pathname);
+    var explore = safeNext() || (onAuthPage ? '/explore' : '');
+    box.innerHTML = '<p class="sl-auth-welcome-copy">We sent a confirmation link to <strong data-sl-welcome-email></strong>. Confirm it to post, comment and message friends. You can start exploring right now.</p>' +
+      '<div class="sl-auth-welcome-actions">' +
+      (explore ? '<a class="sl-auth-submit sl-auth-welcome-primary" href="' + explore.replace(/"/g, '&quot;') + '">Start exploring</a>' : '<button type="button" class="sl-auth-submit sl-auth-welcome-primary" data-welcome-close>Start exploring</button>') +
+      '<a class="sl-auth-welcome-secondary" href="/profile">Set up your profile</a>' +
+      '</div>';
+    var strong = box.querySelector('[data-sl-welcome-email]');
+    if (strong) strong.textContent = email || 'your email';
+    var closeBtn = box.querySelector('[data-welcome-close]');
+    if (closeBtn) closeBtn.addEventListener('click', close);
+    overlay.classList.add('sl-auth-welcome-mode');
+  }
+  function hideWelcome(){
+    if (!overlay) return;
+    overlay.classList.remove('sl-auth-welcome-mode');
+    var box = overlay.querySelector('[data-sl-welcome]');
+    if (box) box.parentNode.removeChild(box);
+  }
+
+  function hideVerificationResend(){
+    if (!overlay) return;
+    var button = overlay.querySelector('[data-resend-verification]');
+    var note = overlay.querySelector('[data-resend-status]');
+    if (button) { button.hidden = true; button.disabled = false; }
+    if (note) note.textContent = '';
+  }
+  function showVerificationResend(user){
+    var button = overlay.querySelector('[data-resend-verification]');
+    var note = overlay.querySelector('[data-resend-status]');
+    if (!button) return;
+    button.hidden = false;
+    button.disabled = false;
+    if (note) note.textContent = user && (user.verification_delivery === 'failed' || user.verification_delivery === 'unavailable')
+      ? 'The confirmation email could not be sent yet. Resend it when you are ready.'
+      : 'Open the message from SceneLink and confirm your email. You can resend it if it does not arrive.';
+  }
+  function resendVerification(){
+    var button = overlay.querySelector('[data-resend-verification]');
+    var note = overlay.querySelector('[data-resend-status]');
+    if (!button || button.disabled) return;
+    var token = window.SLAuth && window.SLAuth.token ? window.SLAuth.token() : '';
+    if (!token) { if (note) note.textContent = 'Sign in again to resend the confirmation email.'; return; }
+    button.disabled = true;
+    if (note) note.textContent = 'Requesting a verification email…';
+    var base = (window.SL_CONFIG && window.SL_CONFIG.API_BASE_URL) || '/api';
+    fetch(base + '/auth/verification/request', {
+      method: 'POST', credentials: 'omit', cache: 'no-store', referrerPolicy: 'same-origin',
+      headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + token},
+      body: '{}'
+    }).then(function(response){
+      if (!note) return;
+      if (response.status === 202) note.textContent = 'Check your inbox to confirm your email. If it is not there, look in spam.';
+      else if (response.status === 429) note.textContent = 'Please wait before requesting another verification email.';
+      else if (response.status === 503) note.textContent = 'Verification email is temporarily unavailable. Please try again later.';
+      else note.textContent = 'The verification email could not be requested. Please try again later.';
+    }).catch(function(){
+      if (note) note.textContent = 'Unable to reach SceneLink. Your request was not confirmed. Please try again.';
+    }).finally(function(){ button.disabled = false; });
+  }
+  function copyPageLink(){
+    var url = location.origin + location.pathname + location.search;
+    var status = overlay.querySelector('[data-copy-status]');
+    var fallback = overlay.querySelector('[data-copy-fallback]');
+    function showFallback(){
+      if (fallback) { fallback.hidden = false; fallback.value = url; fallback.focus(); fallback.select(); }
+      if (status) status.textContent = 'Select the link and paste it into Safari.';
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(function(){
+        if (status) status.textContent = 'Link copied. Paste it into Safari.';
+      }).catch(showFallback);
+    } else showFallback();
   }
 
   function onLogin(e){
@@ -548,10 +673,10 @@
       password:     f.elements.namedItem('password').value
     };
     if (!payload.display_name) { fieldError(f.elements.namedItem('display_name'), 'Enter the name you want friends to see.'); return; }
-    if (!validEmail(f.elements.namedItem('email'))) return;
     if (!/^[a-z0-9_]{3,24}$/.test(payload.username)){
       fieldError(f.elements.namedItem('username'), 'Use 3–24 letters, numbers, or underscores for your username.'); return;
     }
+    if (!validEmail(f.elements.namedItem('email'))) return;
     if (payload.password.length < 8) { fieldError(f.elements.namedItem('password'), 'Use a password with at least 8 characters.'); return; }
     if (new Blob([payload.password]).size > 72 || payload.password.indexOf('\u0000') !== -1) {
       fieldError(f.elements.namedItem('password'), 'This password is too long or contains an unsupported character. Use a shorter password.'); return;
@@ -566,12 +691,19 @@
     catch (error) { request = Promise.reject(error); }
     Promise.resolve(request).then(function(user){
       if (!emailCurrent()) return;
+      if (user && user.email_verified === false) {
+        setMessage('success', 'Check your inbox to confirm your email.');
+        showVerificationResend(user);
+        showWelcome(user, payload.email);
+        return;
+      }
       setMessage('success', 'Welcome to SceneLink, ' + (user.display_name || user.username) + '!');
       setTimeout(function(){ if (emailCurrent()) close(); }, 500);
     }).catch(function(err){
       if (!emailCurrent() || err.code === 'AUTH_SUPERSEDED') return;
       var msg = err.message || 'Sign up failed.';
-      if (/already|exists|unique/i.test(msg)) {
+      var code = err && err.body && err.body.code;
+      if (code !== 'EMAIL_TAKEN' && code !== 'USERNAME_TAKEN' && /already|exists|unique|conflict/i.test(msg)) {
         msg = 'That email or username is already taken.';
       }
       setMessage('error', msg);
@@ -607,7 +739,28 @@
     });
   }
 
+  // Inline mode (the /signup and /login pages): the same forms and flows, rendered inside the page
+  // instead of a modal. No background isolation, scroll lock, focus trap or close button.
+  var inline = false;
+  function mountInline(slot, tab){
+    build();
+    inline = true;
+    overlay.classList.add('is-inline', 'open');
+    // The modal has tabs; the full-page form also gets plain-language switch links.
+    overlay.querySelectorAll('.sl-auth-switch').forEach(function(el){ el.hidden = false; });
+    overlay.removeAttribute('aria-modal');
+    overlay.setAttribute('role', 'region');
+    overlay.setAttribute('aria-label', 'Account access');
+    overlay.removeAttribute('tabindex');
+    slot.innerHTML = '';
+    slot.appendChild(overlay);
+    setMessage();
+    hideWelcome();
+    switchTab(tab || 'login');
+    restoreOAuth();
+  }
   function open(tab, returnFocus){
+    if (inline) { setMessage(); switchTab(tab || 'login'); focusAuthControl(false); return; }
     window.dispatchEvent(new CustomEvent('sl:explicit-modal'));
     build();
     if (!overlay.classList.contains('open')) {
@@ -615,6 +768,7 @@
       previousOverflow = document.body.style.overflow;
     }
     setMessage();
+    hideWelcome();
     switchTab(tab || 'login');
     overlay.classList.add('open');
     isolateBackground();
@@ -629,8 +783,11 @@
 
   function close(){
     if (!overlay || !overlay.classList.contains('open')) return;
+    if (inline) { resetOAuth(); setMessage(); return; }
     resetRecovery();
     resetOAuth();
+    hideVerificationResend();
+    hideWelcome();
     overlay.classList.remove('open');
     restoreBackground();
     overlay.querySelectorAll('[name="password"]').forEach(function(input){ input.value = ''; input.type = 'password'; });
@@ -659,6 +816,6 @@
     }
   });
 
-  window.SLAuthUI = { __ui: true, open: open, close: close };
+  window.SLAuthUI = { __ui: true, open: open, close: close, mountInline: mountInline, isInline: function(){ return inline; } };
   console.log('[SLAuthUI] ready');
 })();

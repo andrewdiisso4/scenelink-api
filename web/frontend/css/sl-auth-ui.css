@@ -222,7 +222,7 @@
   border: 1px solid rgba(255,255,255,0.08);
   border-radius: 10px;
   color: #fff;
-  font-size: 14px;
+  font-size: 16px;
   font-family: inherit;
   outline: none;
   transition: all 0.15s;
@@ -286,6 +286,31 @@
   display: none;
 }
 .sl-auth-success.show{ display: block; }
+
+.sl-inapp-banner{
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  border-radius: 12px;
+  background: rgba(212, 175, 55, 0.08);
+  color: #f5f2e8;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.sl-inapp-banner p{ margin: 0 0 8px; }
+.sl-inapp-actions{ display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sl-inapp-banner button{
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #D4AF37;
+  background: #D4AF37;
+  color: #111;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.sl-inapp-banner [data-copy-fallback]{ margin-top: 8px; }
 
 .sl-auth-foot{
   text-align: center;
@@ -470,3 +495,28 @@ html[data-sl-design] body .sl-auth-password .sl-auth-input { margin-top: 0; padd
 @media (prefers-reduced-motion: reduce) {
   .sl-auth-overlay, .sl-auth-modal, .sl-auth-overlay * { animation: none !important; transition: none !important; }
 }
+
+/* Signup finished: swap the filled form for a welcome with next steps. */
+.sl-auth-welcome-mode .sl-auth-tabs,
+.sl-auth-welcome-mode [data-sl-oauth-slot],
+.sl-auth-welcome-mode [data-oauth-cancel],
+.sl-auth-welcome-mode #slSignupForm .sl-auth-field,
+.sl-auth-welcome-mode #slSignupForm .sl-auth-row,
+.sl-auth-welcome-mode #slSignupForm .sl-auth-username-hint,
+.sl-auth-welcome-mode #slSignupForm > .sl-auth-submit,
+.sl-auth-welcome-mode #slSignupForm .sl-auth-terms{display:none !important}
+.sl-auth-welcome{display:grid;gap:14px;margin:4px 0 6px}
+.sl-auth-welcome-copy{margin:0;color:rgba(255,255,255,.78);font-size:.95rem;line-height:1.5;text-align:center}
+.sl-auth-welcome-copy strong{color:#fff;word-break:break-all}
+.sl-auth-welcome-actions{display:grid;gap:10px}
+.sl-auth-welcome-primary{display:flex;align-items:center;justify-content:center;text-decoration:none;min-height:48px}
+.sl-auth-welcome-secondary{display:flex;align-items:center;justify-content:center;min-height:46px;border-radius:14px;border:1px solid rgba(255,255,255,.16);color:#fff;text-decoration:none;font-weight:650}
+.sl-auth-welcome-secondary:hover,.sl-auth-welcome-secondary:focus-visible{border-color:rgba(232,190,82,.6)}
+/* /login and /signup: the page behind the modal is a branded card, not bare HTML. */
+
+/* launch-v1: Google's button iframe paints an opaque white box when the page is color-scheme: dark. Keep it transparent. */
+.sl-auth-overlay [data-google-host], .sl-auth-overlay [data-google-host] iframe { color-scheme: light; background: transparent !important; }
+.sl-auth-overlay [data-google-host] > div, .sl-auth-overlay [data-google-host] iframe { border-radius: 999px; }
+/* launch-v1: one focus ring on fields (the gold glow), not glow plus outline. */
+.sl-auth-overlay .sl-auth-input:focus-visible { outline: none; }
+.sl-auth-overlay .sl-auth-input:focus { box-shadow: 0 0 0 3px rgba(227, 188, 84, 0.45); }

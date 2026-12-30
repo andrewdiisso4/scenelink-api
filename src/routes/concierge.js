@@ -15,14 +15,64 @@ const pool = require('../config/database');
 const analyticsWrites = require('../services/analytics-writes');
 const { classifyIntent } = require('../services/concierge-intent');
 const { resolveConversation, searchContextFor } = require('../services/concierge-conversation');
-const { venueTypeSQL, exclusionSQL } = require('../services/concierge-query-constraints');
+const { venueTypeSQL, exclusionSQL, directoryOrderSQL, venueTypeFamilySQL } = require('../services/concierge-query-constraints');
 const {publicVenue,availableVenueSQL} = require('../services/venue-helpers');
 const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discovery');
 const {reviewedPriceSQL} = require('../services/venue-facts');
+const {selectByListedHours, partitionListedHours} = require('../services/opening-hours');
+const {understandMessage} = require('../services/concierge-query-understanding');
 const { queryConciergeEvents } = require('../services/concierge-event-search');
 const { optionalAuth } = require('../middleware/auth');
 const { runAIConcierge, isEnabled: aiEnabled } = require('./conciergeAI');
 const { modeFor } = require('../services/concierge-typed-plan');
+const { publicLlmEnabled, runToolConcierge } = require('../services/concierge-llm');
+const { groupEventSlots } = require('../services/event-grouping');
+const { PUBLIC_EVENT, EVENT_COLUMNS, publicEvent } = require('../launch/events');
+const { parseNeighborhoods } = require('../services/concierge-constraints');
+const { expand, venuePredicateSQL, regionPeers } = require('../services/neighborhoods');
+const areas = require('../services/concierge-areas');
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,200}$/;
+const NEARBY_RE = /\b(near(by)?|around( here)?|close( by)?|this (area|place|neighborhood|spot)|walking distance|walk(able)?|before|after|here|same area)\b/i;
+
+// Page context is a pointer only (type + id/slug/name). Every fact used is
+// re-read from the database, so a client cannot inject venue or event details.
+async function resolvePage(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    try {
+        if (raw.type === 'venue' && (UUID_RE.test(String(raw.id || '')) || SLUG_RE.test(String(raw.slug || '')))) {
+            const r = await pool.query(`SELECT v.id, v.slug, v.name, v.neighborhood FROM venues v
+                WHERE (v.id::text = $1 OR v.slug = $2) AND ${availableVenueSQL('v')} AND ${visibleDiscoveryVenueSQL('v')} LIMIT 1`,
+                [UUID_RE.test(String(raw.id || '')) ? String(raw.id) : '', SLUG_RE.test(String(raw.slug || '')) ? String(raw.slug) : '']);
+            const v = r.rows[0];
+            return v ? { type: 'venue', id: v.id, slug: v.slug, name: v.name, neighborhood: v.neighborhood || null } : null;
+        }
+        if (raw.type === 'event' && UUID_RE.test(String(raw.id || ''))) {
+            const r = await pool.query(`SELECT ${EVENT_COLUMNS} FROM events e LEFT JOIN venues v ON v.id=e.venue_id WHERE e.id=$1 AND ${PUBLIC_EVENT()}`, [String(raw.id)]);
+            const e = r.rows[0] && publicEvent(r.rows[0]);
+            return e ? { type: 'event', id: e.id, title: e.title, venue_name: e.venue_name || null, neighborhood: e.venue_neighborhood || null, date: e.date } : null;
+        }
+        if (raw.type === 'neighborhood' && typeof raw.name === 'string' && raw.name.trim() && raw.name.length <= 80) {
+            const found = parseNeighborhoods(raw.name.trim());
+            return found.length === 1 ? { type: 'neighborhood', name: found[0], neighborhood: found[0] } : null;
+        }
+    } catch (err) {
+        console.warn('[concierge] page context unavailable');
+    }
+    return null;
+}
+
+function applyPageContext(intent, page, message) {
+    if (!page || !intent || !Array.isArray(intent.neighborhoods) || intent.neighborhoods.length) return false;
+    const area = page.neighborhood && parseNeighborhoods(String(page.neighborhood));
+    if (!area || area.length !== 1 || area[0] === 'Boston') return false;
+    if (page.type !== 'neighborhood' && !NEARBY_RE.test(message)) return false;
+    intent.neighborhoods = [area[0]];
+    if (intent.primary === 'help' || intent.primary === 'unknown') intent.primary = 'recommend';
+    intent.is_help = false;
+    return true;
+}
 
 const router = express.Router();
 const { aiLimiter } = require('../middleware/rateLimits');
@@ -35,79 +85,101 @@ const { aiLimiter } = require('../middleware/rateLimits');
 // ═════════════════════════════════════════════════════════════
 async function queryVenues(intent, limit) {
     limit = limit || 5;
-    const conditions = [availableVenueSQL(''), visibleDiscoveryVenueSQL('venues')];
-    const values = [];
-    let i = 1;
-
-    if (intent.venueName != null) {
-        conditions.push(`lower(name) = lower($${i++})`);
-        values.push(intent.venueName);
-    }
-
-    // Cuisine filter
-    if (intent.cuisines.length) {
-        const cs = intent.cuisines.map(function(c){ return '%' + c + '%'; });
-        conditions.push(`(LOWER(cuisine) ILIKE ANY($${i}) OR LOWER(type) ILIKE ANY($${i}))`);
-        values.push(cs);
-        i++;
-    }
-
-    const placeType = intent.venueName == null ? intent.venueType : null;
-    const placeConstraint = venueTypeSQL(placeType);
-    if (placeConstraint) conditions.push(placeConstraint);
-
-    // Vibe → type mapping
-    const typeFilters = [];
-    if (intent.vibes.indexOf('rooftop') !== -1) typeFilters.push('rooftop');
-    if (intent.vibes.indexOf('cocktail') !== -1 && placeType !== 'cocktail_bar') typeFilters.push('cocktail','bar','lounge');
-    if (intent.vibes.indexOf('nightclub') !== -1) typeFilters.push('nightclub','club');
-    if (intent.vibes.indexOf('livemusic') !== -1) typeFilters.push('live music','music','jazz');
-    if (intent.vibes.indexOf('brunch') !== -1) typeFilters.push('cafe','restaurant');
-    if (intent.vibes.indexOf('sports') !== -1) typeFilters.push('sports bar','bar');
-    if (typeFilters.length) {
-        const tf = typeFilters.map(function(t){ return '%' + t + '%'; });
-        conditions.push(`(LOWER(type) ILIKE ANY($${i}) OR LOWER(category) ILIKE ANY($${i}))`);
-        values.push(tf);
-        i++;
-    }
-
-    // Neighborhood filter
-    if (intent.neighborhoods.length) {
-        const nbs = intent.neighborhoods.map(function(n){ return '%' + n + '%'; });
-        conditions.push(`(neighborhood ILIKE ANY($${i}) OR city ILIKE ANY($${i}))`);
-        values.push(nbs);
-        i++;
-    }
-
-    // Budget filter
-    if (intent.budget) {
-        const price = reviewedPriceSQL('venues');
-        conditions.push(`${price} <= $${i}`);
-        values.push(intent.budget);
-        i++;
-    }
-
-    const excluded = exclusionSQL(intent, i);
-    conditions.push(...excluded.conditions);
-    values.push(...excluded.values);
-    i = excluded.nextIndex;
-
-    const whereClause = conditions.length ? ('WHERE ' + conditions.join(' AND ')) : '';
-    const sql = `
+    const understood = typeof understandMessage === 'function' && intent && intent.original ? understandMessage(intent.original) : null;
+    const rankTokens = understood ? understood.rankTokens : [];
+    const placeType = intent.venueName == null ? (intent.venueType || (understood && understood.venueType) || null) : null;
+    const baseAreas = (intent.neighborhoods || []).filter(name => String(name).trim().toLowerCase() !== 'boston');
+    async function once(opts) {
+        const conditions = [availableVenueSQL(''), visibleDiscoveryVenueSQL('venues')];
+        const values = [];
+        let i = 1;
+        if (intent.venueName != null) {
+            conditions.push(`lower(name) = lower($${i++})`);
+            values.push(intent.venueName);
+        }
+        if (intent.cuisines.length) {
+            const cs = intent.cuisines.map(function(c){ return '%' + c + '%'; });
+            conditions.push(`(LOWER(cuisine) ILIKE ANY($${i}) OR LOWER(type) ILIKE ANY($${i}) OR LOWER(name) ILIKE ANY($${i}))`);
+            values.push(cs);
+            i++;
+        }
+        const placeConstraint = opts.family && placeType && typeof venueTypeFamilySQL === 'function'
+            ? venueTypeFamilySQL(placeType) : venueTypeSQL(placeType);
+        if (placeConstraint) conditions.push(placeConstraint);
+        const areas = opts.areas || [];
+        if (areas.length) {
+            const expanded = expand(areas);
+            if (!expanded.recognized) conditions.push('FALSE');
+            else conditions.push(venuePredicateSQL('', expanded, value => { values.push(value); return '$' + i++; }));
+        }
+        const message = String(intent.original || '');
+        const budget = intent.budget;
+        const cap = Number.isInteger(budget) && budget >= 1 && budget <= 4
+            && !(message && /\b(?:upscale|fancy|fine dining)\b/i.test(message) && !/\b(?:cheap|cheaper|budget|affordable|inexpensive)\b|\$/.test(message))
+            ? budget : null;
+        if (cap) {
+            conditions.push(`${reviewedPriceSQL('venues')} <= $${i}`);
+            values.push(cap);
+            i++;
+        }
+        const excluded = exclusionSQL(intent, i);
+        conditions.push(...excluded.conditions);
+        values.push(...excluded.values);
+        i = excluded.nextIndex;
+        const whereClause = conditions.length ? ('WHERE ' + conditions.join(' AND ')) : '';
+        const ranked = typeof directoryOrderSQL === 'function' ? directoryOrderSQL({tokens: rankTokens}) : 'lower(name), id';
+        const sql = (mode, orderBy) => `
         SELECT id, slug, name, type, cuisine, category, neighborhood, city, address,
-               source, to_jsonb(venues)->'field_provenance' AS field_provenance, NULL::numeric AS rating, price_level, NULL::numeric AS buzz_score, NULL::text AS why_hot, pair_with, short_desc, description,
+               source, ${mode === 'fast' ? 'field_provenance' : "to_jsonb(venues)->'field_provenance'"} AS field_provenance, NULL::numeric AS rating, price_level, NULL::numeric AS buzz_score, NULL::text AS why_hot, pair_with, short_desc, description,
                cover_image_url, image_url, reservation_url, opentable_url, resy_url, yelp_url,
                google_maps_url, lat, lng, NULL::boolean AS is_open_now, hours_display,
-               NULL::boolean AS trending, NULL::boolean AS featured, NULL::integer AS going_count
+               ${mode === 'fast' ? 'hours_json' : "to_jsonb(venues)->'hours_json' AS hours_json"},
+               NULL::boolean AS trending, NULL::boolean AS featured, NULL::integer AS going_count,
+               ${mode === 'fast' ? 'vibe' : "to_jsonb(venues)->>'vibe' AS vibe"}, ${mode === 'fast' ? 'tags' : "to_jsonb(venues)->'tags' AS tags"}
         FROM venues
         ${whereClause}
-        ORDER BY lower(name), id
+        ORDER BY ${orderBy}
         LIMIT $${i}
     `;
-    values.push(limit);
-
-    const result = await pool.query(sql, values);
-    return result.rows.map(publicVenue); // Database failure must not become unrelated successful recommendations.
+        values.push(limit);
+        async function run(mode, orderBy) {
+            try { return await pool.query(sql(mode, orderBy), values); }
+            catch (err) {
+                if (!err || err.code !== '42703') throw err;
+                if (orderBy !== 'lower(name), id') return run(mode, 'lower(name), id');
+                if (mode !== 'compat') { queryVenues.listMode = 'compat'; return run('compat', 'lower(name), id'); }
+                throw err;
+            }
+        }
+        return run(queryVenues.listMode === 'compat' ? 'compat' : 'fast', ranked);
+    }
+    let broadenNote = '';
+    let result = await once({areas: baseAreas, family: false});
+    if (!result.rows.length && intent.venueName == null && placeType && typeof venueTypeFamilySQL === 'function') {
+        const broader = await once({areas: baseAreas, family: true});
+        if (broader.rows.length) { result = broader; broadenNote = 'I included closely related place types.'; }
+    }
+    if (!result.rows.length && intent.venueName == null && baseAreas.length) {
+        const peers = typeof regionPeers === 'function' ? regionPeers(baseAreas) : null;
+        if (peers && peers.recognized) {
+            const near = await once({areas: peers.matches.map(item => item.name), family: true});
+            if (near.rows.length) { result = near; broadenNote = 'Nothing in ' + baseAreas.join(', ') + ' matched, so I widened this to nearby areas.'; }
+        }
+        if (!result.rows.length) {
+            const anywhere = await once({areas: [], family: true});
+            if (anywhere.rows.length) { result = anywhere; broadenNote = 'Nothing in ' + baseAreas.join(', ') + ' matched, so I widened this to Greater Boston.'; }
+        }
+    }
+    const timer = typeof partitionListedHours === 'function' ? partitionListedHours : (typeof selectByListedHours === 'function' ? selectByListedHours : null);
+    const timed = timer ? timer(result.rows, intent && intent.times, new Date()) : {rows: result.rows, note: ''};
+    if (intent && typeof intent === 'object') intent.hoursNote = [timed.note, broadenNote].filter(Boolean).join(' ');
+    return timed.rows.map(row => {
+        const copy = {...row};
+        delete copy.hours_json;
+        const venue = publicVenue(copy);
+        if (venue && venue.slug) venue.url = '/venues/' + encodeURIComponent(venue.slug);
+        return venue;
+    });
 }
 
 // ═════════════════════════════════════════════════════════════
@@ -192,8 +264,9 @@ function generateActions(intent, venues) {
 // MAIN ROUTE: POST /api/concierge
 // ═════════════════════════════════════════════════════════════
 router.post('/', aiLimiter, optionalAuth, async (req, res) => {
-    const startedAt = Date.now();
+        const startedAt = Date.now();
     try {
+        await areas.refresh(pool);
         if(typeof req.body?.message!=='string')return res.status(400).json({error:'message must be text'});
         const message = req.body.message.trim();
         res.setHeader('Cache-Control','private, no-store');
@@ -209,6 +282,9 @@ router.post('/', aiLimiter, optionalAuth, async (req, res) => {
         const request = await resolveConversation({ pool, message,
             history: revising ? [] : history, context: revising ? {} : context, parse: classifyIntent });
         const intent = request.filters;
+        let llmNotice = '';
+        const page = await resolvePage(req.body.page);
+        const usedPage = !revising && applyPageContext(intent, page, message);
         if (request.clarification) {
             return res.json({ ok: true, source: 'rule-based', response: request.clarification,
                 venues: [], events: [], itinerary: null, actions: [], tools_used: [],
@@ -270,7 +346,60 @@ router.post('/', aiLimiter, optionalAuth, async (req, res) => {
                 });
             } catch (aiErr) {
                 console.warn('[concierge] AI unavailable; using database fallback');
+                llmNotice = 'The assistant could not answer, so these are SceneLink directory results.';
                 // fall through to rule-based
+            }
+        }
+
+        if (!llmNotice && publicLlmEnabled() && req.body.ai === true && !revising && !intent.is_event && !intent.is_help && !intent.is_greeting && !intent.venueName && !request.reset) {
+            try {
+                const result = await runToolConcierge({
+                    message, history, filters: intent, page,
+                    searchEvents: async eventIntent => groupEventSlots(await queryConciergeEvents(pool, eventIntent, 40)).slice(0, 6),
+                    search: async toolFilters => {
+                        const query = { ...intent, ...toolFilters, budget: toolFilters.priceMax, original: message };
+                        const venues = await queryVenues(query, 6);
+                        return { venues, hoursNote: query.hoursNote || '' };
+                    }
+                });
+                analyticsWrites.insert(pool,
+                    `INSERT INTO analytics_events (event, user_id, anon, session_id, properties)
+                     VALUES ($1, $2, $3, $4, $5)`,
+                    ['concierge_query', req.user ? req.user.id : null, !req.user, session_id,
+                     JSON.stringify({
+                         message_length: message.length,
+                         source: 'openai',
+                         tools_used: result.tools_used,
+                         matches: result.venues.length,
+                         events: (result.events || []).length,
+                         ms: Date.now() - startedAt
+                     })], req.user?.id || null
+                ).catch(()=>{});
+                return res.json({
+                    ok: true,
+                    source: 'openai',
+                    response: result.reply,
+                    venues: result.venues.map(venue => ({ ...venue, is_open_now: null })),
+                    events: Array.isArray(result.events) ? result.events : [],
+                    page_context: page ? { type: page.type, applied: usedPage } : null,
+                    itinerary: null,
+                    actions: generateActions(intent, result.venues),
+                    intent: {
+                        primary: intent.primary,
+                        cuisines: intent.cuisines,
+                        vibes: intent.vibes,
+                        neighborhoods: intent.neighborhoods,
+                        times: intent.times,
+                        is_booking: intent.is_booking,
+                        is_event: intent.is_event
+                    },
+                    tools_used: result.tools_used,
+                    search_context: searchContextFor(intent, result.venues),
+                    session_id
+                });
+            } catch (llmErr) {
+                console.warn('[concierge] LLM unavailable; using database fallback');
+                llmNotice = 'The assistant could not answer, so these are SceneLink directory results.';
             }
         }
 
@@ -279,15 +408,17 @@ router.post('/', aiLimiter, optionalAuth, async (req, res) => {
 
         let venues = [];
         let events = [];
+        let hoursNote = '';
         if (revising) {
             // Never reuse arbitrary client filters or show irrelevant candidates on failed edits.
         } else if (intent.primary === 'event') {
-            events = await queryEvents(intent, limit);
+            events = groupEventSlots(await queryEvents(intent, 40)).slice(0, limit);
         } else if (intent.primary === 'recommend' || intent.primary === 'search' || intent.primary === 'book') {
             venues = await queryVenues(intent, limit);
+            hoursNote = intent.hoursNote || '';
         }
 
-        const directoryResponse = generateResponse(intent, venues, events);
+        const directoryResponse = generateResponse(intent, venues, events) + (hoursNote ? ' ' + hoursNote : '');
         const response = !planMode ? directoryResponse : planMode === 'swap' || planMode === 'unsupported'
             ? 'I couldn’t revise the plan. To start fresh, ask for dinner then drinks again.'
             : 'I couldn’t verify both stops for this plan. Here are the directory results instead. ' + directoryResponse;
@@ -304,8 +435,13 @@ router.post('/', aiLimiter, optionalAuth, async (req, res) => {
             ok: true,
             source: 'rule-based',
             response,
+            notice: llmNotice || null,
+            fallback_active: Boolean(llmNotice),
+            fallback_reason: llmNotice ? 'llm_unavailable' : null,
+            retrieval_mode: llmNotice ? 'directory_fallback' : 'directory',
             venues,
             events,
+            page_context: page ? { type: page.type, applied: usedPage } : null,
             itinerary: null,
             actions,
             intent: {
@@ -335,7 +471,9 @@ router.post('/', aiLimiter, optionalAuth, async (req, res) => {
 router.get('/capabilities', optionalAuth, (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     res.vary('Authorization');
-    res.json({ ai_pilot: aiEnabled({ userId: req.user?.id, optedIn: true }) });
+    const body = { ai_pilot: aiEnabled({ userId: req.user?.id, optedIn: true }) };
+    if (publicLlmEnabled()) { body.llm = true; body.chat = 'v2'; body.stream = true; }
+    res.json(body);
 });
 
 // ═════════════════════════════════════════════════════════════
@@ -408,4 +546,7 @@ router.get('/suggestions', async (req, res) => {
 function cap(s){ return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
 function capWords(s){ return s.split(' ').map(cap).join(' '); }
 
+// Concierge v2 (POST /chat, GET /usage) lives in ./concierge-chat.js and is mounted in server.js before this router.
+
 module.exports = router;
+module.exports.pageContext = { resolvePage, applyPageContext };

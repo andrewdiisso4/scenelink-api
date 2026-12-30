@@ -14,25 +14,24 @@
  *     stale HTML even momentarily
  */
 
-const VERSION = 'sl-connected-20261207-launch-checks';
+const VERSION = 'sl-connected-20261230-launch-v11';
 const SHELL_CACHE = `sl-shell-${VERSION}`;
 const RUNTIME_CACHE = `sl-runtime-${VERSION}`;
 const IMG_CACHE = `sl-img-${VERSION}`;
 
 const SHELL_URLS = [
-  '/js/sl-explore-assistant.js?v=connected-20261207-launch-checks',
-  '/js/sl-venue-proof.js?v=connected-20261207-launch-checks',
-  '/js/ai-concierge-v5.js?v=connected-20261207-launch-checks',
-  '/css/sl-design-system.css?v=connected-20261207-launch-checks',
+  '/js/sl-social-graph.js?v=connected-20261230-launch-v11',
+  '/js/ai-concierge-v5.js?v=connected-20261230-launch-v11',
+  '/css/sl-design-system.css?v=connected-20261230-launch-v11',
   '/images/brand/scenelink-wordmark.png',
   '/images/brand/scenelink-full.png',
-  '/js/sl-connected-lists.js?v=connected-20261207-launch-checks',
-  '/js/sl-social-messages.js?v=connected-20261207-launch-checks',
-  '/js/sl-social-profile.js?v=connected-20261207-launch-checks',
-  '/js/sl-events.js?v=connected-20261207-launch-checks',
-  '/js/sl-connected-plans.js?v=connected-20261207-launch-checks',
-  '/js/sl-connected-actions.js?v=connected-20261207-launch-checks',
-  '/js/sl-connected-api.js?v=connected-20261207-launch-checks',
+  '/js/sl-connected-lists.js?v=connected-20261230-launch-v11',
+  '/js/sl-social-messages.js?v=connected-20261230-launch-v11',
+  '/js/sl-social-profile.js?v=connected-20261230-launch-v11',
+  '/js/sl-events.js?v=connected-20261230-launch-v11',
+  '/js/sl-connected-plans.js?v=connected-20261230-launch-v11',
+  '/js/sl-connected-actions.js?v=connected-20261230-launch-v11',
+  '/js/sl-connected-api.js?v=connected-20261230-launch-v11',
   '/offline.html',
   '/manifest.json',
   '/icons/icon-192.png',
@@ -40,21 +39,22 @@ const SHELL_URLS = [
   '/icons/apple-touch-icon.png',
   '/icons/favicon.ico',
   // Phase 7D: precache the bundles so first-paint after install is instant
-  '/css/sl-bundle-7d.css?v=connected-20261207-launch-checks',
-  '/js/sl-bundle-7d.js?v=connected-20261207-launch-checks',
-  '/js/sl-nav-gate.js?v=connected-20261207-launch-checks',
-  '/js/sl-fetch-guard.js?v=connected-20261207-launch-checks',
-  '/js/sl-version-marker.js?v=connected-20261207-launch-checks',
-  '/js/sl-bundle-7d-ui.js?v=connected-20261207-launch-checks',
-  '/css/sl-phase8-launch.css?v=connected-20261207-launch-checks',
-  '/js/sl-phase8-completion.js?v=connected-20261207-launch-checks',
-  '/js/sl-phase8d-recovery.js?v=connected-20261207-launch-checks',
-  '/css/sl-universal-search.css?v=connected-20261207-launch-checks',
-  '/js/sl-universal-search.js?v=connected-20261207-launch-checks',
-  '/js/sl-social-network.js?v=connected-20261207-launch-checks',
-  '/js/sl-social-core.js?v=connected-20261207-launch-checks',
-  '/js/sl-social-integration-9a.js?v=connected-20261207-launch-checks',
-  '/js/sl-venue-activity-9a.js?v=connected-20261207-launch-checks'
+  '/css/sl-bundle-7d.css?v=connected-20261230-launch-v11',
+  '/js/sl-bundle-7d.js?v=connected-20261230-launch-v11',
+  '/js/sl-nav-gate.js?v=connected-20261230-launch-v11',
+  '/js/sl-fetch-guard.js?v=connected-20261230-launch-v11',
+  '/js/sl-version-marker.js?v=connected-20261230-launch-v11',
+  '/js/sl-bundle-7d-ui.js?v=connected-20261230-launch-v11',
+  '/css/sl-phase8-launch.css?v=connected-20261230-launch-v11',
+  '/js/sl-boston.js?v=connected-20261230-launch-v11',
+  '/js/sl-phase8-completion.js?v=connected-20261230-launch-v11',
+  '/js/sl-phase8d-recovery.js?v=connected-20261230-launch-v11',
+  '/css/sl-universal-search.css?v=connected-20261230-launch-v11',
+  '/js/sl-universal-search.js?v=connected-20261230-launch-v11',
+  '/js/sl-social-network.js?v=connected-20261230-launch-v11',
+  '/js/sl-social-core.js?v=connected-20261230-launch-v11',
+  '/js/sl-social-integration-9a.js?v=connected-20261230-launch-v11',
+  '/js/sl-venue-activity-9a.js?v=connected-20261230-launch-v11'
 ];
 
 // ── install: nuke ALL old sl-* caches, then precache shell ──────────────
@@ -153,7 +153,9 @@ self.addEventListener('fetch', (event) => {
           return fetch(req).then((resp) => {
             if (resp && resp.ok) c.put(req, resp.clone()).catch(() => {});
             return resp;
-          }).catch(() => cached || Response.error());
+          }).catch(() => cached ||
+            // Offline: precached shell images (icons, brand logos) live in SHELL_CACHE, not IMG_CACHE.
+            caches.open(SHELL_CACHE).then((shell) => shell.match(req)).then((pre) => pre || Response.error()));
         })
       )
     );

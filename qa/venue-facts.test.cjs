@@ -24,9 +24,18 @@ test('public provenance does not expose operator notes or absent/private fields'
   const row={name:'Fixture',duplicate_of:'private-operator-id',duplicate_review:{note:'Internal operator note'},field_provenance:{name:{...fact('Fixture'),note:'Internal operator note'},secret:fact('hidden'),address:fact('not in DTO')}};
   const shown=publicVenue(row);assert.deepEqual(Object.keys(shown.field_provenance),['name']);assert.equal(shown.field_provenance.name.note,undefined);assert.equal(shown.duplicate_review,undefined);assert.equal(shown.duplicate_of,undefined);
 });
-test('price filtering uses evidence and geography recognizes municipality separately from neighborhood',()=>{
+test('price filtering uses evidence and neighborhood filters use the curated slug, not a city fuzzy match',()=>{
   const q=discovery.build({price_level:'2',neighborhood:'Cambridge'});
-  assert(q.where.includes("'field_provenance'"));assert(q.where.includes('v.city ILIKE'));assert(q.where.includes('v.neighborhood ILIKE'));
+  assert(q.where.includes("'field_provenance'"));
+  assert(q.where.includes('neighborhood_slug'));
+  assert(!q.where.includes('v.city ILIKE'));
+  assert.equal(q.neighborhoodResolved,'cambridge');
+  assert(q.values.some(v=>Array.isArray(v)&&v.map(x=>String(x).toLowerCase()).includes('cambridge')));
+  const southie=discovery.build({neighborhood:'southie'});
+  assert.equal(southie.neighborhoodResolved,'south-boston');
+  const boston=discovery.build({neighborhood:'Boston'});
+  assert.equal(boston.neighborhoodUnrecognized,true);
+  assert(boston.where.includes('FALSE'));
   assert(reviewedPriceSQL('v').includes('to_jsonb(v)'));assert.throws(()=>reviewedPriceSQL('v;DROP TABLE venues'));
 });
 test('price SQL is compatible with old schema and rejects stale, mismatched or impossible evidence',async()=>{

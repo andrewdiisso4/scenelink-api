@@ -10,7 +10,7 @@ const postId='40000000-0000-4000-8000-000000000001';
 const requests=[];
 const server=http.createServer(async(req,res)=>{const url=new URL(req.url,'http://localhost');if(url.pathname.startsWith('/api/')){requests.push(req.method+' '+req.url);let d={};
  if(['/api/users/me','/api/auth/me','/api/auth/profile'].includes(url.pathname))d={user};
- else if(url.pathname==='/api/users/me/achievements')d=achievements;
+ else if(url.pathname==='/api/users/me/achievements')d=achievements;else if(url.pathname==='/api/users/me/ranks')d={source:'distinct_venue_checkins',earned:[],status_only:true,redeemable:false};
  else if(url.pathname==='/api/users/'+peer.id)d={user:{...peer,city:'Boston'},can_view:true,can_message:true,friendship_status:{status:'accepted'}};
  else if(url.pathname==='/api/posts/feed')d={items:[{id:postId,kind:'post',user_id:user.id,username:user.username,display_name:user.display_name,body:'Where should we meet in Boston?',created_at:'2026-10-30T18:00:00Z',like_count:0,comment_count:1}],has_more:false};
  else if(url.pathname==='/api/posts/'+postId+'/comments')d={comments:[{id:'50000000-0000-4000-8000-000000000001',user_id:peer.id,username:peer.username,display_name:peer.display_name,body:'How about Back Bay?',created_at:'2026-10-30T18:01:00Z'}]};

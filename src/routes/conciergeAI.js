@@ -23,13 +23,15 @@ const { classifyIntent } = require('../services/concierge-intent');
 const { parseNeighborhoods } = require('../services/concierge-constraints');
 const { resolveConversation } = require('../services/concierge-conversation');
 const { modeFor, runTypedPlan } = require('../services/concierge-typed-plan');
-const { venueTypeSQL, exclusionSQL } = require('../services/concierge-query-constraints');
+const { venueTypeSQL, exclusionSQL, directoryOrderSQL, venueTypeFamilySQL } = require('../services/concierge-query-constraints');
+const { expand, venuePredicateSQL, regionPeers } = require('../services/neighborhoods');
+const { understandMessage } = require('../services/concierge-query-understanding');
 const {publicVenue,availableVenueSQL} = require('../services/venue-helpers');
 const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discovery');
 const {reviewedPriceSQL} = require('../services/venue-facts');
 
 const OPENAI_URL = 'https://api.openai.com/v1/responses';
-const DEFAULT_MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini';
+const DEFAULT_MODEL = process.env.OPENAI_MODEL || 'gpt-6-luna';
 const MAX_OUTPUT_TOKENS = parseInt(process.env.OPENAI_MAX_OUTPUT_TOKENS || '700', 10);
 const REQUEST_TIMEOUT_MS = parseInt(process.env.OPENAI_TIMEOUT_MS || '15000', 10);
 const MAX_CANDIDATE_VENUES = 20;
@@ -155,7 +157,7 @@ function parseFilters(message = '', context = {}) {
 const VENUE_SELECT = `
     id, slug, name, type, category, cuisine, neighborhood, address, city,
     lat::text AS lat, lng::text AS lng,
-    source, price_level, price_label, to_jsonb(venues)->'field_provenance' AS field_provenance, NULL::numeric AS rating,
+    source, price_level, price_label, field_provenance, NULL::numeric AS rating,
     NULL::numeric AS buzz_score, NULL::integer AS going_count,
     cover_image_url, image_url,
     vibe, highlight, NULL::text AS why_hot, pair_with, short_desc, description,
@@ -164,62 +166,99 @@ const VENUE_SELECT = `
 `;
 
 async function fetchCandidateVenues(filters, limit = MAX_CANDIDATE_VENUES, recheckIds = null) {
-    const where = [availableVenueSQL(''), visibleDiscoveryVenueSQL('venues')];
-    const params = [];
-    let i = 1;
-
-    if (filters.venueName != null) {
-        where.push(`lower(name) = lower($${i++})`);
-        params.push(filters.venueName);
-    }
-    if (filters.neighborhoods && filters.neighborhoods.length) {
-        where.push(`(neighborhood = ANY($${i}::text[]) OR city = ANY($${i}::text[]))`);
-        params.push(filters.neighborhoods);
-        i++;
-    }
-    if (filters.priceMax) {
-        const price = reviewedPriceSQL('venues');
-        where.push(`${price} <= $${i}`);
-        params.push(filters.priceMax);
-        i++;
-    }
-    const roleChoice = filters.role === 'dinner' ? 'dinner_stage' : filters.role === 'drinks' ? 'drinks_stage' : null;
-    const placeConstraint = roleChoice ? venueTypeSQL(roleChoice) : filters.venueName == null ? venueTypeSQL(filters.venueType) : null;
-    if (placeConstraint) where.push(placeConstraint);
-    if (filters.cuisines && filters.cuisines.length) {
-        const likes = filters.cuisines.map((_, idx) => `cuisine ILIKE $${i + idx}`);
-        where.push(`(${likes.join(' OR ')})`);
-        filters.cuisines.forEach(c => params.push(`%${c}%`));
-        i += filters.cuisines.length;
-    }
-
-    const excluded = exclusionSQL(filters, i);
-    where.push(...excluded.conditions);
-    params.push(...excluded.values);
-    if (Array.isArray(filters.excludeIds) && filters.excludeIds.length) {
-        params.push(filters.excludeIds.filter(id => typeof id === 'string' && UUID.test(id)));
-        where.push(`NOT (id = ANY($${params.length}::uuid[]))`);
-    }
-    if (recheckIds !== null) {
-        const ids = recheckIds.filter(id => typeof id === 'string' && UUID.test(id));
-        if (!ids.length) return [];
-        params.push(ids);
-        where.push(`id = ANY($${params.length}::uuid[])`);
-    }
-
-    // Search constraints come from facts; seed popularity, random order and
-    // unreviewed marketing copy never become a recommendation score.
-    const sql = `
+    const understood = typeof understandMessage === 'function' && filters && filters.original ? understandMessage(filters.original) : null;
+    const placeType = filters.venueName == null
+        ? (filters.role === 'dinner' ? 'dinner_stage' : filters.role === 'drinks' ? 'drinks_stage' : (filters.venueType || (understood && understood.venueType) || null))
+        : null;
+    const baseAreas = (filters.neighborhoods || []).filter(name => String(name).trim().toLowerCase() !== 'boston');
+    const priceMessage = String(filters.original || '');
+    const cap = Number.isInteger(filters.priceMax) && filters.priceMax >= 1 && filters.priceMax <= 4
+        && !(priceMessage && /\b(?:upscale|fancy|fine dining)\b/i.test(priceMessage) && !/\b(?:cheap|cheaper|budget|affordable|inexpensive)\b|\$/.test(priceMessage))
+        ? filters.priceMax : null;
+    async function once(opts) {
+        const where = [availableVenueSQL(''), visibleDiscoveryVenueSQL('venues')];
+        const params = [];
+        let i = 1;
+        if (filters.venueName != null) {
+            where.push(`lower(name) = lower($${i++})`);
+            params.push(filters.venueName);
+        }
+        const areas = opts.areas || [];
+        if (areas.length) {
+            const expanded = expand(areas);
+            if (!expanded.recognized) where.push('FALSE');
+            else where.push(venuePredicateSQL('', expanded, value => { params.push(value); return '$' + i++; }));
+        }
+        if (cap) {
+            where.push(`${reviewedPriceSQL('venues')} <= $${i}`);
+            params.push(cap);
+            i++;
+        }
+        const typeSQL = opts.family && placeType && typeof venueTypeFamilySQL === 'function' && placeType !== 'dinner_stage' && placeType !== 'drinks_stage'
+            ? venueTypeFamilySQL(placeType) : venueTypeSQL(placeType);
+        if (typeSQL) where.push(typeSQL);
+        if (filters.cuisines && filters.cuisines.length) {
+            const likes = filters.cuisines.map((_, idx) => `cuisine ILIKE $${i + idx}`);
+            where.push(`(${likes.join(' OR ')})`);
+            filters.cuisines.forEach(c => params.push(`%${c}%`));
+            i += filters.cuisines.length;
+        }
+        const excluded = exclusionSQL(filters, i);
+        where.push(...excluded.conditions);
+        params.push(...excluded.values);
+        i = excluded.nextIndex;
+        if (Array.isArray(filters.excludeIds) && filters.excludeIds.length) {
+            params.push(filters.excludeIds.filter(id => typeof id === 'string' && UUID.test(id)));
+            where.push(`NOT (id = ANY($${params.length}::uuid[]))`);
+        }
+        if (recheckIds !== null) {
+            const ids = recheckIds.filter(id => typeof id === 'string' && UUID.test(id));
+            if (!ids.length) return {rows: []};
+            params.push(ids);
+            where.push(`id = ANY($${params.length}::uuid[])`);
+        }
+        const ranked = typeof directoryOrderSQL === 'function' ? directoryOrderSQL({tokens: understood ? understood.rankTokens : []}) : 'lower(name), id';
+        const sql = (orderBy) => `
         SELECT ${VENUE_SELECT}
         FROM venues
         WHERE ${where.join(' AND ')}
-        ORDER BY lower(name), id
+        ORDER BY ${orderBy}
         LIMIT ${Math.max(1, Math.min(Number.isSafeInteger(limit) ? limit : 20, 30))}
     `;
-    const r = await pool.query(sql, params);
-
-    // Never silently drop cuisine, neighborhood or price constraints.
-    return r.rows.slice(0, limit).map(publicVenue);
+        async function run(orderBy) {
+            try { return await pool.query(sql(orderBy), params); }
+            catch (err) {
+                if (!err || err.code !== '42703') throw err;
+                if (/field_provenance/.test(err.message || '') && /\bfield_provenance\b/.test(sql(orderBy))) {
+                    return pool.query(sql(orderBy).replace(/\bfield_provenance\b/, 'NULL::jsonb AS field_provenance'), params);
+                }
+                if (orderBy !== 'lower(name), id') return run('lower(name), id');
+                throw err;
+            }
+        }
+        return run(ranked);
+    }
+    let result = await once({areas: baseAreas, family: false});
+    if (!result.rows.length && filters.venueName == null && !recheckIds && placeType && typeof venueTypeFamilySQL === 'function') {
+        const broader = await once({areas: baseAreas, family: true});
+        if (broader.rows.length) result = broader;
+    }
+    if (!result.rows.length && filters.venueName == null && !recheckIds && baseAreas.length) {
+        const peers = typeof regionPeers === 'function' ? regionPeers(baseAreas) : null;
+        if (peers && peers.recognized) {
+            const near = await once({areas: peers.matches.map(item => item.name), family: true});
+            if (near.rows.length) result = near;
+        }
+        if (!result.rows.length) {
+            const anywhere = await once({areas: [], family: true});
+            if (anywhere.rows.length) result = anywhere;
+        }
+    }
+    return result.rows.slice(0, limit).map(row => {
+        const venue = publicVenue(row);
+        if (venue && venue.slug) venue.url = '/venues/' + encodeURIComponent(venue.slug);
+        return venue;
+    });
 }
 
 async function fetchVenuesByIds(ids) {
@@ -228,11 +267,24 @@ async function fetchVenuesByIds(ids) {
     const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     const clean = ids.filter(x => typeof x === 'string' && uuidRegex.test(x));
     if (!clean.length) return [];
-    const r = await pool.query(
-        `SELECT ${VENUE_SELECT} FROM venues WHERE id = ANY($1::uuid[]) AND ${availableVenueSQL('')}`,
-        [clean]
-    );
-    const byId = new Map(r.rows.map(row => [String(row.id), publicVenue(row)]));
+    let r;
+    try {
+        r = await pool.query(
+            `SELECT ${VENUE_SELECT} FROM venues WHERE id = ANY($1::uuid[]) AND ${availableVenueSQL('')}`,
+            [clean]
+        );
+    } catch (err) {
+        if (!(err && err.code === '42703' && /field_provenance/.test(err.message || ''))) throw err;
+        r = await pool.query(
+            `SELECT ${VENUE_SELECT.replace(/\bfield_provenance\b/, 'NULL::jsonb AS field_provenance')} FROM venues WHERE id = ANY($1::uuid[]) AND ${availableVenueSQL('')}`,
+            [clean]
+        );
+    }
+    const byId = new Map(r.rows.map(row => {
+        const venue = publicVenue(row);
+        if (venue && venue.slug) venue.url = '/venues/' + encodeURIComponent(venue.slug);
+        return [String(row.id), venue];
+    }));
     return clean.map(id => byId.get(String(id))).filter(Boolean);
 }
 
@@ -349,17 +401,29 @@ async function callOpenAI({ message, filters, candidates, groups }) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
+    const encoded = JSON.stringify(body);
+    const headers = { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json', Accept: 'application/json' };
+    const started = Date.now();
+    const base = (process.env.OPENAI_BASE_URL || '').trim().replace(/\/$/, '');
+    const url = base ? base + '/responses' : OPENAI_URL;
+    let fetchOverridden = false;
+    try { fetchOverridden = typeof fetch === 'function' && !/\[native code\]/.test(Function.prototype.toString.call(fetch)); } catch (_) { fetchOverridden = false; }
     let resp;
     try {
-        resp = await fetch(OPENAI_URL, {
-            method: 'POST',
-            headers: {
-                'Authorization': `Bearer ${apiKey}`,
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(body),
-            signal: controller.signal
-        });
+        if (fetchOverridden) {
+            resp = await fetch(url, { method: 'POST', headers, body: encoded, signal: controller.signal });
+        } else {
+            const { postOpenAI, formatTimings } = require('../services/openai-http');
+            const response = await postOpenAI(url, { headers: { ...headers, 'Content-Length': Buffer.byteLength(encoded) }, body: encoded, signal: controller.signal });
+            console.info('[concierge] llm status=%s ms=%s %s', response.status, Date.now() - started, formatTimings(response.timings));
+            resp = { ok: response.status >= 200 && response.status < 300, status: response.status, json: () => Promise.resolve(response.json()), timings: response.timings };
+        }
+    } catch (err) {
+        if (!fetchOverridden) {
+            const { formatTimings } = require('../services/openai-http');
+            console.info('[concierge] llm error ms=%s %s', Date.now() - started, formatTimings(err && err.timings));
+        }
+        throw err;
     } finally {
         clearTimeout(timer);
     }

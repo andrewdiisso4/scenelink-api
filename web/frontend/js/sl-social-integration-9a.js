@@ -50,7 +50,7 @@
     document.head.appendChild(st);
   }
 
-  var els = {}, epoch = 0, session = '', notificationSeq = 0, identitySeq = 0, stopUnread = null, priorFocus = null, loginTrigger = null;
+  var els = {}, epoch = 0, session = '', notificationSeq = 0, stopUnread = null, priorFocus = null, loginTrigger = null;
   function token(){
     try {
       if(window.SLAuth && window.SLAuth.getToken) return window.SLAuth.getToken() || '';
@@ -62,15 +62,27 @@
   function resultOK(r){ return r && r.ok === true; }
   function confirmed(r){ return resultOK(r) && r.data && r.data.ok === true; }
   function drawerStatus(text){ var el=document.getElementById('slNotifStatus'); if(el) el.textContent=text || ''; }
-  function renderAvatar(user){
-    if(!user || !els.avatar || !els.avatar.isConnected) return;
-    var name=user.display_name||user.username||'You';
-    els.avatar.outerHTML=user.avatar_url?'<img class="sl-hdr-avatar" id="slHdrAvatar" src="'+esc(user.avatar_url)+'" alt="'+esc(name)+'">':
-      '<span class="sl-hdr-avatar" id="slHdrAvatar" style="display:inline-flex;align-items:center;justify-content:center;color:#000;background:linear-gradient(135deg,#D4AF37,#b8860b);font-weight:800;font-size:14px;">'+esc((name.trim().charAt(0)||'·').toUpperCase())+'</span>';
-    els.avatar=document.getElementById('slHdrAvatar');
-  }
 
+
+  // The shared site header (sl-header.js) renders the bell, Messages and avatar itself;
+  // bind the notifications drawer and live badges to it instead of injecting icons.
+  function bindSharedHeader(){
+    var header = document.getElementById('slHeader');
+    if(!header) return false;
+    injectStyles(); // drawer, backdrop and badge styles are shared with the injected header icons
+    var bell = header.querySelector('[data-slh-bell]');
+    if(bell && !bell.hasAttribute('data-slh-bound')){
+      bell.setAttribute('data-slh-bound','1');
+      bell.addEventListener('click', function(){ if(social() && social().isLoggedIn()) toggleDrawer(); });
+    }
+    els.notifBadge = header.querySelector('[data-slh-bell-badge]');
+    els.msgBadge = document.querySelector('[data-slh-msg-count]');
+    els.avatar = null;
+    if(/^#notifications$/.test(location.hash) && !els.openedFromHash){ els.openedFromHash = true; setTimeout(openDrawer, 0); }
+    return true;
+  }
   function build(){
+    if(bindSharedHeader()) return;
     var host = actionsHost();
     if(!host || document.getElementById('slHdrSocial')) return;
     injectStyles();
@@ -108,19 +120,30 @@
     els.avatar=document.getElementById('slHdrAvatar');
 
     // hide the "log in/sign up" button when authed (it's redundant)
-    if(loginBtn){ loginTrigger={element:loginBtn,display:loginBtn.style.display}; loginBtn.style.display='none'; }
+    if(loginBtn){
+      loginTrigger={element:loginBtn};
+      loginBtn.hidden=true;
+      loginBtn.setAttribute('aria-hidden','true');
+      loginBtn.style.setProperty('display','none','important');
+      if(document.body&&document.body.classList) document.body.classList.add('sl-signed-in');
+    }
 
     // load avatar + initial badges
-    var captured=epoch, identity=++identitySeq;
+    var captured=epoch;
     social().getMe().then(function(r){
-      if(!current(captured) || identity!==identitySeq) return;
+      if(!current(captured)) return;
       var u=(r.ok&&r.data&&(r.data.user||r.data))||null;
-      renderAvatar(u);
+      if(u && els.avatar){
+        var name=u.display_name||u.username||'You';
+        if(u.avatar_url){ els.avatar.outerHTML='<img class="sl-hdr-avatar" id="slHdrAvatar" src="'+esc(u.avatar_url)+'" alt="'+esc(name)+'">'; els.avatar=document.getElementById('slHdrAvatar'); }
+        else { els.avatar.textContent=(name.charAt(0)||'·').toUpperCase(); }
+      }
     });
   }
 
   function setBadge(el, n){
     if(!el) return;
+    if(el.hasAttribute('data-slh-bell-badge') || el.hasAttribute('data-slh-msg-count')){ el.textContent = n>9?'9+':String(n||0); el.hidden = !(n>0); return; }
     if(n>0){ el.textContent = n>9?'9+':String(n); el.classList.add('show'); }
     else { el.classList.remove('show'); }
   }
@@ -207,9 +230,14 @@
     var actor=n.actor_display_name||n.actor_username||'Someone';
     switch(n.type){
       case 'friend_request': return actor+' sent you a friend request';
+      case 'follow': return actor+' started following you';
+      case 'follow_request': return actor+' requested to follow you';
+      case 'follow_accepted': return actor+' accepted your follow request';
       case 'friend_accept': case 'friend_accepted': return actor+' accepted your friend request';
       case 'post_like': return actor+' liked your post';
       case 'post_comment': return actor+' commented on your post';
+      case 'mention': return actor+' mentioned you';
+      case 'comment_reply': return actor+' replied to your comment';
       case 'message': case 'new_message': return actor+' sent you a message';
       case 'list_invitation': return actor+' invited you to a list';
       case 'room_invitation': case 'plan_invite': return actor+' invited you to a private plan';
@@ -222,9 +250,11 @@
   }
   function notifIcon(n){
     switch(n.type){
-      case 'friend_request': case 'friend_accept': case 'friend_accepted': return 'fas fa-user-plus';
+      case 'friend_request': case 'friend_accept': case 'friend_accepted': case 'follow': case 'follow_request': case 'follow_accepted': return 'fas fa-user-plus';
       case 'post_like': return 'fas fa-heart';
       case 'post_comment': return 'fas fa-comment';
+      case 'mention': return 'fas fa-at';
+      case 'comment_reply': return 'fas fa-reply';
       case 'message': case 'new_message': return 'fas fa-paper-plane';
       case 'list_invitation': return 'fas fa-list';
       case 'room_invitation': case 'room_accepted': case 'room_declined': case 'room_confirmed': case 'plan_invite': case 'plan_accept': return 'fas fa-calendar';
@@ -235,12 +265,17 @@
     var d=n.data||{}, validId=function(v){ return typeof v==='string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v); };
     if(n.type==='list_invitation') return '/my-lists'+(n.ref_type==='list' && validId(n.ref_id)?'?list='+encodeURIComponent(n.ref_id):'');
     if(n.type==='message' || n.type==='new_message') return '/messages'+(n.ref_type==='conversation' && validId(n.ref_id)?'?conversation='+encodeURIComponent(n.ref_id):'');
-    if(n.type==='friend_request' || n.type==='friend_accept' || n.type==='friend_accepted'){
+    if(n.type==='follow_request') return '/profile';
+    if(n.type==='friend_request' || n.type==='friend_accept' || n.type==='friend_accepted' || n.type==='follow' || n.type==='follow_accepted'){
       var actor=n.actor_username || (validId(n.actor_id)?n.actor_id:null) || d.username;
       return actor?'/profile?u='+encodeURIComponent(actor):'/profile#friends';
     }
     if(/^room_(invitation|accepted|declined|confirmed)$/.test(n.type)) return '/plan-with-friends'+(n.ref_type==='room' && validId(n.ref_id)?'?room_id='+encodeURIComponent(n.ref_id):'');
     if(n.type==='plan_invite' || n.type==='plan_accept') return '/plan-with-friends';
+    if(/^(post_like|post_comment|mention|comment_reply)$/.test(n.type)){
+      var pid=(n.ref_type==='post'&&validId(n.ref_id))?n.ref_id:(validId(d.post_id)?d.post_id:null);
+      return '/social-feed'+(pid?'?post='+encodeURIComponent(pid):'');
+    }
     return '/social-feed';
   }
 
@@ -267,8 +302,15 @@
     if(stopUnread){ stopUnread(); stopUnread=null; }
     var s=social(); if(s && s.realtime && s.realtime.stop) s.realtime.stop();
     var w=document.getElementById('slHdrSocial'); if(w) w.remove();
+    var hb=document.querySelector('[data-slh-bell-badge]'); if(hb) hb.hidden=true;
+    var hm=document.querySelector('[data-slh-msg-count]'); if(hm) hm.hidden=true;
     if(drawer) drawer.remove(); if(backdrop) backdrop.remove(); drawer=null; backdrop=null; els={}; priorFocus=null;
-    if(loginTrigger && loginTrigger.element.isConnected) loginTrigger.element.style.display=loginTrigger.display;
+    if(loginTrigger && loginTrigger.element.isConnected && !(social() && social().isLoggedIn())){
+      loginTrigger.element.hidden=false;
+      loginTrigger.element.removeAttribute('aria-hidden');
+      loginTrigger.element.style.removeProperty('display');
+      if(document.body&&document.body.classList) document.body.classList.remove('sl-signed-in');
+    }
     loginTrigger=null;
   }
 
@@ -281,13 +323,6 @@
   }
 
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', start); else start();
-  document.addEventListener('sl:profile-rendered',function(event){
-    var identity=event.detail&&event.detail.identity;
-    if(!current(epoch) || event.target!==document.getElementById('slSocialProfile') || !identity || typeof identity.id!=='string') return;
-    // The owner profile emits this limited identity only after a confirmed save
-    // and readback. A late initial fetch must not replace the newer saved photo.
-    identitySeq++;renderAvatar(identity);
-  });
   ['sl-auth-change','sl-auth-changed','sl-auth-ready'].forEach(function(type){
     window.addEventListener(type, start); document.addEventListener(type, start);
   });

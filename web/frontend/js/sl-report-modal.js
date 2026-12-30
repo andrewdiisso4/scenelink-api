@@ -74,32 +74,14 @@
     try { console.log('[report]', kind || '', msg); } catch(_){}
   }
 
-  var activeDialog = null;
-  function currentToken(){
-    try { return window.SLAuth && typeof window.SLAuth.token === 'function' ? window.SLAuth.token() : localStorage.getItem('sl_jwt_token') || ''; } catch (_) { return ''; }
-  }
-  function currentGeneration(){
-    if (window.SLAuth && typeof window.SLAuth.accountSessionGeneration === 'function') return window.SLAuth.accountSessionGeneration();
-    if (window.SLAuth && typeof window.SLAuth.sessionEpoch === 'function') return window.SLAuth.sessionEpoch();
-    return null;
-  }
-  function accountChanged(){
-    if (activeDialog && !activeDialog.current()) activeDialog.close();
-  }
-  ['sl-auth-changed','sl-auth-change','sl-auth-ready'].forEach(function(type){
-    window.addEventListener(type,accountChanged);
-    document.addEventListener(type,accountChanged);
-  });
-  window.addEventListener('storage',function(event){if(event.key === null || event.key === 'sl_jwt_token')accountChanged();});
-
   function open(targetType, targetId, opts) {
     opts = opts || {};
     if (!targetType || !targetId) return;
 
     // Require login
-    var tok = currentToken(), generation = currentGeneration();
+    var tok = null;
+    try { tok = localStorage.getItem('sl_jwt_token'); } catch(_) {}
     if (!tok) {
-      if (activeDialog) activeDialog.close();
       if (window.SLAuthOpen) window.SLAuthOpen();
       else toast('Sign in to report content', 'error');
       return;
@@ -108,11 +90,8 @@
     injectStyle();
 
     // Remove any existing modal
-    if (activeDialog) activeDialog.close();
     var prev = document.getElementById('slReportOverlay');
     if (prev) prev.remove();
-    var previousOverflow = document.body.style.overflow;
-    var closed = false, pending = false, context;
 
     var subject = opts.label || (targetType + ' content');
 
@@ -142,24 +121,10 @@
     document.body.appendChild(ov);
     document.body.style.overflow = 'hidden';
 
-    function current(){
-      return !closed && activeDialog === context && ov.isConnected && tok === currentToken() &&
-        (generation === null || generation === currentGeneration());
-    }
-
     function close() {
-      if (closed) return;
-      closed = true;
-      // A report can contain private context. Wipe even detached references;
-      // ending a session must not leave its draft in a later account's dialog.
-      ov.querySelectorAll('textarea,input').forEach(function(input){ input.value=''; if(input.type==='radio')input.checked=false; });
       try { ov.remove(); } catch(_) {}
-      if (activeDialog === context) {
-        activeDialog = null;
-        document.body.style.overflow = previousOverflow;
-      }
+      document.body.style.overflow = '';
     }
-    context = {current:current,close:close};activeDialog = context;
 
     ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
     document.getElementById('slRepCancel').addEventListener('click', close);
@@ -167,8 +132,6 @@
     var chosen = null;
     ov.querySelectorAll('.sl-rep-row').forEach(function (row) {
       row.addEventListener('click', function () {
-        if (!current()) { close(); return; }
-        if (pending) return;
         chosen = row.dataset.k;
         ov.querySelectorAll('.sl-rep-row').forEach(function (r) { r.classList.remove('sel'); });
         row.classList.add('sel');
@@ -179,9 +142,7 @@
     });
 
     document.getElementById('slRepSubmit').addEventListener('click', function () {
-      if (!current()) { close(); return; }
-      if (!chosen || pending) return;
-      pending = true;
+      if (!chosen) return;
       var err = document.getElementById('slRepErr');
       err.style.display = 'none';
       var btn = this;
@@ -189,20 +150,15 @@
       btn.textContent = 'Submitting…';
       var details = (document.getElementById('slRepDetails').value || '').trim().slice(0, 1000);
 
-      var request;
-      try { request = window.SLApi.reportContent(targetType, targetId, chosen, details); }
-      catch (error) { request = Promise.reject(error); }
-      Promise.resolve(request).then(function (r) {
-        if (!current()) return;
+      window.SLApi.reportContent(targetType, targetId, chosen, details).then(function (r) {
         close();
+        window.dispatchEvent(new CustomEvent('sl-content-reported',{detail:{target_type:targetType,target_id:targetId}}));
         if (r && r.already_reported) {
           toast('Already reported — thanks for letting us know.', 'success');
         } else {
           toast('Report submitted. Our team will review it shortly.', 'success');
         }
       }).catch(function (e) {
-        if (!current()) return;
-        pending = false;
         err.textContent = (e && e.message) || 'Could not submit report';
         err.style.display = 'block';
         btn.disabled = false;

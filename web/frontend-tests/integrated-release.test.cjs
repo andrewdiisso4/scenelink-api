@@ -12,7 +12,7 @@ test('integrated My Lists retains official branding and accessible footer around
   try {
     const doc = dom.window.document;
     assert.equal(doc.querySelectorAll('main#slConnectedLists').length, 1);
-    assert(doc.querySelector('header .sl-brand-wordmark'));
+    assert(doc.querySelector('header .sl-brand-wordmark, header .slh-wordmark'));
     assert(doc.querySelector('footer [data-sl-newsletter] label'));
     assert.equal(doc.documentElement.dataset.slDesign, 'unified');
     assert(!doc.body.hasAttribute('data-sl-requires-auth'));
@@ -26,9 +26,10 @@ test('integrated My Lists retains official branding and accessible footer around
 test('integrated cache contains both design resources and the paired list runtime', () => {
   const sw = read('sw.js');
   const shell = sw.match(/const SHELL_URLS = \[([\s\S]*?)\];/)[1];
+  const tag = JSON.parse(read('version.json')).sw_version.replace(/^sl-/, '');
   for (const asset of [
-    '/js/sl-connected-lists.js?v=connected-20261207-launch-checks',
-    '/css/sl-design-system.css?v=connected-20261207-launch-checks',
+    '/js/sl-connected-lists.js?v=' + tag,
+    '/css/sl-design-system.css?v=' + tag,
     '/images/brand/scenelink-wordmark.png',
     '/images/brand/scenelink-full.png',
   ]) assert(shell.includes("'" + asset + "'"), asset);

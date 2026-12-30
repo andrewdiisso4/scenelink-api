@@ -24,11 +24,45 @@
   .slsp .slsp-person .slsp-row{margin-left:54px}
   .slsp .slsp-badge-grid{grid-template-columns:1fr 1fr}
 }
-.slsp{font-size:1rem}
-.slsp .slsp-person button,.slsp .slsp-person .slsp-button{font-size:.875rem;min-height:44px}
-.slsp .slsp-page-count{font-size:.875rem;color:var(--sp-muted);margin:0 0 12px}
-.slsp .slsp-request-section+.slsp-request-section{border-top:1px solid var(--sp-border);padding-top:24px;margin-top:24px}
-.slsp .slsp-person strong{overflow-wrap:anywhere}
-.slsp button,.slsp .slsp-button{transition:background-color .16s ease,border-color .16s ease,box-shadow .16s ease}
-.slsp button:not(:disabled):hover,.slsp .slsp-button:hover{border-color:var(--sp-gold);box-shadow:0 2px 12px #0002}
 @media(prefers-reduced-motion:reduce){.slsp *{scroll-behavior:auto!important;transition:none!important}}
+.slsp input.slsp-file{position:absolute;width:1px;min-width:0;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.slsp .slsp-photo{position:relative}
+.slsp .slsp-photo-hit{display:inline-flex;padding:0;border:0;background:transparent;color:inherit;cursor:pointer;text-align:left;border-radius:22px}
+.slsp .slsp-photo-hit:focus-visible{outline:3px solid var(--sp-gold);outline-offset:3px}
+.slsp .slsp-remove-photo{display:inline-flex;align-items:center;gap:8px;margin-top:8px;font-weight:650}
+.slsp .slsp-crop{position:fixed;inset:0;z-index:10050;display:flex;align-items:flex-end;justify-content:center;padding:16px;padding-bottom:calc(16px + env(safe-area-inset-bottom,0px));background:rgba(0,0,0,.72)}
+.slsp-crop-card{width:min(420px,100%);background:#171820;border:1px solid #6a5c35;border-radius:16px;padding:16px;color:#f4f4f7}
+.slsp-crop-card h3{margin:0 0 12px}
+.slsp-crop-frame{width:min(280px,72vw);height:min(280px,72vw);margin:0 auto 12px;border-radius:28px;overflow:hidden;background:#101117}
+.slsp-crop-frame img{width:100%;height:100%;object-fit:cover;transform-origin:center}
+.slsp-crop-card label{display:block;margin-bottom:12px}
+.slsp-crop-card input[type=range]{width:100%}
+.slsp .sl-loyalty-card{grid-column:1/-1}
+.slsp .sl-loyalty{display:grid;gap:14px}
+.slsp .sl-loyalty-top{display:flex;justify-content:space-between;gap:16px;align-items:flex-end;flex-wrap:wrap}
+.slsp .sl-loyalty-value{font-size:clamp(28px,4vw,40px);line-height:1.05;letter-spacing:-.03em;margin:0}
+.slsp .sl-loyalty-value span{font-size:14px;font-weight:650;letter-spacing:0;color:var(--sp-muted)}
+.slsp .sl-loyalty-meter p{margin:8px 0 0;color:var(--sp-muted);font-size:13px}
+.slsp .sl-loyalty-achievements{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+.slsp .sl-loyalty-chip{padding:14px;border:1px solid #36333f;border-radius:12px;background:#101117}
+.slsp .sl-loyalty-chip[data-state=earned]{border-color:#796433;background:#3a30131e}
+.slsp .sl-loyalty-chip p{margin:0 0 6px;color:var(--sp-muted);font-size:13px}
+.slsp .sl-loyalty-list{list-style:none;padding:0;margin:0}
+.slsp .sl-loyalty-list li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #ffffff0c}
+.slsp .sl-loyalty-list li:last-child{border-bottom:0}
+@media(max-width:760px){.slsp .sl-loyalty-achievements{grid-template-columns:1fr}}
+.slsp .slsp-title-pill{display:inline-flex;align-items:center;gap:6px;margin:4px 0 0;padding:4px 12px;border-radius:999px;border:1px solid #6a5c35;background:#e2c56614;color:var(--sp-gold);font-size:13px;font-weight:700;letter-spacing:.02em}
+
+/* Lists on the profile: photo-cover cards, two up on phones */
+.slsp .slsp-lists h2{margin:0}
+.slsp .slsp-lists .slsp-end{margin-bottom:14px}
+.slsp .slsp-link{font-weight:650;font-size:14px}
+.slsp .slsp-listgrid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px}
+.slsp .slsp-listcard{display:grid;gap:4px;color:#f4f4f7;text-decoration:none}
+.slsp .slsp-listcard:hover{text-decoration:none}
+.slsp .slsp-listcard:hover .slsp-listname{color:var(--sp-gold)}
+.slsp .slsp-listcover{display:grid;place-items:center;aspect-ratio:4/3;border-radius:14px;overflow:hidden;background:linear-gradient(135deg,#2a2f3a,#1d2129);border:1px solid #ffffff10;font-size:34px;margin-bottom:6px}
+.slsp .slsp-listcover img{width:100%;height:100%;object-fit:cover;display:block}
+.slsp .slsp-listname{font-weight:700;font-size:15px;line-height:1.3;overflow-wrap:anywhere}
+.slsp .slsp-listmeta{font-size:12.5px;color:var(--sp-muted)}
+@media (max-width:640px){.slsp .slsp-listgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}}

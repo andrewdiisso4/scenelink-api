@@ -5,5 +5,6 @@ window.__SL_ENV = {
   "gaId": "",
   "tracesSampleRate": 0.1,
   "release": "connected-20261110-2",
-  "buildTime": "2026-11-10T00:30:17.947Z"
+  "buildTime": "2026-11-10T00:30:17.947Z",
+  "mapTilesKey": ""
 };

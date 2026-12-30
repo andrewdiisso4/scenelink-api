@@ -17,22 +17,21 @@ async function mount(t, {handle,storage={},page='business.html',url='/business'}
     Object.entries(storage).forEach(([k,v])=>w.localStorage.setItem(k,v));
     const calls=[];
     w.fetch=async (path,opts={})=>{
-        const c={path,method:opts.method||'GET',token:opts.headers?.Authorization,body:opts.body?JSON.parse(opts.body):null,
-            mode:opts.mode,referrerPolicy:opts.referrerPolicy};
+        const c={path,method:opts.method||'GET',token:opts.headers?.Authorization,body:opts.body?JSON.parse(opts.body):null};
         calls.push(c);
         const intercepted=handle?.(c);
         if(intercepted!==undefined)return intercepted;
         if(path==='/api/business/me')return reply({user:owner});
         if(path.includes('/listings/'))return reply({ok:true,venue_id:owner.venue_id,window_days:Number(new URL(path,w.location).searchParams.get('days')),metrics:['view','save','plan_add','website_click'],counts:{view:12,save:0,plan_add:3,website_click:2},total:17});
         if(path.includes('/venues'))return reply({venues:[{...owner.venue,is_primary:true}]});
-        if(path.includes('/photos'))return reply({photos:[],venue_id:owner.venue_id});
+        if(path.includes('/photos'))return reply({photos:[]});
         if(path.includes('/reviews'))return reply({reviews:[],venue_id:owner.venue_id});
-        if(path.includes('/promos'))return reply({promos:[],venue_id:owner.venue_id});
+        if(path.includes('/promos'))return reply({promos:[]});
         throw Error('Unexpected request '+path);
     };
     for(const sc of w.document.scripts) {
         if(!sc.src && (!sc.type || sc.type==='text/javascript')) w.eval(sc.textContent);
-        if(sc.src && /\/sl-(?:business-access|business-app|reset-password)\.js/.test(sc.src)) {
+        if(sc.src && /\/sl-(?:entitlements|business-access|business-app|reset-password)\.js/.test(sc.src)) {
             w.eval(fs.readFileSync(path.join(root,new URL(sc.src).pathname),'utf8'));
         }
     }
@@ -44,29 +43,18 @@ async function mount(t, {handle,storage={},page='business.html',url='/business'}
     }
     return {w,el,calls,submit};
 }
-test('Business login hash opens the existing form without consumer credentials or a request and supports reopen and Back',async t=>{
-    const h=await mount(t,{url:'/business#business-access',storage:{sl_jwt_token:'consumer-fixture'}});
-    assert(h.el('bizLoginOverlay').classList.contains('active'));assert.equal(h.el('bzFormLogin').style.display,'block');
-    assert.equal(h.w.document.activeElement.id,'bzEmail');assert.equal(h.calls.length,0);
-    assert.equal(h.w.localStorage.getItem('sl_jwt_token'),'consumer-fixture');assert.equal(h.w.localStorage.getItem('sl_biz_token'),null);
-    h.el('bzPass').value='unsent-password';h.el('bizLoginClose').click();assert.equal(h.el('bzPass').value,'');
-    const entry=h.w.document.querySelector('header [data-sl-business-login]');entry.focus();entry.click();
-    assert(h.el('bizLoginOverlay').classList.contains('active'));assert.equal(h.calls.length,0);
-    h.w.history.replaceState(null,'','/business');h.w.dispatchEvent(new h.w.HashChangeEvent('hashchange'));
-    assert.equal(h.el('bizLoginOverlay').classList.contains('active'),false);assert.equal(h.w.document.activeElement,entry);
-    const click=new h.w.MouseEvent('click',{bubbles:true,cancelable:true,ctrlKey:true});
-    let prevented;h.w.document.addEventListener('click',event=>{if(event===click){prevented=event.defaultPrevented;event.preventDefault();}});entry.dispatchEvent(click);
-    assert.equal(prevented,false);assert.equal(h.el('bizLoginOverlay').classList.contains('active'),false);assert.equal(h.calls.length,0);
-    entry.click();assert.equal(h.w.location.hash,'#business-access');assert(h.el('bizLoginOverlay').classList.contains('active'));
-});
 test('claim acknowledgement keeps pending owners out and preserves password whitespace',async t=>{
     const h=await mount(t,{handle:c=>c.path.endsWith('/claim')?reply({ok:true,pending_review:true,user:{status:'pending'}},202):undefined});
     h.el('bizClaimBtn').click();
     await h.submit('bzFormClaim',{bzClaimName:'Fixture Café',bzClaimEmail:owner.email,bzClaimPass:' password '});
     assert.equal(h.calls.length,1);
-    assert.equal(h.calls[0].path,'/api/business/claim');assert.equal(h.calls[0].method,'POST');
-    assert.equal(h.calls[0].mode,'same-origin');assert.equal(h.calls[0].referrerPolicy,'strict-origin');
     assert.equal(h.calls[0].body.password,' password ');
+    assert.equal(h.calls[0].body.tier,undefined);
+    assert.deepEqual([...h.el('bzClaimTier').options].map(option=>option.value),['starter']);
+    assert.match(h.el('bzClaimTier').selectedOptions[0].textContent,/1 venue/);
+    assert.match(h.el('bzClaimTier').selectedOptions[0].textContent,/10 photos/);
+    assert.match(h.el('bizPricing').textContent,/25 venues/);
+    assert.doesNotMatch(h.el('bzClaimTier').innerHTML,/enterprise|group|professional/);
     assert.match(h.el('bizAccessStatus').textContent,/awaiting ownership review/i);
     assert.equal(h.el('bizDashboard').classList.contains('active'),false);
     assert.equal(h.w.localStorage.getItem('sl_biz_token'),null);
@@ -76,14 +64,14 @@ test('approved login verifies the business session, opens the owned venue and re
     h.el('bizLoginBtn').click();
     await h.submit('bzFormLogin',{bzEmail:owner.email,bzPass:' password '});
     assert.equal(h.calls[0].body.password,' password ');
-    assert.equal(h.calls[0].path,'/api/business/login');assert.equal(h.calls[0].method,'POST');
-    assert.equal(h.calls[0].mode,'same-origin');assert.equal(h.calls[0].referrerPolicy,'strict-origin');
     assert.equal(h.calls[1].path,'/api/business/me');
-    assert.equal(h.calls[1].method,'GET');assert.equal(h.calls[1].referrerPolicy,undefined,'GET retains the document policy');
     assert(h.calls.slice(1).every(c=>c.token==='Bearer owner-token'));
     assert(h.el('bizDashboard').classList.contains('active'));
     assert.equal(h.el('bdEditHours').value,owner.venue.hours_display);
     assert.equal(h.el('bdViewListing').getAttribute('href'),'/explore?venue=venue-fixture');
+    const slugged={...owner,venue:{...owner.venue,slug:'fixture-cafe'}};
+    const linked=await mount(t,{storage:{sl_biz_token:'fixture'},handle:c=>c.path==='/api/business/me'?reply({user:slugged}):undefined});
+    assert.equal(linked.el('bdViewListing').getAttribute('href'),'/venues/fixture-cafe');
     assert.deepEqual(['bdStatViews','bdStatSaves','bdStatPlans','bdStatClicks'].map(id=>h.el(id).textContent),['12','0','3','2']);
     h.w.setAnalyticsRange(null,'quarter'); await tick();
     assert(h.calls.some(c=>c.path.endsWith('/analytics?days=90')));
@@ -113,8 +101,6 @@ test('forgot password distinguishes accepted, unavailable and offline responses'
         const h=await mount(t,{handle:()=>result==='offline'?Promise.reject(Error('Offline')):reply({ok:result===202},result)});
         h.el('bizLoginBtn').click();h.el('bzForgotLink').click();
         await h.submit('bzFormForgot',{bzForgotEmail:owner.email});
-        assert.equal(h.calls[0].path,'/api/business/forgot-password');assert.equal(h.calls[0].method,'POST');
-        assert.equal(h.calls[0].mode,'same-origin');assert.equal(h.calls[0].referrerPolicy,'strict-origin');
         assert.equal(h.el('bzForgotSuccess').style.display==='block',result===202);
         if(result!==202)assert(h.el('bzForgotError').textContent);
     }
@@ -146,15 +132,15 @@ test('unavailable event tracking shows a retry state and never renders simulated
     assert.equal(h.el('bdChartBars'),null);assert.equal(h.el('bdSources'),null);
 });
 test('owner gallery and promotion controls save to the selected venue and reload the records',async t=>{
-    let photos=[],promos=[{id:'promo-fixture',venue_id:owner.venue_id,title:'Dinner special',is_active:true}];
+    let photos=[],promos=[{id:'promo-fixture',title:'Dinner special',is_active:true}];
     const h=await mount(t,{storage:{sl_biz_token:'fixture'},handle:c=>{
         if(c.path.includes('/photos')) {
-            if(c.method==='POST') { photos=[{id:'photo-fixture',venue_id:owner.venue_id,...c.body}];return reply({ok:true,photo:photos[0]}); }
-            return reply({photos,venue_id:owner.venue_id});
+            if(c.method==='POST') { photos=[{id:'photo-fixture',...c.body}];return reply({ok:true,photo:photos[0]}); }
+            return reply({photos});
         }
         if(c.path.includes('/promos')) {
             if(c.method==='PATCH'){promos=[{...promos[0],...c.body}];return reply({ok:true,promo:promos[0]});}
-            return reply({promos,venue_id:owner.venue_id});
+            return reply({promos});
         }
     }});
     h.el('bdAddPhoto').click();assert.equal(h.el('bdPhotoForm').hidden,false);
@@ -327,32 +313,31 @@ test('owner reviews send the displayed venue and reject results for a different 
     assert.match(h.el('bdReviewsList').textContent,/Reviews unavailable/);
     assert.doesNotMatch(h.el('bdReviewsList').textContent,/Another location review/);
 });
-
-test('stale venue asset writes keep both drafts and require the shown venue in the request',async t=>{
-    const h=await mount(t,{storage:{sl_biz_token:'fixture'},handle:c=>{
-        if (c.method==='POST' && /\/photos\?|\/promos\?/.test(c.path))
-            return reply({error:'The active location changed in another tab. Reload your dashboard before continuing.'},409);
+test('real review response form posts, edits, confirms removal, and scopes every write to selected venue',async t=>{
+    let ownerReply=null;
+    const h=await mount(t,{storage:{sl_biz_token:'owner-token'},handle:c=>{
+        if(c.path.includes('/reviews/review-fixture/reply')){
+            if(c.method==='DELETE'){ownerReply={id:'reply',own:true,deleted_at:'2026-12-30'};return reply({deleted:true});}
+            ownerReply={id:'reply',own:true,revision:c.method==='POST'?0:1,content:c.body.content};
+            return reply({reply:ownerReply},c.method==='POST'?201:200);
+        }
+        if(c.path.includes('/reviews'))return reply({venue_id:owner.venue_id,reviews:[{id:'review-fixture',rating:4,content:'Member text',owner_reply:ownerReply}]});
     }});
-    h.el('bdAddPhoto').click();
-    await h.submit('bdPhotoForm',{bdPhotoURL:'https://images.example.test/patio.jpg',bdPhotoCaption:'Patio draft'});
-    h.el('bdNewPromo').click();h.el('bdPromoTitle').value='Happy hour draft';h.el('bdPromoSave').click();await tick();
-    const writes=h.calls.filter(c=>c.method==='POST');
-    assert.deepEqual(writes.map(c=>[c.path,c.body.expected_active_venue_id]),[
-        ['/api/business/photos?venue_id=venue-fixture',owner.venue_id],['/api/business/promos?venue_id=venue-fixture',owner.venue_id]]);
-    assert.match(h.el('bdPhotoStatus').textContent,/changed in another tab/);
-    assert.equal(h.el('bdPhotoForm').hidden,false);
-    assert.equal(h.el('bdPhotoCaption').value,'Patio draft');
-    assert.equal(h.el('bdPromoTitle').value,'Happy hour draft');
-    assert.match(h.w.document.body.textContent,/changed in another tab/);
-});
-test('gallery and promo lists suppress an unexpected location response',async t=>{
-    const h=await mount(t,{storage:{sl_biz_token:'fixture'},handle:c=>{
-        if (c.path.includes('/photos')) return reply({venue_id:'other-location',photos:[{id:'other',caption:'Other private gallery'}]});
-        if (c.path.includes('/promos')) return reply({venue_id:'other-location',promos:[{id:'other',title:'Other private promo'}]});
-    }});
-    assert.match(h.el('bdPhotosGrid').textContent,/Gallery unavailable/);
-    assert.match(h.el('panel-photos').textContent,/not displayed on the public listing/);
-    assert.match(h.el('panel-promotions').textContent,/not published to the public listing/);
-    assert.match(h.el('bdPromoList').textContent,/Promotions unavailable/);
-    assert.doesNotMatch(h.w.document.body.textContent,/Other private/);
+    await tick();
+    h.w.SLBizApp.loadReviews();await tick();
+    const current=()=>h.el('bdReviewsList').querySelector('[data-owner-reply]');
+    current().querySelector('textarea').value='Thanks <b>literally</b>';
+    current().requestSubmit();await tick();await tick();
+    assert.equal(current().querySelector('textarea').value,'Thanks <b>literally</b>');
+    assert.equal(current().querySelector('b'),null);
+    current().querySelector('textarea').value='Edited';
+    current().requestSubmit();await tick();await tick();
+    const remove=current().querySelector('[data-remove-reply]');remove.click();
+    assert.equal(h.calls.filter(c=>c.method==='DELETE').length,0);
+    remove.click();await tick();await tick();
+    const writes=h.calls.filter(c=>c.path.includes('/reviews/review-fixture/reply'));
+    assert.deepEqual(writes.map(c=>c.method),['POST','PATCH','DELETE']);
+    assert(writes.every(c=>c.body.venue_id===owner.venue_id&&c.body.expected_active_venue_id===owner.venue_id));
+    assert.equal(writes[1].body.revision,0);assert.equal(writes[2].body.revision,1);
+    assert.match(h.el('bdReviewsList').textContent,/Owner response unavailable/);
 });

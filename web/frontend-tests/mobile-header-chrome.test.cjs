@@ -1,0 +1,73 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { JSDOM } = require('jsdom');
+const root = path.resolve(__dirname, '../frontend');
+const read = name => fs.readFileSync(path.join(root, name), 'utf8');
+
+test('phone header hides the signed-in login button and keeps Admin in the menu', async () => {
+  const html = '<html data-sl-design="unified"><body><header class="sl-phase8-nav"><div class="sl-phase8-nav-inner"><div class="sl-phase8-actions"><button type="button" class="sl-phase8-btn dark sl-auth-trigger">Log in / Sign up</button><button type="button" class="sl-phase8-mobile-menu" aria-label="Open menu"></button></div></div></header></body></html>';
+  const dom = new JSDOM(html, { url: 'https://scenelink.test/', runScripts: 'outside-only', pretendToBeVisual: true });
+  const w = dom.window;
+  w.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
+  w.SL_AVATAR = { local: () => '/fixture-avatar.svg' };
+  w.localStorage.setItem('sl_jwt_token', 'fictional-session');
+  w.localStorage.setItem('sl_user_cache', JSON.stringify({ user: { id: 'fixture', display_name: 'Andrew', role: 'admin', avatar_url: 'https://assets.example.test/old.webp' } }));
+  w.eval(read('js/sl-nav-gate.js'));
+  w.document.dispatchEvent(new w.Event('DOMContentLoaded'));
+  await new Promise(r => setTimeout(r, 0));
+  const login = w.document.querySelector('.sl-auth-trigger');
+  assert.equal(w.document.body.classList.contains('sl-signed-in'), true);
+  assert.equal(login.hidden, true);
+  assert.equal(login.style.getPropertyPriority('display'), 'important');
+  const menu = w.document.querySelector('#sl-user-dropdown .sl-ud-menu');
+  assert.match(menu.textContent, /Admin Portal/);
+  assert.equal(w.document.querySelector('.sl-ud-avatar').getAttribute('src'), 'https://assets.example.test/old.webp');
+  w.localStorage.setItem('sl_user_cache', JSON.stringify({ user: { id: 'fixture', display_name: 'Andrew', role: 'admin', avatar_url: 'https://assets.example.test/new.webp' } }));
+  w.dispatchEvent(new w.Event('sl-auth-changed'));
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(w.document.querySelector('.sl-ud-avatar').getAttribute('src'), 'https://assets.example.test/new.webp');
+  assert.equal(w.document.querySelector('.sl-auth-trigger').hidden, true);
+  w.close();
+});
+
+test('returning to home reapplies the signed-in header', async () => {
+  const html = '<html><body><header class="header-enhanced"><div class="nav-right"><button class="sl-auth-trigger">Log in / Sign up</button></div></header></body></html>';
+  const dom = new JSDOM(html, { url: 'https://scenelink.test/', runScripts: 'outside-only' });
+  const w = dom.window;
+  w.SL_AVATAR = { local: () => '/fixture-avatar.svg' };
+  w.localStorage.setItem('sl_jwt_token', 'fictional-session');
+  w.localStorage.setItem('sl_user', JSON.stringify({ id: 'fixture', display_name: 'Andrew' }));
+  w.eval(read('js/sl-nav-gate.js'));
+  w.document.dispatchEvent(new w.Event('DOMContentLoaded'));
+  await new Promise(r => setTimeout(r, 0));
+  const login = w.document.querySelector('.sl-auth-trigger');
+  login.hidden = false;
+  login.style.display = 'inline-flex';
+  w.dispatchEvent(new w.Event('pageshow'));
+  assert.equal(login.hidden, true);
+  assert.equal(w.document.body.classList.contains('sl-signed-in'), true);
+  w.close();
+});
+
+test('mobile chrome rules clear the tab bar, safe area and form pages', () => {
+  const design = read('css/sl-design-system.css');
+  const discovery = read('css/sl-global-discovery.css');
+  const concierge = read('css/ai-concierge-v5.css');
+  const tabs = read('js/sl-bottom-tabs.js');
+  assert.match(design, /body\.sl-signed-in[\s\S]*display: none !important/);
+  assert.match(design, /env\(safe-area-inset-left, 0px\)/);
+  assert.match(design, /#sl-user-dropdown \.sl-ud-role/);
+  assert.match(design, /body\.sl-hide-concierge :is\(\.sl-concierge-launcher/);
+  assert.match(discovery, /100dvh|safe-area-inset-bottom/);
+  assert.match(discovery, /sl-hide-concierge \.slc-dock-btn/);
+  assert.match(concierge, /100dvh/);
+  assert.match(tabs, /100dvh/);
+  assert.match(tabs, /safe-area-inset-bottom/);
+  assert.match(read('js/sl-global-discovery.js'), /sl-keyboard-open/);
+  assert.match(read('js/sl-social-profile.js'), /Change photo/);
+  assert.doesNotMatch(read('js/sl-social-profile.js'), /Choose an image first/);
+  assert.match(read('css/sl-social-profile.css'), /\.slsp-file\{position:absolute/);
+});

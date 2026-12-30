@@ -1211,3 +1211,7 @@
   .tv2-build-night-presets { gap: 6px; }
   .tv2-build-night-presets .tv2-chip { padding: 8px 13px; font-size: 0.78rem; }
 }
+
+/* Reserve the stats row so filters and results do not jump when it renders (CLS). */
+.tv2-stats#tv2-stats { min-height: 99px; }
+@media (max-width: 720px) { .tv2-stats#tv2-stats { min-height: 118px; } }

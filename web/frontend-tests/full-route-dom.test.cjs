@@ -14,32 +14,39 @@ for(const page of ['index','explore','nightlife','tonight','events','plan-with-f
  }
  await new Promise(r=>setTimeout(r,320));
  assert.deepEqual(errors,[],errors.join('\n'));
- if(page==='index')assert(w.document.getElementById('phase8TonightGrid').textContent.includes('TEST ONLY Venue'));
+ // The fixture is in Quincy with no photo, so the Boston-only, photo-required home rail must not feature it.
+ if(page==='index'){const g=w.document.getElementById('phase8TonightGrid');assert(!g.textContent.includes('TEST ONLY Venue'));assert.match(g.textContent,/Browse all Boston venues/);}
  if(page==='index') {
-  assert.equal(w.document.querySelector('#phase8TonightGrid img').getAttribute('src'), '/assets/img/placeholder-venue.svg');
+  assert.equal(w.document.querySelector('#phase8TonightGrid img'), null);
   const section=w.document.getElementById('phase8TonightGrid').closest('section');
   assert.match(section.textContent, /Explore Boston/);
   assert.match(section.textContent, /availability are not verified/);
   assert.equal(section.querySelector('.sl-phase8-section-head > a').getAttribute('href'), '/explore.html');
   const card=w.document.querySelector('.sl-phase8-neighborhood-card');
-  assert.equal(card.getAttribute('href'),'/explore.html?neighborhood=Back+Bay');
-  const button=w.document.querySelector('[data-phase8-menu]'),links=w.document.getElementById('phase8NavLinks');
+  assert.equal(card.getAttribute('href'),'/neighborhoods/back-bay');
+  const button=w.document.querySelector('[data-slh-menu]'),drawer=w.document.getElementById('slhDrawer'),scrim=w.document.querySelector('[data-slh-scrim]');
+  const wait=ms=>new Promise(r=>setTimeout(r,ms));
+  const isOpen=()=>!drawer.hidden&&button.getAttribute('aria-expanded')==='true';
+  const closeBtn=()=>drawer.querySelector('[data-slh-close]').click();
   assert.equal(button.getAttribute('aria-expanded'),'false');
   for(let repeat=0;repeat<3;repeat++){
-   button.click();assert(links.classList.contains('open'));assert.equal(button.getAttribute('aria-expanded'),'true');
-   links.querySelector('a').focus();
-   w.document.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
-   assert(!links.classList.contains('open'));assert.equal(button.getAttribute('aria-expanded'),'false');assert.equal(w.document.activeElement,button);
+   button.click();assert(isOpen());
+   drawer.querySelector('a[href]').focus();
+   drawer.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+   assert(!isOpen());assert.equal(button.getAttribute('aria-expanded'),'false');assert.equal(w.document.activeElement,button);
+   await wait(400);
   }
-  button.click();button.click();assert(!links.classList.contains('open'));assert.equal(button.getAttribute('aria-expanded'),'false');
-  button.click();w.document.querySelector('main').click();assert(!links.classList.contains('open'));assert.equal(button.getAttribute('aria-expanded'),'false');
-  button.click();const anchor=links.querySelector('a');anchor.addEventListener('click',event=>event.preventDefault(),{once:true});anchor.click();
-  assert(!links.classList.contains('open'));assert.equal(button.getAttribute('aria-expanded'),'false');
+  button.click();closeBtn();assert(!isOpen());assert.equal(button.getAttribute('aria-expanded'),'false');
+  await wait(400);
+  button.click();w.document.querySelector('main').click();scrim.click();assert(!isOpen());assert.equal(button.getAttribute('aria-expanded'),'false');
+  await wait(400);
+  button.click();const anchor=drawer.querySelector('a[href]');anchor.addEventListener('click',event=>event.preventDefault(),{once:true});anchor.click();
+  assert(!isOpen());assert.equal(button.getAttribute('aria-expanded'),'false');
  }
 
  if(page==='events')assert(w.document.getElementById('eventsGrid').textContent.includes('No reviewed events'));
  if(page==='plan-with-friends')assert(w.document.getElementById('slConnectedPlans').textContent.includes('Make plans together'));
  if(page==='explore'||page==='nightlife')assert(w.document.getElementById('slListCards').textContent.includes('TEST ONLY Venue'));
- if(page==='tonight')assert(w.document.getElementById('slTonightPagination'));
+ if(page==='tonight'){const grid=w.document.getElementById('sltVenueGrid');const ok=grid&&grid.textContent.includes('TEST ONLY Venue')&&w.document.getElementById('sltError').hidden&&!w.document.getElementById('sltVenueGrid').querySelector('.slt-skel');if(!ok)d.window.close();assert(ok,'Tonight renders the open venue from GET data, with no error state');}
  d.window.close();
 });

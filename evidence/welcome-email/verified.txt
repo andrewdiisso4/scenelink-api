@@ -1,22 +1,27 @@
 OFFLINE PREVIEW — fictional account; no email sent.
 Subject: Welcome to SceneLink
 
-Welcome to SceneLink
+Welcome, Casey Preview.
 
-Hi Casey Preview,
+Thanks for creating a SceneLink account. Discover Boston restaurants, bars, and nightlife. Confirm current details with each venue.
 
-A new dinner spot, a favorite neighborhood, a place to go after the show. Start with the Boston directory and see what catches your eye.
-
+Open SceneLink: https://scenelink.app/
 Explore Boston: https://scenelink.app/explore.html
 
-Make it yours
-Set up your profile with a name and bio, then choose how people can find and message you.
-Set up your profile: https://scenelink.app/profile.html
+Ask AI Concierge for venue ideas. Open it from the SceneLink app.
+https://scenelink.app/
 
-Questions? Reply to info@scenelink.app or visit https://scenelink.app/contact.html.
+Save venues to lists and plan nights with friends.
+My Lists: https://scenelink.app/my-lists
+
+Make SceneLink yours. Add a name and bio, then choose how people can find and message you.
+Complete your profile: https://scenelink.app/profile
+
+Need a hand? Contact info@scenelink.app or visit https://scenelink.app/contact.html
 
 Privacy: https://scenelink.app/privacy.html
 Terms: https://scenelink.app/terms.html
 
 SceneLink · Boston, MA
-You received this because a SceneLink account was created with your email address. If that wasn’t you, you can ignore this message.
+You are receiving this because a SceneLink account was created with your email address. If you did not create this account, you can ignore this email.
+Account preferences: https://scenelink.app/profile

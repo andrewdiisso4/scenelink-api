@@ -48,7 +48,7 @@ test('Support endpoint stays off with a provider key and a stale or opting-in ca
 test('Contact page offers the human support form and no dedicated AI chat entry', () => {
     const html = readFileSync(join(__dirname, '../web/frontend/contact.html'), 'utf8');
     assert.match(html, /href="#contactForm"/);
-    assert.match(html, /<form id="contactForm" data-sl-contact="1">/);
+    assert.match(html, /<form id="contactForm" data-sl-contact="1"[^>]*>/);
     assert.match(html, /js\/contact-page\.js/);
     assert.doesNotMatch(html, /sl-contact-support-ai\.js|data-sl-contact-support|Ask AI Support|Try AI Support First|AI Support: instant/);
 });

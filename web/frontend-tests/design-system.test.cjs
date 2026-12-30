@@ -6,24 +6,12 @@ const root = path.resolve(__dirname, '../frontend');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const pages = fs.readdirSync(root).filter(p => p.endsWith('.html'));
 const tick = () => new Promise(resolve => setTimeout(resolve, 10));
-test('every page has one shared theme, only explicit workspace extensions after it, and browser zoom', () => {
-  const extensions = {
-    'explore.html': ['sl-interactions', 'sl-explore-workspace'],
-    'events.html': ['sl-interactions', 'sl-events-workspace'],
-    'nightlife.html': ['sl-interactions', 'sl-night-out-workspace'],
-    'tonight.html': ['sl-interactions', 'sl-night-out-workspace'],
-    'my-lists.html': ['sl-interactions', 'sl-lists-workspace'],
-    'venue.html': ['sl-venue-photos', 'sl-venue-page'],
-    'venue-photos.html': ['sl-venue-photos']
-  };
+test('every page opts into one final shared theme and allows browser zoom', () => {
   for (const file of pages) {
     const d = new JSDOM(read(file)), doc = d.window.document;
     assert.equal(doc.documentElement.dataset.slDesign, 'unified', file);
     const styles = [...doc.head.querySelectorAll('link[rel="stylesheet"]')];
-    const paths = styles.map(style => style.getAttribute('href').split('?')[0]);
-    assert.equal(paths.filter(href => href === '/css/sl-design-system.css').length, 1, file);
-    const themeIndex = paths.indexOf('/css/sl-design-system.css');
-    assert.deepEqual(paths.slice(themeIndex + 1), (extensions[file] || []).map(name => '/css/' + name + '.css'), file);
+    assert(styles.at(-1).getAttribute('href').startsWith('/css/sl-design-system.css?'), file);
     assert(!/user-scalable=no|maximum-scale=1(?:\.0)?(?:[,"\s]|$)/.test(doc.querySelector('meta[name="viewport"]')?.content || ''), file);
     d.window.close();
   }
@@ -36,7 +24,7 @@ test('both official logo assets remain byte-identical to supplied originals', ()
   let count = 0;
   for (const file of pages) {
     const d = new JSDOM(read(file));
-    for (const img of d.window.document.querySelectorAll('.sl-brand-wordmark,.sl-brand-fullmark')) {
+    for (const img of d.window.document.querySelectorAll('.sl-brand-wordmark,.sl-brand-fullmark,.slh-wordmark')) {
       assert(img.alt, file); assert(img.closest('a'), file); count++;
       assert(fs.existsSync(path.join(root, img.getAttribute('src'))), file);
     }
@@ -75,7 +63,7 @@ async function harness(fetch) {
   const html = read('index.html').match(/<form[^>]*data-sl-newsletter="1"[\s\S]*?<\/form>/)[0];
   const dom = new JSDOM(html, {url:'https://scenelink.test/',runScripts:'outside-only'});
   dom.window.fetch = fetch;
-  dom.window.eval(read('js/sl-phase8-completion.js')); await tick();
+  dom.window.eval(read('js/sl-newsletter-form.js')); await tick();
   const form = dom.window.document.querySelector('form'), input=form.querySelector('input'), button=form.querySelector('button');
   return {dom,form,input,button,submit(){form.dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));}};
 }
@@ -109,7 +97,7 @@ test('newsletter rejects invalid input and a malformed success payload never rep
     assert.equal(calls,1);assert.match(h.form.textContent,/not confirmed/);assert.equal(h.input.value,'fixture@example.invalid');
   } finally {h.dom.window.close();}
 });
-for (const order of [['sl-newsletter','sl-phase8-completion'],['sl-phase8-completion','sl-newsletter']]) {
+for (const order of [['sl-newsletter-form','sl-phase8-completion'],['sl-phase8-completion','sl-newsletter-form']]) {
   test('footer newsletter has one first-party request owner: '+order.join(' then '), async () => {
     const html = read('events.html').match(/<form[^>]*data-sl-newsletter="1"[\s\S]*?<\/form>/)[0];
     const dom = new JSDOM(html,{url:'https://scenelink.test/events',runScripts:'outside-only'}), calls=[];

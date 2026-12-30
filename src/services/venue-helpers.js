@@ -2,9 +2,20 @@
  * Venue import/enrichment helpers.
  * Pure functions where possible; DB-touching functions take a pool client.
  */
+const fs = require('fs');
+const path = require('path');
 const {fieldEvidence, generatedDescription} = require('./venue-facts');
-const {capability:googleRatingCapability} = require('./google-place-ratings');
-const {capability:googlePhotoCapability} = require('./google-place-photos');
+const { isEscortListing } = require('./escort-listing-filter');
+// Postgres rejects a regex repetition above 255, and the photo proxy only serves
+// a Places resource name or the live "latest" lookup for a place id of that length.
+const PHOTO_RESOURCE = /^places\/[A-Za-z0-9_-]+\/photos\/[A-Za-z0-9_-]+$/;
+const LATEST_PHOTO = /^places\/[A-Za-z0-9_-]{10,255}\/photos\/latest$/;
+const PLACE_ID = /^[A-Za-z0-9_-]{10,255}$/;
+let licensedCache;
+// Non-owner photos that may only be shown next to their credit and a report link.
+const CREDITED_PHOTO_KINDS = new Set(['venue_website', 'wikimedia_commons', 'flickr_cc', 'mapillary']);
+// Licenses a reused Creative Commons Flickr photo may carry: attribution or public domain only (never NC/ND).
+const OPEN_PHOTO_LICENSE = /^(CC BY(-SA)? [1-4]\.0|CC0 1\.0|Public Domain Mark 1\.0)$/;
 
 /** A stored URL is a navigation link, never evidence of inventory or a booking.
  * These helpers do not fetch URLs or claim that a provider currently accepts bookings.
@@ -32,6 +43,146 @@ function publicVenueImage(value) {
   if (['unsplash.com','pexels.com'].some(domain => host === domain || host.endsWith('.' + domain))) return null;
   return safe;
 }
+function photoProxyName(url) {
+  try {
+    const parsed = new URL(url, 'https://scenelink.local');
+    if (parsed.pathname !== '/api/photo') return '';
+    return parsed.searchParams.get('name') || '';
+  } catch (_) { return ''; }
+}
+/** A URL the public catalog will actually hand to an <img>, using the same
+ *  acceptance rules as the photo proxy and the list/detail thumbnail SQL. */
+function displayableImageUrl(value) {
+  const safe = publicVenueImage(value);
+  if (!safe || /placeholder-/i.test(safe)) return null;
+  if (safe.startsWith('/api/photo?') || safe.includes('/api/photo?')) {
+    const name = photoProxyName(safe);
+    if (!PHOTO_RESOURCE.test(name) && !LATEST_PHOTO.test(name)) return null;
+  }
+  return safe;
+}
+function googlePhotoUrl(row) {
+  if (Array.isArray(row.google_photo_names)) {
+    const name = row.google_photo_names.find(item => typeof item === 'string' && PHOTO_RESOURCE.test(item));
+    if (name) return '/api/photo?name=' + name + '&w=600';
+  }
+  if (row && row.photo_source === 'google_live' && PLACE_ID.test(String(row.google_place_id || ''))) {
+    return '/api/photo?name=places/' + row.google_place_id + '/photos/latest&w=600';
+  }
+  return null;
+}
+function identityText(value) {
+  return typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').toLowerCase() : '';
+}
+function coordinate(value, limit) {
+  if (typeof value === 'string') {
+    value = value.trim();
+    if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value)) return null;
+    value = Number(value);
+  }
+  return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= limit ? value : null;
+}
+function licensedRegistry() {
+  if (licensedCache) return licensedCache;
+  try {
+    licensedCache = JSON.parse(fs.readFileSync(path.join(__dirname, '../../web/frontend/images/venues/licensed-photos.json'), 'utf8'));
+  } catch (_) { licensedCache = {}; }
+  return licensedCache;
+}
+function licensedPhotoIds() {
+  return Object.keys(licensedRegistry()).filter(id => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id));
+}
+/** Same identity check the browser uses before it will show a licensed photo. */
+function licensedPhotoFor(row) {
+  if (!row || row.is_active === false || !Object.hasOwn(licensedRegistry(), row.id)) return null;
+  const photo = licensedRegistry()[row.id];
+  if (!photo || ['name','address','city'].some(key => identityText(row[key]) !== identityText(photo[key]))) return null;
+  const lat = coordinate(row.lat, 90), lng = coordinate(row.lng, 180);
+  if (lat === null || lng === null || Math.abs(lat - photo.lat) > 0.000001 || Math.abs(lng - photo.lng) > 0.000001) return null;
+  return photo;
+}
+/** A credited third-party photo (venue website, Wikimedia Commons, Creative Commons Flickr photo or Mapillary street view).
+ *  Returns null unless the stored credit is complete, so no surface can show it uncredited. */
+function creditedPhotoFor(row) {
+  const credit = row && row.photo_credit;
+  if (!credit || typeof credit !== 'object' || Array.isArray(credit) || row.is_active === false) return null;
+  const kind = credit.kind;
+  if (!CREDITED_PHOTO_KINDS.has(kind)) return null;
+  if (row.photo_source != null && row.photo_source !== kind) return null;
+  let url;
+  if (kind === 'mapillary') {
+    // Mapillary CDN links expire; the API resolves the stored image id at view time.
+    // Hidden until the proxy is configured, so cards never point at a 503.
+    if (!process.env.MAPILLARY_CLIENT_TOKEN) return null;
+    url = /^[0-9]{5,20}$/.test(String(credit.image_id || '')) ? '/api/street-photo/' + credit.image_id : null;
+  } else {
+    url = publicVenueImage(credit.url);
+    if (url && url.startsWith('/')) url = null;
+  }
+  const source = safePublicHttps(credit.source_url || credit.source);
+  if (!url || !source) return null;
+  const text = value => typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 300) : '';
+  const out = {
+    kind, url, source_url: source, source,
+    credit_text: kind === 'venue_website' ? 'Photo via venue website'
+      : kind === 'mapillary' ? 'Street view © Mapillary contributors, CC BY-SA 4.0'
+      : kind === 'flickr_cc' ? 'Photo via Flickr (Creative Commons)' : 'Photo via Wikimedia Commons',
+    street_view: kind === 'mapillary',
+    title: text(credit.title) || null,
+    author: text(credit.author) || null,
+    license: text(credit.license) || null,
+    license_url: safePublicHttps(credit.license_url) || null,
+    observed_at: /^\d{4}-\d{2}-\d{2}$/.test(String(credit.observed_at || '')) ? credit.observed_at : null,
+    report_url: '/contact.html?subject=photo&venue=' + encodeURIComponent(String(row.slug || row.id || '')),
+  };
+  if (kind !== 'venue_website' && (!out.author || !out.license)) return null;
+  // A Flickr photo is reusable only under an attribution or public-domain license, credited to its flickr.com page.
+  if (kind === 'flickr_cc' && (!OPEN_PHOTO_LICENSE.test(out.license) || !/^https:\/\/(www\.)?flickr\.com\/photos\//.test(source))) return null;
+  return out;
+}
+/** SQL select for the stored credit. Reads the column once discoverySchema has seen it
+ *  (migration 044); older schemas get NULL, so no per-row to_jsonb on list paths. */
+function photoCreditSQL(alias = 'v', schema = null) {
+  if (!/^[a-z_][a-z0-9_]*$/i.test(alias)) throw new Error('Invalid SQL alias');
+  return schema && schema.photo_credit ? `${alias}.photo_credit AS photo_credit` : 'NULL::jsonb AS photo_credit';
+}
+/** Admin cover choice (venues.admin_photo). cover: put one of the venue's own real photos first.
+ *  suppress: drop one bad photo from every image field. Never touches stored image columns. */
+function applyAdminPhoto(row) {
+  const choice = row && row.admin_photo;
+  if (!choice || typeof choice !== 'object' || Array.isArray(choice)) return row;
+  const target = displayableImageUrl(choice.url);
+  if (!target) return row;
+  const out = {...row};
+  if (choice.mode === 'cover') { out.thumbnail_url = target; return out; }
+  if (choice.mode !== 'suppress') return row;
+  for (const key of ['image_url','cover_image_url','venue_image','thumbnail_url']) {
+    if (displayableImageUrl(out[key]) === target) out[key] = null;
+  }
+  if (Array.isArray(out.image_urls)) out.image_urls = out.image_urls.filter(u => displayableImageUrl(u) !== target);
+  if (googlePhotoUrl(out) === target) { out.google_photo_names = null; if (out.photo_source === 'google_live') out.photo_source = null; }
+  const credited = creditedPhotoFor(out);
+  if (credited && credited.url === target) out.photo_credit = null;
+  return out;
+}
+function publicPhoto(row) {
+  row = applyAdminPhoto(row);
+  const source = row || {};
+  const thumb = displayableImageUrl(source.thumbnail_url);
+  const google = googlePhotoUrl(source);
+  const stored = ['image_url','cover_image_url','venue_image'].map(key => displayableImageUrl(source[key])).find(Boolean) || null;
+  const extra = Array.isArray(source.image_urls) ? source.image_urls.map(displayableImageUrl).find(Boolean) : null;
+  const licensed = licensedPhotoFor(source);
+  const credited = creditedPhotoFor(source);
+  const url = thumb || google || stored || extra || (licensed ? licensed.url : null) || (credited ? credited.url : null);
+  // A street view near the venue is shown with its label but is not a photo of the venue itself.
+  const streetOnly = Boolean(credited && url === credited.url && credited.street_view);
+  return {url: url || null, has_real_photo: Boolean(url) && !streetOnly, licensed: licensed && url === licensed.url ? licensed : null,
+    credited: credited && url === credited.url ? credited : null};
+}
+function venueHasDisplayablePhoto(row) {
+  return publicPhoto(row).has_real_photo;
+}
 function bookingLink(row = {}) {
   const url = ['reservation_url','opentable_url','resy_url'].map(key => safePublicHttps(row[key])).find(Boolean) || null;
   let provider = null;
@@ -48,9 +199,14 @@ function availableVenueSQL(alias = 'v') {
   return `${column('is_active')} IS TRUE AND COALESCE(${column('business_status')},'') NOT ILIKE 'CLOSED%'
     AND lower(COALESCE(${column('business_status')},'')) NOT IN ('temporarily_closed','permanently_closed')`;
 }
+function publicFieldEvidence(row) {
+  return fieldEvidence(row || {}, safePublicHttps);
+}
+
 function publicVenue(row) {
+  row = applyAdminPhoto(row);
   const venue = {...row};
-  venue.google_photos = googlePhotoCapability(row);
+  delete venue.admin_photo;
   // Operator review notes are not public venue content.
   delete venue.duplicate_review; delete venue.duplicate_of;
   const evidence = fieldEvidence(row, safePublicHttps);
@@ -68,10 +224,19 @@ function publicVenue(row) {
     if (Object.hasOwn(venue,key)) venue[key] = safePublicHttps(venue[key]);
   }
   for (const key of ['image_url','cover_image_url','venue_image','thumbnail_url']) {
-    if (Object.hasOwn(venue,key)) venue[key] = publicVenueImage(venue[key]);
+    if (Object.hasOwn(venue,key)) venue[key] = displayableImageUrl(venue[key]);
   }
-  if (Object.hasOwn(venue,'image_urls')) venue.image_urls = Array.isArray(venue.image_urls) ? venue.image_urls.map(publicVenueImage).filter(Boolean) : [];
-  if (Object.hasOwn(venue,'has_real_photo') && ![venue.image_url,venue.cover_image_url,venue.thumbnail_url,venue.venue_image].some(Boolean)) venue.has_real_photo = false;
+  if (Object.hasOwn(venue,'image_urls')) venue.image_urls = Array.isArray(venue.image_urls) ? venue.image_urls.map(displayableImageUrl).filter(Boolean) : [];
+  // A licensed photo is rendered with its own credit. Do not copy that URL
+  // into an image field that cards show without attribution.
+  // Credited website/Commons/street-view photos travel only in photo_credit, with their credit.
+  if (Object.hasOwn(venue,'photo_credit')) venue.photo_credit = creditedPhotoFor(row);
+  if (Object.hasOwn(venue,'thumbnail_url') && !venue.thumbnail_url) {
+    const derived = publicPhoto(venue);
+    if (derived.url && !derived.licensed && !derived.credited) venue.thumbnail_url = derived.url;
+  }
+  delete venue.hidden_reason;
+  if (Object.hasOwn(venue,'has_real_photo')) venue.has_real_photo = venueHasDisplayablePhoto(venue);
   const booking = bookingLink(venue);
   // Legacy imports manufactured these values. Until a separately reviewed factual
   // aggregate exists, neither consumers nor recommendation models receive them.
@@ -79,7 +244,7 @@ function publicVenue(row) {
     trending:null,featured:null,spotlight:null,why_hot:null,score:null,is_open_now:null,
     metrics_status:'unverified',source_verification_status:venue.source ? 'source_record_unverified' : 'unknown',
     reservation_url:booking.url,reservation_provider:booking.provider,reservation_live:null,
-    reservation_is_confirmed:false,booking,google_rating:googleRatingCapability(row)};
+    reservation_is_confirmed:false,booking};
 }
 
 /** Keep saved identities visible even when a catalog entry has been withdrawn. */
@@ -229,6 +394,7 @@ function computeQuality(v) {
  * Returns { action: 'inserted'|'updated'|'skipped', id, slug }
  */
 async function upsertVenue(pool, v, opts = {}) {
+  if (isEscortListing(v)) return { action: 'skipped', reason: 'escort_service' };
   const { ifExists = 'update' } = opts; // 'update' | 'skip'
 
   // Compose final record
@@ -340,7 +506,7 @@ async function upsertVenue(pool, v, opts = {}) {
 }
 
 module.exports = {
-  safePublicHttps, publicVenueImage, bookingLink, publicVenue, savedVenue, availableVenueSQL,
+  safePublicHttps, publicVenueImage, displayableImageUrl, publicPhoto, applyAdminPhoto, creditedPhotoFor, licensedPhotoFor, googlePhotoUrl, photoCreditSQL, licensedPhotoIds, venueHasDisplayablePhoto, bookingLink, publicFieldEvidence, publicVenue, savedVenue, availableVenueSQL,
   slugify, uniqueSlug, toBool, toNum, parseVibeTags,
   normalizeCsvRow, validateVenue, computeQuality, upsertVenue, inferType
 };

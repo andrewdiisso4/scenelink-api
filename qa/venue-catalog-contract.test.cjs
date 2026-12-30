@@ -71,7 +71,7 @@ test('list, map, featured, detail and universal search use the same safe venue c
   async function call(path,req){let result;const res={setHeader(){},status(code){assert.equal(code,200);return this;},json(value){result=value;}};
     await routes.get(path)({query:{},params:{},...req},res,error=>{throw error;});return result;
   }
-  const expected=publicVenue(fixture());
+  const expected={...publicVenue(fixture()), open_now_status:'unknown', is_open_now:null};
   for(const path of ['/venues','/venues/map','/venues/tonight','/venues/featured','/venues/nightlife','/venues/search']){
     const result=await call(path);assert.deepEqual(result.venues[0],expected,path);assert.equal(result.selection_basis,'catalog_not_live_availability');
   }
@@ -99,8 +99,9 @@ test('AI candidate fetch and model summaries cannot disclose legacy manufactured
     const rows=await ai.fetchCandidateVenues(ai.parseFilters('Italian in Southie'));
     assert.deepEqual(rows,[publicVenue(fixture())]);
     assert.deepEqual(await ai.fetchVenuesByIds([fixture().id]),rows);
-    assert.equal(calls[0].sql.includes('ORDER BY lower(name), id'),true);
-    assert(!/ORDER BY.*(?:rating|score|RANDOM)/.test(calls[0].sql));
+    const order = calls[0].sql.slice(calls[0].sql.toUpperCase().lastIndexOf('ORDER BY'));
+    assert.match(order, /lower\(name\), id/);
+    assert.doesNotMatch(order, /buzz_score|why_hot|trending|featured|spotlight|RANDOM/i);
     const summary=ai.summarizeVenueForLLM(fixture());
     assert.equal(summary.rating,null);assert.equal(summary.trending,null);assert.equal(summary.whyHot,null);
     assert.equal(summary.reservationConfirmed,false);assert.equal(summary.availability,'unknown');
@@ -125,7 +126,8 @@ test('rule-based concierge shares venue booking semantics and reviewed-event sou
     assert.equal(events.events[0].booking_status,'not_booked');
     const query=calls.find(call=>call.sql.includes('FROM events e'));
     assert(query.sql.includes("source_review_status='reviewed'"));assert(query.sql.includes("e.date = (CURRENT_TIMESTAMP AT TIME ZONE 'America/New_York')::date"));
-    assert.deepEqual(query.params,[['concert','concerts','music','live music'],5]);assert(!query.sql.includes('event_date'));
+    // 40 rows are read so repeated time slots can be grouped before the 5-card limit.
+    assert.deepEqual(query.params,[['concert','concerts','music','live music'],40]);assert(!query.sql.includes('event_date'));
   });
 });
 
@@ -200,7 +202,7 @@ test('single explicit restaurant and cocktail-bar asks filter real catalog categ
       assert.deepEqual(names(await ask('Find restaurants in Boston')),["Maria's Kitchen"]);
       assert.deepEqual(names(await ask('Find a restaurant in Boston')),["Maria's Kitchen"]);
       const cocktails=await ask('Show me cocktail bars in Boston');
-      assert.deepEqual(names(cocktails),['Cocktail subtype fixture','Equal Measure']);
+      assert.deepEqual(names(cocktails),['Cocktail subtype fixture']);
       assert.match(cocktails.response,/Cocktail menus aren't verified/);
       assert.deepEqual(names(await ask('Show me a cocktail-bar')),names(cocktails));
       assert.deepEqual(names(await ask('Find me a place in Boston')),all);

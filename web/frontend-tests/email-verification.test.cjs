@@ -29,9 +29,9 @@ function banner(flag,status=202,auth=true,fail=false,layout){
  for(const status of [400,429,503]){t=confirmation('#token='+TOKEN,status);await t.click();assert.equal(t.nodes.verifyStatus.attrs['data-kind'],'error')}
  t=confirmation('#token='+TOKEN,200,true);await t.click();assert.match(t.nodes.verifyStatus.textContent,/not confirmed/);
  for(const [flag,auth] of [[undefined,true],[true,true],[false,false]]){const b=banner(flag,202,auth);assert.equal(b.body.children.length,0);assert.equal(b.calls.length,0)}
- let b=banner(false);assert.equal(b.body.children.length,1);assert.equal(b.calls.length,0);await b.click();assert.equal(b.calls[0][0],'/api/auth/verification/request');assert.equal(b.calls[0][1].body,'{}');assert.equal(b.calls[0][1].headers.Authorization,'Bearer fake-auth-token');assert.match(b.body.children[0].children[1].textContent,/If verification is needed.*requested/);await b.click();assert.equal(b.calls.length,1);b.change(true);assert.equal(b.body.children[0].removed,true);
+ let b=banner(false);assert.equal(b.body.children.length,1);assert.equal(b.calls.length,0);await b.click();assert.equal(b.calls[0][0],'/api/auth/verification/request');assert.equal(b.calls[0][1].body,'{}');assert.equal(b.calls[0][1].headers.Authorization,'Bearer fake-auth-token');assert.match(b.body.children[0].children[1].textContent,/Sent\. Check your inbox/);await b.click();assert.equal(b.calls.length,1);b.change(true);assert.equal(b.body.children[0].removed,true);
  b=banner(false,429);await b.click();assert.equal(b.body.children[0].children[2].disabled,true);assert(b.timers.length);
- b=banner(false,503);await b.click();assert.match(b.body.children[0].children[1].textContent,/temporarily unavailable/);
+ b=banner(false,503);await b.click();assert.match(b.body.children[0].children[1].textContent,/Couldn.t send right now/);assert.equal(b.body.children[0].children[2].textContent,'Retry');
  b=banner(false,202,true,true);await b.click();assert.match(b.body.children[0].children[1].textContent,/not confirmed/);
  const layout={position:'fixed',headerBottom:114,flowTop:70};b=banner(false,202,true,false,layout);
  const aside=b.body.children[1];assert.equal(b.body.children[0],b.header);assert.equal(aside.id,'slVerificationBanner');assert.equal(aside.style.marginTop,'44px');assert.equal(b.observer.target,b.header);

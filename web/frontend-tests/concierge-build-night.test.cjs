@@ -5,6 +5,19 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM, VirtualConsole } = require('jsdom');
+function seedConsent(w, v) {
+  // Consent is stored per account (or guest) on this device; seed the current owner's key.
+  v = v || 'ai';
+  const ls = w.localStorage;
+  ls.setItem('sl_concierge_ai_consent:guest', v);
+  const token = (w.SLAuth && typeof w.SLAuth.getToken === 'function' && w.SLAuth.getToken()) || ls.getItem('sl_jwt_token') || ls.getItem('sl_auth_token') || '';
+  if (!token) return;
+  let id = null;
+  const parts = String(token).split('.');
+  if (parts.length === 3) { try { id = JSON.parse(Buffer.from(parts[1], 'base64url').toString()).id || null; } catch (_) {} }
+  if (!id) { try { const c = JSON.parse(ls.getItem('sl_user_cache') || ls.getItem('sl_user') || 'null'); const u = c && (c.user || c); if (u && u.id) id = String(u.id); } catch (_) {} }
+  ls.setItem('sl_concierge_ai_consent:' + (id ? 'user:' + id : 'session:' + token), v);
+}
 const source = fs.readFileSync(path.join(__dirname, '../frontend/js/ai-concierge-v5.js'), 'utf8');
 const tick = () => new Promise(resolve => setTimeout(resolve, 5));
 async function until(check) {
@@ -40,6 +53,8 @@ async function setup(t, respond) {
     assert(String(url).startsWith('/api/'), 'No provider or live-service calls in this fixture');
     calls.push({ url, options, body: options.body ? JSON.parse(options.body) : null });
     if (url === '/api/concierge/suggestions') return { ok: true, status: 200, json: async () => ({ suggestions: [] }) };
+    // This fixture models the legacy directory backend: the v2 chat route is absent.
+    if (url === '/api/concierge/chat') return { ok: false, status: 404, json: async () => ({ error: 'not found' }) };
     if (url !== '/api/concierge') {
       // A failed backend can return broad client-fallback directory results.
       // These must not be promoted into a constrained itinerary segment.
@@ -51,7 +66,7 @@ async function setup(t, respond) {
     return { ok: status >= 200 && status < 300, status, json: async () => result.data || result };
   };
   t.after(() => { assert.deepEqual(errors, []); w.close(); });
-  w.eval(source);
+  seedConsent(w);w.eval(source);
   await until(() => w.SLConcierge);
   const ask = async message => {
     w.SLConcierge.draft(message);

@@ -14,10 +14,9 @@
   // ── State ────────────────────────────────────
   const state = {
     section: 'overview',
-    venues: { page: 1, perPage: 25, total: 0, request: 0 },
+    venues: { page: 1, perPage: 25, total: 0, request: 0, query: '' },
     me: null
   };
-  let businessDraft = null, businessRead = 0;
 
   // ── Utils ────────────────────────────────────
   const $ = (sel) => document.querySelector(sel);
@@ -88,18 +87,14 @@
     _usersState.pages = 0;
     _usersState.search = '';
     qualityRead++;
-    venueDraft = null;
-    venueSavePending = false;
-    closeBusinessReview(true);
     _evState.list = [];
     $('#sl-admin-app').style.display = 'none';
-    $('#venueModal').classList.remove('open');
-    $('#venueModalBody').textContent = '';
-    $('#venueModalSave').disabled = false;
+    if (window.SLAdminUpgrade && typeof window.SLAdminUpgrade.reset === 'function') window.SLAdminUpgrade.reset();
     closeEventModal();
     $$('#eventModal input, #eventModal textarea').forEach(e => { e.value = ''; e.checked = false; });
     $$('[data-admin-stat]').forEach(e => e.remove());
-    $$('#sl-admin-app tbody, #sl-admin-app .stat-value, #sl-admin-app .stat-sub').forEach(e => { e.textContent = ''; });
+    $$('#sl-admin-app tbody, #sl-admin-app .stat-value, #sl-admin-app .stat-sub:not([data-keep])').forEach(e => { e.textContent = ''; });
+    $$('#sl-admin-app .stat-sub[data-keep] span[id]').forEach(e => { e.textContent = '—'; });
     ['venuesCount', 'usersCount', 'contactsCount', 'businessCount', 'eventsCount', 'sb-users-count', 'sb-contacts-count', 'sbUsername', 'sbAvatar', 'apiStatusBody', 'evVenueResults', 'toastStack'].forEach(id => {
       const e = document.getElementById(id); if (e) e.textContent = '';
     });
@@ -161,6 +156,31 @@
     return data;
   }
 
+  // Shared with sl-admin-upgrade.js (analytics, moderation, claims, titles, notes, venue editor, CSV import).
+  const sectionHooks = Object.create(null);
+  window.SLAdminPortal = {
+    api, toast, esc, fmtNum, fmtDate, isCount,
+    onSection(name, fn) { if (typeof fn === 'function') sectionHooks[name] = fn; },
+    goto: section => goto(section),
+    reloadVenues: () => loadVenues(),
+    reloadUsers: () => loadUsers(),
+    roleChip, titleChip, effectiveRole,
+    // Patch one row in place so a change shows before the list reload returns.
+    updateUserRow(id, patch) {
+      const row = $$('#usersTbody tr[data-user-id]').find(r => r.dataset.userId === id);
+      if (!row) return;
+      if (patch.role !== undefined || patch.venue_owner !== undefined) {
+        if (patch.role !== undefined) row.dataset.role = patch.role || 'user';
+        if (patch.venue_owner !== undefined) row.dataset.venueOwner = patch.venue_owner ? '1' : '';
+        const c = row.querySelector('[data-user-role]');
+        if (c) c.innerHTML = roleChip({ role: row.dataset.role, venue_owner: row.dataset.venueOwner === '1' });
+      }
+      if (patch.title !== undefined) { const c = row.querySelector('[data-user-title]'); if (c) c.innerHTML = titleChip(patch.title); }
+    },
+    me: () => state.me,
+    isAuthorized: () => Boolean(state.me && authorized)
+  };
+
   // ── Auth gate ────────────────────────────────
   async function ensureAdmin(epoch) {
     const token = authToken(), secret = ADMIN_SECRET;
@@ -176,7 +196,7 @@
         if (err.code === 'ADMIN_SESSION_CHANGED') throw err;
       }
       if (!currentRequest(epoch, token, secret)) throw sessionChanged();
-      if (user && user.role === 'admin') return {user, token, secret};
+      if (user && (user.role === 'admin' || user.role === 'moderator')) return {user, token, secret};
     }
     if (secret) {
       try {
@@ -207,7 +227,37 @@
     $('#sl-admin-deny').style.display = 'flex';
     $('#sl-admin-app').style.display = 'none';
   }
+  const MODERATOR_SECTIONS = ['moderation', 'reports', 'users'];
+  function isModerator() { return Boolean(state.me && state.me.role === 'moderator' && state.me.via !== 'secret'); }
+  function applyModeratorView() {
+    const mod = isModerator();
+    document.body.classList.toggle('ap-moderator', mod);
+    $$('.sidebar-nav a[data-section]').forEach(a => { a.hidden = mod && !MODERATOR_SECTIONS.includes(a.getAttribute('data-section')); });
+    $$('.sidebar-nav .nav-group-label, .sidebar-nav .ap-group').forEach(g => { g.hidden = mod; });
+  }
+  const OVERVIEW_SUBS = {
+    'stat-total-sub': 'All rows, including hidden',
+    'stat-visible': 'Active, not hidden, not a duplicate',
+    'stat-active': 'is_active rows',
+    'stat-hidden': 'closed, unverifiable or admin-hidden',
+    'stat-no-photo': 'no stored image or credited photo',
+    'stat-no-web': 'quality gap'
+  };
+  function restoreOverviewPlaceholders() {
+    const subFor = { 'stat-visible': 'stat-visible', 'stat-active': 'stat-active', 'stat-hidden': 'stat-hidden', 'stat-no-photo': 'stat-no-photo', 'stat-no-web': 'stat-no-web' };
+    const totalSub = document.getElementById('stat-total-sub');
+    if (totalSub && !totalSub.textContent.trim()) totalSub.textContent = OVERVIEW_SUBS['stat-total-sub'];
+    ['stat-total','stat-visible','stat-active','stat-hidden','stat-no-photo','stat-no-web'].forEach(id => {
+      const e = document.getElementById(id);
+      if (e && !e.textContent.trim()) e.textContent = '—';
+      if (!subFor[id]) return;
+      const sub = e && e.parentElement && e.parentElement.querySelector('.stat-sub');
+      if (sub && !sub.textContent.trim()) sub.textContent = OVERVIEW_SUBS[id];
+    });
+  }
+
   function showApp() {
+    restoreOverviewPlaceholders();
     $('#sl-admin-loading').style.display = 'none';
     $('#sl-admin-gate').style.display = 'none';
     $('#sl-admin-deny').style.display = 'none';
@@ -216,7 +266,9 @@
     // Populate sidebar user
     const u = state.me || {};
     const name = u.username || u.email || 'admin';
+    applyModeratorView();
     $('#sbUsername').textContent = name;
+    const roleLabel = document.querySelector('.sidebar-role'); if (roleLabel) roleLabel.textContent = isModerator() ? 'Moderator' : 'Administrator';
     $('#sbAvatar').textContent = (name[0] || 'A').toUpperCase();
   }
 
@@ -266,6 +318,7 @@
 
   // ── Router ───────────────────────────────────
   function goto(section) {
+    if (isModerator() && !MODERATOR_SECTIONS.includes(section)) section = 'moderation';
     if (!state.me || !authorized) return;
     state.section = section;
     $$('.admin-section').forEach(s => s.classList.toggle('active', s.id === `section-${section}`));
@@ -274,12 +327,17 @@
     const titles = {
       'overview': ['Overview', 'SceneLink operations dashboard'],
       'venues': ['Venues', 'Browse, filter, and edit venues'],
-      'csv-import': ['CSV Import', 'Unavailable in this admin build'],
-      'osm-import': ['OSM Import', 'Unavailable in this admin build'],
-      'import-history': ['Import History', 'Published audit history is unavailable'],
-      'data-quality': ['Data Quality', 'Identify and fix data issues'],
-      'users': ['Users', 'Registered users (read-only)'],
+      'analytics': ['Analytics', 'Active users, searches, saves and click-throughs'],
+      'csv-import': ['CSV Import', 'Staged venue import with preview and rollback'],
+      'import-history': ['Import History', 'Every CSV import, with rollback'],
+      'data-quality': ['Data Quality', 'Visible versus total, and what is missing'],
+      'claims': ['Venue Claims', 'Approve or reject business ownership claims'],
+      'moderation': ['Moderation', 'Reported posts, photos and reviews'],
+      'titles': ['User Titles', 'The member title ladder'],
+      'notes': ['Shift Notes', 'Team hand-off log'],
+      'users': ['Users', 'Search, filter and manage members'],
       'contacts': ['Contact Messages', 'Inbound messages from the contact form'],
+      'reports': ['Reports', 'Member reports waiting for a decision'],
       'business': ['Business Accounts', 'Claimed venue owner accounts'],
       'events': ['Events', 'Curate events shown on /events.html'],
       'api-status': ['API Status', 'Backend health']
@@ -289,63 +347,116 @@
     $('#pageSub').textContent = sub;
 
     // Lazy load data
-    if (section === 'overview') loadOverview();
     if (section === 'venues') loadVenues();
     if (section === 'data-quality') loadDataQuality();
-    if (section === 'overview') loadOverviewStats();
     if (section === 'users') { loadUserStats(); loadUsers(1, ''); }
     if (section === 'contacts') loadContacts();
+    if (section === 'reports') loadReports();
     if (section === 'business') loadBusiness();
     if (section === 'events') loadEvents();
     if (section === 'api-status') loadApiStatus();
+    const hookResult = sectionHooks[section] ? (() => { try { return sectionHooks[section](); } catch (err) { console.warn('[admin] section load failed', section, err && err.message); } })() : null;
 
     if (window.innerWidth < 900) $('#adminSidebar').classList.remove('open');
+    const pending = [];
+    if (section === 'overview') pending.push(loadOverview(), loadOverviewStats());
+    if (section === 'data-quality') pending.push(loadDataQuality());
+    if (hookResult && typeof hookResult.then === 'function') pending.push(hookResult);
+    return Promise.allSettled(pending);
   }
 
   // ── Overview ─────────────────────────────────
-  async function loadOverview() {
-    try {
-      const s = await api('/admin/venues/summary');
-      $('#stat-total').textContent = fmtNum(s.total);
-      $('#stat-total-sub').textContent = 'Admin inventory count';
-      $('#stat-active').textContent = fmtNum(s.active);
-      $('#stat-no-web').textContent = fmtNum(s.missing_website);
-      $('#stat-no-coords').textContent = fmtNum(s.missing_coords);
-      $('#stat-osm').textContent = fmtNum(s.osm ?? s.osm_count);
-      const avgQ = s.avg_quality != null ? s.avg_quality : (s.avg_quality_score != null ? s.avg_quality_score : null);
-      $('#stat-quality').textContent = avgQ != null && avgQ > 0 ? Math.round(avgQ) : '—';
-
-      $('#sourcesTbody').innerHTML = '<tr><td colspan="5" class="loading-state">Source breakdown unavailable in the current API.</td></tr>';
-    } catch (err) {
-      if (err.code === 'ADMIN_SESSION_CHANGED') return;
-      toast('Failed to load overview: ' + err.message, 'error');
-      $('#sourcesTbody').innerHTML = `<tr><td colspan="5" class="loading-state">Error: ${esc(err.message)}</td></tr>`;
+  let overviewRead = 0;
+  let overviewInflight = null;
+  function overviewErrorMessage(err) {
+    const msg = String(err && err.message || '');
+    if ((err && (err.name === 'TimeoutError' || err.name === 'AbortError')) || /timed out|aborted/i.test(msg)) {
+      return 'SceneLink service timed out. Please retry.';
     }
+    return msg || 'Please retry.';
+  }
+  function markOverviewUnavailable() {
+    ['stat-visible','stat-hidden','stat-no-photo','stat-no-web'].forEach(id => {
+      const e = document.getElementById(id);
+      if (!e) return;
+      if (!e.textContent.trim() || e.textContent.trim() === '—') {
+        e.textContent = '—';
+        const sub = e.parentElement && e.parentElement.querySelector('.stat-sub');
+        if (sub) sub.textContent = 'Unavailable. Use Refresh to retry.';
+      }
+    });
+  }
+  async function loadOverview() {
+    if (overviewInflight) return overviewInflight;
+    const read = ++overviewRead;
+    overviewInflight = (async () => {
+      restoreOverviewPlaceholders();
+      try {
+        const s = await api('/admin/data-quality');
+        if (read !== overviewRead) return;
+        $('#stat-total').textContent = fmtNum(s.total);
+        $('#stat-total-sub').textContent = 'All rows, including hidden';
+        $('#stat-visible').textContent = fmtNum(s.visible);
+        $('#stat-active').textContent = fmtNum(s.total - s.inactive);
+        $('#stat-hidden').textContent = fmtNum(s.hidden);
+        $('#stat-no-photo').textContent = fmtNum(s.no_photo_visible);
+        $('#stat-no-web').textContent = fmtNum(s.missing_website_visible);
+        restoreOverviewPlaceholders();
+        const label = k => ({venue_website:'Venue website', flickr_cc:'Flickr (Creative Commons)', wikimedia_commons:'Wikimedia Commons', mapillary:'Mapillary street view', google_live:'Google (live)', stored_or_none:'Stored image or none'})[k] || k;
+        const rows = Array.isArray(s.photo_sources_visible) ? s.photo_sources_visible : [];
+        $('#sourcesTbody').innerHTML = rows.length ? rows.map(r => '<tr><td>' + esc(label(r.source)) + '</td><td class="num">' + fmtNum(r.n) + '</td></tr>').join('') : '<tr><td colspan="2" class="loading-state">No visible venues yet.</td></tr>';
+      } catch (err) {
+        if (err.code === 'ADMIN_SESSION_CHANGED') return;
+        if (read !== overviewRead) return;
+        const message = overviewErrorMessage(err);
+        toast('Failed to load overview: ' + message, 'error');
+        markOverviewUnavailable();
+        $('#sourcesTbody').innerHTML = '<tr><td colspan="2" class="loading-state">Error: ' + esc(message) + ' <button type="button" class="btn btn-secondary btn-xs" id="overviewRetryBtn">Retry</button></td></tr>';
+        const retry = document.getElementById('overviewRetryBtn');
+        if (retry) retry.addEventListener('click', () => { loadOverview(); loadOverviewStats(); });
+      } finally {
+        if (read === overviewRead) overviewInflight = null;
+      }
+    })();
+    return overviewInflight;
   }
 
-  // ── Venues ───────────────────────────────────
+  // ── Venues ───────────────────────────────────  // ── Venues ───────────────────────────────────
   async function loadVenues(page = state.venues.page) {
     const s = state.venues, request = ++s.request, tbody = $('#venuesTbody');
     $('#venuesPrev').disabled = $('#venuesNext').disabled = true;
     $('#venuesCount').textContent = 'Loading…';
-    tbody.innerHTML = '<tr><td colspan="6" class="loading-state"><div class="loading-spinner"></div></td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5" class="loading-state"><div class="loading-spinner"></div></td></tr>';
     const offset = (page - 1) * s.perPage;
+    const q = (s.query || '').trim();
     try {
-      const data = await api(`/admin/venues/list?limit=${s.perPage}&offset=${offset}`);
+      const data = await api(`/admin/venues/list?limit=${s.perPage}&offset=${offset}` + (q ? '&q=' + encodeURIComponent(q) : ''));
       if (request !== s.request) return;
       if (!Array.isArray(data?.venues) || !isCount(data.total) || data.offset !== offset || data.limit !== s.perPage || data.venues.length > s.perPage) throw Error('Venue list response was not confirmed.');
       const venues = data.venues;
       s.total = Number(data.total); s.page = page;
       tbody.innerHTML = venues.length ? venues.map((v, i) => {
         const website = safeWebLink(v.website);
-        const active = v.is_active === true ? '<span class="chip good">yes</span>' : v.is_active === false ? '<span class="chip bad">no</span>' : '—';
-        return `<tr>
+        const chips = [];
+        if (v.is_hidden === true) chips.push('<span class="chip bad" title="Hidden from the site"><i class="fas fa-eye-slash" aria-hidden="true"></i> Hidden</span>');
+        else if (v.is_active === true) chips.push('<span class="chip good" title="Active"><i class="fas fa-circle-check" aria-hidden="true"></i> Live</span>');
+        else if (v.is_active === false) chips.push('<span class="chip bad">Inactive</span>');
+        if (v.is_duplicate === true) chips.push('<span class="chip warn">Duplicate</span>');
+        if (v.is_featured === true) chips.push('<span class="chip gold">Featured</span>');
+        if (v.is_trending === true) chips.push('<span class="chip blue">Trending</span>');
+        return `<tr class="ae-row" data-venue-index="${i}" tabindex="0" aria-label="Edit ${esc(v.name)}">
           <td><strong>${esc(v.name)}</strong><div class="text-muted">${esc(v.neighborhood || '—')}</div></td>
-          <td>${esc(v.type || '—')}</td><td>${v.is_featured === true ? 'Yes' : v.is_featured === false ? 'No' : '—'}</td><td>${v.is_trending === true ? 'Yes' : v.is_trending === false ? 'No' : '—'}</td>
-          <td>${website ? `<a href="${esc(website)}" target="_blank" rel="noopener noreferrer">Website ↗</a>` : '—'}</td>
-          <td>${active} <button type="button" class="btn btn-ghost btn-xs" data-edit-index="${i}" aria-label="Edit venue flags"><i class="fas fa-pen"></i></button></td></tr>`;
-      }).join('') : '<tr><td colspan="6" class="loading-state">No venues on this page.</td></tr>';
-      tbody.querySelectorAll('[data-edit-index]').forEach(b => b.addEventListener('click', () => openVenueModal(venues[Number(b.dataset.editIndex)])));
+          <td>${esc(v.type || '—')}</td>
+          <td><div class="ae-chips">${chips.join('') || '—'}</div></td>
+          <td>${website ? `<a href="${esc(website)}" target="_blank" rel="noopener noreferrer" class="ae-ext">Website ↗</a>` : '<span class="text-muted">—</span>'}</td>
+          <td class="ae-col-edit"><button type="button" class="btn btn-secondary btn-sm ae-edit-btn" data-edit-index="${i}" aria-label="Edit ${esc(v.name)}"><i class="fas fa-pen" aria-hidden="true"></i> Edit</button></td></tr>`;
+      }).join('') : '<tr><td colspan="5" class="loading-state">No venues match.</td></tr>';
+      const openEditor = v => { if (v && window.SLAdminUpgrade && typeof window.SLAdminUpgrade.openVenueEditor === 'function') window.SLAdminUpgrade.openVenueEditor(v.id); };
+      tbody.querySelectorAll('[data-edit-index]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); openEditor(venues[Number(b.dataset.editIndex)]); }));
+      tbody.querySelectorAll('tr[data-venue-index]').forEach(row => {
+        row.addEventListener('click', e => { if (e.target.closest('a,button')) return; openEditor(venues[Number(row.dataset.venueIndex)]); });
+        row.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === row) { e.preventDefault(); openEditor(venues[Number(row.dataset.venueIndex)]); } });
+      });
       const end = offset + venues.length;
       $('#venuesCount').textContent = venues.length ? `Showing ${offset + 1}–${end} of ${fmtNum(s.total)}` : 'No results on this page';
       $('#venuesPrev').disabled = page <= 1;
@@ -354,69 +465,24 @@
       if (err.code === 'ADMIN_SESSION_CHANGED') return;
       if (request !== s.request) return;
       $('#venuesCount').textContent = 'Venue list unavailable';
-      tbody.innerHTML = `<tr><td colspan="6" class="loading-state">Error: ${esc(err.message)}. Use Refresh to try again.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="5" class="loading-state">Error: ${esc(err.message)}. Use Refresh to try again.</td></tr>`;
     }
   }
 
-  // Use the admin row even for inactive venues; public venue details intentionally exclude them.
-  let venueDraft = null, venueSavePending = false;
-  function closeVenueModal() {
-    if (venueSavePending) return;
-    venueDraft = null;
-    $('#venueModal').classList.remove('open');
-  }
-  function openVenueModal(venue) {
-    if (venueSavePending || !venue || typeof venue.id !== 'string' || !venue.id) return;
-    const {id, is_featured, is_trending} = venue;
-    if (typeof is_featured !== 'boolean' || typeof is_trending !== 'boolean') { toast('Live venue flags could not be verified. Refresh the venue list first.', 'error'); return; }
-    venueDraft = {id, featured:is_featured, trending:is_trending};
-    $('#venueModalBody').innerHTML = `<h3>${esc(venue.name)}</h3><p class="text-muted">Only Featured and Trending are editable here. Venue facts, activation and source approvals use a separate review process.</p>
-      <p>Type: ${esc(venue.type || '—')} · Neighborhood: ${esc(venue.neighborhood || '—')} · Active: ${venue.is_active === true ? 'Yes' : venue.is_active === false ? 'No' : 'Unavailable'}</p>
-      <label><input type="checkbox" data-venue-flag="featured" ${is_featured ? 'checked' : ''}> Featured</label>
-      <label><input type="checkbox" data-venue-flag="trending" ${is_trending ? 'checked' : ''}> Trending</label>`;
-    $('#venueModal').classList.add('open');
-  }
+  // Venue facts, photos, visibility and duplicates are edited in the venue editor (sl-admin-upgrade.js).
 
-  async function saveVenueModal() {
-    if (!state.me || !venueDraft || venueSavePending) return;
-    const epoch = accessEpoch, entry = venueDraft, data = {}, controls = [];
-    for (const field of ['featured','trending']) {
-      const el = $(`#venueModalBody [data-venue-flag="${field}"]`);
-      if (!el) return;
-      controls.push(el);
-      if (el.checked !== entry[field]) data[field] = el.checked;
-    }
-    if (!Object.keys(data).length) { toast('No venue flag changes to save.', 'info'); return; }
-    const save = $('#venueModalSave');
-    venueSavePending = true; save.disabled = true; controls.forEach(el => el.disabled = true);
-    try {
-      const result = await api(`/admin/venues/${encodeURIComponent(entry.id)}`, { method: 'PATCH', body: data });
-      const returned = result?.venue;
-      if (returned?.id !== entry.id || Object.keys(data).some(key => returned[key] !== data[key])) throw Error('The API did not confirm the selected flags. Refresh to verify before retrying.');
-      toast('Venue flags updated.', 'success');
-      venueDraft = null;
-      $('#venueModal').classList.remove('open');
-      loadVenues();
-    } catch (err) {
-      if (err.code === 'ADMIN_SESSION_CHANGED') return;
-      toast('Save not confirmed: ' + err.message, 'error');
-    } finally {
-      if (epoch === accessEpoch) { venueSavePending = false; save.disabled = false; controls.forEach(el => el.disabled = false); }
-    }
-  }
-
-  // Only the three documented summary fields are available. No inferred quality scores, source labels or coordinates.
+  // Visible = active, not hidden, not closed, not a reviewed duplicate (the public-site rule).
   let qualityRead = 0;
   async function loadDataQuality() {
     const read = ++qualityRead;
-    const fields = [['dq-no-image','missing_image'],['dq-no-website','missing_website'],['dq-no-nhood','missing_neighborhood']];
-    fields.forEach(([id]) => { document.getElementById(id).textContent = '—'; });
+    const fields = [['dq-visible','visible'],['dq-total','total'],['dq-hidden','hidden'],['dq-dupes','duplicates'],['dq-no-photo','no_photo_visible'],['dq-no-photo-total','no_photo_total'],['dq-no-image','missing_image_url_visible'],['dq-no-image-total','missing_image_url_total'],['dq-no-website','missing_website_visible'],['dq-no-website-total','missing_website_total'],['dq-no-nhood','missing_neighborhood_visible'],['dq-no-nhood-total','missing_neighborhood_total']];
+    fields.forEach(([id]) => { const e = document.getElementById(id); if (e) e.textContent = '—'; });
     $('#dq-status').textContent = 'Loading catalog summary…';
     try {
-      const summary = await api('/admin/venues/summary');
+      const summary = await api('/admin/data-quality');
       if (read !== qualityRead) return;
-      fields.forEach(([id,key]) => { document.getElementById(id).textContent = fmtNum(summary?.[key]); });
-      $('#dq-status').textContent = 'Catalog totals reported by the current API. Quality scores, detailed issue filters and source review are unavailable here.';
+      fields.forEach(([id,key]) => { const e = document.getElementById(id); if (e) e.textContent = fmtNum(summary?.[key]); });
+      $('#dq-status').textContent = 'Live counts. A venue has a photo when it has a usable stored image or cover, or a photo from its website, Flickr (CC), Wikimedia Commons, Mapillary or Google.';
     } catch (err) {
       if (err.code === 'ADMIN_SESSION_CHANGED') return;
       if (read === qualityRead) $('#dq-status').textContent = 'Catalog summary unavailable: ' + err.message;
@@ -424,6 +490,19 @@
   }
 
   // Users GET uses page and limit, not offset. Old servers omit search_supported.
+  // Role and title badges shared by the Users table and the member drawer.
+  const ROLE_LABELS = { admin: 'Admin', moderator: 'Moderator', business: 'Business', user: 'Member' };
+  function effectiveRole(u) { const r = u.role || 'user'; return r === 'user' && u.venue_owner === true ? 'business' : r; }
+  function roleChip(u) {
+    const r = effectiveRole(u), label = ROLE_LABELS[r] || r;
+    const cls = { admin: 'chip role-admin', moderator: 'chip role-moderator', business: 'chip role-business' }[r] || 'chip role-user';
+    const derived = r === 'business' && (u.role || 'user') !== 'business' ? ' title="Approved venue owner"' : '';
+    return `<span class="${cls}" data-role="${esc(r)}"${derived}>${esc(label)}</span>`;
+  }
+  function titleChip(t) {
+    if (!t || !t.name) return '<span class="text-muted">—</span>';
+    return `<span class="chip title-chip${t.source === 'override' ? ' title-override' : ''}" title="${t.source === 'override' ? 'Set by an admin' : 'Earned'}">${t.icon ? esc(t.icon) + ' ' : ''}${esc(t.name)}</span>`;
+  }
   const _usersState = { page: 1, limit: 25, pages: 0, request: 0, search: '', searchSupported: false };
   function updateUserSearch(supported) {
     _usersState.searchSupported = supported;
@@ -436,10 +515,15 @@
     $('#usersSearch').value = search;
     $('#usersPrev').disabled = $('#usersNext').disabled = true;
     $('#usersCount').textContent = 'Loading…';
-    tbody.innerHTML = '<tr><td colspan="7" class="loading-state"><div class="loading-spinner"></div></td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" class="loading-state"><div class="loading-spinner"></div></td></tr>';
     try {
       const params = new URLSearchParams({page,limit:s.limit});
       if (search) params.set('search',search);
+      const role = $('#usersRole') ? $('#usersRole').value : '', status = $('#usersStatus') ? $('#usersStatus').value : '';
+      if (role) params.set('role', role);
+      if (status) params.set('status', status);
+      const test = $('#usersTest') ? $('#usersTest').value : '';
+      if (test) params.set('test', test);
       const r = await api(`/admin/users?${params}`);
       if (request !== s.request) return;
       if (!Array.isArray(r?.users) || !isCount(r.total) || r.page !== page || r.limit !== s.limit || r.pages !== Math.ceil(Number(r.total) / s.limit) || r.users.length > s.limit) throw Error('User list response was not confirmed.');
@@ -450,11 +534,17 @@
       }
       s.page = page; s.pages = r.pages; s.search = search;
       tbody.innerHTML = r.users.length ? r.users.map(u => `
-        <tr>
-          <td><strong>${esc(u.display_name || u.username || '—')}</strong></td><td>${esc(u.email || '—')}</td><td class="mono">${esc(u.username || '—')}</td>
-          <td>${u.role === 'admin' ? '<span class="chip gold">admin</span>' : `<span class="chip">${esc(u.role || 'user')}</span>`}</td>
+        <tr class="ae-row" data-user-id="${esc(u.id || '')}" data-role="${esc(u.role || 'user')}" data-venue-owner="${u.venue_owner === true ? '1' : ''}" tabindex="0">
+          <td><strong>${esc(u.display_name || u.username || '—')}</strong>${u.is_suspended === true ? ' <span class="chip bad">Suspended</span>' : ''}${u.is_test_account === true ? ' <span class="chip test-pill" title="Test account">Test</span>' : ''}</td><td>${esc(u.email || '—')}</td><td class="mono">${esc(u.username || '—')}</td>
+          <td data-user-role>${roleChip(u)}</td><td data-user-title>${titleChip(u.title)}</td>
           <td class="num">${fmtNum(u.favorite_count)}</td><td class="num">${fmtNum(u.checkin_count)}</td><td>${esc(fmtDate(u.created_at))}</td>
-        </tr>`).join('') : '<tr><td colspan="7" class="loading-state">No users on this page.</td></tr>';
+          <td>${u.id ? '<button type="button" class="btn btn-ghost btn-xs" data-manage-user>Manage</button>' : ''}</td>
+        </tr>`).join('') : '<tr><td colspan="9" class="loading-state">No users on this page.</td></tr>';
+      tbody.querySelectorAll('tr[data-user-id]').forEach(row => {
+        const open = () => { if (row.dataset.userId && window.SLAdminUpgrade && typeof window.SLAdminUpgrade.openUser === 'function') window.SLAdminUpgrade.openUser(row.dataset.userId); };
+        row.addEventListener('click', e => { if (e.target.closest('a') ) return; open(); });
+        row.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === row) { e.preventDefault(); open(); } });
+      });
       const offset = (page - 1) * s.limit;
       $('#usersCount').textContent = r.users.length ? `Showing ${offset + 1}–${offset + r.users.length} of ${fmtNum(r.total)} users` : 'No results on this page';
       $('#usersPrev').disabled = page <= 1;
@@ -470,7 +560,7 @@
         return loadUsers(1, '');
       }
       $('#usersCount').textContent = 'User list unavailable';
-      tbody.innerHTML = `<tr><td colspan="7" class="loading-state">Error: ${esc(err.message)}. Use Refresh to try again.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="9" class="loading-state">Error: ${esc(err.message)}. Use Refresh to try again.</td></tr>`;
     }
   }
 
@@ -521,6 +611,24 @@
     }
   }
 
+  // Labels and caps match src/business/entitlements.js. The portal page also
+  // loads sl-entitlements.js; this fallback keeps the chip correct if it has not.
+  function businessTierChip(tier) {
+    var described = window.SLEntitlements && window.SLEntitlements.describe(tier);
+    if (!described) {
+      var aliases = {starter:'free', free:'free', pro:'business', professional:'business', business:'business', enterprise:'group', group:'group'};
+      var plans = {
+        free: {id:'free', label:'Free', venues:1, photos:10, paid:false},
+        business: {id:'business', label:'Business', venues:1, photos:50, paid:true},
+        group: {id:'group', label:'Hospitality Group', venues:25, photos:99, paid:true}
+      };
+      described = plans[aliases[String(tier == null ? '' : tier).trim().toLowerCase()] || 'free'];
+    }
+    var gold = described.id !== 'free';
+    var title = described.venues + ' venue' + (described.venues === 1 ? '' : 's') + ' · ' + described.photos + ' photos';
+    return '<span class="chip' + (gold ? ' gold' : '') + '" title="' + esc(title) + '">' + esc(described.label) + '</span>';
+  }
+
   // ── Business users ────────────────────────────────────────────────────────
   async function loadBusiness() {
     const tbody = $('#businessTbody');
@@ -539,210 +647,20 @@
         <tr>
           <td><a href="mailto:${esc(u.email)}" style="color:var(--gold)">${esc(u.email)}</a></td>
           <td><strong>${esc(u.venue_name)}</strong></td>
-          <td>${u.tier === 'professional' ? '<span class="chip gold">professional</span>' : u.tier === 'enterprise' ? '<span class="chip gold">enterprise</span>' : '<span class="chip">starter</span>'}</td>
+          <td>${businessTierChip(u.tier)}</td>
           <td>${act ? '<span class="chip" style="color:var(--green)">active</span>' : '<span class="chip" style="color:var(--red)">'+esc(u.status)+'</span>'}</td>
-          <td>${u.assigned_count ? esc(u.assigned_count) + ' assigned' : '<span class="text-muted">unassigned</span>'}</td>
+          <td>${u.venue_id ? '<i class="fas fa-check" style="color:var(--green)"></i> linked' : '<span class="text-muted">unlinked</span>'}</td>
           <td>${fmtDate(u.created_at)}</td>
           <td>
-            <button class="btn btn-ghost btn-sm" data-business-review="${esc(u.id)}">Review ownership</button>
+            ${act
+              ? `<button class="btn btn-ghost btn-sm" onclick="window.SLAdmin.setBusinessStatus('${u.id}','disabled')">Disable</button>`
+              : `<button class="btn btn-ghost btn-sm" onclick="window.SLAdmin.setBusinessStatus('${u.id}','active')">Enable</button>`}
           </td>
         </tr>`;
       }).join('');
-      tbody.querySelectorAll('[data-business-review]').forEach(button => button.addEventListener('click', () => openBusinessReview(button.dataset.businessReview)));
     } catch (err) {
       if (err.code === 'ADMIN_SESSION_CHANGED') return;
       tbody.innerHTML = `<tr><td colspan="7" class="loading-state">Error: ${esc(err.message)}</td></tr>`;
-    }
-  }
-
-  function closeBusinessReview(force) {
-    if (!force && businessDraft?.pending === 'save') return;
-    ++businessRead;
-    businessDraft = null;
-    const panel = $('#businessReviewPanel');
-    if (!panel) return;
-    panel.hidden = true;
-    panel.querySelectorAll('input, textarea').forEach(input => { input.value = ''; input.checked = false; input.disabled = false; });
-    panel.querySelectorAll('button').forEach(button => { button.disabled = false; });
-    ['businessReviewAccount','businessReviewCurrent','businessReviewSearchResults','businessReviewPreview','businessReviewEvidence','businessReviewError','businessReviewHistory'].forEach(id => { $('#' + id).textContent = ''; });
-    $('#businessReviewApprove').disabled = true;
-  }
-
-  function updateBusinessControls(draft) {
-    if (businessDraft !== draft) return;
-    const panel = $('#businessReviewPanel'), saving = draft.pending === 'save';
-    panel.querySelectorAll('input, textarea, select').forEach(input => { input.disabled = saving; });
-    $('#businessReviewClose').disabled = saving;
-    $('#businessReviewPreviewBtn').disabled = !!draft.pending;
-    $('#businessReviewSearchBtn').disabled = !!draft.pending;
-    $('#businessReviewDisable').disabled = !!draft.pending || draft.account.status === 'disabled';
-    $('#businessReviewApprove').disabled = !!draft.pending || !draft.preview?.can_approve || !$('#businessReviewConfirm').checked;
-  }
-
-  function invalidateBusinessPreview() {
-    const draft = businessDraft;
-    if (!draft || draft.pending === 'save') return;
-    draft.revision++;
-    draft.preview = null;
-    $('#businessReviewPreview').textContent = '';
-    $('#businessReviewEvidence').textContent = '';
-    $('#businessReviewConfirm').checked = false;
-    updateBusinessControls(draft);
-  }
-
-  const businessLocation = venue => `${venue.name || 'Unknown location'} — ${venue.address || 'Street address missing'}, ${venue.city || 'City missing'} (${venue.id})`;
-  async function openBusinessReview(id) {
-    if (!state.me || !authorized || businessDraft?.pending === 'save') return;
-    closeBusinessReview(true);
-    const read = businessRead;
-    const panel = $('#businessReviewPanel'); panel.hidden = false;
-    $('#businessReviewAccount').textContent = 'Loading ownership review…';
-    try {
-      const result = await api('/admin/business-users/' + encodeURIComponent(id) + '/ownership');
-      if (read !== businessRead) return;
-      const account = result.business_user;
-      const draft = businessDraft = {id,account,preview:null,pending:null,revision:0,search:0};
-      $('#businessReviewAccount').textContent = `${account.email} · ${account.status} · submitted name: ${account.venue_name}`;
-      const current = result.venues || [];
-      $('#businessReviewCurrent').textContent = current.length ? 'Current location access: ' + current.map(businessLocation).join('; ') : 'This account has no assigned location.';
-      const ids = current.map(venue => venue.id);
-      $('#businessReviewIDs').value = [account.venue_id,...ids.filter(value => value !== account.venue_id)].filter(Boolean).join('\n');
-      const history = $('#businessReviewHistory');
-      history.appendChild(el('h3',{},'Recent decisions'));
-      if (!result.history?.length) history.appendChild(el('p',{},'No reviewed decisions recorded. Historical links are not ownership evidence.'));
-      for (const entry of result.history || []) {
-        const details = el('details',{},el('summary',{},`${entry.operation} · ${fmtDate(entry.created_at)} · ${entry.actor?.reviewer_label || 'Reviewer'} · ${entry.id}`));
-        details.appendChild(el('p',{},entry.reason || ''));
-        for (const proof of entry.evidence || []) details.appendChild(el('p',{},`${proof.venue_id}: ${proof.method}; ${proof.reference}; ${proof.notes}`));
-        history.appendChild(details);
-      }
-      updateBusinessControls(draft);
-    } catch (err) {
-      if (err.code === 'ADMIN_SESSION_CHANGED' || read !== businessRead) return;
-      $('#businessReviewAccount').textContent = '';
-      $('#businessReviewError').textContent = err.message;
-    }
-  }
-
-  async function searchBusinessLocations() {
-    const draft = businessDraft;
-    if (!draft || draft.pending) return;
-    const query = $('#businessReviewSearch').value.trim(), request = ++draft.search;
-    const results = $('#businessReviewSearchResults'); results.textContent = '';
-    if (query.length < 2) { results.textContent = 'Enter at least two characters.'; return; }
-    try {
-      const response = await api('/business/venues/search?q=' + encodeURIComponent(query));
-      if (businessDraft !== draft || request !== draft.search || draft.pending === 'save') return;
-      if (!response.venues?.length) results.textContent = 'No public locations match. Resolve catalog review before assignment.';
-      for (const venue of response.venues || []) {
-        const button = el('button',{type:'button',class:'btn btn-ghost',style:'display:block;white-space:normal;text-align:left;margin-top:8px'},businessLocation(venue) + (venue.claimed ? ' · existing active assignment' : ''));
-        button.addEventListener('click',() => {
-          if (businessDraft !== draft || draft.pending === 'save') return;
-          const input = $('#businessReviewIDs'), ids = input.value.trim().split(/[\s,]+/).filter(Boolean);
-          if (!ids.includes(venue.id)) { input.value = [...ids,venue.id].join('\n'); invalidateBusinessPreview(); }
-        });
-        results.appendChild(button);
-      }
-    } catch (err) {
-      if (err.code !== 'ADMIN_SESSION_CHANGED' && businessDraft === draft && request === draft.search) results.textContent = err.message;
-    }
-  }
-
-  async function previewBusinessOwnership() {
-    const draft = businessDraft;
-    if (!draft || draft.pending) return;
-    invalidateBusinessPreview();
-    const revision = draft.revision, ids = $('#businessReviewIDs').value.trim().split(/[\s,]+/).filter(Boolean);
-    $('#businessReviewError').textContent = '';
-    draft.pending = 'preview'; updateBusinessControls(draft);
-    try {
-      const preview = await api('/admin/business-users/' + encodeURIComponent(draft.id) + '/ownership/preview', {method:'POST',body:{venue_ids:ids,primary_venue_id:ids[0]}});
-      if (businessDraft !== draft || draft.revision !== revision) return;
-      draft.preview = preview;
-      const body = $('#businessReviewPreview');
-      body.appendChild(el('h3',{},'Exact assignment preview'));
-      for (const id of preview.selection.venue_ids) {
-        const venue = preview.state.venues.find(value => value.id === id);
-        body.appendChild(el('p',{},(id === preview.selection.primary_venue_id ? 'Primary: ' : 'Additional: ') + (venue ? businessLocation(venue) : id + ' — missing location')));
-        if (venue) body.appendChild(el('p',{class:'text-muted'},`${venue.photo_count} existing photos; ${venue.promo_count} existing promotions. These records stay with this location.`));
-      }
-      body.appendChild(el('p',{},'Access added: ' + (preview.added_venue_ids.join(', ') || 'none') + '. Access removed: ' + (preview.removed_venue_ids.join(', ') || 'none') + '.'));
-      if (preview.blockers.length) {
-        preview.blockers.forEach(message => body.appendChild(el('p',{},message)));
-        for (const conflict of preview.state.conflicts || []) body.appendChild(el('p',{},`Conflict: ${conflict.venue_id} is assigned to ${conflict.email} (${conflict.status}).`));
-      } else {
-        body.appendChild(el('p',{},`Approval activates this account and requires the owner to sign in again. Preview expires ${fmtDate(preview.expires_at)}.`));
-        const evidence = $('#businessReviewEvidence');
-        for (const id of preview.selection.venue_ids) {
-          const venue = preview.state.venues.find(value => value.id === id);
-          const group = el('fieldset',{'data-business-evidence':id,class:'mt-16'});
-          group.appendChild(el('legend',{},'Ownership evidence: ' + (venue?.name || id)));
-          const prefix = 'businessEvidence-' + id;
-          group.appendChild(el('label',{for:prefix+'-method'},'Verification method'));
-          group.appendChild(el('select',{id:prefix+'-method','data-proof':'method',class:'gate-input'},[
-            el('option',{value:''},'Choose the method used'),el('option',{value:'official_contact'},'Contact through an independently verified business channel'),
-            el('option',{value:'business_record'},'Business ownership record'),el('option',{value:'delegated_authority'},'Documented authority from the owner')]));
-          for (const [key,label,max] of [['reference','Case or document reference',500],['notes','How authority for this exact location was verified',2000],['verified_at','When verified (UTC, for example 2026-12-06T18:30:00Z)',40]]) {
-            group.appendChild(el('label',{for:prefix+'-'+key},label));
-            group.appendChild(el(key==='notes'?'textarea':'input',{id:prefix+'-'+key,'data-proof':key,class:'gate-input',maxlength:max,autocomplete:'off',...(key==='notes'?{rows:3}:{type:'text'})}));
-          }
-          evidence.appendChild(group);
-        }
-      }
-    } catch (err) {
-      if (err.code !== 'ADMIN_SESSION_CHANGED' && businessDraft === draft && draft.revision === revision) $('#businessReviewError').textContent = err.message;
-    } finally {
-      if (businessDraft === draft) { draft.pending = null; updateBusinessControls(draft); }
-    }
-  }
-
-  async function saveBusinessDecision(operation) {
-    const draft = businessDraft;
-    if (!draft || draft.pending) return;
-    const reviewer_label = $('#businessReviewReviewer').value.trim(), reason = $('#businessReviewReason').value.trim();
-    const error = $('#businessReviewError'); error.textContent = '';
-    if (!reviewer_label || !reason) { error.textContent = 'Record the reviewer and decision notes before saving.'; return; }
-    let path = '/admin/business-users/' + encodeURIComponent(draft.id), method, body;
-    if (operation === 'approve') {
-      if (!draft.preview?.can_approve || !$('#businessReviewConfirm').checked) { error.textContent = 'Preview and confirm the exact location assignments first.'; return; }
-      const evidence = $$('#businessReviewEvidence [data-business-evidence]').map(group => ({venue_id:group.dataset.businessEvidence,
-        ...Object.fromEntries(Array.from(group.querySelectorAll('[data-proof]')).map(input=>[input.dataset.proof,input.value.trim()]))}));
-      if (evidence.some(proof => !proof.method || !proof.reference || !proof.notes || !proof.verified_at)) { error.textContent = 'Complete ownership evidence for every selected location.'; return; }
-      path += '/ownership/approve'; method = 'POST';
-      body = {preview_token:draft.preview.preview_token,reviewer_label,reason,evidence,ownership_confirmed:true,replace_assignments:true};
-    } else {
-      method = 'PATCH'; body = {status:'disabled',expected_auth_version:draft.account.auth_version,reviewer_label,reason};
-    }
-    draft.pending = 'save'; updateBusinessControls(draft);
-    try {
-      const result = await api(path,{method,body});
-      if (businessDraft !== draft) return;
-      const expectedVersion = operation === 'approve' ? draft.preview.state.business_user.auth_version : draft.account.auth_version;
-      const confirmed = result?.ok === true && result.business_user?.id === draft.id &&
-        Number.isInteger(result.business_user.auth_version) && result.business_user.status === (operation === 'approve' ? 'active' : 'disabled');
-      const unchanged = operation === 'disable' && result?.changed === false && result.sessions_invalidated === false;
-      const recorded = typeof result?.audit?.id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(result.audit.id);
-      const assignments = result?.assignments;
-      const selected = draft.preview?.selection;
-      const exactAssignments = operation !== 'approve' || Array.isArray(assignments) &&
-        result.business_user?.venue_id === selected.primary_venue_id && assignments.length === selected.venue_ids.length &&
-        assignments.every(row => selected.venue_ids.includes(row.venue_id) && row.is_primary === (row.venue_id === selected.primary_venue_id)) &&
-        new Set(assignments.map(row => row.venue_id)).size === selected.venue_ids.length;
-      if (!confirmed || !exactAssignments || !Number.isInteger(expectedVersion) ||
-          result.business_user.auth_version !== expectedVersion + (unchanged ? 0 : 1) ||
-          !unchanged && (result.sessions_invalidated !== true || !recorded || operation === 'disable' && result.changed !== true)) {
-        throw new Error('The saved decision could not be confirmed. Reload this review and check its history before continuing.');
-      }
-      draft.pending = null;
-      toast(operation === 'approve' ? 'Reviewed assignments approved. The business owner must sign in again.' : unchanged ? 'Business account is already disabled.' : 'Business account disabled. Existing sessions were invalidated.','success');
-      await openBusinessReview(result.business_user.id);
-      loadBusiness();
-    } catch (err) {
-      if (err.code === 'ADMIN_SESSION_CHANGED' || businessDraft !== draft) return;
-      error.textContent = err.message;
-      if (!err.status || err.status < 400 || err.status === 409 || err.status >= 500) { draft.preview = null; $('#businessReviewConfirm').checked = false; }
-    } finally {
-      if (businessDraft === draft) { draft.pending = null; updateBusinessControls(draft); }
     }
   }
 
@@ -757,7 +675,7 @@
         healthResponse = await fetch(`${API}/health`, {cache:'no-store'});
         h = await healthResponse.json();
       } catch (_) { /* Unconfirmed health is unknown, never a successful check. */ }
-      const s = await api('/admin/venues/summary').catch(() => null);
+      const [s, q] = await Promise.all([api('/admin/venues/summary').catch(() => null), api('/admin/data-quality').catch(() => null)]);
       if (epoch !== accessEpoch) return;
       const apiStatus = (healthResponse && !healthResponse.ok) || h?.status === 'error' ? 'ERROR'
         : healthResponse?.ok && h?.status === 'ok' ? 'ONLINE' : 'UNKNOWN';
@@ -769,7 +687,7 @@
         <div class="stats-grid">
           <div class="stat-card"><div class="stat-label">API</div><div class="stat-value" style="color:${statusColor(apiStatus)};font-size:18px">${apiStatus}</div><div class="stat-sub">${esc(API)}</div></div>
           <div class="stat-card"><div class="stat-label">DB</div><div class="stat-value" style="color:${statusColor(dbStatus)};font-size:18px">${dbStatus}</div><div class="stat-sub">PostgreSQL</div></div>
-          <div class="stat-card"><div class="stat-label">Venues</div><div class="stat-value">${s ? fmtNum(s.total) : '—'}</div><div class="stat-sub">in database</div></div>
+          <div class="stat-card" id="apiVenueCard"><div class="stat-label">Venues</div><div class="stat-value">${q ? fmtNum(q.visible) : '—'}</div><div class="stat-sub">visible on site · ${q ? fmtNum(q.total) : (s ? fmtNum(s.total) : '—')} in database</div></div>
         </div>
         <div class="panel" style="margin-top:16px">
           <div class="panel-title">Health payload</div>
@@ -778,6 +696,42 @@
     } catch (err) {
       if (err.code === 'ADMIN_SESSION_CHANGED') return;
       body.innerHTML = `<div class="alert alert-error"><i class="fas fa-exclamation-triangle"></i> ${esc(err.message)}</div>`;
+    }
+  }
+
+  async function loadReports() {
+    const tbody = $('#reportsTbody');
+    if (!tbody) return;
+    const filter = $('#reportsFilter');
+    const status = filter ? filter.value : 'open';
+    tbody.innerHTML = '<tr><td colspan="6" class="loading-state"><div class="loading-spinner"></div></td></tr>';
+    try {
+      const data = await api('/admin/reports?status=' + encodeURIComponent(status || 'open'));
+      const rows = data.reports || [];
+      const badge = $('#sb-reports-count');
+      if (badge && status === 'open') {
+        badge.textContent = rows.length || '';
+        badge.style.display = rows.length ? '' : 'none';
+      }
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="loading-state">No reports in this view.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = rows.map(r => `
+        <tr>
+          <td>${fmtDate(r.created_at)}</td>
+          <td>${esc(r.reporter_display_name || r.reporter_username || 'Member')}</td>
+          <td>${esc(r.target_type)} <span class="text-muted">${esc(String(r.target_id).slice(0, 8))}</span></td>
+          <td>${esc(r.reason)}${r.details ? '<div class="text-muted">' + esc(r.details) + '</div>' : ''}</td>
+          <td>${esc(r.status)}${r.action_taken ? '<div class="text-muted">' + esc(r.action_taken) + '</div>' : ''}</td>
+          <td>${r.status === 'open' || r.status === 'reviewing' ? `
+            <button class="btn btn-ghost btn-sm" type="button" onclick="window.SLAdmin.decideReport('${r.id}','reviewing')">Review</button>
+            <button class="btn btn-ghost btn-sm" type="button" onclick="window.SLAdmin.decideReport('${r.id}','dismissed')">Dismiss</button>
+            <button class="btn btn-primary btn-sm" type="button" onclick="window.SLAdmin.decideReport('${r.id}','actioned')">Act</button>` : ''}</td>
+        </tr>`).join('');
+    } catch (err) {
+      if (err.code === 'ADMIN_SESSION_CHANGED') return;
+      tbody.innerHTML = `<tr><td colspan="6" class="loading-state">Error: ${esc(err.message)}</td></tr>`;
     }
   }
 
@@ -802,17 +756,14 @@
     if (contactsFilter) contactsFilter.addEventListener('change', () => loadContacts(contactsFilter.value));
     const contactsRefreshBtn = $('#contactsRefreshBtn');
     if (contactsRefreshBtn) contactsRefreshBtn.addEventListener('click', () => loadContacts(contactsFilter ? contactsFilter.value : ''));
+    const reportsFilter = $('#reportsFilter');
+    if (reportsFilter) reportsFilter.addEventListener('change', loadReports);
+    const reportsRefreshBtn = $('#reportsRefreshBtn');
+    if (reportsRefreshBtn) reportsRefreshBtn.addEventListener('click', loadReports);
 
     // Business refresh
     const businessRefreshBtn = $('#businessRefreshBtn');
     if (businessRefreshBtn) businessRefreshBtn.addEventListener('click', loadBusiness);
-    $('#businessReviewClose')?.addEventListener('click',() => closeBusinessReview(false));
-    $('#businessReviewIDs')?.addEventListener('input',invalidateBusinessPreview);
-    $('#businessReviewSearchBtn')?.addEventListener('click',searchBusinessLocations);
-    $('#businessReviewPreviewBtn')?.addEventListener('click',previewBusinessOwnership);
-    $('#businessReviewConfirm')?.addEventListener('change',() => { if (businessDraft) updateBusinessControls(businessDraft); });
-    $('#businessReviewApprove')?.addEventListener('click',() => saveBusinessDecision('approve'));
-    $('#businessReviewDisable')?.addEventListener('click',() => saveBusinessDecision('disable'));
 
     // Events curation
     const eventsRefreshBtn = $('#eventsRefreshBtn');
@@ -830,7 +781,24 @@
     $$('[data-goto]').forEach(b => b.addEventListener('click', () => goto(b.getAttribute('data-goto'))));
 
     // Refresh
-    $('#refreshBtn').addEventListener('click', () => goto(state.section));
+    $('#refreshBtn').addEventListener('click', () => {
+      const btn = $('#refreshBtn');
+      if (btn.dataset.busy === '1') return;
+      btn.dataset.busy = '1';
+      btn.setAttribute('aria-busy', 'true');
+      const original = btn.innerHTML;
+      btn.innerHTML = '<i class="fas fa-rotate fa-spin" aria-hidden="true"></i> Refreshing';
+      Promise.resolve(goto(state.section)).finally(() => {
+        btn.dataset.busy = '0';
+        btn.removeAttribute('aria-busy');
+        btn.innerHTML = original;
+      });
+    });
+    const menuBtn = document.querySelector('.mobile-menu-btn');
+    if (menuBtn) menuBtn.addEventListener('click', () => {
+      const side = $('#adminSidebar');
+      if (side) side.classList.toggle('open');
+    });
 
     // Login gate
     $('#adminLoginBtn').addEventListener('click', handleLogin);
@@ -848,9 +816,11 @@
 
     $('#venuesPrev').addEventListener('click', () => { if (state.venues.page > 1) loadVenues(state.venues.page - 1); });
     $('#venuesNext').addEventListener('click', () => { if (state.venues.page * state.venues.perPage < state.venues.total) loadVenues(state.venues.page + 1); });
-    $('#venueModalClose').addEventListener('click', closeVenueModal);
-    $('#venueModalCancel').addEventListener('click', closeVenueModal);
-    $('#venueModalSave').addEventListener('click', saveVenueModal);
+    const venuesSearchForm = $('#venuesSearchForm');
+    if (venuesSearchForm) venuesSearchForm.addEventListener('submit', e => { e.preventDefault(); state.venues.query = $('#venuesSearch').value.slice(0, 100); loadVenues(1); });
+    ['#usersRole', '#usersStatus', '#usersTest'].forEach(sel => { const el = $(sel); if (el) el.addEventListener('change', () => loadUsers(1, _usersState.search)); });
+    const dqRefresh = $('#dqRefresh');
+    if (dqRefresh) dqRefresh.addEventListener('click', loadDataQuality);
   }
 
   // \u2500\u2500 Events Curation \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
@@ -1002,7 +972,7 @@
   window.addEventListener('sl-auth-changed', event => {
     const token = authToken(), user = event.detail?.user;
     const changed = token !== observedToken;
-    const lostRole = authorized && authorized.user.via !== 'secret' && (!user || user.role !== 'admin' || user.id !== authorized.user.id);
+    const lostRole = authorized && authorized.user.via !== 'secret' && (!user || (user.role !== 'admin' && user.role !== 'moderator') || user.role !== authorized.user.role || user.id !== authorized.user.id);
     observedToken = token;
     if (!changed && !lostRole) return;
     clearAccess();
@@ -1022,12 +992,33 @@
 
   // ── Expose global helpers (called from inline onclick) ──────────────────
   window.SLAdmin = {
+    decideReport: async function(id, status) {
+      if (status === 'actioned' && !window.confirm('Act on this report? This removes or hides the reported item.')) return;
+      try {
+        await api('/admin/reports/' + id, { method: 'PATCH', body: { status } });
+        toast(status === 'actioned' ? 'Report acted on' : 'Report updated', 'success');
+        loadReports();
+      } catch (err) {
+        if (err.code === 'ADMIN_SESSION_CHANGED') return;
+        toast('Failed: ' + err.message, 'error');
+      }
+    },
     markContact: async function(id, status) {
       try {
         await api('/admin/contacts/' + id, { method: 'PATCH', body: { status } });
         toast('Contact marked as ' + status, 'success');
         const filter = document.getElementById('contactsFilter');
         loadContacts(filter ? filter.value : '');
+      } catch (err) {
+        if (err.code === 'ADMIN_SESSION_CHANGED') return;
+        toast('Failed: ' + err.message, 'error');
+      }
+    },
+    setBusinessStatus: async function(id, status) {
+      try {
+        await api('/admin/business-users/' + id, { method: 'PATCH', body: { status } });
+        toast('Business account ' + status, 'success');
+        loadBusiness();
       } catch (err) {
         if (err.code === 'ADMIN_SESSION_CHANGED') return;
         toast('Failed: ' + err.message, 'error');

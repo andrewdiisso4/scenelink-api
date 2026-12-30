@@ -10,7 +10,7 @@ test('changing spoofed forwarding headers does not reset the auth rate limit',as
   try {
     const base='http://127.0.0.1:'+server.address().port;
     for(let i=0;i<11;i++) {
-      const r=await fetch(base+'/login',{headers:{'cf-connecting-ip':'192.0.2.'+(i+1),'x-forwarded-for':'198.51.100.'+(i+1)}});
+      const r=await fetch(base+'/login',{headers:{'cf-connecting-ip':'192.0.2.'+(i+1),'x-forwarded-for':'203.0.113.8, 198.51.100.'+(i+1),'x-nf-client-connection-ip':'203.0.113.'+(i+1),'x-from':'Netlify'}});
       assert.equal(r.status,i<10?200:429);
     }
   } finally { await new Promise(resolve=>server.close(resolve)); }

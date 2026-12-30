@@ -14,7 +14,6 @@
      SLAuth.login(email, pw)    → Promise<user>
      SLAuth.signup({...})       → Promise<user>
      SLAuth.logout()            → clears state, dispatches sl-auth-changed, reloads
-     SLAuth.logoutAll()         → revokes every session, then clears this account
      SLAuth.requireAuth(label)  → Promise<user> (opens modal if logged out)
      SLAuth.openLogin(tab)      → opens the auth modal ('login'|'signup')
    
@@ -37,23 +36,6 @@
   // A response belongs to the sign-in/session that started it, even if storage
   // later returns to the same token after an account switch.
   var sessionEpoch = 0;
-  // Request attempts can supersede one another without creating a new signed-in
-  // account. Authoritative logout/deletion receipts instead follow the actual
-  // credential incarnation, including its own server-driven invalidation.
-  var accountSessionGeneration = 0;
-  var invalidatedAccountSession = null;
-  var pendingLogoutAll = null;
-
-  function replaceAccountSession(){
-    accountSessionGeneration++;
-    invalidatedAccountSession = null;
-  }
-  function ownsAccountSession(expectedToken, generation){
-    if (!expectedToken || generation !== accountSessionGeneration) return false;
-    var current = readToken();
-    return current === expectedToken || !current && !!invalidatedAccountSession &&
-      invalidatedAccountSession.token === expectedToken && invalidatedAccountSession.generation === generation;
-  }
 
   function beginSignIn(){
     return { epoch: ++sessionEpoch, token: readToken() };
@@ -75,10 +57,8 @@
     if (readToken() !== data.token) {
       throw new Error('Your browser could not save this sign-in. Allow site storage for SceneLink and try again.');
     }
-    replaceAccountSession();
     writeCache(data.user);
     state.user = data.user;
-    window.SL_USER = data.user;
     if (window.SLApi && window.SLApi.setToken) window.SLApi.setToken(data.token);
     emit();
     return data.user;
@@ -120,46 +100,18 @@
     if (c) state.user = c;
     return state.user;
   }
+  function noteProfile(user){
+    if (!isAuthed() || !user || typeof user.id !== 'string' || !state.user || state.user.id !== user.id) return;
+    state.user = Object.assign({}, state.user, user);
+    writeCache(state.user);
+    emit();
+  }
   function emit(){
     try {
       window.dispatchEvent(new CustomEvent('sl-auth-changed', {
         detail: { user: state.user, authed: isAuthed() }
       }));
     } catch(e){}
-  }
-
-  function clearLocalSession(){
-    writeToken(null); writeCache(null); state.user = null;
-    state.loading = false; state.lastRefresh = 0;
-    window.SL_USER = null;
-    try { ['sl_token','sl_current_user','sl_auth_token','auth_token','jwt','sl_user'].forEach(function(k){ localStorage.removeItem(k); }); } catch(e){}
-    emit();
-  }
-  // A server 401 invalidates the request's session only. The generation also
-  // rejects a delayed response after an observed A → B → A account switch.
-  // This does not call logout: the server has already rejected the credential.
-  function invalidateSession(expectedToken, expectedEpoch){
-    if (!expectedToken || expectedToken !== readToken() ||
-        expectedEpoch !== undefined && expectedEpoch !== sessionEpoch) return false;
-    sessionEpoch++;
-    // Keep this marker only in memory. It is never returned, stored or emitted.
-    invalidatedAccountSession = {token:expectedToken,generation:accountSessionGeneration};
-    clearLocalSession();
-    return true;
-  }
-  function isSessionRejection(path, method, status, data){
-    if (status !== 401) return false;
-    if (data && data.code === 'AUTH_SESSION_INVALID') return true;
-    // A failed password/provider proof does not invalidate an existing bearer.
-    // Older releases use an uncoded 401 for incorrect deletion passwords.
-    // Those routes need explicit session authority from the current server.
-    var route = String(path || '').split('?')[0].replace(/\/+$/,'').toLowerCase();
-    if (!route || /(?:^|\/)(?:[^/]*password[^/]*|reauthenticate|reauth)(?:\/|$)/.test(route) || /^\/business(?:\/|$)/.test(route)) return false;
-    if (/^\/auth(?:\/|$)/.test(route) &&
-        !['/auth/me','/auth/logout','/auth/logout-all'].includes(route) &&
-        !(route === '/auth/account/deletion' && String(method || 'GET').toUpperCase() === 'GET')) return false;
-    // Preserve compatibility with ordinary protected routes on older servers.
-    return !data || !data.code || data.code === 'AUTH_REQUIRED';
   }
 
   // ---------- api ----------
@@ -227,7 +179,6 @@
       var u = j && j.user;
       if (!u || typeof u.id !== 'string' || !u.id) throw new Error('Account refresh could not be confirmed');
       state.user = u;
-      window.SL_USER = u;
       writeCache(u);
       if (window.SLApi && window.SLApi.setToken) {
         var t = readToken(); if (t) window.SLApi.setToken(t);
@@ -238,8 +189,11 @@
       if(!ownsSession(refreshingSession)){ state.loading=false; return null; }
       state.loading = false;
       if (err.status === 401 || err.status === 403) {
-        // token dead → clean logout
-        invalidateSession(refreshingSession.token, refreshingSession.epoch);
+        // token dead → clean logout (GET /auth/me never 403s for an unverified email; network errors keep the session)
+        writeToken(null);
+        writeCache(null);
+        state.user = null;
+        emit();
       }
       return null;
     });
@@ -261,7 +215,11 @@
       method: 'POST',
       body: payload
     }).then(function(d){
-      return completeSignIn(request, d, 'Signup failed', options);
+      var user = completeSignIn(request, d, 'Signup failed', options);
+      if (user && d && typeof d.verification_delivery === 'string') {
+        return Object.assign({}, user, {verification_delivery: d.verification_delivery});
+      }
+      return user;
     });
   }
 
@@ -285,9 +243,6 @@
   }
 
   // Apple Sign In — backend verifies the Apple identity token
-  function prepareAppleChallenge(browserVerifier){
-    return apiCall('/auth/apple/challenge',{method:'POST',body:{browser_verifier:browserVerifier}});
-  }
   function loginWithApple(payload, options){
     // payload: { id_token, user?: { name: {firstName, lastName}, email } }
     if (!payload || !payload.id_token) return Promise.reject(new Error('Missing Apple id_token'));
@@ -303,13 +258,14 @@
   function logout(opts){
     opts = opts || {};
     var logoutEpoch = ++sessionEpoch;
-    replaceAccountSession();
     var hadToken = !!readToken(), timer, controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     // Start with the existing bearer token, then immediately end local authentication.
     var request;
     try { request = hadToken ? apiCall('/auth/logout', {method:'POST',body:{},signal:controller && controller.signal,keepalive:true,timeoutMs:0}) : Promise.resolve({revoked:false}); }
     catch(err) { request = Promise.reject(err); }
-    clearLocalSession();
+    writeToken(null); writeCache(null); state.user = null;
+    try { ['sl_token','sl_current_user','sl_auth_token','auth_token','jwt','sl_user'].forEach(function(k){ localStorage.removeItem(k); }); } catch(e){}
+    emit();
     var timeout = new Promise(function(resolve){
       timer = setTimeout(function(){ if(controller) controller.abort(); resolve({ok:true,revoked:false,error:'Session revocation timed out'}); }, 8000);
     });
@@ -323,30 +279,23 @@
 
   function logoutAll(opts){
     opts = opts || {};
-    if (pendingLogoutAll && ownsAccountSession(pendingLogoutAll.session.token, pendingLogoutAll.session.generation)) return pendingLogoutAll.promise;
-    if (!readToken()) {
-      var absent = new Error('Sign in again before signing out other sessions.');
-      absent.status = 401; absent.code = 'AUTH_REQUIRED';
-      return Promise.reject(absent);
-    }
-    var session = {epoch: ++sessionEpoch, token: readToken(), generation:accountSessionGeneration};
-    var pending = {session: session};
-    pendingLogoutAll = pending;
-    pending.promise = apiCall('/auth/logout-all', {method:'POST',body:{}}).then(function(result){
-      if (!result || result.ok !== true || result.revoked_all !== true) {
-        throw new Error('Sign-out from other sessions could not be confirmed. Please try again.');
-      }
-      var owned = ownsAccountSession(session.token, session.generation);
-      // Positive server revocation still ends this credential when a newer
-      // sign-in attempt failed. A committed replacement session is protected.
-      if (owned && readToken() === session.token) invalidateSession(session.token);
-      if (owned && opts.reload !== false && !readToken()) window.location.href = '/';
-      return {ok:true,revoked_all:true,sessionChanged:!owned};
-    }).catch(function(error){
-      if (error.status === 401 && ownsAccountSession(session.token, session.generation)) invalidateSession(session.token);
-      throw error;
-    }).finally(function(){ if (pendingLogoutAll === pending) pendingLogoutAll = null; });
-    return pending.promise;
+    var logoutEpoch = ++sessionEpoch;
+    var hadToken = !!readToken(), timer, controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var request;
+    try { request = hadToken ? apiCall('/auth/logout-all', {method:'POST',body:{},signal:controller && controller.signal,keepalive:true,timeoutMs:0}) : Promise.resolve({revoked_all:false}); }
+    catch(err) { request = Promise.reject(err); }
+    writeToken(null); writeCache(null); state.user = null;
+    try { ['sl_token','sl_current_user','sl_auth_token','auth_token','jwt','sl_user'].forEach(function(k){ localStorage.removeItem(k); }); } catch(e){}
+    emit();
+    var timeout = new Promise(function(resolve){
+      timer = setTimeout(function(){ if(controller) controller.abort(); resolve({ok:true,revoked_all:false,error:'Session revocation timed out'}); }, 8000);
+    });
+    var outcome = Promise.resolve(request).then(function(d){ return {ok:true,revoked_all:hadToken && !!(d && d.revoked_all)}; },function(err){ return {ok:true,revoked_all:false,error:err.message}; });
+    return Promise.race([outcome,timeout]).then(function(result){
+      if(typeof clearTimeout==='function') clearTimeout(timer);
+      if(opts.reload !== false && logoutEpoch === sessionEpoch && !readToken()) window.location.href = '/';
+      return result;
+    });
   }
 
   // ---------- modal gate ----------
@@ -405,41 +354,28 @@
     getToken: readToken,
     openModal: openLogin,
     refresh: refresh,
+    noteProfile: noteProfile,
     login: login,
     signup: signup,
     loginWithGoogle: loginWithGoogle,
     loginWithApple: loginWithApple,
-    prepareAppleChallenge: prepareAppleChallenge,
     forgotPassword: forgotPassword,
     logout: logout,
     logoutAll: logoutAll,
-    invalidateSession: invalidateSession,
-    isSessionRejection: isSessionRejection,
-    sessionEpoch: function(){ return sessionEpoch; },
-    accountSessionGeneration: function(){ return accountSessionGeneration; },
-    ownsAccountSession: ownsAccountSession,
     requireAuth: requireAuth,
     openLogin: openLogin
   };
 
-  // One owned startup refresh also preserves the legacy account-ready contract.
+  // Initial refresh on boot (quietly)
   if (isAuthed()) {
-    setTimeout(function(){
-      var initialSession = { epoch: sessionEpoch, token: readToken() };
-      refresh().then(function(user){
-        if (!user || !ownsSession(initialSession)) return;
-        window.SL_USER = user;
-        window.dispatchEvent(new CustomEvent('sl-auth-ready', { detail: { user: user } }));
-      });
-    }, 0);
+    setTimeout(function(){ refresh(); }, 0);
   }
 
   // Cross-tab sync
   window.addEventListener('storage', function(e){
     if (e.key === TOKEN_KEY || e.key === USER_KEY || e.key === null) {
-      if (e.key === TOKEN_KEY || e.key === null) { sessionEpoch++; replaceAccountSession(); }
+      if (e.key === TOKEN_KEY || e.key === null) sessionEpoch++;
       state.user = isAuthed() ? readCache() : null;
-      window.SL_USER = state.user;
       emit();
     }
   });

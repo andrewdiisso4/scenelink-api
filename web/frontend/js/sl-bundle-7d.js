@@ -33,7 +33,7 @@ const CONFIG = {
     // GOOGLE_MAPS_API_KEY removed — SceneLink uses Leaflet/OSM for all live maps.
     // If Google Maps JS is ever needed again, inject via env.js as window.__SL_GMAPS_KEY
     // (scoped to HTTPS referrer scenelink.app in the GCP console).
-    GOOGLE_CLIENT_ID: '476937141773-733s6hkeapqs1b12kfelpn2c05m2kdt2.apps.googleusercontent.com',
+    GOOGLE_CLIENT_ID: '859842891755-stnppfgindfeomkur2ouvru6bff4tuvd.apps.googleusercontent.com',
     MAP_SETTINGS: {
         defaultCenter: { lat: 42.3601, lng: -71.0589 },
         defaultZoom: 13,
@@ -55,17 +55,16 @@ const CONFIG = {
 window.SL_CONFIG = {
     API_BASE_URL: '/api',
     GOOGLE_CLIENT_ID: CONFIG.GOOGLE_CLIENT_ID,
-    // Apple Services ID. Set to '' to hide the Apple button entirely,
-    // or leave set to show a polished "Coming soon" state until the
-    // Apple private key is configured on the backend.
+    // Apple Services ID. The Apple button shows only when APPLE_ENABLED is true.
     APPLE_CLIENT_ID: 'app.scenelink.www',
-    // Controls whether the Apple button is clickable.
+    // Off until Sign in with Apple is confirmed end to end (backend APPLE_CLIENT_ID on Render and
+    // the Apple Developer return URL). Set to true to show "Continue with Apple" again.
     // Backend verifies the Apple id_token against Apple JWKS
     // (https://appleid.apple.com/auth/keys) using only APPLE_CLIENT_ID.
     // No TEAM_ID / KEY_ID / PRIVATE_KEY are required on the server for
     // the web id_token flow — those are only required for the native
     // authorization-code exchange flow, which we do not use.
-    APPLE_ENABLED: true
+    APPLE_ENABLED: false
 };
 // Legacy compat
 window.SLConfig = window.SLConfig || {};
@@ -90,7 +89,7 @@ if (typeof module !== 'undefined' && module.exports) {
   var TOKEN_KEY = 'sl_jwt_token';
 
   function getToken(){ try { return localStorage.getItem(TOKEN_KEY) || ''; } catch(e){ return ''; } }
-  function setToken(t){ try { localStorage.setItem(TOKEN_KEY, t); } catch(e){} }
+  function setToken(t){ try { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); } catch(e){} }
   function clearToken(){ try { localStorage.removeItem(TOKEN_KEY); } catch(e){} }
 
   function qs(params){
@@ -107,32 +106,17 @@ if (typeof module !== 'undefined' && module.exports) {
     opts = opts || {};
     var headers = Object.assign({'Content-Type':'application/json'}, opts.headers || {});
     var tok = getToken();
-    var epoch = window.SLAuth && typeof window.SLAuth.sessionEpoch === 'function' ? window.SLAuth.sessionEpoch() : undefined;
-    var method = opts.method || 'GET';
-    function ownsSession(){ return tok === getToken() && (epoch === undefined || window.SLAuth && epoch === window.SLAuth.sessionEpoch()); }
-    function invalidSession(data){
-      return tok && ownsSession() && window.SLAuth && typeof window.SLAuth.isSessionRejection === 'function' &&
-        window.SLAuth.isSessionRejection(path, method, res.status, data);
-    }
-    function rejectSession(){
-      window.SLAuth.invalidateSession(tok, epoch);
-      var err = new Error('Your session expired or was signed out. Sign in again to continue.');
-      err.status = 401; err.code = 'AUTH_REQUIRED'; throw err;
-    }
     if (tok) headers['Authorization'] = 'Bearer ' + tok;
     var body = opts.body;
     if (body && typeof body !== 'string') body = JSON.stringify(body);
     var res = await fetch(BASE + path, {
-      method: method,
+      method: opts.method || 'GET',
       headers: headers,
       body: body,
       credentials: 'omit', signal: opts.signal, keepalive: !!opts.keepalive
     });
-    var txt;
-    try { txt = await res.text(); }
-    catch (error) { if (invalidSession(null)) rejectSession(); throw error; }
+    var txt = await res.text();
     var data; try { data = txt ? JSON.parse(txt) : null; } catch(e){ data = { raw: txt }; }
-    if (invalidSession(data)) rejectSession();
     if (!res.ok) {
       var err = new Error((data && data.error) || ('HTTP ' + res.status));
       err.status = res.status; err.data = data;
@@ -165,6 +149,17 @@ if (typeof module !== 'undefined' && module.exports) {
       try { window.dispatchEvent(new CustomEvent('sl-auth-changed',{detail:{user:null,authed:false}})); } catch(_){}
       var timeout=new Promise(function(resolve){ timer=setTimeout(function(){if(controller)controller.abort();resolve({ok:true,revoked:false,error:'Session revocation timed out'});},8000); });
       var outcome=request.then(function(d){return{ok:true,revoked:hadToken && !!(d && d.revoked)};},function(err){return{ok:true,revoked:false,error:err.message};});
+      return Promise.race([outcome,timeout]).then(function(result){clearTimeout(timer);return result;});
+    },
+    logoutAll: function(){
+      if(window.SLAuth && window.SLAuth.logoutAll) return window.SLAuth.logoutAll({reload:false});
+      var hadToken=!!getToken(), timer, controller=typeof AbortController !== 'undefined' ? new AbortController() : null;
+      var request=hadToken ? req('/auth/logout-all',{method:'POST',body:{},signal:controller && controller.signal,keepalive:true}) : Promise.resolve({revoked_all:false});
+      clearToken();
+      try { localStorage.removeItem('sl_user_cache'); localStorage.removeItem('sl_user'); } catch(_){}
+      try { window.dispatchEvent(new CustomEvent('sl-auth-changed',{detail:{user:null,authed:false}})); } catch(_){}
+      var timeout=new Promise(function(resolve){ timer=setTimeout(function(){if(controller)controller.abort();resolve({ok:true,revoked_all:false,error:'Session revocation timed out'});},8000); });
+      var outcome=request.then(function(d){return{ok:true,revoked_all:hadToken && !!(d && d.revoked_all)};},function(err){return{ok:true,revoked_all:false,error:err.message};});
       return Promise.race([outcome,timeout]).then(function(result){clearTimeout(timer);return result;});
     },
     forgotPassword: function(email){ return req('/auth/forgot-password', { method:'POST', body:{ email: email }}); },
@@ -352,6 +347,9 @@ if (typeof module !== 'undefined' && module.exports) {
       return req('/reviews', { method:'POST', body:{ venue_id: venueId, rating: rating, content: content || '' }});
     },
 
+    editReview: function(id, body){return req('/reviews/'+encodeURIComponent(id),{method:'PATCH',body:body});},
+    deleteReview: function(id, revision){return req('/reviews/'+encodeURIComponent(id),{method:'DELETE',body:{review_revision:revision}});},
+
     // ---- checkins
     checkin: function(body){
       // body: { venue_id, note?, visibility? }
@@ -422,9 +420,23 @@ if (typeof module !== 'undefined' && module.exports) {
     },
   };
 
-  // SLAuth owns startup validation and the legacy sl-auth-ready announcement.
-  // A second unowned probe here could erase a newer login or treat a transient
-  // account-read failure as an invalid session.
+  // Fire once-on-load auth check
+  if (getToken()) {
+    window.SLApi.me().then(function(d){
+      if (d && d.user) {
+        window.SL_USER = d.user;
+        window.dispatchEvent(new CustomEvent('sl-auth-ready', { detail:{ user: d.user }}));
+      }
+    }).catch(function(err){
+      // Only a rejected token ends the session. Aborted requests (tapping a link while this loads),
+      // timeouts, offline and 5xx keep the user signed in.
+      if (err && err.status === 401) {
+        clearToken();
+        try { localStorage.removeItem('sl_user_cache'); localStorage.removeItem('sl_user'); } catch (_) {}
+        try { window.dispatchEvent(new CustomEvent('sl-auth-changed', { detail: { user: null, authed: false } })); } catch (_) {}
+      }
+    });
+  }
 })();
 
 /* === js/sl-auth-core.js === */
@@ -444,7 +456,6 @@ if (typeof module !== 'undefined' && module.exports) {
      SLAuth.login(email, pw)    → Promise<user>
      SLAuth.signup({...})       → Promise<user>
      SLAuth.logout()            → clears state, dispatches sl-auth-changed, reloads
-     SLAuth.logoutAll()         → revokes every session, then clears this account
      SLAuth.requireAuth(label)  → Promise<user> (opens modal if logged out)
      SLAuth.openLogin(tab)      → opens the auth modal ('login'|'signup')
    
@@ -467,23 +478,6 @@ if (typeof module !== 'undefined' && module.exports) {
   // A response belongs to the sign-in/session that started it, even if storage
   // later returns to the same token after an account switch.
   var sessionEpoch = 0;
-  // Request attempts can supersede one another without creating a new signed-in
-  // account. Authoritative logout/deletion receipts instead follow the actual
-  // credential incarnation, including its own server-driven invalidation.
-  var accountSessionGeneration = 0;
-  var invalidatedAccountSession = null;
-  var pendingLogoutAll = null;
-
-  function replaceAccountSession(){
-    accountSessionGeneration++;
-    invalidatedAccountSession = null;
-  }
-  function ownsAccountSession(expectedToken, generation){
-    if (!expectedToken || generation !== accountSessionGeneration) return false;
-    var current = readToken();
-    return current === expectedToken || !current && !!invalidatedAccountSession &&
-      invalidatedAccountSession.token === expectedToken && invalidatedAccountSession.generation === generation;
-  }
 
   function beginSignIn(){
     return { epoch: ++sessionEpoch, token: readToken() };
@@ -505,10 +499,8 @@ if (typeof module !== 'undefined' && module.exports) {
     if (readToken() !== data.token) {
       throw new Error('Your browser could not save this sign-in. Allow site storage for SceneLink and try again.');
     }
-    replaceAccountSession();
     writeCache(data.user);
     state.user = data.user;
-    window.SL_USER = data.user;
     if (window.SLApi && window.SLApi.setToken) window.SLApi.setToken(data.token);
     emit();
     return data.user;
@@ -550,46 +542,18 @@ if (typeof module !== 'undefined' && module.exports) {
     if (c) state.user = c;
     return state.user;
   }
+  function noteProfile(user){
+    if (!isAuthed() || !user || typeof user.id !== 'string' || !state.user || state.user.id !== user.id) return;
+    state.user = Object.assign({}, state.user, user);
+    writeCache(state.user);
+    emit();
+  }
   function emit(){
     try {
       window.dispatchEvent(new CustomEvent('sl-auth-changed', {
         detail: { user: state.user, authed: isAuthed() }
       }));
     } catch(e){}
-  }
-
-  function clearLocalSession(){
-    writeToken(null); writeCache(null); state.user = null;
-    state.loading = false; state.lastRefresh = 0;
-    window.SL_USER = null;
-    try { ['sl_token','sl_current_user','sl_auth_token','auth_token','jwt','sl_user'].forEach(function(k){ localStorage.removeItem(k); }); } catch(e){}
-    emit();
-  }
-  // A server 401 invalidates the request's session only. The generation also
-  // rejects a delayed response after an observed A → B → A account switch.
-  // This does not call logout: the server has already rejected the credential.
-  function invalidateSession(expectedToken, expectedEpoch){
-    if (!expectedToken || expectedToken !== readToken() ||
-        expectedEpoch !== undefined && expectedEpoch !== sessionEpoch) return false;
-    sessionEpoch++;
-    // Keep this marker only in memory. It is never returned, stored or emitted.
-    invalidatedAccountSession = {token:expectedToken,generation:accountSessionGeneration};
-    clearLocalSession();
-    return true;
-  }
-  function isSessionRejection(path, method, status, data){
-    if (status !== 401) return false;
-    if (data && data.code === 'AUTH_SESSION_INVALID') return true;
-    // A failed password/provider proof does not invalidate an existing bearer.
-    // Older releases use an uncoded 401 for incorrect deletion passwords.
-    // Those routes need explicit session authority from the current server.
-    var route = String(path || '').split('?')[0].replace(/\/+$/,'').toLowerCase();
-    if (!route || /(?:^|\/)(?:[^/]*password[^/]*|reauthenticate|reauth)(?:\/|$)/.test(route) || /^\/business(?:\/|$)/.test(route)) return false;
-    if (/^\/auth(?:\/|$)/.test(route) &&
-        !['/auth/me','/auth/logout','/auth/logout-all'].includes(route) &&
-        !(route === '/auth/account/deletion' && String(method || 'GET').toUpperCase() === 'GET')) return false;
-    // Preserve compatibility with ordinary protected routes on older servers.
-    return !data || !data.code || data.code === 'AUTH_REQUIRED';
   }
 
   // ---------- api ----------
@@ -657,7 +621,6 @@ if (typeof module !== 'undefined' && module.exports) {
       var u = j && j.user;
       if (!u || typeof u.id !== 'string' || !u.id) throw new Error('Account refresh could not be confirmed');
       state.user = u;
-      window.SL_USER = u;
       writeCache(u);
       if (window.SLApi && window.SLApi.setToken) {
         var t = readToken(); if (t) window.SLApi.setToken(t);
@@ -668,8 +631,11 @@ if (typeof module !== 'undefined' && module.exports) {
       if(!ownsSession(refreshingSession)){ state.loading=false; return null; }
       state.loading = false;
       if (err.status === 401 || err.status === 403) {
-        // token dead → clean logout
-        invalidateSession(refreshingSession.token, refreshingSession.epoch);
+        // token dead → clean logout (GET /auth/me never 403s for an unverified email; network errors keep the session)
+        writeToken(null);
+        writeCache(null);
+        state.user = null;
+        emit();
       }
       return null;
     });
@@ -691,7 +657,11 @@ if (typeof module !== 'undefined' && module.exports) {
       method: 'POST',
       body: payload
     }).then(function(d){
-      return completeSignIn(request, d, 'Signup failed', options);
+      var user = completeSignIn(request, d, 'Signup failed', options);
+      if (user && d && typeof d.verification_delivery === 'string') {
+        return Object.assign({}, user, {verification_delivery: d.verification_delivery});
+      }
+      return user;
     });
   }
 
@@ -715,9 +685,6 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   // Apple Sign In — backend verifies the Apple identity token
-  function prepareAppleChallenge(browserVerifier){
-    return apiCall('/auth/apple/challenge',{method:'POST',body:{browser_verifier:browserVerifier}});
-  }
   function loginWithApple(payload, options){
     // payload: { id_token, user?: { name: {firstName, lastName}, email } }
     if (!payload || !payload.id_token) return Promise.reject(new Error('Missing Apple id_token'));
@@ -733,13 +700,14 @@ if (typeof module !== 'undefined' && module.exports) {
   function logout(opts){
     opts = opts || {};
     var logoutEpoch = ++sessionEpoch;
-    replaceAccountSession();
     var hadToken = !!readToken(), timer, controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     // Start with the existing bearer token, then immediately end local authentication.
     var request;
     try { request = hadToken ? apiCall('/auth/logout', {method:'POST',body:{},signal:controller && controller.signal,keepalive:true,timeoutMs:0}) : Promise.resolve({revoked:false}); }
     catch(err) { request = Promise.reject(err); }
-    clearLocalSession();
+    writeToken(null); writeCache(null); state.user = null;
+    try { ['sl_token','sl_current_user','sl_auth_token','auth_token','jwt','sl_user'].forEach(function(k){ localStorage.removeItem(k); }); } catch(e){}
+    emit();
     var timeout = new Promise(function(resolve){
       timer = setTimeout(function(){ if(controller) controller.abort(); resolve({ok:true,revoked:false,error:'Session revocation timed out'}); }, 8000);
     });
@@ -753,30 +721,23 @@ if (typeof module !== 'undefined' && module.exports) {
 
   function logoutAll(opts){
     opts = opts || {};
-    if (pendingLogoutAll && ownsAccountSession(pendingLogoutAll.session.token, pendingLogoutAll.session.generation)) return pendingLogoutAll.promise;
-    if (!readToken()) {
-      var absent = new Error('Sign in again before signing out other sessions.');
-      absent.status = 401; absent.code = 'AUTH_REQUIRED';
-      return Promise.reject(absent);
-    }
-    var session = {epoch: ++sessionEpoch, token: readToken(), generation:accountSessionGeneration};
-    var pending = {session: session};
-    pendingLogoutAll = pending;
-    pending.promise = apiCall('/auth/logout-all', {method:'POST',body:{}}).then(function(result){
-      if (!result || result.ok !== true || result.revoked_all !== true) {
-        throw new Error('Sign-out from other sessions could not be confirmed. Please try again.');
-      }
-      var owned = ownsAccountSession(session.token, session.generation);
-      // Positive server revocation still ends this credential when a newer
-      // sign-in attempt failed. A committed replacement session is protected.
-      if (owned && readToken() === session.token) invalidateSession(session.token);
-      if (owned && opts.reload !== false && !readToken()) window.location.href = '/';
-      return {ok:true,revoked_all:true,sessionChanged:!owned};
-    }).catch(function(error){
-      if (error.status === 401 && ownsAccountSession(session.token, session.generation)) invalidateSession(session.token);
-      throw error;
-    }).finally(function(){ if (pendingLogoutAll === pending) pendingLogoutAll = null; });
-    return pending.promise;
+    var logoutEpoch = ++sessionEpoch;
+    var hadToken = !!readToken(), timer, controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var request;
+    try { request = hadToken ? apiCall('/auth/logout-all', {method:'POST',body:{},signal:controller && controller.signal,keepalive:true,timeoutMs:0}) : Promise.resolve({revoked_all:false}); }
+    catch(err) { request = Promise.reject(err); }
+    writeToken(null); writeCache(null); state.user = null;
+    try { ['sl_token','sl_current_user','sl_auth_token','auth_token','jwt','sl_user'].forEach(function(k){ localStorage.removeItem(k); }); } catch(e){}
+    emit();
+    var timeout = new Promise(function(resolve){
+      timer = setTimeout(function(){ if(controller) controller.abort(); resolve({ok:true,revoked_all:false,error:'Session revocation timed out'}); }, 8000);
+    });
+    var outcome = Promise.resolve(request).then(function(d){ return {ok:true,revoked_all:hadToken && !!(d && d.revoked_all)}; },function(err){ return {ok:true,revoked_all:false,error:err.message}; });
+    return Promise.race([outcome,timeout]).then(function(result){
+      if(typeof clearTimeout==='function') clearTimeout(timer);
+      if(opts.reload !== false && logoutEpoch === sessionEpoch && !readToken()) window.location.href = '/';
+      return result;
+    });
   }
 
   // ---------- modal gate ----------
@@ -835,41 +796,28 @@ if (typeof module !== 'undefined' && module.exports) {
     getToken: readToken,
     openModal: openLogin,
     refresh: refresh,
+    noteProfile: noteProfile,
     login: login,
     signup: signup,
     loginWithGoogle: loginWithGoogle,
     loginWithApple: loginWithApple,
-    prepareAppleChallenge: prepareAppleChallenge,
     forgotPassword: forgotPassword,
     logout: logout,
     logoutAll: logoutAll,
-    invalidateSession: invalidateSession,
-    isSessionRejection: isSessionRejection,
-    sessionEpoch: function(){ return sessionEpoch; },
-    accountSessionGeneration: function(){ return accountSessionGeneration; },
-    ownsAccountSession: ownsAccountSession,
     requireAuth: requireAuth,
     openLogin: openLogin
   };
 
-  // One owned startup refresh also preserves the legacy account-ready contract.
+  // Initial refresh on boot (quietly)
   if (isAuthed()) {
-    setTimeout(function(){
-      var initialSession = { epoch: sessionEpoch, token: readToken() };
-      refresh().then(function(user){
-        if (!user || !ownsSession(initialSession)) return;
-        window.SL_USER = user;
-        window.dispatchEvent(new CustomEvent('sl-auth-ready', { detail: { user: user } }));
-      });
-    }, 0);
+    setTimeout(function(){ refresh(); }, 0);
   }
 
   // Cross-tab sync
   window.addEventListener('storage', function(e){
     if (e.key === TOKEN_KEY || e.key === USER_KEY || e.key === null) {
-      if (e.key === TOKEN_KEY || e.key === null) { sessionEpoch++; replaceAccountSession(); }
+      if (e.key === TOKEN_KEY || e.key === null) sessionEpoch++;
       state.user = isAuthed() ? readCache() : null;
-      window.SL_USER = state.user;
       emit();
     }
   });
@@ -906,6 +854,29 @@ if (typeof module !== 'undefined' && module.exports) {
     return n;
   }
 
+  function inAppBrowser(){
+    var ua = navigator.userAgent || '';
+    if (/Instagram|FBAN|FBAV|FB_IAB|FBIOS|Messenger|Line\/|TikTok|musical_ly|Bytedance|LinkedInApp|Twitter|Snapchat|Pinterest|MicroMessenger|WhatsApp|GSA\/|Slack|Reddit|KAKAOTALK|Discord|Telegram|Gmail/i.test(ua)) return true;
+    if (/Android/i.test(ua) && /;\s*wv\)/i.test(ua)) return true;
+    var ios = /iPhone|iPad|iPod/i.test(ua);
+    if (!ios) return false;
+    if (/CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua)) return false;
+    if (/Safari\//i.test(ua) && /Version\//i.test(ua)) return false;
+    return /AppleWebKit/i.test(ua);
+  }
+  function inAppBannerHTML(){
+    if (!inAppBrowser()) return '';
+    return [
+      '<div class="sl-inapp-banner" data-inapp-banner>',
+      '  <p>Using an in-app browser? Open SceneLink in Safari for Google or Apple sign-in, or continue with email below.</p>',
+      '  <div class="sl-inapp-actions">',
+      '    <button type="button" data-copy-link>Copy link</button>',
+      '    <span data-copy-status role="status" aria-live="polite"></span>',
+      '  </div>',
+      '  <input class="sl-auth-input" data-copy-fallback readonly hidden aria-label="Page link to open in Safari">',
+      '</div>'
+    ].join('');
+  }
   function oauthButtonsHTML(){
     var appleEnabled = !!(window.SL_CONFIG && window.SL_CONFIG.APPLE_ENABLED);
     var googleEnabled = !!(window.SL_CONFIG && window.SL_CONFIG.GOOGLE_CLIENT_ID);
@@ -914,8 +885,9 @@ if (typeof module !== 'undefined' && module.exports) {
       html += '<div data-google-host aria-label="Sign in with Google"></div>' +
         '<button type="button" class="sl-oauth-btn" data-oauth="google-retry">Loading Google…</button>';
     }
-    if (appleEnabled || (window.SL_CONFIG && window.SL_CONFIG.APPLE_CLIENT_ID)) {
-      var disabled = !appleEnabled;
+    // Apple shows only when it is switched on in config.js (backend APPLE_CLIENT_ID + Apple return URL set up). No "coming soon" button.
+    if (appleEnabled && window.SL_CONFIG.APPLE_CLIENT_ID) {
+      var disabled = false;
       html += [
         '<button type="button" class="sl-oauth-btn sl-oauth-apple' + (disabled ? ' is-disabled' : '') + '" ',
         '        data-oauth="apple"' + (disabled ? ' aria-disabled="true"' : '') + '>',
@@ -955,7 +927,7 @@ if (typeof module !== 'undefined' && module.exports) {
       '  <div class="sl-auth-error" id="slAuthError" data-sl-error role="alert" aria-atomic="true"></div>',
       '  <div class="sl-auth-success" data-sl-success role="status" aria-live="polite"></div>',
 
-      '  <div data-sl-oauth-slot>' + oauthButtonsHTML() + '</div>',
+      '  <div data-sl-oauth-slot>' + inAppBannerHTML() + oauthButtonsHTML() + '</div>',
       '  <button type="button" class="sl-auth-link" data-oauth-cancel hidden>Cancel sign-in and retry</button>',
 
       '  <form class="sl-auth-form active" data-form="login" id="slLoginForm" aria-labelledby="slAuthLoginTab" autocomplete="on" novalidate>',
@@ -974,6 +946,7 @@ if (typeof module !== 'undefined' && module.exports) {
       '    <div class="sl-auth-foot">',
       '      <button type="button" class="sl-auth-link" data-action="forgot">Forgot password?</button>',
       '    </div>',
+      '    <p class="sl-auth-switch" hidden>New to SceneLink? <button type="button" class="sl-auth-link" data-switch="signup">Create an account</button></p>',
       '  </form>',
 
       '  <form class="sl-auth-form" data-form="signup" id="slSignupForm" aria-labelledby="slAuthSignupTab" autocomplete="on" novalidate>',
@@ -1001,11 +974,14 @@ if (typeof module !== 'undefined' && module.exports) {
       '      <div class="sl-auth-hint" id="slSignupPasswordHint">Use at least 8 characters. A longer, unique password is best.</div>',
       '    </div>',
       '    <button type="submit" class="sl-auth-submit">Create account</button>',
+      '    <button type="button" class="sl-auth-link" data-resend-verification hidden>Resend verification email</button>',
+      '    <p class="sl-auth-hint" data-resend-status role="status" aria-live="polite"></p>',
       '    <p class="sl-auth-terms">',
       '      By creating an account, you agree to our ',
       '      <a href="/terms.html" target="_blank" rel="noopener noreferrer">Terms</a> and ',
       '      <a href="/privacy.html" target="_blank" rel="noopener noreferrer">Privacy Policy</a>.',
       '    </p>',
+      '    <p class="sl-auth-switch" hidden>Already have an account? <button type="button" class="sl-auth-link" data-switch="login">Sign in</button></p>',
       '  </form>',
 
       '  <form class="sl-auth-form" data-form="forgot" id="slRecoveryForm" aria-labelledby="slAuthTitle" autocomplete="on" novalidate>',
@@ -1026,7 +1002,7 @@ if (typeof module !== 'undefined' && module.exports) {
 
     // events
     overlay.addEventListener('click', function(e){
-      if (e.target === overlay) close();
+      if (e.target === overlay && !inline) close();
     });
     overlay.querySelector('.sl-auth-close').addEventListener('click', close);
 
@@ -1045,6 +1021,9 @@ if (typeof module !== 'undefined' && module.exports) {
     overlay.querySelector('[data-form="forgot"]').addEventListener('submit', onForgot);
 
     overlay.querySelector('[data-oauth-cancel]').addEventListener('click', function(){ failOAuth(oauthEpoch, ''); });
+    var copy = overlay.querySelector('[data-copy-link]');
+    if (copy) copy.addEventListener('click', copyPageLink);
+    overlay.querySelector('[data-resend-verification]').addEventListener('click', resendVerification);
 
     // OAuth buttons (delegated so re-renders still work)
     overlay.addEventListener('click', function(e){
@@ -1073,15 +1052,29 @@ if (typeof module !== 'undefined' && module.exports) {
     overlay.addEventListener('input', function(event){
       if (event.target.matches('input')) clearFieldError(event.target);
     });
+    overlay.addEventListener('click', function(event){
+      var sw = event.target.closest('[data-switch]');
+      if (sw) { event.preventDefault(); switchTab(sw.getAttribute('data-switch'), true); }
+    });
+    // Inline validation when a field is left, without stealing focus.
+    overlay.addEventListener('focusout', function(event){
+      var input = event.target;
+      if (!input.matches || !input.matches('input') || !input.value) return;
+      var bad = '';
+      if (input.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.value.trim())) bad = 'Enter a valid email address.';
+      else if (input.id === 'slSignupPassword' && input.value.length < 8) bad = 'Use a password with at least 8 characters.';
+      else if (input.id === 'slSignupUsername' && !/^[A-Za-z0-9_]{3,24}$/.test(input.value)) bad = 'Use 3–24 letters, numbers, or underscores for your username.';
+      if (bad) { input.setAttribute('aria-invalid', 'true'); setMessage('error', bad); }
+    });
     overlay.addEventListener('keydown', function(event){
-      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); return; }
+      if (event.key === 'Escape') { if (inline) return; event.preventDefault(); event.stopPropagation(); close(); return; }
       var tab = event.target.closest('[role="tab"]');
       if (tab && ['ArrowLeft','ArrowRight','Home','End'].indexOf(event.key) !== -1) {
         event.preventDefault();
         var next = event.key === 'Home' ? 'login' : event.key === 'End' ? 'signup' : tab.dataset.tab === 'login' ? 'signup' : 'login';
         switchTab(next, true); return;
       }
-      if (event.key !== 'Tab') return;
+      if (event.key !== 'Tab' || inline) return;
       var controls = focusable();
       var first = controls[0], last = controls[controls.length - 1];
       if (!first) { event.preventDefault(); overlay.focus(); return; }
@@ -1092,7 +1085,7 @@ if (typeof module !== 'undefined' && module.exports) {
       }
     });
     document.addEventListener('focusin', function(event){
-      if (overlay.classList.contains('open') && !overlay.contains(event.target)) (focusable()[0] || overlay).focus();
+      if (!inline && overlay.classList.contains('open') && !overlay.contains(event.target)) (focusable()[0] || overlay).focus();
     });
 
     MOUNTED = true;
@@ -1157,6 +1150,7 @@ if (typeof module !== 'undefined' && module.exports) {
     var previousEmail = previous && previous.value;
     resetRecovery();
     resetOAuth();
+    hideVerificationResend();
     setMessage();
     overlay.querySelectorAll('[aria-invalid]').forEach(function(input){ input.removeAttribute('aria-invalid'); });
     var titles = {
@@ -1198,18 +1192,8 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   // SDK loads are shared; modal lifetimes and sign-in attempts are not.
-  var emailSequence = 0, oauthEpoch = 0, oauthAttempt = null, appleReady = false, appleChallenge = null, sdkLoads = {};
+  var emailSequence = 0, oauthEpoch = 0, oauthAttempt = null, appleReady = false, sdkLoads = {};
   function sessionToken(){ return window.SLAuth && window.SLAuth.token ? window.SLAuth.token() : ''; }
-  function accountSession(){
-    var auth = window.SLAuth;
-    return {token: sessionToken(), generation: auth && typeof auth.accountSessionGeneration === 'function' ? auth.accountSessionGeneration() : null};
-  }
-  function sameAccountSession(session){
-    var current = accountSession();
-    // A popup starts before auth-core's exchange request. Token equality alone
-    // misses queued cross-tab changes whose final token has returned to A.
-    return current.token === session.token && current.generation === session.generation;
-  }
   function isCurrent(epoch){ return epoch === oauthEpoch && overlay && overlay.classList.contains('open'); }
   function restoreOAuth(){
     var slot = overlay.querySelector('[data-sl-oauth-slot]');
@@ -1220,7 +1204,7 @@ if (typeof module !== 'undefined' && module.exports) {
   function resetOAuth(){
     oauthEpoch++; emailSequence++;
     if (oauthAttempt) clearTimeout(oauthAttempt.timer);
-    oauthAttempt = null; appleReady = false; appleChallenge = null;
+    oauthAttempt = null; appleReady = false;
     if (overlay) {
       restoreOAuth(); overlay.querySelector('[data-oauth-cancel]').hidden = true;
       ['login', 'signup'].forEach(function(name){
@@ -1261,16 +1245,21 @@ if (typeof module !== 'undefined' && module.exports) {
       if (!isCurrent(epoch)) return;
       // Reject old popups even when GIS delivers them to its latest callback.
       var bytes = new Uint32Array(4); window.crypto.getRandomValues(bytes);
-      var nonce = Array.from(bytes).map(function(n){ return n.toString(16); }).join('-'), startingSession = accountSession();
+      var nonce = Array.from(bytes).map(function(n){ return n.toString(16); }).join('-'), startingToken = sessionToken();
       googleSDK().initialize({client_id: config.GOOGLE_CLIENT_ID, ux_mode: 'popup', auto_select: false, nonce: nonce,
         callback: function(response){
-          if (!isCurrent(epoch) || oauthAttempt && oauthAttempt.provider !== 'google') return;
+          if (!isCurrent(epoch) || sessionToken() !== startingToken || oauthAttempt && oauthAttempt.provider !== 'google') return;
           if (oauthAttempt && oauthAttempt.exchanging) return;
-          if (!sameAccountSession(startingSession)) { failOAuth(epoch, 'Your sign-in changed while this popup was open. Start a new sign-in.'); return; }
           if (!response || !response.credential) { failOAuth(epoch, 'Google did not return a credential. Please retry.'); return; }
           try {
-            var payload = JSON.parse(atob(response.credential.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
-            if (payload.nonce !== nonce) return;
+            var b64 = response.credential.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+            var pad = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+            var bin = atob(pad);
+            var bytesArr = new Uint8Array(bin.length);
+            for (var bi = 0; bi < bin.length; bi++) bytesArr[bi] = bin.charCodeAt(bi);
+            var decodedText = typeof TextDecoder !== 'undefined' ? new TextDecoder().decode(bytesArr) : bin;
+            var payload = JSON.parse(decodedText);
+            if (payload.nonce !== nonce) { failOAuth(epoch, 'Sign-in session expired — please tap Continue with Google again'); return; }
           } catch (error) { failOAuth(epoch, 'Google returned an invalid credential. Please retry.'); return; }
           var attempt = oauthAttempt || beginOAuth('google', epoch);
           if (!attempt) return;
@@ -1278,7 +1267,8 @@ if (typeof module !== 'undefined' && module.exports) {
           exchange(attempt, function(options){ return window.SLAuth.loginWithGoogle(response.credential, options); });
         }
       });
-      googleSDK().renderButton(host, {theme: 'filled_black', size: 'large', type: 'standard',
+      googleSDK().renderButton(host, {theme: 'filled_black', size: 'large', type: 'standard', shape: 'pill', text: 'continue_with', logo_alignment: 'center',
+        width: Math.max(240, Math.min(400, Math.floor((host.parentNode && host.parentNode.clientWidth) || 320))),
         click_listener: function(){ if (isCurrent(epoch) && !oauthAttempt) beginOAuth('google', epoch); }
       });
       retry.hidden = true; retry.disabled = false; retry.textContent = 'Retry Google sign-in';
@@ -1292,23 +1282,13 @@ if (typeof module !== 'undefined' && module.exports) {
     var config = window.SL_CONFIG || {}, btn = overlay.querySelector('[data-oauth="apple"]');
     if (!btn || !config.APPLE_ENABLED || !config.APPLE_CLIENT_ID) return;
     btn.disabled = true; btn.querySelector('span:last-child').textContent = 'Loading Apple…';
-    var bytes = new Uint8Array(32); window.crypto.getRandomValues(bytes);
-    var verifier = Array.from(bytes).map(function(n){ return n.toString(16).padStart(2,'0'); }).join('');
-    var prepared = window.SLAuth && typeof window.SLAuth.prepareAppleChallenge === 'function' ? window.SLAuth.prepareAppleChallenge(verifier) : Promise.reject(new Error('Apple sign-in needs a page update. Reload and retry.'));
-    Promise.all([loadSDK('Apple', 'https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js', appleSDK),prepared]).then(function(values){
+    loadSDK('Apple', 'https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js', appleSDK).then(function(){
       if (!isCurrent(epoch)) return;
-      var challenge = values[1], options = {clientId: config.APPLE_CLIENT_ID, scope: 'name email', redirectURI: config.APPLE_REDIRECT_URI || window.location.origin + '/', usePopup: true};
-      if (!challenge || ['legacy','authorization_code'].indexOf(challenge.mode) < 0) throw new Error('Apple sign-in configuration could not be confirmed.');
-      if (challenge.mode === 'authorization_code') {
-        if (challenge.client_id !== options.clientId || challenge.redirect_uri !== options.redirectURI || !/^[a-f0-9-]{36}$/.test(challenge.challenge_id || '') || !/^[a-f0-9]{64}$/.test(challenge.nonce || '') || !/^[a-f0-9]{64}$/.test(challenge.state || '') || challenge.expires_in !== 300) throw new Error('Apple sign-in configuration needs updating.');
-        options.nonce = challenge.nonce; options.state = challenge.state;
-        appleChallenge = {id:challenge.challenge_id,state:challenge.state,verifier:verifier,expires:Date.now()+290000};
-      } else appleChallenge = {legacy:true};
-      window.AppleID.auth.init(options);
+      window.AppleID.auth.init({clientId: config.APPLE_CLIENT_ID, scope: 'name email', redirectURI: config.APPLE_REDIRECT_URI || window.location.origin + '/', usePopup: true});
       appleReady = true; btn.disabled = false; btn.querySelector('span:last-child').textContent = 'Continue with Apple';
     }).catch(function(error){
       if (!isCurrent(epoch)) return;
-      appleReady = false; appleChallenge = null; btn.disabled = false; btn.querySelector('span:last-child').textContent = 'Retry loading Apple';
+      appleReady = false; btn.disabled = false; btn.querySelector('span:last-child').textContent = 'Retry loading Apple';
       setMessage('error', error.message || 'Apple sign-in could not load. Please retry.');
     });
   }
@@ -1316,7 +1296,7 @@ if (typeof module !== 'undefined' && module.exports) {
     if (!isCurrent(epoch) || oauthAttempt) return null;
     setMessage();
     emailSequence++;
-    var attempt = {provider: provider, epoch: epoch, exchanging: false, startingSession: accountSession()};
+    var attempt = {provider: provider, epoch: epoch, exchanging: false, startingToken: sessionToken()};
     oauthAttempt = attempt; overlay.querySelector('[data-oauth-cancel]').hidden = false;
     var slot = overlay.querySelector('[data-sl-oauth-slot]');
     slot.inert = true; slot.setAttribute('inert', ''); slot.setAttribute('aria-busy', 'true'); slot.style.pointerEvents = 'none';
@@ -1331,9 +1311,8 @@ if (typeof module !== 'undefined' && module.exports) {
   }
   function exchange(attempt, request){
     Promise.resolve().then(function(){
-      if (!currentAttempt(attempt)) return null;
-      if (!sameAccountSession(attempt.startingSession)) { failOAuth(attempt.epoch, 'Your sign-in changed while this popup was open. Start a new sign-in.'); return null; }
-      return request({isCurrent: function(){ return currentAttempt(attempt) && sameAccountSession(attempt.startingSession); }});
+      if (!currentAttempt(attempt) || sessionToken() !== attempt.startingToken) return null;
+      return request({isCurrent: function(){ return currentAttempt(attempt) && sessionToken() === attempt.startingToken; }});
     }).then(function(user){
       if (!currentAttempt(attempt) || !user) return;
       clearTimeout(attempt.timer);
@@ -1345,24 +1324,16 @@ if (typeof module !== 'undefined' && module.exports) {
     var config = window.SL_CONFIG || {};
     if (!config.APPLE_ENABLED || !config.APPLE_CLIENT_ID || oauthAttempt) return;
     if (!appleReady) { prepareApple(oauthEpoch); return; }
-    if (!appleChallenge || !appleChallenge.legacy && appleChallenge.expires < Date.now()) { appleReady = false; prepareApple(oauthEpoch); return; }
-    var challenge = appleChallenge; appleChallenge = null; appleReady = false;
     var attempt = beginOAuth('apple', oauthEpoch);
     if (!attempt) return;
     var result;
     // Preserve user activation: signIn is synchronous within this ready-button click.
     try { result = window.AppleID.auth.signIn(); } catch (error) { result = Promise.reject(error); }
     Promise.resolve(result).then(function(data){
-      if (!currentAttempt(attempt)) return;
-      if (!sameAccountSession(attempt.startingSession)) { failOAuth(attempt.epoch, 'Your sign-in changed while this popup was open. Start a new sign-in.'); return; }
+      if (!currentAttempt(attempt) || sessionToken() !== attempt.startingToken) return;
       if (!data || !data.authorization || !data.authorization.id_token) throw new Error('Apple did not return an ID token.');
-      var payload = {id_token:data.authorization.id_token,user:data.user||undefined};
-      if (!challenge.legacy) {
-        if (data.authorization.state !== challenge.state || typeof data.authorization.code !== 'string' || !data.authorization.code) throw new Error('Apple sign-in response did not match this attempt. Please retry.');
-        payload.authorization_code=data.authorization.code;payload.challenge_id=challenge.id;payload.browser_verifier=challenge.verifier;payload.state=challenge.state;
-      }
       attempt.exchanging = true;
-      exchange(attempt, function(options){ return window.SLAuth.loginWithApple(payload, options); });
+      exchange(attempt, function(options){ return window.SLAuth.loginWithApple({id_token: data.authorization.id_token, user: data.user || undefined}, options); });
     }).catch(function(error){
       if (!currentAttempt(attempt)) return;
       var message = error && (error.message || error.error) || 'Apple sign-in failed.';
@@ -1370,6 +1341,108 @@ if (typeof module !== 'undefined' && module.exports) {
       else if (/invalid_client/i.test(message)) message = 'Apple sign-in is unavailable because its provider configuration needs updating. Please use Google or email.';
       failOAuth(attempt.epoch, message);
     });
+  }
+
+  // After an email signup the account exists and the person is signed in.
+  // Replace the filled-in form with a clear "you're in" moment and next steps
+  // (top apps never leave a finished form on screen).
+  function safeNext(){
+    try {
+      var next = new URLSearchParams(window.location.search).get('next') || '';
+      if (/^\/(?!\/)[^\s\\\x00-\x1f]*$/.test(next) && !/^\/(login|signup|reset-password|verify-email)(\.html)?([?#]|$)/i.test(next)) return next;
+    } catch (e) {}
+    return '';
+  }
+  function showWelcome(user, email){
+    if (!overlay) return;
+    var name = (user && (user.display_name || user.username)) || '';
+    var first = String(name).trim().split(/\s+/)[0] || '';
+    var title = overlay.querySelector('[data-sl-title]');
+    var sub = overlay.querySelector('[data-sl-sub]');
+    if (title) title.textContent = first ? 'You’re in, ' + first + '!' : 'You’re in!';
+    if (sub) sub.textContent = 'Your SceneLink account is ready.';
+    var box = overlay.querySelector('[data-sl-welcome]');
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'sl-auth-welcome';
+      box.setAttribute('data-sl-welcome', '');
+      var form = overlay.querySelector('#slSignupForm');
+      var anchor = form && form.querySelector('[data-resend-verification]');
+      if (anchor) form.insertBefore(box, anchor); else if (form) form.appendChild(box);
+    }
+    var onAuthPage = /^\/(login|signup)(\.html)?$/.test(window.location.pathname);
+    var explore = safeNext() || (onAuthPage ? '/explore' : '');
+    box.innerHTML = '<p class="sl-auth-welcome-copy">We sent a confirmation link to <strong data-sl-welcome-email></strong>. Confirm it to post, comment and message friends. You can start exploring right now.</p>' +
+      '<div class="sl-auth-welcome-actions">' +
+      (explore ? '<a class="sl-auth-submit sl-auth-welcome-primary" href="' + explore.replace(/"/g, '&quot;') + '">Start exploring</a>' : '<button type="button" class="sl-auth-submit sl-auth-welcome-primary" data-welcome-close>Start exploring</button>') +
+      '<a class="sl-auth-welcome-secondary" href="/profile">Set up your profile</a>' +
+      '</div>';
+    var strong = box.querySelector('[data-sl-welcome-email]');
+    if (strong) strong.textContent = email || 'your email';
+    var closeBtn = box.querySelector('[data-welcome-close]');
+    if (closeBtn) closeBtn.addEventListener('click', close);
+    overlay.classList.add('sl-auth-welcome-mode');
+  }
+  function hideWelcome(){
+    if (!overlay) return;
+    overlay.classList.remove('sl-auth-welcome-mode');
+    var box = overlay.querySelector('[data-sl-welcome]');
+    if (box) box.parentNode.removeChild(box);
+  }
+
+  function hideVerificationResend(){
+    if (!overlay) return;
+    var button = overlay.querySelector('[data-resend-verification]');
+    var note = overlay.querySelector('[data-resend-status]');
+    if (button) { button.hidden = true; button.disabled = false; }
+    if (note) note.textContent = '';
+  }
+  function showVerificationResend(user){
+    var button = overlay.querySelector('[data-resend-verification]');
+    var note = overlay.querySelector('[data-resend-status]');
+    if (!button) return;
+    button.hidden = false;
+    button.disabled = false;
+    if (note) note.textContent = user && (user.verification_delivery === 'failed' || user.verification_delivery === 'unavailable')
+      ? 'The confirmation email could not be sent yet. Resend it when you are ready.'
+      : 'Open the message from SceneLink and confirm your email. You can resend it if it does not arrive.';
+  }
+  function resendVerification(){
+    var button = overlay.querySelector('[data-resend-verification]');
+    var note = overlay.querySelector('[data-resend-status]');
+    if (!button || button.disabled) return;
+    var token = window.SLAuth && window.SLAuth.token ? window.SLAuth.token() : '';
+    if (!token) { if (note) note.textContent = 'Sign in again to resend the confirmation email.'; return; }
+    button.disabled = true;
+    if (note) note.textContent = 'Requesting a verification email…';
+    var base = (window.SL_CONFIG && window.SL_CONFIG.API_BASE_URL) || '/api';
+    fetch(base + '/auth/verification/request', {
+      method: 'POST', credentials: 'omit', cache: 'no-store', referrerPolicy: 'same-origin',
+      headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + token},
+      body: '{}'
+    }).then(function(response){
+      if (!note) return;
+      if (response.status === 202) note.textContent = 'Check your inbox to confirm your email. If it is not there, look in spam.';
+      else if (response.status === 429) note.textContent = 'Please wait before requesting another verification email.';
+      else if (response.status === 503) note.textContent = 'Verification email is temporarily unavailable. Please try again later.';
+      else note.textContent = 'The verification email could not be requested. Please try again later.';
+    }).catch(function(){
+      if (note) note.textContent = 'Unable to reach SceneLink. Your request was not confirmed. Please try again.';
+    }).finally(function(){ button.disabled = false; });
+  }
+  function copyPageLink(){
+    var url = location.origin + location.pathname + location.search;
+    var status = overlay.querySelector('[data-copy-status]');
+    var fallback = overlay.querySelector('[data-copy-fallback]');
+    function showFallback(){
+      if (fallback) { fallback.hidden = false; fallback.value = url; fallback.focus(); fallback.select(); }
+      if (status) status.textContent = 'Select the link and paste it into Safari.';
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(function(){
+        if (status) status.textContent = 'Link copied. Paste it into Safari.';
+      }).catch(showFallback);
+    } else showFallback();
   }
 
   function onLogin(e){
@@ -1428,10 +1501,10 @@ if (typeof module !== 'undefined' && module.exports) {
       password:     f.elements.namedItem('password').value
     };
     if (!payload.display_name) { fieldError(f.elements.namedItem('display_name'), 'Enter the name you want friends to see.'); return; }
-    if (!validEmail(f.elements.namedItem('email'))) return;
     if (!/^[a-z0-9_]{3,24}$/.test(payload.username)){
       fieldError(f.elements.namedItem('username'), 'Use 3–24 letters, numbers, or underscores for your username.'); return;
     }
+    if (!validEmail(f.elements.namedItem('email'))) return;
     if (payload.password.length < 8) { fieldError(f.elements.namedItem('password'), 'Use a password with at least 8 characters.'); return; }
     if (new Blob([payload.password]).size > 72 || payload.password.indexOf('\u0000') !== -1) {
       fieldError(f.elements.namedItem('password'), 'This password is too long or contains an unsupported character. Use a shorter password.'); return;
@@ -1446,12 +1519,19 @@ if (typeof module !== 'undefined' && module.exports) {
     catch (error) { request = Promise.reject(error); }
     Promise.resolve(request).then(function(user){
       if (!emailCurrent()) return;
+      if (user && user.email_verified === false) {
+        setMessage('success', 'Check your inbox to confirm your email.');
+        showVerificationResend(user);
+        showWelcome(user, payload.email);
+        return;
+      }
       setMessage('success', 'Welcome to SceneLink, ' + (user.display_name || user.username) + '!');
       setTimeout(function(){ if (emailCurrent()) close(); }, 500);
     }).catch(function(err){
       if (!emailCurrent() || err.code === 'AUTH_SUPERSEDED') return;
       var msg = err.message || 'Sign up failed.';
-      if (/already|exists|unique/i.test(msg)) {
+      var code = err && err.body && err.body.code;
+      if (code !== 'EMAIL_TAKEN' && code !== 'USERNAME_TAKEN' && /already|exists|unique|conflict/i.test(msg)) {
         msg = 'That email or username is already taken.';
       }
       setMessage('error', msg);
@@ -1487,7 +1567,28 @@ if (typeof module !== 'undefined' && module.exports) {
     });
   }
 
+  // Inline mode (the /signup and /login pages): the same forms and flows, rendered inside the page
+  // instead of a modal. No background isolation, scroll lock, focus trap or close button.
+  var inline = false;
+  function mountInline(slot, tab){
+    build();
+    inline = true;
+    overlay.classList.add('is-inline', 'open');
+    // The modal has tabs; the full-page form also gets plain-language switch links.
+    overlay.querySelectorAll('.sl-auth-switch').forEach(function(el){ el.hidden = false; });
+    overlay.removeAttribute('aria-modal');
+    overlay.setAttribute('role', 'region');
+    overlay.setAttribute('aria-label', 'Account access');
+    overlay.removeAttribute('tabindex');
+    slot.innerHTML = '';
+    slot.appendChild(overlay);
+    setMessage();
+    hideWelcome();
+    switchTab(tab || 'login');
+    restoreOAuth();
+  }
   function open(tab, returnFocus){
+    if (inline) { setMessage(); switchTab(tab || 'login'); focusAuthControl(false); return; }
     window.dispatchEvent(new CustomEvent('sl:explicit-modal'));
     build();
     if (!overlay.classList.contains('open')) {
@@ -1495,6 +1596,7 @@ if (typeof module !== 'undefined' && module.exports) {
       previousOverflow = document.body.style.overflow;
     }
     setMessage();
+    hideWelcome();
     switchTab(tab || 'login');
     overlay.classList.add('open');
     isolateBackground();
@@ -1509,8 +1611,11 @@ if (typeof module !== 'undefined' && module.exports) {
 
   function close(){
     if (!overlay || !overlay.classList.contains('open')) return;
+    if (inline) { resetOAuth(); setMessage(); return; }
     resetRecovery();
     resetOAuth();
+    hideVerificationResend();
+    hideWelcome();
     overlay.classList.remove('open');
     restoreBackground();
     overlay.querySelectorAll('[name="password"]').forEach(function(input){ input.value = ''; input.type = 'password'; });
@@ -1539,7 +1644,7 @@ if (typeof module !== 'undefined' && module.exports) {
     }
   });
 
-  window.SLAuthUI = { __ui: true, open: open, close: close };
+  window.SLAuthUI = { __ui: true, open: open, close: close, mountInline: mountInline, isInline: function(){ return inline; } };
   console.log('[SLAuthUI] ready');
 })();
 
@@ -1675,15 +1780,24 @@ if (typeof module !== 'undefined' && module.exports) {
 
   function isLoggedIn() {
     try {
+      if (window.SLAuth && typeof SLAuth.isAuthed === 'function') return !!SLAuth.isAuthed();
       if (window.SLAuth && typeof SLAuth.isLoggedIn === 'function') return !!SLAuth.isLoggedIn();
-      if (window.SLAuth && typeof SLAuth.getUser === 'function') return !!SLAuth.getUser();
-      return !!(localStorage.getItem('sl_auth_token') || localStorage.getItem('sl_jwt_token'));
+      return !!(localStorage.getItem('sl_jwt_token') || localStorage.getItem('sl_auth_token'));
     } catch (_) { return false; }
   }
 
   function getUser() {
     try {
-      if (window.SLAuth && typeof SLAuth.getUser === 'function') return SLAuth.getUser();
+      if (window.SLAuth && typeof SLAuth.user === 'function') {
+        var live = SLAuth.user();
+        if (live) return live;
+      }
+      if (window.SLAuth && typeof SLAuth.getUser === 'function' && SLAuth.getUser !== (window.SLAuth.user)) {
+        var alias = SLAuth.getUser();
+        if (alias) return alias;
+      }
+      var cache = localStorage.getItem('sl_user_cache');
+      if (cache) { var parsed = JSON.parse(cache); if (parsed && (parsed.user || parsed.id)) return parsed.user || parsed; }
       var raw = localStorage.getItem('sl_user');
       if (raw) { var p = JSON.parse(raw); return p.user || p; }
     } catch (_) {}
@@ -1715,15 +1829,29 @@ if (typeof module !== 'undefined' && module.exports) {
       });
     });
 
+    if (document.body && document.body.classList) document.body.classList.toggle('sl-signed-in', loggedIn);
     var loginSelector = LOGIN_TRIGGERS.join(',');
     document.querySelectorAll(loginSelector).forEach(function (btn) {
       if (btn.closest('#sl-user-dropdown')) return;
-      var inHeader = btn.closest('header, .header-enhanced, .sl-explore-header, .nav-right, .sl-header-auth-btn-wrap');
+      var inHeader = btn.closest('header, .header-enhanced, .sl-explore-header, .nav-right, .sl-header-auth-btn-wrap, .sl-phase8-actions');
       if (!inHeader) return;
-      btn.style.display = loggedIn ? 'none' : '';
+      if (loggedIn) {
+        btn.hidden = true;
+        btn.setAttribute('aria-hidden', 'true');
+        btn.style.setProperty('display', 'none', 'important');
+      } else {
+        btn.hidden = false;
+        btn.removeAttribute('aria-hidden');
+        btn.style.removeProperty('display');
+      }
     });
 
     var existing = document.getElementById('sl-user-dropdown');
+    // The shared site header (sl-header.js) owns the account menu on every page that has it.
+    if (document.querySelector && document.querySelector('#slHeader')) {
+      if (existing && existing.remove) existing.remove();
+      return;
+    }
     if (loggedIn && user) {
       if (!existing) {
         injectDropdown(user);
@@ -1781,6 +1909,7 @@ if (typeof module !== 'undefined' && module.exports) {
       '#sl-user-dropdown .sl-ud-menu a i{width:16px;text-align:center;color:#d4af37;opacity:.85;}',
       '#sl-user-dropdown .sl-ud-menu hr{border:0;border-top:1px solid rgba(255,255,255,0.08);margin:6px 0;}',
       '#sl-user-dropdown .sl-ud-role{display:inline-block;padding:2px 7px;font-size:10px;letter-spacing:.06em;text-transform:uppercase;background:#d4af37;color:#111;border-radius:4px;margin-left:6px;font-weight:800;}',
+      '@media (max-width:860px){#sl-user-dropdown{margin-left:0;flex:0 0 auto;}#sl-user-dropdown .sl-ud-trigger{width:40px;height:40px;min-width:40px;min-height:40px;padding:2px;gap:0;border-radius:50%;justify-content:center;}#sl-user-dropdown .sl-ud-name,#sl-user-dropdown .sl-ud-caret,#sl-user-dropdown .sl-ud-role{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;}#sl-user-dropdown .sl-ud-avatar{width:36px;height:36px;}}',
       '#sl-user-dropdown .sl-ud-badge{display:inline-block;min-width:18px;height:18px;padding:0 6px;font-size:11px;font-weight:700;line-height:18px;text-align:center;background:#e11d48;color:#fff;border-radius:9px;margin-left:auto;}',
       '#sl-user-dropdown .sl-ud-badge[hidden]{display:none;}',
       '#sl-user-dropdown .sl-ud-trigger-badge{position:absolute;top:2px;right:-2px;min-width:16px;height:16px;padding:0 4px;font-size:10px;font-weight:700;line-height:16px;text-align:center;background:#e11d48;color:#fff;border-radius:8px;border:2px solid #0a0a0a;}',
@@ -1869,8 +1998,9 @@ if (typeof module !== 'undefined' && module.exports) {
     window.addEventListener('sl:login-success', applyGate);
     window.addEventListener('sl:logout', applyGate);
     window.addEventListener('storage', function (e) {
-      if (e.key && /sl_(auth_token|jwt_token|user)/.test(e.key)) applyGate();
+      if (!e.key || /sl_(auth_token|jwt_token|user)/.test(e.key)) applyGate();
     });
+    window.addEventListener('pageshow', applyGate);
     try {
       var mo = new MutationObserver(function (records) {
         // Ignore our own dropdown text/markup updates. Auth events handle user changes.
@@ -1956,12 +2086,16 @@ if (typeof module !== 'undefined' && module.exports) {
         window.location.href = '/';
       }
     };
+    overlay._slEscHandler = escHandler;
     document.addEventListener('keydown', escHandler, true);
   }
 
   function hideGate(){
     var g = document.getElementById('sl-gate-overlay-el');
-    if (g) { g.remove(); document.body.style.overflow = ''; }
+    if (g) {
+      if (g._slEscHandler) { try { document.removeEventListener('keydown', g._slEscHandler, true); } catch(_){} }
+      g.remove(); document.body.style.overflow = '';
+    }
   }
 
   function enforcePage(){
@@ -2011,7 +2145,7 @@ if (typeof module !== 'undefined' && module.exports) {
       var authed = e.detail && e.detail.authed;
       if (authed) {
         hideGate();
-        // notify page scripts that auth state changed
+        enforcePage();
       } else {
         // page guard: re-lock if this page requires auth
         enforcePage();
@@ -2141,15 +2275,6 @@ if (typeof module !== 'undefined' && module.exports) {
   }
   function $(s, root){ return (root||document).querySelector(s); }
 
-  function ensureBusinessEntry(){
-    document.querySelectorAll('header .nav-center,header .sl-header-nav,header .sl-phase8-links,.sl-explore-header .sl-header-nav').forEach(function(nav){
-      if(nav.querySelector('[data-sl-business-login]'))return;
-      var link=document.createElement('a');link.href='/business#business-access';link.textContent='Business login';link.setAttribute('data-sl-business-login','');
-      link.className=nav.classList.contains('nav-center')?'nav-link':nav.classList.contains('sl-header-nav')?'sl-header-nav-link':'';
-      if(nav.tagName==='UL'){var item=document.createElement('li');item.appendChild(link);nav.appendChild(item);}else nav.appendChild(link);
-    });
-  }
-
   function open(){
     window.dispatchEvent(new CustomEvent('sl:explicit-modal'));
     document.body.classList.add('menu-open');
@@ -2196,7 +2321,6 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   function init(){
-    ensureBusinessEntry();
     // Try header A (canonical)
     var headerA = $('#mainHeader') || $('.header-enhanced');
     var navA = headerA && headerA.querySelector('.nav-center');
@@ -3237,6 +3361,8 @@ if (typeof module !== 'undefined' && module.exports) {
   'use strict';
   // The canonical integration owns notifications on these pages. Do not mount a second legacy bell.
   if (document.querySelector('script[src*="sl-social-integration-9a.js"]')) return;
+  // The shared site header has its own bell (bound by the social layer).
+  if (document.getElementById('slHeader')) return;
 
   function ready(fn) {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fn);
@@ -3439,6 +3565,18 @@ if (typeof module !== 'undefined' && module.exports) {
         text = '<b>' + esc(actor) + '</b> sent you a friend request';
         href = '/profile.html';
         break;
+      case 'follow':
+        text = '<b>' + esc(actor) + '</b> started following you';
+        href = n.actor_username ? '/profile?u=' + encodeURIComponent(n.actor_username) : '/profile';
+        break;
+      case 'follow_request':
+        text = '<b>' + esc(actor) + '</b> requested to follow you';
+        href = '/profile';
+        break;
+      case 'follow_accepted':
+        text = '<b>' + esc(actor) + '</b> accepted your follow request';
+        href = n.actor_username ? '/profile?u=' + encodeURIComponent(n.actor_username) : '/profile';
+        break;
       case 'friend_accept':
         text = '<b>' + esc(actor) + '</b> accepted your friend request';
         href = '/profile.html';
@@ -3449,11 +3587,19 @@ if (typeof module !== 'undefined' && module.exports) {
         break;
       case 'post_like':
         text = '<b>' + esc(actor) + '</b> liked your post';
-        href = '/social-feed.html';
+        href = postHref(n);
         break;
       case 'post_comment':
         text = '<b>' + esc(actor) + '</b> commented on your post';
-        href = '/social-feed.html';
+        href = postHref(n);
+        break;
+      case 'mention':
+        text = '<b>' + esc(actor) + '</b> mentioned you';
+        href = postHref(n);
+        break;
+      case 'comment_reply':
+        text = '<b>' + esc(actor) + '</b> replied to your comment';
+        href = postHref(n);
         break;
       case 'plan_invite':
         text = '<b>' + esc(actor) + '</b> invited you to a plan';
@@ -3477,6 +3623,11 @@ if (typeof module !== 'undefined' && module.exports) {
     );
   }
 
+  function postHref(n) {
+    var d = n.data || {}, re = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    var pid = (n.ref_type === 'post' && re.test(n.ref_id || '')) ? n.ref_id : (re.test(d.post_id || '') ? d.post_id : null);
+    return '/social-feed' + (pid ? '?post=' + encodeURIComponent(pid) : '');
+  }
   function esc(s) {
     if (s == null) return '';
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -3494,172 +3645,232 @@ if (typeof module !== 'undefined' && module.exports) {
 })();
 
 /* === js/sl-review-modal.js === */
-/* Verified review writes. Private drafts stay in their owning account/dialog. */
-(function(){
+/**
+ * SceneLink — Write Review Modal (Yelp-style, no check-in required)
+ * Wires any `.btn-write-review`, `[data-action="write-review"]` element,
+ * or a data-venue-id attribute to a modal that POSTs to /api/reviews.
+ *
+ * Exposes: window.SLReviewModal.open(venueId, venueName)
+ */
+(function () {
   'use strict';
-  if(window.__SL_REVIEW_MODAL__)return;window.__SL_REVIEW_MODAL__=true;
-  const UUID=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-  const labels=['','Poor','Fair','Good','Great','Excellent'];
-  let active=null;
-  function owner(){
-    let token='',user=null;
-    try{token=window.SLAuth?.token?.()||window.SLApi?.getToken?.()||'';user=window.SLAuth?.user?.();}catch(_){}
-    return{token,id:typeof user?.id==='string'?user.id.toLowerCase():'',generation:window.SLAuth?.accountSessionGeneration?.()??window.SLAuth?.sessionEpoch?.()??null};
+
+  function ready(fn) {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fn);
+    else fn();
   }
-  function same(a,b){return a.token===b.token&&a.id===b.id&&a.generation===b.generation;}
-  function current(ctx){return active===ctx&&!ctx.closed&&same(ctx.owner,owner());}
-  function toast(text,kind){if(window.SLToast)window.SLToast(text,2800,kind||'success');}
-  function changed(){if(active&&!current(active))close(active);}
-  for(const event of ['sl-auth-changed','sl-auth-change','sl-auth-ready']){
-    window.addEventListener(event,changed);document.addEventListener(event,changed);
-  }
-  window.addEventListener('storage',event=>{if(event.key===null||event.key==='sl_jwt_token'||event.key==='sl_user_cache')changed();});
-  for(const event of ['pagehide','popstate','sl:explicit-modal'])window.addEventListener(event,()=>{if(active)close(active);});
-  function id(){
-    if(window.crypto?.randomUUID)return window.crypto.randomUUID();
-    if(!window.crypto?.getRandomValues)throw Error('Secure review requests are unavailable in this browser.');
-    const b=window.crypto.getRandomValues(new Uint8Array(16));b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;
-    const s=Array.from(b,v=>v.toString(16).padStart(2,'0')).join('');return s.slice(0,8)+'-'+s.slice(8,12)+'-'+s.slice(12,16)+'-'+s.slice(16,20)+'-'+s.slice(20);
-  }
-  function style(){
-    if(document.getElementById('sl-review-style'))return;
-    const el=document.createElement('style');el.id='sl-review-style';el.textContent=[
-      '#slReviewModal{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(0,0,0,.78)}',
-      '#slReviewModal .sl-review-panel{box-sizing:border-box;width:100%;max-width:480px;max-height:90vh;overflow:auto;background:#11151b;color:#f5f2eb;border:1px solid #373b43;border-radius:18px;padding:24px;font-family:inherit}',
-      '#slReviewModal .sl-review-heading{display:flex;gap:20px;align-items:center;justify-content:space-between}#slReviewModal h2{font-size:23px;line-height:1.2;margin:0}',
-      '#slReviewModal button{font:inherit;min-height:44px;padding:10px 16px;cursor:pointer;border:1px solid #4a4e57;border-radius:10px;background:#212630;color:inherit}',
-      '#slReviewModal button:disabled{opacity:.5;cursor:default}#slReviewModal button:focus-visible,#slReviewModal textarea:focus-visible{outline:3px solid #f3cd68;outline-offset:3px}',
-      '#slReviewModal .sl-review-close{font-size:22px;padding:4px 12px}#slReviewVenueLabel{font-size:14px;line-height:1.5;color:#c4c8d0;margin:18px 0}',
-      '#slReviewModal fieldset{border:0;padding:0;margin:0 0 18px}#slReviewModal legend{font-size:15px;font-weight:600;margin-bottom:8px}',
-      '#slReviewModal .sl-rating-stars{display:flex;gap:8px;justify-content:center}#slReviewModal .sl-rating-stars label{position:relative;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;min-width:44px;min-height:48px}',
-      '#slReviewModal .sl-rating-stars input{position:absolute;opacity:0;width:1px;height:1px}#slReviewModal .sl-rating-stars span[aria-hidden]{font-size:34px;color:#686b72;line-height:1.3}',
-      '#slReviewModal .sl-rating-stars label.active span[aria-hidden]{color:#f3cd68}#slReviewModal .sl-rating-stars input:focus-visible+span{outline:3px solid #f3cd68;outline-offset:3px;border-radius:4px}',
-      '#slReviewModal .sl-review-sr{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}',
-      '#slRatingLabel{text-align:center;font-size:14px;min-height:20px;margin:6px 0;color:#c4c8d0}#slReviewModal textarea{box-sizing:border-box;display:block;width:100%;margin-top:8px;padding:12px;border-radius:10px;border:1px solid #4a4e57;background:#0b0e13;color:inherit;font:inherit;resize:vertical;min-height:120px}',
-      '#slReviewModal .sl-char-count{font-size:12px;text-align:right;color:#afb5bf;margin-top:6px}#slReviewStatus{font-size:14px;line-height:1.5;min-height:21px;color:#f2d797}',
-      '#slReviewModal .sl-review-actions{display:flex;gap:12px;margin-top:18px}#slReviewModal .sl-review-actions button{flex:1}#slReviewSubmit{background:#f3cd68!important;border-color:#f3cd68!important;color:#17140d!important;font-weight:600!important}',
-      '@media(max-width:400px){#slReviewModal{padding:12px}#slReviewModal .sl-review-panel{padding:18px}#slReviewModal .sl-rating-stars{gap:4px}}'
-    ].join('\n');document.head.appendChild(el);
-  }
-  function close(ctx){
-    if(!ctx||ctx.closed)return;
-    ctx.closed=true;clearTimeout(ctx.timer);ctx.attempt++;
-    const restore=ctx.element.contains(document.activeElement)||document.activeElement===document.body;
-    ctx.text.value='';ctx.radios.forEach(r=>{r.checked=false;});ctx.snapshot=null;ctx.rating=0;ctx.status.textContent='';
-    ctx.element.remove();
-    if(active===ctx){active=null;document.body.style.overflow=ctx.previousOverflow;if(restore&&ctx.focus?.isConnected)ctx.focus.focus();}
-  }
-  function controls(ctx){
-    ctx.radios.forEach((radio,index)=>{radio.disabled=ctx.pending||!!ctx.snapshot;radio.tabIndex=(ctx.rating?index===ctx.rating-1:index===0)?0:-1;radio.checked=Number(radio.value)===ctx.rating;radio.closest('label').classList.toggle('active',Number(radio.value)<=ctx.rating);});
-    ctx.text.disabled=ctx.pending||!!ctx.snapshot;
-    ctx.submit.disabled=ctx.pending||ctx.rating<1;
-    ctx.submit.textContent=ctx.pending?'Posting…':ctx.snapshot?'Retry review':'Post review';
-    ctx.panel.setAttribute('aria-busy',String(ctx.pending));
-    ctx.label.textContent=ctx.rating?ctx.rating+' '+(ctx.rating===1?'star':'stars')+' · '+labels[ctx.rating]:'Choose a rating';
-  }
-  function receipt(data,request,author){
-    const row=data?.review;
-    return !!row&&typeof data.replayed==='boolean'&&row.id===request.client_id&&row.venue_id===request.venue_id&&row.user_id===author&&
-      typeof row.rating==='number'&&row.rating===request.rating&&row.content===request.content&&
-      typeof row.created_at==='string'&&Number.isFinite(Date.parse(row.created_at));
-  }
-  function failure(error){
-    const code=error?.data?.code||error?.code,status=error?.status;
-    if(code==='EMAIL_VERIFICATION_REQUIRED')return 'Verify your email, then sign in again to post your review.';
-    if(status===404)return 'This venue is no longer available for new reviews.';
-    if(status===429)return 'Please wait a minute before posting again.';
-    if(status===409)return 'This review request could not be reused. Check your saved reviews before starting another.';
-    if(status===400)return 'Check your rating and review text, then try again.';
-    return 'Your review could not be confirmed. Retry to check the same submission; the draft is kept below.';
-  }
-  async function submit(ctx){
-    if(!current(ctx)||ctx.pending||ctx.rating<1)return;
-    if(!ctx.snapshot){
-      try{ctx.snapshot={client_id:id(),venue_id:ctx.venueId,rating:ctx.rating,content:ctx.text.value.trim()};}
-      catch(error){ctx.status.textContent=error.message;return;}
-    }
-    const request={...ctx.snapshot},attempt=++ctx.attempt;ctx.pending=true;ctx.status.textContent='Posting your review…';controls(ctx);
-    ctx.timer=setTimeout(()=>{
-      if(!current(ctx)||attempt!==ctx.attempt)return;
-      ctx.attempt++;ctx.pending=false;ctx.status.textContent='The response is taking too long. Retry to check the same submission.';controls(ctx);
-    },20000);
-    try{
-      const result=await window.SLApi.postReview(request);
-      if(!same(ctx.owner,owner()))return;
-      const ownsAttempt=current(ctx)&&attempt===ctx.attempt;
-      if(!receipt(result,request,ctx.owner.id)){
-        if(ownsAttempt)throw Error('Unconfirmed review receipt');
-        return;
+
+  ready(function () {
+    if (!window.SLApi) return;
+    injectStyles();
+    wireTriggers();
+    // Re-wire whenever new DOM is injected (venue cards etc.)
+    setTimeout(wireTriggers, 1500);
+    setTimeout(wireTriggers, 4000);
+  });
+
+  function injectStyles() {
+    if (document.getElementById('sl-review-style')) return;
+    var st = document.createElement('style');
+    st.id = 'sl-review-style';
+    st.textContent = `
+      #slReviewModal .sl-rating-stars {
+        display: flex; gap: 4px; font-size: 32px; justify-content: center;
+        padding: 12px 0;
       }
-      // A persisted receipt can refresh its own visible venue even after its
-      // form closed or timed out. Only the current attempt owns dialog UI.
-      if(ownsAttempt){
-        clearTimeout(ctx.timer);ctx.pending=false;close(ctx);
-        if(same(ctx.owner,owner()))toast('Review saved.','success');
+      #slReviewModal .sl-rating-stars button {
+        color: rgba(255,255,255,0.45); cursor: pointer; transition: transform 0.1s; border:0;background:none;font-size:inherit;padding:6px;min-width:44px;min-height:44px;
       }
-      if(same(ctx.owner,owner())&&!ctx.announced.has(request.client_id)){
-        ctx.announced.add(request.client_id);
-        window.dispatchEvent(new CustomEvent('sl-review-posted',{detail:{venue_id:request.venue_id,review_id:result.review.id,user_id:ctx.owner.id}}));
+      #slReviewModal .sl-rating-stars button:hover { transform: scale(1.1); }
+      #slReviewModal .sl-rating-stars button.active { color: #D4AF37; }
+      #slReviewModal .sl-rating-label {
+        text-align: center; color: rgba(255,255,255,0.6); font-size: 13px;
+        min-height: 18px; margin-bottom: 8px;
       }
-    }catch(error){
-      if(!current(ctx)||attempt!==ctx.attempt)return;
-      clearTimeout(ctx.timer);ctx.pending=false;
-      // A definitive pre-write rejection permits correction. An uncertain
-      // failure keeps the exact payload and ID, preventing duplicate retries.
-      if([400,403,404,409,422,429].includes(error?.status))ctx.snapshot=null;
-      ctx.status.textContent=failure(error);controls(ctx);
-    }
+    `;
+    document.head.appendChild(st);
   }
-  function open(venueId,venueName){
-    const account=owner();
-    if(!account.token){if(active)close(active);if(window.SLAuthOpen)window.SLAuthOpen();else document.querySelector('.sl-auth-trigger')?.click();return;}
-    if(!window.SLApi?.postReview||!UUID.test(account.id)){toast('Your account is still loading. Please try again.','error');return;}
-    if(typeof venueId!=='string'||!UUID.test(venueId)){toast('Choose a venue before writing a review.','error');return;}
-    if(active)close(active);window.dispatchEvent(new CustomEvent('sl:explicit-modal'));style();
-    const element=document.createElement('div');element.id='slReviewModal';element.className='sl-modal-overlay active';
-    element.innerHTML='<form class="sl-review-panel" role="dialog" aria-modal="true" aria-labelledby="slReviewTitle" tabindex="-1">'+
-      '<div class="sl-review-heading"><h2 id="slReviewTitle">Write a review</h2><button type="button" class="sl-review-close" data-review-close aria-label="Close review dialog">×</button></div>'+
-      '<p id="slReviewVenueLabel"></p><fieldset aria-describedby="slRatingLabel"><legend>Your rating</legend><div class="sl-rating-stars" id="slRatingStars">'+
-      [1,2,3,4,5].map(n=>'<label><input type="radio" name="sl-review-rating" value="'+n+'" required><span aria-hidden="true">★</span><span class="sl-review-sr">'+n+' '+(n===1?'star':'stars')+' — '+labels[n]+'</span></label>').join('')+
-      '</div><p id="slRatingLabel">Choose a rating</p></fieldset><label for="slReviewText">Your review (optional)</label><textarea id="slReviewText" rows="5" maxlength="2000" placeholder="Share your experience and useful details for other visitors."></textarea>'+
-      '<div class="sl-char-count"><span id="slReviewCount">0</span>/2000</div><p id="slReviewStatus" role="status" aria-live="polite"></p>'+
-      '<div class="sl-review-actions"><button type="button" data-review-close>Close</button><button type="submit" id="slReviewSubmit" disabled>Post review</button></div></form>';
-    const find=id=>element.querySelector('#'+id),ctx={element,panel:element.querySelector('form'),owner:account,venueId:venueId.toLowerCase(),rating:0,snapshot:null,pending:false,closed:false,attempt:0,timer:null,announced:new Set(),
-      text:find('slReviewText'),status:find('slReviewStatus'),submit:find('slReviewSubmit'),label:find('slRatingLabel'),radios:Array.from(element.querySelectorAll('input[type=radio]')),
-      previousOverflow:document.body.style.overflow,focus:document.activeElement};
-    active=ctx;find('slReviewVenueLabel').textContent='Reviewing '+(typeof venueName==='string'&&venueName.trim()?venueName:'this venue');
-    ctx.radios.forEach((radio,i)=>{
-      radio.addEventListener('change',()=>{if(!current(ctx)||ctx.pending||ctx.snapshot)return;ctx.rating=Number(radio.value);controls(ctx);});
-      radio.addEventListener('keydown',event=>{
-        if(!current(ctx)||ctx.pending||ctx.snapshot)return;
-        let next;if(['ArrowRight','ArrowDown'].includes(event.key))next=(i+1)%5;else if(['ArrowLeft','ArrowUp'].includes(event.key))next=(i+4)%5;else if(event.key==='Home')next=0;else if(event.key==='End')next=4;else return;
-        event.preventDefault();ctx.rating=next+1;controls(ctx);ctx.radios[next].focus();
+
+  function buildModal() {
+    if (document.getElementById('slReviewModal')) return;
+    var m = document.createElement('div');
+    m.id = 'slReviewModal';
+    m.className = 'sl-modal-overlay';
+    m.innerHTML =
+      '<div class="sl-modal">' +
+      '  <div class="sl-modal-header">' +
+      '    <h2>Write a Review</h2>' +
+      '    <button class="sl-modal-close" data-close="slReviewModal"><i class="fas fa-times"></i></button>' +
+      '  </div>' +
+      '  <div class="sl-modal-body">' +
+      '    <div id="slReviewVenueLabel" style="font-size:14px;color:rgba(255,255,255,0.7);margin-bottom:8px;"></div>' +
+      '    <div class="sl-rating-stars" id="slRatingStars">' +
+      '      <button type="button" class="fas fa-star" data-rating="1" aria-label="1 of 5 stars" aria-pressed="false"></button>' +
+      '      <button type="button" class="fas fa-star" data-rating="2" aria-label="2 of 5 stars" aria-pressed="false"></button>' +
+      '      <button type="button" class="fas fa-star" data-rating="3" aria-label="3 of 5 stars" aria-pressed="false"></button>' +
+      '      <button type="button" class="fas fa-star" data-rating="4" aria-label="4 of 5 stars" aria-pressed="false"></button>' +
+      '      <button type="button" class="fas fa-star" data-rating="5" aria-label="5 of 5 stars" aria-pressed="false"></button>' +
+      '    </div>' +
+      '    <div class="sl-rating-label" id="slRatingLabel">Tap to rate</div>' +
+      '    <div class="sl-form-group">' +
+      '      <label for="slReviewText">Your review (optional)</label>' +
+      '      <textarea class="sl-input" id="slReviewText" rows="5" maxlength="4000" placeholder="Share what you loved, what stood out, or any tips for others…"></textarea>' +
+      '      <div class="sl-char-count"><span id="slReviewCount">0</span>/4000</div>' +
+      '    </div>' +
+      '    <p id="slReviewStatus" role="status"></p>' +
+      '  </div>' +
+      '  <div class="sl-modal-footer">' +
+      '    <button type="button" class="sl-btn sl-btn-secondary" id="slReviewDelete" hidden>Remove review</button>' +
+      '    <button class="sl-btn sl-btn-secondary" data-close="slReviewModal">Cancel</button>' +
+      '    <button class="sl-btn sl-btn-primary" id="slReviewSubmit" disabled><i class="fas fa-check"></i> Post Review</button>' +
+      '  </div>' +
+      '</div>';
+    document.body.appendChild(m);
+
+    m.querySelectorAll('[data-close]').forEach(function (b) {
+      b.addEventListener('click', function () { close(); });
+    });
+
+    var rating = 0, existing = null, busy = false, loaded = false, attempt = 0, session = '', restoreOverflow = '', confirmRemove = false;
+    var status = document.getElementById('slReviewStatus'), submit = document.getElementById('slReviewSubmit'), remove = document.getElementById('slReviewDelete'), reviewText = document.getElementById('slReviewText');
+    function valid(n){return n===attempt && session===window.SLApi.getToken() && m.classList.contains('active');}
+    function updateControls(){submit.textContent=existing?'Save changes':'Post review';submit.disabled=!loaded||busy||rating<1||Boolean(existing&&existing.moderated);remove.hidden=!existing;remove.disabled=busy||!loaded;reviewText.disabled=!loaded||busy||Boolean(existing&&existing.moderated);m.querySelectorAll('[data-rating]').forEach(b=>b.disabled=reviewText.disabled);}
+    var labels = ['', 'Poor', 'Fair', 'Good', 'Great', 'Excellent'];
+    m.querySelectorAll('#slRatingStars button').forEach(function (star) {
+      star.addEventListener('mouseenter', function () {
+        var r = parseInt(this.dataset.rating, 10);
+        paintStars(r);
+      });
+      star.addEventListener('mouseleave', function () { paintStars(rating); });
+      star.addEventListener('click', function () {
+        rating = parseInt(this.dataset.rating, 10);
+        paintStars(rating);
+        document.getElementById('slRatingLabel').textContent = labels[rating] || '';
+        updateControls();
       });
     });
-    ctx.text.addEventListener('input',()=>{if(current(ctx)&&!ctx.snapshot)find('slReviewCount').textContent=ctx.text.value.length;});
-    ctx.panel.addEventListener('submit',event=>{event.preventDefault();submit(ctx);});
-    element.querySelectorAll('[data-review-close]').forEach(button=>button.addEventListener('click',()=>close(ctx)));
-    element.addEventListener('click',event=>{if(event.target===element)close(ctx);});
-    element.addEventListener('keydown',event=>{
-      if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close(ctx);return;}
-      if(event.key!=='Tab')return;
-      const focusable=Array.from(element.querySelectorAll('button:not([disabled]),textarea:not([disabled]),input:not([disabled])')).filter(el=>el.tabIndex>=0);
-      if(!focusable.length){event.preventDefault();ctx.panel.focus();return;}
-      if(event.shiftKey&&document.activeElement===focusable[0]){event.preventDefault();focusable.at(-1).focus();}
-      else if(!event.shiftKey&&document.activeElement===focusable.at(-1)){event.preventDefault();focusable[0].focus();}
+
+    function paintStars(r) {
+      m.querySelectorAll('#slRatingStars button').forEach(function (s) {
+        var v = parseInt(s.dataset.rating, 10);
+        s.classList.toggle('active', v <= r);
+        s.setAttribute('aria-pressed',String(v===rating));
+      });
+    }
+
+    document.getElementById('slReviewText').addEventListener('input', function () {
+      document.getElementById('slReviewCount').textContent = this.value.length;
     });
-    document.body.appendChild(element);document.body.style.overflow='hidden';controls(ctx);ctx.radios[0].focus();
+
+    async function mutate(deleting) {
+      if(!loaded||busy||(!deleting&&(rating<1||(existing&&existing.moderated)))||(deleting&&!existing))return;
+      const ticket=attempt, venueId=m.dataset.venueId;
+      busy=true;updateControls();status.textContent=deleting?'Removing review…':'Saving review…';
+      try {
+        const data=deleting?await window.SLApi.deleteReview(existing.id,existing.review_revision):
+          existing?await window.SLApi.editReview(existing.id,{rating:rating,content:reviewText.value.trim(),review_revision:existing.review_revision}):
+            await window.SLApi.postReview({venue_id:venueId,rating:rating,content:reviewText.value.trim()});
+        if(!valid(ticket))return;
+        if(deleting ? data?.deleted!==true : !data?.review?.id)throw new Error('The change could not be confirmed. Reopen to check.');
+        if(window.SLToast)window.SLToast(deleting?'Review removed':existing?'Review updated':'Review posted',2800,'success');
+        close();
+        window.dispatchEvent(new CustomEvent('sl-review-posted',{detail:{venue_id:venueId}}));
+      } catch(err) {
+        if(valid(ticket)){
+          busy=false;confirmRemove=false;remove.textContent='Remove review';updateControls();
+          if(err.status===409){loaded=false;updateControls();}
+          status.textContent=(err.message||'Review change failed')+(err.status===409?' Close and reopen your review before retrying.':'');
+        }
+      }
+    }
+    submit.addEventListener('click',()=>mutate(false));
+    remove.addEventListener('click',()=>{
+      if(!loaded||busy||!existing)return;
+      if(!confirmRemove){confirmRemove=true;remove.textContent='Confirm removal';status.textContent='Remove this review and its text/photos from SceneLink? You can review again after 24 hours if it was not moderated.';return;}
+      mutate(true);
+    });
+    m._reset = async function (venueId, venueName) {
+      const ticket=++attempt;session=window.SLApi.getToken();restoreOverflow=document.body.style.overflow;
+      m.dataset.venueId=venueId;
+      existing=null;busy=false;loaded=false;confirmRemove=false;remove.textContent='Remove review';rating=0;paintStars(0);
+      m.querySelector('h2').textContent='Write a Review';
+      document.getElementById('slReviewVenueLabel').textContent=venueName?'Reviewing '+venueName:'';
+      document.getElementById('slRatingLabel').textContent='Tap to rate';
+      reviewText.value='';document.getElementById('slReviewCount').textContent='0';
+      status.textContent='Checking for your existing review…';updateControls();
+      try {
+        const data=await window.SLApi.reviewsForVenue(venueId);
+        if(!valid(ticket))return;
+        if(!data||!Object.hasOwn(data,'my_review'))throw new Error('Review editing is unavailable. Please reload after the update.');
+        existing=data.my_review;loaded=true;
+        if(existing){
+          m.querySelector('h2').textContent='Your review';
+          rating=Number(existing.rating)||0;paintStars(rating);
+          document.getElementById('slRatingLabel').textContent=rating+' / 5';
+          reviewText.value=existing.content||'';document.getElementById('slReviewCount').textContent=reviewText.value.length;
+        }
+        status.textContent=existing&&existing.moderated?'This review is not visible. You may remove it but cannot republish it.':'';
+        updateControls();
+      } catch(err){if(valid(ticket)){status.textContent=err.message||'Reviews are unavailable. Reopen to retry.';}}
+    };
+    function close() {
+      ++attempt;m.classList.remove('active');document.body.style.overflow=restoreOverflow;
+      busy=false;loaded=false;existing=null;reviewText.value='';status.textContent='';
+    }
+    ['sl-auth-change','sl-auth-changed','sl-auth-ready'].forEach(type=>window.addEventListener(type,()=>{if(session!==window.SLApi.getToken()&&m.classList.contains('active'))close();}));
+    window.addEventListener('storage',e=>{if(e.key==='sl_jwt_token'||e.key===null){if(session!==window.SLApi.getToken()&&m.classList.contains('active'))close();}});
   }
-  function wire(){ /* Delegation below covers newly rendered venue pages/cards. */ }
-  document.addEventListener('click',event=>{
-    const trigger=event.target.closest?.('.btn-write-review,[data-action="write-review"],[data-write-review],.write-review-btn');
-    if(!trigger)return;
-    const venueId=trigger.dataset.venueId||trigger.closest('[data-venue-id]')?.dataset.venueId||document.body.dataset.venueId;
-    if(!venueId)return;
-    const name=trigger.dataset.venueName||trigger.closest('[data-venue-name]')?.dataset.venueName||document.body.dataset.venueName;
-    event.preventDefault();event.stopPropagation();open(venueId,name);
-  },true);
-  window.SLReviewModal={open,wire,close:()=>{if(active)close(active);}};
+
+  function open(venueId, venueName) {
+    if (!window.SLApi.isLoggedIn()) {
+      // Trigger sign-in flow
+      var trig = document.querySelector('.sl-auth-trigger');
+      if (trig) trig.click();
+      else if (window.SLToast) window.SLToast('Please sign in first');
+      return;
+    }
+    if (!venueId) {
+      if (window.SLToast) window.SLToast('No venue specified');
+      return;
+    }
+    buildModal();
+    var m = document.getElementById('slReviewModal');
+    m.classList.add('active');
+    m._reset(venueId, venueName);
+    document.body.style.overflow = 'hidden';
+  }
+
+  function wireTriggers() {
+    var sels = [
+      '.btn-write-review',
+      '[data-action="write-review"]',
+      '[data-write-review]',
+      '.write-review-btn'
+    ];
+    sels.forEach(function (sel) {
+      document.querySelectorAll(sel).forEach(function (el) {
+        if (el.dataset.slReviewWired) return;
+        el.dataset.slReviewWired = '1';
+        el.addEventListener('click', function (e) {
+          var venueId = this.dataset.venueId ||
+                        this.closest('[data-venue-id]') && this.closest('[data-venue-id]').dataset.venueId;
+          var venueName = this.dataset.venueName ||
+                          this.closest('[data-venue-name]') && this.closest('[data-venue-name]').dataset.venueName;
+          if (!venueId) {
+            // Try a common body attribute on venue pages
+            venueId = document.body.dataset.venueId || '';
+            venueName = document.body.dataset.venueName || '';
+          }
+          if (!venueId) return; // silently skip if no venue context
+          e.preventDefault();
+          e.stopPropagation();
+          open(venueId, venueName);
+        }, true);
+      });
+    });
+  }
+
+  window.SLReviewModal = { open: open, wire: wireTriggers };
 })();
 
 /* === js/sl-plans-v2.js === */
@@ -4264,8 +4475,9 @@ if (typeof module !== 'undefined' && module.exports) {
     else if (relation && relation.status === 'pending' && relation.direction === 'outgoing') actions += actionButton('cancel', 'Cancel Request');
     else actions += actionButton('request', 'Add Friend');
     if (profile.can_message === true) actions += actionButton('message', 'Message');
+    else if (profile.message_request === true) actions += actionButton('message', 'Message request');
     actions += actionButton('block', 'Block');
-    return '<div class="sl-pp-actions">' + actions + '</div>' + (profile.can_message === true ? '' : '<p>Messaging is unavailable under the current privacy settings.</p>');
+    return '<div class="sl-pp-actions">' + actions + '</div>' + (profile.can_message === true || profile.message_request === true ? '' : '<p>Messaging is unavailable under the current privacy settings.</p>');
   }
   function confirmationFor(action, result, context) {
     var user = context.user, relation = context.profile.friendship_status;
@@ -4292,7 +4504,7 @@ if (typeof module !== 'undefined' && module.exports) {
     if (token() !== session) { refreshSession(); return; }
     if (!profileCurrent(context) || !context.session || context.busy) return;
     if (action === 'message') {
-      if (context.profile.can_message === true) { closePublicProfile(); window.location.href = '/messages?to=' + encodeURIComponent(context.user.id); }
+      if (context.profile.can_message === true || context.profile.message_request === true) { closePublicProfile(); window.location.href = '/messages?to=' + encodeURIComponent(context.user.id); }
       return;
     }
     if (['remove', 'cancel', 'block'].includes(action) && !window.confirm(action === 'block' ? 'Block this member? This ends any friendship and prevents contact.' : action === 'cancel' ? 'Cancel this pending friend request?' : 'Remove this friendship?')) return;
@@ -5259,8 +5471,70 @@ if (typeof module !== 'undefined' && module.exports) {
 /* One canonical venue detail on every page. API data is escaped; newer navigation wins. */
 (function () {
   'use strict';
-  let overlay, generation = 0, previousFocus, previousOverflow, openedId, openedVenue, galleryView, eventView, reviewRead = 0;
-  const pageHost = document.getElementById('slVenuePage');
+  /* venue-format (kept identical to src/services/venue-format.js) */
+  // Friendly hours and phone text. Listings often store OpenStreetMap syntax
+  // ("Mo-Fr 06:30-14:00; Sa 10:00-02:00"); people read "Mon–Fri 6:30 AM–2 PM".
+  // Anything that does not parse cleanly is shown exactly as stored.
+  const SL_DAY_NAMES = {Mo: 'Mon', Tu: 'Tue', We: 'Wed', Th: 'Thu', Fr: 'Fri', Sa: 'Sat', Su: 'Sun', PH: 'Holidays'};
+  function slClock(t) {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(t);
+    if (!m) return null;
+    let h = Number(m[1]); const min = m[2];
+    if (h > 48 || Number(min) > 59) return null;
+    h = h % 24;
+    if (h === 0 && min === '00') return 'Midnight';
+    if (h === 12 && min === '00') return 'Noon';
+    const suffix = h < 12 ? 'AM' : 'PM';
+    const h12 = h % 12 === 0 ? 12 : h % 12;
+    return h12 + (min === '00' ? '' : ':' + min) + ' ' + suffix;
+  }
+  function slDays(spec) {
+    const parts = spec.split(',');
+    const out = [];
+    for (const part of parts) {
+      const m = /^(Mo|Tu|We|Th|Fr|Sa|Su|PH)(?:-(Mo|Tu|We|Th|Fr|Sa|Su))?$/.exec(part.trim());
+      if (!m) return null;
+      out.push(m[1] === 'Mo' && m[2] === 'Su' ? 'Daily' : SL_DAY_NAMES[m[1]] + (m[2] ? '–' + SL_DAY_NAMES[m[2]] : ''));
+    }
+    return out.join(', ');
+  }
+  function friendlyHours(raw) {
+    const text = String(raw == null ? '' : raw).trim();
+    if (!text) return text;
+    if (/^24\/7$/.test(text)) return 'Open 24 hours';
+    // Split into "<days> <times>" rules on ";" or before each new day token.
+    const rules = text.split(/;\s*|\s+(?=(?:Mo|Tu|We|Th|Fr|Sa|Su|PH)(?:[-,]|\s))/).map(s => s.trim()).filter(Boolean);
+    const out = [];
+    for (const rule of rules) {
+      const m = /^((?:Mo|Tu|We|Th|Fr|Sa|Su|PH)(?:[-,](?:Mo|Tu|We|Th|Fr|Sa|Su|PH))*)\s+(.+)$/.exec(rule);
+      if (!m) return text;
+      const days = slDays(m[1]);
+      if (!days) return text;
+      if (/^off$|^closed$/i.test(m[2])) { out.push(days + ' Closed'); continue; }
+      const spans = [];
+      for (const span of m[2].split(/\s*,\s*/)) {
+        const t = /^(\d{1,2}:\d{2})-(\d{1,2}:\d{2})\+?$/.exec(span);
+        if (!t) return text;
+        const a = slClock(t[1]), b = slClock(t[2]);
+        if (!a || !b) return text;
+        spans.push(a + '–' + b);
+      }
+      out.push(days + ' ' + spans.join(', '));
+    }
+    return out.join(' · ');
+  }
+  function friendlyPhone(raw) {
+    const text = String(raw == null ? '' : raw).trim();
+    const digits = text.replace(/[^0-9]/g, '');
+    const us = digits.length === 11 && digits[0] === '1' ? digits.slice(1) : digits.length === 10 && !/^\+/.test(text) ? digits : '';
+    if (us && /^[2-9]\d{2}[2-9]\d{6}$/.test(us)) return '(' + us.slice(0, 3) + ') ' + us.slice(3, 6) + '-' + us.slice(6);
+    return text;
+  }
+  window.SLVenueFormat = {friendlyHours: friendlyHours, friendlyPhone: friendlyPhone};
+
+  
+  
+  let overlay, generation = 0, previousFocus, previousOverflow, openedId;
   const C = () => window.SLConnected, E = value => C().esc(value);
   const visits = new Map(), uuidShape = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
   let visitSession = '', visitView;
@@ -5269,18 +5543,16 @@ if (typeof module !== 'undefined' && module.exports) {
     if (session !== visitSession) {
       visitSession = session;
       visits.clear();
-      if (visitView && visitView.seq === generation) {
-        visitView.reset(); visitView.loadHistory(session);
-        if (openedVenue && overlay) loadReviews(openedVenue.id,generation);
-      }
-      const save=overlay?.querySelector('[data-save-venue]');if(save){save.disabled=false;save.textContent='Want to Try';}
-      const status=overlay?.querySelector('[data-venue-status]');if(status)status.textContent='';
+      const reviews=overlay?.querySelector('[data-venue-reviews]');
+      if(reviews){reviews.textContent='Loading submitted reviews…';if(reviews.dataset.venueId)loadReviews(reviews.dataset.venueId,generation);}
+      const reviewButton=overlay?.querySelector('[data-review-venue]');if(reviewButton)reviewButton.textContent='Write a review';
+
+      if (visitView && visitView.seq === generation) { visitView.reset(); visitView.loadHistory(session); }
     }
     return session;
   }
   function build() {
     if (overlay) return overlay;
-    if (pageHost) { overlay=pageHost;overlay.innerHTML='<div class="sl-vd-content"></div>';return overlay; }
     overlay = document.createElement('div'); overlay.id = 'sl-venue-detail'; overlay.className = 'sl-vd-overlay';
     overlay.innerHTML = '<section class="sl-connected" role="dialog" aria-modal="true" aria-label="Venue details" tabindex="-1"><button type="button" class="sl-secondary sl-vd-close" aria-label="Close venue details">Close</button><div class="sl-vd-content" aria-live="polite"></div></section>';
     document.body.appendChild(overlay);
@@ -5297,14 +5569,12 @@ if (typeof module !== 'undefined' && module.exports) {
     return overlay;
   }
   function hide() {
-    ++generation; ++reviewRead; openedId = null; openedVenue = null;
-    galleryView?.destroy();galleryView=null;eventView?.destroy();eventView=null;
+    ++generation; openedId = null;
     if (overlay) overlay.classList.remove('sl-open');
     document.body.style.overflow = previousOverflow || '';
     if (previousFocus && previousFocus.isConnected) previousFocus.focus();
   }
   function close() {
-    if (pageHost) { location.href='/explore';return; }
     hide();
     const url = new URL(location.href);
     if (history.state && history.state.slVenue) { history.back(); return; }
@@ -5314,35 +5584,59 @@ if (typeof module !== 'undefined' && module.exports) {
   }
   async function open(id, fromUrl) {
     if (!id || !window.SLVenueData) return;
-    if (!pageHost) window.dispatchEvent(new CustomEvent('sl:explicit-modal'));
-    const seq = ++generation; openedId = String(id); openedVenue=null;build();
-    galleryView?.destroy();galleryView=null;eventView?.destroy();eventView=null;
-    if (!pageHost) {
-      if (!overlay.classList.contains('sl-open')) { previousFocus = document.activeElement; previousOverflow = document.body.style.overflow; }
-      overlay.classList.add('sl-open'); document.body.style.overflow = 'hidden';
-      overlay.querySelector('.sl-vd-close').focus();
-    }
+    window.dispatchEvent(new CustomEvent('sl:explicit-modal'));
+    const seq = ++generation; openedId = String(id); build();
+    if (!overlay.classList.contains('sl-open')) { previousFocus = document.activeElement; previousOverflow = document.body.style.overflow; }
+    overlay.classList.add('sl-open'); document.body.style.overflow = 'hidden';
+    overlay.querySelector('.sl-vd-close').focus();
     const content = overlay.querySelector('.sl-vd-content'); content.textContent = 'Loading venue details…';
     if (!fromUrl) {
-      const url = new URL(location.href); if(pageHost){url.search='';url.searchParams.set('venue',id);url.hash='';}else url.hash = 'venue=' + encodeURIComponent(id);
+      const url = new URL(location.href); url.hash = 'venue=' + encodeURIComponent(id);
       if (history.state && history.state.slVenue) history.replaceState({slVenue:true},'',url.pathname + url.search + url.hash);
       else history.pushState({slVenue:true},'',url.pathname + url.search + url.hash);
     }
     try {
       const v = await window.SLVenueData.detail(id); if (seq !== generation) return;
-      if(uuidShape.test(String(id))&&String(v.id).toLowerCase()!==String(id).toLowerCase())throw Error('The response did not identify this venue. Please retry.');
-      openedVenue=v;render(v, content); loadReviews(v.id, seq);
-      if(pageHost){document.title=v.name+' · SceneLink';document.querySelector('meta[name="description"]')?.setAttribute('content','Photos, venue information, reservations, events and community reviews for '+v.name+'.');}
+      render(v, content); loadReviews(v.id, seq);
     } catch (e) {
       if (seq !== generation) return;
       content.innerHTML = '<h2>Venue details unavailable</h2><p>' + E(e.message) + '</p><button type="button" data-retry-venue>Retry</button>';
       content.querySelector('[data-retry-venue]').onclick = () => open(id, true);
     }
   }
-  function field(label, value) { return '<div><dt>' + E(label) + '</dt><dd>' + E(value || 'Not provided') + '</dd></div>'; }
+  function evidenceFor(venue, key) {
+    const evidence = venue && venue.field_provenance && venue.field_provenance[key];
+    return evidence && evidence.status === 'reviewed' ? evidence : null;
+  }
+  function field(label, value, venue, key) {
+    const evidence = evidenceFor(venue, key);
+    const note = evidence ? 'Verified ' + evidence.observed_at : 'Unverified';
+    return '<div><dt>' + E(label) + '</dt><dd>' + E(value || 'Not provided') + ' <small>' + E(note) + '</small></dd></div>';
+  }
   function bindVisit(v, content) {
     const button = content.querySelector('[data-mark-been]'), pane = content.querySelector('[data-visit-pane]'), seq = generation;
-    let paneRevision = 0, historyState = 'idle', readId = 0;
+    let paneRevision = 0, historyState = 'idle', readId = 0, rankingAudience = null, rankingSerial = 0;
+    const audienceLabel = value => value === 'public' ? 'everyone' : value === 'friends' ? 'accepted friends' : 'only you';
+    function loadRanking() {
+      if (!C().token()) return Promise.resolve();
+      const mine = ++rankingSerial;
+      return C().request('/rankings/venue/' + encodeURIComponent(v.id) + '/mine').then(data => {
+        if (seq !== generation || mine !== rankingSerial) return;
+        const audience = data && data.ranking && data.ranking.audience;
+        if (!['private','friends','public'].includes(audience)) return;
+        rankingAudience = audience;
+        const entry = visits.get(v.id);
+        if (entry && !entry.saved && !entry.payload) {
+          entry.audience = audience;
+          entry.locked = true;
+          if (visitView && visitView.seq === generation && visitView.id === v.id && !pane.hidden) {
+            pane.replaceChildren();
+            draw(entry, false);
+          }
+        }
+      }).catch(() => {});
+    }
+    loadRanking();
     function reset() { paneRevision++; pane.hidden = true; pane.replaceChildren(); button.textContent = 'Mark Been'; button.setAttribute('aria-expanded','false'); }
     function draw(entry, focus = false) {
       button.textContent = entry.saved ? 'Been' : 'Mark Been';
@@ -5356,25 +5650,29 @@ if (typeof module !== 'undefined' && module.exports) {
       }
       if (pane.hidden) return;
       if (entry.saved) {
-        pane.innerHTML = '<p role="status">' + (entry.historical ? 'Visit found in your recent SceneLink history.' : entry.audience === 'friends' ? 'Visit saved and shared with accepted friends.' : 'Visit saved privately. Not shared to the friend feed.') + '</p><a href="/my-lists#been">View Been</a>';
+        pane.innerHTML = '<p role="status">' + (entry.historical ? 'Visit found in your recent SceneLink history.' : entry.audience === 'public' ? 'Visit saved and shared with everyone, matching your ranking.' : entry.audience === 'friends' ? 'Visit saved and shared with accepted friends.' : 'Visit saved privately. Not shared to the friend feed.') + '</p><a href="/my-lists#been">View Been</a>';
         if (focus) pane.querySelector('a').focus();
         return;
       }
       if (!pane.querySelector('[data-visit-confirm]')) {
+        const locked = entry.locked && ['private','friends','public'].includes(entry.audience);
         pane.innerHTML = '<h2>Log a visit</h2><p class="sl-muted">Self-reported visit, not a live check-in. No device location is used.</p>' +
-          '<label for="sl-vd-visit-audience">Who can see it?</label><select id="sl-vd-visit-audience"><option value="private" selected>Only me</option><option value="friends">Accepted friends</option></select>' +
+          (locked
+            ? '<p data-visit-locked>Who can see it: ' + E(audienceLabel(entry.audience)) + '. This matches your ranking for this place.</p>'
+            : '<label for="sl-vd-visit-audience">Who can see it?</label><select id="sl-vd-visit-audience"><option value="private" selected>Only me</option><option value="friends">Accepted friends</option></select>') +
           '<div class="sl-row"><button type="button" data-visit-confirm></button><button type="button" class="sl-secondary" data-visit-cancel>Close</button></div><p role="status" data-visit-status></p>';
-        pane.querySelector('[data-visit-cancel]').onclick = () => { if (!entry.payload) entry.audience = 'private'; reset(); button.focus(); };
-        pane.querySelector('select').onchange = function () { if (!entry.payload) entry.audience = this.value === 'friends' ? 'friends' : 'private'; draw(entry); };
+        pane.querySelector('[data-visit-cancel]').onclick = () => { if (!entry.payload) entry.audience = entry.locked ? entry.audience : 'private'; reset(); button.focus(); };
+        const select = pane.querySelector('select');
+        if (select) select.onchange = function () { if (!entry.payload) entry.audience = this.value === 'friends' ? 'friends' : 'private'; draw(entry); };
         pane.querySelector('[data-visit-confirm]').onclick = () => save(entry);
       }
       const select = pane.querySelector('select'), confirm = pane.querySelector('[data-visit-confirm]');
-      select.value = entry.audience;
-      select.disabled = Boolean(entry.payload) || entry.busy;
+      if (select) select.value = entry.audience === 'public' ? 'private' : entry.audience;
+      if (select) select.disabled = Boolean(entry.payload) || entry.busy;
       confirm.disabled = entry.busy;
-      confirm.textContent = entry.busy ? 'Saving…' : entry.error && entry.payload ? 'Retry same visit' : entry.audience === 'friends' ? 'Share visit with friends' : 'Save private visit';
+      confirm.textContent = entry.busy ? 'Saving…' : entry.error && entry.payload ? 'Retry same visit' : entry.audience === 'public' ? 'Share visit with everyone' : entry.audience === 'friends' ? 'Share visit with friends' : 'Save private visit';
       pane.querySelector('[data-visit-status]').textContent = entry.error || (historyState === 'unknown' ? 'Could not verify recent visits. Check Been before logging a repeat.' : 'This check covers your most recent visits only.');
-      if (focus) (select.disabled ? confirm : select).focus();
+      if (focus) ((select && !select.disabled) ? select : confirm).focus();
     }
     function refresh(entry, focus = false) { if (visitView && visitView.seq === generation && visitView.id === v.id) visitView.draw(entry, focus && visitView.seq === seq); }
     async function loadHistory(session) {
@@ -5433,7 +5731,7 @@ if (typeof module !== 'undefined' && module.exports) {
         window.dispatchEvent(new CustomEvent('sl-checkins-changed'));
       } catch (e) {
         if (session !== syncVisitSession() || visits.get(v.id) !== entry) return;
-        entry.error = e.code === 'EMAIL_VERIFICATION_REQUIRED' ? 'Verify your email in your account before saving a visit, then retry.' : entry.payload ? 'Could not confirm that this visit was saved. Retry sends the same visit, not another one.' : e.status === 401 ? 'Please sign in again to log this visit.' : 'Could not start saving this visit. Please retry in a secure, signed-in browser.';
+        entry.error = e.code === 'EMAIL_VERIFICATION_REQUIRED' ? 'Verify your email in your account before saving a visit, then retry.' : e.code === 'RANKING_AUDIENCE' ? 'This visit has to use the same audience as your ranking. Reload the place and try again.' : entry.payload ? 'Could not confirm that this visit was saved. Retry sends the same visit, not another one.' : e.status === 401 ? 'Please sign in again to log this visit.' : 'Could not start saving this visit. Please retry in a secure, signed-in browser.';
       } finally {
         if (session === syncVisitSession() && visits.get(v.id) === entry) { entry.busy = false; refresh(entry); }
       }
@@ -5449,11 +5747,51 @@ if (typeof module !== 'undefined' && module.exports) {
         else content.querySelector('[data-venue-status]').textContent = 'Sign in to log a visit.';
         return;
       }
-      if (!visits.has(v.id)) visits.set(v.id,{session,audience:'private',busy:false,saved:false});
+      if (!visits.has(v.id)) visits.set(v.id,{session,audience:rankingAudience || 'private',locked:Boolean(rankingAudience),busy:false,saved:false});
+      if (!rankingAudience) loadRanking();
       pane.hidden = false;
       button.setAttribute('aria-expanded','true');
       draw(visits.get(v.id),true);
     };
+  }
+  // Google Places photos (resolved live from the stored place ID) must credit the photo author and
+  // link to the photo on Google Maps. Attribution comes from /api/photo/attribution (nothing cached).
+  function googlePhotoCredit(v, url, image) {
+    const m = /^\/api\/photo\?name=places\/([A-Za-z0-9_-]{10,300})\/photos\//.exec(String(url || ''));
+    if (!m || !image || !image.parentNode) return;
+    const credit = document.createElement('p');
+    credit.className = 'sl-photo-credit sl-google-photo-credit';
+    credit.textContent = 'Photo: Google Maps';
+    image.parentNode.insertBefore(credit, image.nextSibling);
+    if (typeof fetch !== 'function') return;
+    fetch('/api/photo/attribution?place=' + encodeURIComponent(m[1]), {credentials: 'omit'}).then(r => r.ok ? r.json() : null).then(a => {
+      if (!a || !credit.isConnected) return;
+      credit.textContent = 'Photo: ';
+      (a.authors || []).forEach((au, i) => {
+        if (i) credit.appendChild(document.createTextNode(', '));
+        const safe = au.uri && C().safeUrl(au.uri);
+        const el = document.createElement(safe ? 'a' : 'span'); el.textContent = au.name;
+        if (safe) { el.href = safe; el.target = '_blank'; el.rel = 'noopener noreferrer'; }
+        credit.appendChild(el);
+      });
+      credit.appendChild(document.createTextNode((a.authors || []).length ? ' · Google Maps' : 'Google Maps'));
+      const link = a.google_maps_uri && C().safeUrl(a.google_maps_uri);
+      if (link) { const l = document.createElement('a'); l.href = link; l.target = '_blank'; l.rel = 'noopener noreferrer'; l.textContent = 'View on Google Maps'; credit.appendChild(document.createTextNode(' · ')); credit.appendChild(l); }
+    }).catch(() => {});
+  }
+  // Open-data venue facts (OpenStreetMap ODbL, Overture CDLA) require visible attribution.
+  function dataCredit(v, content) {
+    const list = Array.isArray(v.data_attribution) ? v.data_attribution.filter(a => a && typeof a.text === 'string') : [];
+    if (!list.length) return;
+    const p = document.createElement('p'); p.className = 'sl-muted sl-data-credit'; p.textContent = 'Venue data: ';
+    list.slice(0, 3).forEach((a, i) => {
+      if (i) p.appendChild(document.createTextNode(' · '));
+      const safe = a.url && C().safeUrl(a.url);
+      const el = document.createElement(safe ? 'a' : 'span'); el.textContent = a.text.slice(0, 80);
+      if (safe) { el.href = safe; el.target = '_blank'; el.rel = 'noopener noreferrer'; }
+      p.appendChild(el);
+    });
+    content.appendChild(p);
   }
   function render(v, content) {
     const photo = window.SLVenueData.licensedPhoto && window.SLVenueData.licensedPhoto(v);
@@ -5461,41 +5799,49 @@ if (typeof module !== 'undefined' && module.exports) {
     const booking = v.booking || {}, website = C().safeUrl(v.website), directions = C().safeUrl(v.google_maps_url);
     // A provider URL is not an in-site reservation integration.
     const price = v.price_label || (Number.isInteger(v.price_level) && v.price_level > 0 && v.price_level < 5 ? '$'.repeat(v.price_level) : null);
-    const gallery=pageHost&&v.google_photos?.source==='google_maps'&&v.google_photos.status==='available'&&window.SLPhotoGallery;
-    const features=Array.isArray(v.features)?v.features.filter(x=>typeof x==='string'&&x.trim()).slice(0,12):[];
-    content.innerHTML = '<header class="sl-vd-heading"><p class="sl-vd-eyebrow">DISCOVER YOUR NEXT PLACE</p><h1>' + E(v.name) + '</h1><p class="sl-muted">' + E([v.type,v.cuisine,v.neighborhood || v.city].filter(Boolean).join(' · ')) + '</p>' +
-      (!pageHost?'<a class="sl-vd-full-link" href="/venue?venue='+encodeURIComponent(v.id)+'">Open full venue page ↗</a>':'<a class="sl-vd-full-link" href="/explore?venue='+encodeURIComponent(v.id)+'">View on the map ↗</a>')+'</header>'+
-      (gallery?'<section class="sl-gallery sl-vd-gallery" data-venue-gallery aria-label="Venue photos"><figure aria-busy="true"><div class="sl-gallery-frame"><img id="slPhotoImage" hidden alt=""><div id="slPhotoEmpty">Loading venue photo…</div></div><figcaption id="slPhotoCredits" hidden></figcaption></figure><div class="sl-gallery-controls" aria-label="Photo navigation"><button id="slPhotoPrevious" type="button" disabled>Previous photo</button><span id="slPhotoPosition"></span><button id="slPhotoNext" type="button" disabled>Next photo</button></div><p id="slPhotoStatus" role="status"></p><button id="slPhotoRetry" type="button" hidden>Retry photo</button></section>':
-      '<div class="sl-vd-hero"><img class="sl-vd-image" src="' + E(photoUrl) + '"' + (photo ? ' style="height:auto;max-height:560px;object-fit:contain"' : '') + ' alt="' + E(photo ? v.name + ' exterior, photographed ' + photo.date : (v.thumbnail_url.includes('placeholder-') ? 'Venue photo unavailable' : v.name)) + '">' +
-      (photo ? '<p class="sl-photo-credit">Photo: <a href="' + E(photo.source) + '" target="_blank" rel="noopener noreferrer">' + E(photo.title) + ' by ' + E(photo.author) + '</a> · <a href="' + E(photo.licenseUrl) + '" target="_blank" rel="noopener noreferrer">' + E(photo.license) + '</a><br>Photographed ' + E(photo.date) + '. ' + E(photo.changes) + ' Historical exterior photo, not a current appearance or opening-hours guarantee. This photo is separately licensed; general site rights notices do not restrict its linked license.</p>' : '') +
-      (v.google_photos?.status === 'available' ? '<p><a class="sl-link-button sl-secondary" href="/venue-photos?venue=' + encodeURIComponent(v.id) + '">View venue photos ↗</a></p>' : '') +'</div>')+
-      '<div class="sl-vd-layout"><section class="sl-vd-about" aria-label="Venue information"><h2>About '+E(v.name)+'</h2>'+
-      (window.SLVenueProof ? window.SLVenueProof.ratingHTML(v) : '') +
-      '<p class="sl-vd-description">' + E(v.description || 'Explore the venue’s details and contact links below.') + '</p>' +
-      (features.length?'<ul class="sl-vd-features" aria-label="Listed features">'+features.map(f=>'<li>'+E(f)+'</li>').join('')+'</ul>':'')+
-      '<dl class="sl-vd-fields">' + field('Address',[v.address,v.city,v.state,v.zip_code].filter(Boolean).join(', ')) + field('Hours',v.hours_display) + field('Phone',v.phone) + field('Price',price) + '</dl>' +
+    const isClaimed = v.is_claimed === true;
+    const ownerBadge = isClaimed
+      ? ' <span class="sl-owner-badge" style="display:inline-flex;align-items:center;gap:4px;margin-left:8px;padding:2px 9px;border-radius:999px;background:rgba(212,175,55,0.14);border:1px solid rgba(212,175,55,0.38);color:#e3bc54;font-size:11px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;vertical-align:middle">✓ Verified Owner</span>'
+      : '';
+    const activePromos = Array.isArray(v.active_promos) ? v.active_promos.filter(p => p && p.title) : [];
+    const promosBlock = activePromos.length
+      ? '<section class="sl-vd-promos" style="margin:18px 0;padding:16px;border-radius:14px;background:rgba(212,175,55,0.08);border:1px solid rgba(212,175,55,0.26)"><h2 style="margin:0 0 10px;font-size:15px;color:#e3bc54">Specials &amp; Promotions</h2>' +
+        activePromos.map(p => '<div style="padding:10px 0;border-top:1px solid rgba(255,255,255,0.08)"><strong>' + E(p.title) + '</strong>' + (p.description ? '<p class="sl-muted" style="margin:4px 0 0">' + E(p.description) + '</p>' : '') + '</div>').join('') +
+        '</section>'
+      : '';
+    const ownerPhotos = Array.isArray(v.owner_photos) ? v.owner_photos.filter(p => p && C().safeUrl(p.url)) : [];
+    const photosBlock = ownerPhotos.length
+      ? '<section class="sl-vd-owner-photos" style="margin:18px 0"><h2 style="margin:0 0 10px;font-size:15px">From the Owner</h2><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px">' +
+        ownerPhotos.map(p => '<figure style="margin:0;border-radius:10px;overflow:hidden;border:1px solid rgba(255,255,255,0.08);background:#12161b"><img src="' + E(C().safeUrl(p.url)) + '" alt="' + E(p.caption || v.name) + '" loading="lazy" referrerpolicy="no-referrer" style="width:100%;aspect-ratio:4/3;object-fit:cover;display:block">' + (p.caption ? '<figcaption style="padding:6px 8px;font-size:11px;color:rgba(255,255,255,0.7)">' + E(p.caption) + '</figcaption>' : '') + '</figure>').join('') +
+        '</div></section>'
+      : '';
+    const claimLink = !isClaimed && v.id
+      ? '<p class="sl-vd-claim" style="margin:18px 0 0;padding-top:12px;border-top:1px solid rgba(255,255,255,0.08);font-size:13px;color:rgba(255,255,255,0.58);text-align:right">Own this venue? <a href="/business?claim=' + encodeURIComponent(v.name) + '&amp;venue_id=' + encodeURIComponent(v.id) + '" style="color:#e3bc54;font-weight:600;text-decoration:none">Claim it →</a></p>'
+      : '';
+    content.innerHTML = '<h1>' + E(v.name) + '</h1><p class="sl-muted">' + E([v.type,v.neighborhood || v.city].filter(Boolean).join(' · ')) + ownerBadge + '</p>' +
+      '<img class="sl-vd-image" src="' + E(photoUrl) + '"' + (photo ? ' style="height:auto;max-height:560px;object-fit:contain"' : '') + ' alt="' + E(photo ? (photo.credited ? (photo.street_view ? 'Street view near ' + v.name : v.name) : v.name + ' exterior, photographed ' + photo.date) : (v.thumbnail_url.includes('placeholder-') ? 'Venue photo unavailable' : v.name)) + '">' +
+      (photo && photo.credited ? '<p class="sl-photo-credit">' + window.SLVenueData.photoCreditHtml(photo) + '</p>' : '') +
+      (photo && !photo.credited ? '<p class="sl-photo-credit">Photo: <a href="' + E(photo.source) + '" target="_blank" rel="noopener noreferrer">' + E(photo.title) + ' by ' + E(photo.author) + '</a> · <a href="' + E(photo.licenseUrl) + '" target="_blank" rel="noopener noreferrer">' + E(photo.license) + '</a><br>Photographed ' + E(photo.date) + '. ' + E(photo.changes) + ' Historical exterior photo, not a current appearance or opening-hours guarantee. This photo is separately licensed; general site rights notices do not restrict its linked license.</p>' : '') +
+      '<p>' + E(v.description || 'No venue description has been provided.') + '</p>' +
+      '<dl class="sl-vd-fields">' + field('Address',[v.address,v.city,v.state,v.zip_code].filter(Boolean).join(', '), v, 'address') + field('Hours',friendlyHours(v.hours_display), v, 'hours_display') + field('Phone',friendlyPhone(v.phone), v, 'phone') + field('Price',price, v, 'price_level') + '</dl>' +
+      (v.slug ? '<p><a href="/venues/' + encodeURIComponent(v.slug) + '">Open the shareable venue page</a></p>' : '') +
+      '<p class="sl-muted">Open now: ' + E(v.open_now_status === 'open' ? 'Open according to listed hours' : v.open_now_status === 'closed' ? 'Closed according to listed hours' : 'Unknown — listed hours are missing or could not be read') + '.</p>' +
       '<p class="sl-muted">' + E(window.SLVenueData.sourceText(v)) + '</p>' +
-      '</section><aside class="sl-vd-actions" aria-label="Reservations and plans"><p class="sl-vd-eyebrow">MAKE IT A PLAN</p><h2>Visit '+E(v.name)+'</h2>'+
+      '<div class="sl-notice"><strong>No reservation has been made.</strong> SceneLink saves, plans and RSVPs do not book a table or buy a ticket. ' +
+      'In-site reservations are unavailable for this venue. Availability, reservation requests and provider confirmations are not connected; nothing has been submitted. Booking will remain on SceneLink when a supported integration is available.</div>' +
       '<div class="sl-row">' +
-      (window.SLVenueProof ? window.SLVenueProof.bookingHTML(v) : '') +
       (website ? '<a class="sl-link-button sl-secondary" href="' + E(website) + '" target="_blank" rel="noopener noreferrer">Venue website ↗</a>' : '') +
       (directions ? '<a class="sl-link-button sl-secondary" href="' + E(directions) + '" target="_blank" rel="noopener noreferrer">Directions ↗</a>' : '') + '</div>' +
-      (pageHost?'<p class="sl-vd-booking-note">'+(booking.status==='external_link'?'Choose your date and party size on the booking provider’s site. Your reservation is confirmed there.':'Contact the venue through its listed contact details for reservations.')+' SceneLink saves and RSVPs do not reserve a table or buy a ticket.</p>':
-      '<div class="sl-notice"><strong>No reservation has been made.</strong> SceneLink saves, plans and RSVPs do not book a table or buy a ticket. In-site reservations are unavailable for this venue. A listed reservation link opens the provider’s site, where you can check and confirm your booking.</div>')+
       '<div class="sl-row" style="margin-top:18px"><button type="button" data-save-venue>Want to Try</button><button type="button" class="sl-secondary" data-mark-been aria-controls="sl-vd-visit" aria-expanded="false">Mark Been</button><button type="button" class="sl-secondary" data-add-list>Add to list</button><a class="sl-link-button sl-secondary" href="/plan-with-friends?venue_id=' + encodeURIComponent(v.id) + '">Plan with friends</a><button type="button" class="sl-secondary" data-review-venue>Write a review</button>' +
       '<button type="button" class="sl-secondary" data-share-venue>Copy venue link</button><span data-venue-share-status role="status"></span></div>' +
       '<div data-manual-share hidden></div><section id="sl-vd-visit" class="sl-panel" data-visit-pane aria-label="Log a venue visit" hidden></section>' +
-      '<p data-venue-status role="status"></p></aside></div>'+
-      (pageHost?'<section class="sl-venue-events" data-venue-events aria-label="Upcoming events at this venue"></section>':'')+
-      '<section class="sl-vd-reviews" aria-labelledby="slVenueReviewsTitle"><div class="sl-vd-section-heading"><div><p class="sl-vd-eyebrow">FROM THE COMMUNITY</p><h2 id="slVenueReviewsTitle">SceneLink reviews</h2></div><button type="button" class="sl-secondary" data-review-refresh>Refresh reviews</button></div><div data-venue-reviews>Loading submitted reviews…</div></section>';
-    if(gallery)galleryView=window.SLPhotoGallery.mount(content.querySelector('[data-venue-gallery]'),{id:v.id,embedded:true});
-    if(pageHost&&window.SLVenueEvents)eventView=window.SLVenueEvents.mount(content.querySelector('[data-venue-events]'),{venueId:v.id});
+      promosBlock + photosBlock + '<p data-venue-status role="status"></p><h2>Community reviews</h2><div data-venue-reviews data-venue-id="' + E(v.id) + '">Loading submitted reviews…</div>' + claimLink;
     bindVisit(v, content);
     const shareButton = content.querySelector('[data-share-venue]');
     shareButton.onclick = async () => {
       const seq = generation, status = content.querySelector('[data-venue-share-status]');
       // Start with a clean public route. Never copy filters, invitation state, or other page context.
-      const link = new URL('/venue', location.origin);
+      const link = new URL('/explore', location.origin);
       link.searchParams.set('venue', v.id);
       const manual = content.querySelector('[data-manual-share]');
       const startedFocused = document.activeElement === shareButton;
@@ -5535,42 +5881,63 @@ if (typeof module !== 'undefined' && module.exports) {
       const credit = content.querySelector('.sl-photo-credit'); if (credit) credit.remove();
       if (image.getAttribute('src') !== placeholder) image.src = placeholder;
     }
-    if(image)image.addEventListener('error', photoUnavailable, {once:true});
+    image.addEventListener('error', photoUnavailable, {once:true});
+    googlePhotoCredit(v, photo ? '' : photoUrl, image);
+    dataCredit(v, content);
     // A cached failure may have completed before the handler was attached.
-    if (image && image.complete && image.naturalWidth === 0) photoUnavailable();
+    if (image.complete && image.naturalWidth === 0) photoUnavailable();
     content.querySelector('[data-save-venue]').onclick = async function () {
-      this.disabled = true; const button = this, current = generation, session=C().token(), epoch=window.SLAuth?.accountSessionGeneration?.()??window.SLAuth?.sessionEpoch?.(), status = content.querySelector('[data-venue-status]');
-      const owns=()=>current===generation&&session===C().token()&&epoch===(window.SLAuth?.accountSessionGeneration?.()??window.SLAuth?.sessionEpoch?.());
+      this.disabled = true; const button = this, current = generation, status = content.querySelector('[data-venue-status]');
       try { if(window.SLVenueActions&&window.SLVenueActions.setFavorite)await window.SLVenueActions.setFavorite(v.id,true);else{const result=await C().once('save:' + v.id, () => C().request('/favorites/' + encodeURIComponent(v.id), {method:'POST'}));if(result.favorited!==true)throw new Error('The save was not confirmed. Please retry.');}
-        if (!owns()) return; button.textContent = 'Saved to Want to Try'; status.textContent = 'Venue saved to Want to Try. This is not a reservation.';
-      } catch (e) { if (owns()) { status.textContent = e.message; button.disabled = false; if(e.status===401 && window.SLAuthUI)window.SLAuthUI.open('login', button); } }
+        if (current !== generation) return; button.textContent = 'Saved to Want to Try'; status.textContent = 'Venue saved to Want to Try. This is not a reservation.';
+      } catch (e) { if (current === generation) { status.textContent = e.message; button.disabled = false; if(e.status===401 && window.SLAuthUI)window.SLAuthUI.open('login', button); } }
     };
     content.querySelector('[data-add-list]').onclick = function(){if(window.SLVenueActions&&window.SLVenueActions.addToList)window.SLVenueActions.addToList(v.id,this);else content.querySelector('[data-venue-status]').textContent='List controls are unavailable. Please reload.';};
     content.querySelector('[data-review-venue]').onclick = () => {
       if (window.SLReviewModal) window.SLReviewModal.open(v.id, v.name);
       else content.querySelector('[data-venue-status]').textContent = 'Reviews are unavailable. Please retry later.';
     };
-    content.querySelector('[data-review-refresh]').onclick=()=>loadReviews(v.id,generation);
   }
   async function loadReviews(id, seq) {
-    const read=++reviewRead,session=C().token(),accountEpoch=window.SLAuth?.accountSessionGeneration?.()??window.SLAuth?.sessionEpoch?.(),host=overlay?.querySelector('[data-venue-reviews]');if(!host)return;
-    host.textContent='Loading submitted reviews…';
-    const current=()=>seq===generation&&read===reviewRead&&session===C().token()&&accountEpoch===(window.SLAuth?.accountSessionGeneration?.()??window.SLAuth?.sessionEpoch?.())&&host.isConnected;
+    const session=C().token();
     try {
-      const data = await C().request('/reviews?venue_id=' + encodeURIComponent(id)); if (!current()) return;
-      const reviews = data.reviews || data.items; if (!Array.isArray(reviews)||reviews.length>50||reviews.some(r=>!r||r.venue_id&&r.venue_id!==id)) throw new Error('Reviews unavailable');
-      host.innerHTML = reviews.length ? '<p class="sl-muted">'+(reviews.length===50?'Showing the latest 50 reviews visible to you.':reviews.length+' '+(reviews.length===1?'review':'reviews')+' visible to you.')+'</p>'+reviews.map(r => '<article class="sl-item sl-vd-review"><div class="sl-vd-review-heading"><strong>' + E(r.display_name || r.username || 'SceneLink member') + '</strong>' +
-        (Number(r.rating)>=1 && Number(r.rating)<=5 ? '<span class="sl-vd-review-rating" aria-label="'+E(r.rating)+' out of 5 stars">★ ' + E(r.rating) + '/5</span>' : '') + '</div><p>' + E(r.content || r.body || '') + '</p>'+(Number.isFinite(Date.parse(r.created_at))?'<time datetime="'+E(r.created_at)+'">'+E(new Date(r.created_at).toLocaleDateString('en-US',{year:'numeric',month:'short',day:'numeric',timeZone:'America/New_York'}))+'</time>':'')+'</article>').join('') : '<div class="sl-vd-empty"><h3>Be the first to share your experience</h3><p>No community reviews are visible yet. Use Write a review to add yours.</p></div>';
-    } catch (_) { if(current())host.textContent='Community reviews could not be loaded. Use Refresh reviews to try again.'; }
+      const data=await C().request('/reviews?venue_id='+encodeURIComponent(id));
+      if(seq!==generation||session!==C().token())return;
+      const reviews=data.reviews||data.items;if(!Array.isArray(reviews))throw new Error('Reviews unavailable');
+      const host=overlay.querySelector('[data-venue-reviews]');if(!host)return;
+      const mine=data.my_review;
+      const button=overlay.querySelector('[data-review-venue]');
+      if(button)button.textContent=mine?'Edit or remove my review':'Write a review';
+      const aggregate=data.summary;
+      const count=Number(aggregate?.count),avg=Number(aggregate?.average);
+      const headline=aggregate?.source==='visible_member_reviews'&&Number.isSafeInteger(count)&&count>0&&avg>=1&&avg<=5?
+        '<p><strong>'+E(avg.toFixed(1))+' / 5</strong> · '+E(count)+' member '+(count===1?'rating':'ratings')+' visible to you</p>':'';
+      host.innerHTML=headline+(reviews.length ? reviews.map(r=>'<article class="sl-item"><strong>'+E(r.display_name||r.username||'SceneLink member')+'</strong>'+
+        (Number(r.rating)>=1&&Number(r.rating)<=5?'<span> · '+E(r.rating)+'/5</span>':'')+
+        (r.is_comped===true?'<span> · Comped visit</span>':'')+(r.edited_at?'<span> · Edited</span>':'')+
+        '<p>'+E(r.content||r.body||'')+'</p>'+(session&&r.id&&String(r.id)!==String(mine?.id)?'<button type="button" class="sl-secondary" data-action="report" data-target-type="review" data-target-id="'+E(r.id)+'" data-target-label="this review">Report review</button>':'')+(r.owner_reply?'<aside class="sl-item"><strong>Response from '+E(r.owner_reply.venue_name||'venue management')+'</strong>'+(r.owner_reply.edited_at?'<span> · Edited</span>':'')+'<p>'+E(r.owner_reply.content)+'</p>'+(session?'<button type="button" class="sl-secondary" data-action="report" data-target-type="review_reply" data-target-id="'+E(r.owner_reply.id)+'" data-target-label="this owner reply">Report response</button>':'')+'</aside>':'')+'</article>').join(''):'<p>No community reviews are visible yet. Share your own genuine experience.</p>');
+    }catch(_){if(seq===generation&&session===C().token()){const host=overlay.querySelector('[data-venue-reviews]');if(host)host.textContent='Community reviews are unavailable. No substitute reviews are shown.';}}
   }
+  window.addEventListener('sl-content-reported',e=>{
+    if(!['review','review_reply'].includes(e.detail?.target_type)||!overlay?.classList.contains('sl-open'))return;
+    const host=overlay.querySelector('[data-venue-reviews]');
+    if(host&&Array.from(host.querySelectorAll('[data-target-id]')).some(b=>b.dataset.targetId===String(e.detail.target_id)))loadReviews(host.dataset.venueId,generation);
+  });
+  window.addEventListener('sl-review-posted',e=>{
+    if(overlay&&overlay.classList.contains('sl-open')&&e.detail?.venue_id){
+      // Refresh the existing venue only: a delayed write cannot replace another venue's reviews.
+      const host=overlay.querySelector('[data-venue-reviews]');
+      if(host&&String(host.dataset.venueId)===String(e.detail.venue_id))loadReviews(e.detail.venue_id,generation);
+    }
+  });
+
   function fromLocation() {
     const url = new URL(location.href), match = url.hash.match(/^#venue=(.+)$/);
     let id;
     try { id = match ? decodeURIComponent(match[1]) : url.searchParams.get('venue') || url.searchParams.get('venue_id'); }
     catch (_) { if (openedId) hide(); return; } // Malformed external links must not break page initialization.
-    if (id && id !== openedId && !/plan-with-friends/.test(location.pathname)) open(id, true);
+    if (id && id !== openedId && !/plan-with-friends|\/business\b|\/claim\b/.test(location.pathname)) open(id, true);
     else if (!id && overlay && overlay.classList.contains('sl-open')) hide();
-    else if(!id&&pageHost)pageHost.innerHTML='<h1>Find your next place</h1><p>Choose a venue from Explore to see photos, information, events and reviews.</p><a href="/explore">Explore venues</a>';
   }
   document.addEventListener('click', function (e) {
     if (e.target.closest('[data-sl-action],.sl-vd-overlay,.sl-connected')) return;
@@ -5578,14 +5945,6 @@ if (typeof module !== 'undefined' && module.exports) {
     if (trigger) { const id = trigger.dataset.openVenue || trigger.dataset.venueSlug; if (id) {e.preventDefault(); open(id);} }
   });
   window.addEventListener('popstate',fromLocation); window.addEventListener('hashchange',fromLocation);
-  window.addEventListener('sl-review-posted',event=>{if(openedVenue&&event.detail?.venue_id===openedVenue.id)loadReviews(openedVenue.id,generation);});
-  window.addEventListener('pagehide',()=>{
-    if(!pageHost)return;
-    reviewRead++;galleryView?.destroy();galleryView=null;eventView?.destroy();eventView=null;visits.clear();visitView=null;
-    pageHost.querySelectorAll('[data-venue-reviews],[data-venue-events],[data-visit-pane],[data-venue-status],[data-venue-share-status]').forEach(node=>node.replaceChildren());
-    const pane=pageHost.querySelector('[data-visit-pane]');if(pane)pane.hidden=true;
-  });
-  window.addEventListener('pageshow',event=>{if(event.persisted&&pageHost&&openedId)open(openedId,true);});
   ['sl-auth-change','sl-auth-changed','sl-auth-ready'].forEach(type=>{
     window.addEventListener(type,syncVisitSession);
     document.addEventListener(type,syncVisitSession);
@@ -5916,9 +6275,24 @@ if (typeof module !== 'undefined' && module.exports) {
         return pool[idx];
     }
 
+    // Google Places photos (the /api/photo proxy and Google image hosts) are shown on venue pages with attribution,
+    // but not on our own Leaflet/OSM/CARTO maps: Google asks that its Places photos appear alongside Google maps.
+    var GOOGLE_IMG = /(?:^|[\/\.])(?:api\/photo(?:[?\/]|$)|places\.googleapis\.com|maps\.googleapis\.com|maps\.gstatic\.com|lh\d*\.googleusercontent\.com|googleusercontent\.com)/i;
+    function isGoogleImage(url){ return !!url && GOOGLE_IMG.test(String(url)); }
+    function pickForMap(venue){
+        if (!venue) return pickImage(venue);
+        var v = {};
+        for (var k in venue) if (Object.prototype.hasOwnProperty.call(venue, k)) v[k] = venue[k];
+        ['thumbnail_url','cover_image_url','image_url'].forEach(function(f){ if (isGoogleImage(v[f])) v[f] = null; });
+        if (v.image_urls && v.image_urls.length) v.image_urls = v.image_urls.filter(function(u){ return !isGoogleImage(u); });
+        return pickImage(v);
+    }
+
     // Expose globally for all frontend pages
     window.SLVenueImages = {
         pick: pickImage,
+        pickForMap: pickForMap,
+        isGoogleImage: isGoogleImage,
         categorize: categorize,
         pool: IMAGE_POOL
     };
@@ -5928,116 +6302,107 @@ if (typeof module !== 'undefined' && module.exports) {
 /**
  * SceneLink First-Party Analytics
  *
- * Lightweight event tracker. Stores events in localStorage (queue),
+ * Lightweight event tracker. Keeps pending events in memory, isolated by auth session,
  * best-effort POSTs to /api/analytics/event, non-blocking.
  * Respects Do Not Track header.
  */
 (function(){
     'use strict';
 
+    // Legacy queues were persisted across account changes. Never replay them.
+    try { localStorage.removeItem('sl_analytics_queue'); } catch(_) {}
+    try { sessionStorage.removeItem('sl_analytics_session'); } catch(_) {}
+
     if (navigator.doNotTrack === '1' || window.doNotTrack === '1') {
         window.SLAnalytics = { track: function(){}, flush: function(){}, disabled: true };
         return;
     }
 
-    var SESSION_KEY = 'sl_analytics_session';
-    var QUEUE_KEY = 'sl_analytics_queue';
     var MAX_QUEUE = 50;
-    var FLUSH_DELAY_MS = 5000; // debounce
-    var FLUSH_ENDPOINT = '/api/analytics/event'; // best-effort, non-blocking
+    var FLUSH_DELAY_MS = 5000;
+    var FLUSH_ENDPOINT = '/api/analytics/event';
+    var scope, flushTimer;
 
-    // Session management: new session every 30min of inactivity
+    function syncScope(){
+        var token;
+        try { token = localStorage.getItem('sl_jwt_token') || ''; } catch(_) { token = null; }
+        if (!scope || scope.token !== token) {
+            clearTimeout(flushTimer);
+            scope = { token: token, queue: [], session: null, inflight: false };
+        }
+        return scope;
+    }
+
     function getSession(){
-        var s;
-        try { s = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null'); } catch(_){}
+        var current = syncScope();
+        var s = current.session;
         if (!s || (Date.now() - s.last) > 30 * 60 * 1000) {
             s = {
                 id: 'sess_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8),
                 start: Date.now(),
                 last: Date.now()
             };
+            current.session = s;
         }
         s.last = Date.now();
-        try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch(_){}
         return s;
     }
 
-    function getUserId(){
-        // Prefer real auth user, fall back to anonymous ID
-        try {
-            var uc = JSON.parse(localStorage.getItem('sl_user_cache') || 'null');
-            if (uc && uc.id) return { user_id: uc.id, anon: false };
-        } catch(_){}
-        var aid = localStorage.getItem('sl_anon_id');
-        if (!aid) {
-            aid = 'anon_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
-            try { localStorage.setItem('sl_anon_id', aid); } catch(_){}
-        }
-        return { user_id: aid, anon: true };
-    }
+    function getQueue(){ return syncScope().queue.slice(); }
 
-    function getQueue(){
-        try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); } catch(_){ return []; }
-    }
-    function setQueue(q){
-        try { localStorage.setItem(QUEUE_KEY, JSON.stringify(q.slice(-MAX_QUEUE))); } catch(_){}
-    }
-
-    var flushTimer;
     function scheduleFlush(){
         clearTimeout(flushTimer);
         flushTimer = setTimeout(flush, FLUSH_DELAY_MS);
     }
 
     function flush(){
-        var q = getQueue();
-        if (!q.length) return;
-        // Best-effort POST; keep in queue on failure
-        var toSend = q.slice();
+        var current = syncScope();
+        if (current.token === null || !current.queue.length || current.inflight) return;
+        var toSend = current.queue.slice();
+        current.inflight = true;
+        var succeeded = false;
         try {
             var body = JSON.stringify({ events: toSend });
             var headers = { 'Content-Type': 'application/json' };
-            var token = localStorage.getItem('sl_jwt_token');
-            if (token) headers['Authorization'] = 'Bearer ' + token;
+            if (current.token) headers['Authorization'] = 'Bearer ' + current.token;
 
-            // Use sendBeacon for reliability on page unload
-            if (navigator.sendBeacon && document.visibilityState === 'hidden') {
-                var blob = new Blob([body], { type: 'application/json' });
-                navigator.sendBeacon(FLUSH_ENDPOINT, blob);
-                setQueue([]);
-                return;
-            }
+            // Beacon cannot attach Authorization. Use the captured session's
+            // bearer even on pagehide. Late responses must not touch a new scope.
             fetch(FLUSH_ENDPOINT, {
                 method: 'POST',
                 headers: headers,
                 body: body,
                 keepalive: true
             }).then(function(r){
-                if (r.ok) setQueue([]);
-                // On non-ok, leave queue for retry
-            }).catch(function(){
-                // Network error — keep queue
+                if (r.ok) {
+                    succeeded = true;
+                    current.queue = current.queue.filter(function(e){ return !toSend.includes(e); });
+                }
+            }).catch(function(){}).finally(function(){
+                current.inflight = false;
+                if (syncScope() === current && current.queue.length &&
+                    (succeeded || current.queue.some(function(e){ return !toSend.includes(e); }))) {
+                    scheduleFlush();
+                }
             });
-        } catch(_){}
+        } catch(_) { current.inflight = false; }
     }
 
     function track(event, properties){
         try {
+            var current = syncScope();
+            if (current.token === null) return;
             var sess = getSession();
-            var who = getUserId();
             var evt = {
                 event: event,
                 ts: Date.now(),
                 session_id: sess.id,
-                user_id: who.user_id,
-                anon: who.anon,
                 url: location.pathname + location.search,
                 referrer: document.referrer || null,
                 ...(properties || {})
             };
-            var q = getQueue();
-            q.push(evt);
-            setQueue(q);
+            current.queue.push(evt);
+            current.queue = current.queue.slice(-MAX_QUEUE);
             scheduleFlush();
             // Also console-log in dev for debugging (detect non-production by hostname)
             if (/localhost|127\.0\.0\.1/.test(location.hostname)) {
@@ -6067,6 +6432,9 @@ if (typeof module !== 'undefined' && module.exports) {
         window.addEventListener('sl:booking-click',function(e){ track('booking_click', { venue_id: e.detail && e.detail.venue_id, provider: e.detail && e.detail.provider }); });
         window.addEventListener('sl:auth-login',   function(e){ track('auth_login',    { method: e.detail && e.detail.method }); });
         window.addEventListener('sl:auth-signup',  function(e){ track('auth_signup',   { method: e.detail && e.detail.method }); });
+
+        window.addEventListener('sl-auth-changed', syncScope);
+        window.addEventListener('storage', function(e){ if (e.key === null || e.key === 'sl_jwt_token') syncScope(); });
 
         // Flush on visibility change (page leave)
         document.addEventListener('visibilitychange', function(){
@@ -6099,178 +6467,442 @@ if (typeof module !== 'undefined' && module.exports) {
 /**
  * SL Capacitor Bridge — runs only inside the native iOS/Android shell.
  *
- * Wires up:
- *   - Push notifications registration → /api/push/register-token
- *   - Status bar style
- *   - Deep-link / Universal Link handling
- *   - Back button behavior on Android
- *   - Network status listener
- *   - App lifecycle hooks (refresh token on resume)
- *
- * Gracefully no-ops in web browsers.
+ * Wires up (native only; the web build gets a harmless no-op shim):
+ *   - Dark status bar + safe-area inset CSS variables (--sl-sat/sar/sab/sal)
+ *   - Keyboard accessory bar (iOS) and keyboard height CSS variable
+ *   - Native haptics on save / favorite / RSVP / bottom-tab taps
+ *   - Native share sheet: window.SceneLinkNative.share() and navigator.share()
+ *   - Native geolocation behind navigator.geolocation (Near me / Use my location)
+ *   - Push notifications → POST /api/push/register-token (after sign-in, or via
+ *     window.SceneLinkNative.enablePush() from a user action)
+ *   - Offline banner + reconnect handling
+ *   - Deep links / Universal Links, external links, Android back button
+ *   - App lifecycle (re-check auth on resume)
  */
 (function () {
+  'use strict';
   var Cap = window.Capacitor;
+  var SITE_ORIGIN = 'https://scenelink.app';
+
+  function plugin(name) {
+    try { return (Cap && Cap.Plugins && Cap.Plugins[name]) || null; } catch (_) { return null; }
+  }
+  function safeCall(fn) { try { var r = fn(); if (r && r.catch) r.catch(function () {}); return r; } catch (_) { return null; } }
+
   if (!Cap || !Cap.isNativePlatform || !Cap.isNativePlatform()) {
-    // web — expose empty shim so other scripts can `if (window.SLNative)` without crashing
-    window.SLNative = { isNative: false };
+    // Web browser / installed PWA: expose no-op shims so callers never crash.
+    var webShare = function (opts) {
+      opts = opts || {};
+      if (navigator.share) return navigator.share(opts).then(function () { return { shared: true }; });
+      if (opts.url && navigator.clipboard) {
+        return navigator.clipboard.writeText(opts.url).then(function () { return { shared: false, copied: true }; });
+      }
+      return Promise.resolve({ shared: false });
+    };
+    window.SLNative = { isNative: false, share: webShare, haptic: function () { return Promise.resolve(); } };
+    window.SceneLinkNative = window.SLNative;
     return;
   }
 
-  document.documentElement.classList.add('sl-native');
-  document.body && document.body.classList.add('sl-native');
+  var platform = (Cap.getPlatform && Cap.getPlatform()) || 'ios';
+  var root = document.documentElement;
+  root.classList.add('sl-native', 'sl-native-' + platform);
 
   var SLNative = {
     isNative: true,
-    platform: Cap.getPlatform && Cap.getPlatform(),
+    platform: platform,
     ready: false,
     pushToken: null,
-    appVersion: null
+    appVersion: null,
+    online: navigator.onLine !== false
   };
   window.SLNative = SLNative;
+  window.SceneLinkNative = SLNative;
 
-  function getAppVersion() {
+  function onReady(fn) {
+    if (document.body) fn();
+    else document.addEventListener('DOMContentLoaded', fn, { once: true });
+  }
+  onReady(function () { document.body.classList.add('sl-native', 'sl-native-' + platform); });
+
+  // ── Styles: safe areas, offline banner ─────────────────────────────
+  (function injectStyles() {
+    var css =
+      'html.sl-native{--sl-sat:env(safe-area-inset-top,0px);--sl-sar:env(safe-area-inset-right,0px);' +
+      '--sl-sab:env(safe-area-inset-bottom,0px);--sl-sal:env(safe-area-inset-left,0px);--sl-keyboard:0px;' +
+      '-webkit-tap-highlight-color:transparent;}' +
+      'html.sl-native body{-webkit-touch-callout:none;}' +
+      'html.sl-native input,html.sl-native textarea,html.sl-native select,html.sl-native [contenteditable]{-webkit-touch-callout:default;}' +
+      '#slNativeOffline{position:fixed;left:50%;transform:translateX(-50%) translateY(-140%);' +
+      'top:calc(var(--sl-sat,0px) + 10px);z-index:2147483000;display:flex;align-items:center;gap:8px;' +
+      'max-width:calc(100vw - 32px);padding:9px 16px;border-radius:999px;font:600 13.5px/1.3 system-ui,-apple-system,sans-serif;' +
+      'color:#f5f5f7;background:rgba(24,24,30,.96);border:1px solid rgba(212,175,55,.55);' +
+      'box-shadow:0 8px 24px rgba(0,0,0,.45);transition:transform .28s ease,opacity .28s ease;opacity:0;pointer-events:none;}' +
+      '#slNativeOffline.is-visible{transform:translateX(-50%) translateY(0);opacity:1;}' +
+      '#slNativeOffline .sl-native-dot{width:8px;height:8px;border-radius:50%;background:#f0b429;flex:none;}' +
+      '#slNativeOffline.is-online{border-color:rgba(74,222,128,.6);}#slNativeOffline.is-online .sl-native-dot{background:#4ade80;}' +
+      '@media (prefers-reduced-motion:reduce){#slNativeOffline{transition:none;}}';
+    var s = document.createElement('style');
+    s.id = 'sl-native-styles';
+    s.textContent = css;
+    (document.head || root).appendChild(s);
+  })();
+
+  // ── Status bar: light text on SceneLink's dark background ──────────
+  (function statusBar() {
+    var S = plugin('StatusBar');
+    if (!S) return;
+    // Capacitor style "DARK" = light text for dark backgrounds.
+    safeCall(function () { return S.setStyle && S.setStyle({ style: 'DARK' }); });
+    if (platform === 'android') {
+      safeCall(function () { return S.setBackgroundColor && S.setBackgroundColor({ color: '#0B0B0F' }); });
+    }
+    safeCall(function () { return S.setOverlaysWebView && S.setOverlaysWebView({ overlay: false }); });
+  })();
+
+  // ── Keyboard: keep the iOS accessory bar (Done / arrows) visible ────
+  (function keyboard() {
+    var K = plugin('Keyboard');
+    if (!K || !K.addListener) return;
+    if (platform === 'ios') {
+      safeCall(function () { return K.setAccessoryBarVisible && K.setAccessoryBarVisible({ isVisible: true }); });
+      safeCall(function () { return K.setStyle && K.setStyle({ style: 'DARK' }); });
+    }
+    K.addListener('keyboardWillShow', function (info) {
+      root.classList.add('sl-keyboard-open');
+      root.style.setProperty('--sl-keyboard', ((info && info.keyboardHeight) || 0) + 'px');
+    });
+    K.addListener('keyboardWillHide', function () {
+      root.classList.remove('sl-keyboard-open');
+      root.style.setProperty('--sl-keyboard', '0px');
+    });
+  })();
+
+  // ── Haptics ────────────────────────────────────────────────────────
+  var lastHaptic = 0;
+  SLNative.haptic = function (kind) {
+    var H = plugin('Haptics');
+    if (!H) return Promise.resolve();
+    var now = Date.now();
+    if (now - lastHaptic < 60) return Promise.resolve();
+    lastHaptic = now;
     try {
-      return Cap.Plugins && Cap.Plugins.App && Cap.Plugins.App.getInfo().then(function (info) {
-        SLNative.appVersion = info && (info.version || info.build);
-        return SLNative.appVersion;
+      if (kind === 'success' && H.notification) return Promise.resolve(H.notification({ type: 'SUCCESS' })).catch(function () {});
+      if (kind === 'selection' && H.selectionChanged) return Promise.resolve(H.selectionChanged()).catch(function () {});
+      if (H.impact) return Promise.resolve(H.impact({ style: kind === 'heavy' ? 'MEDIUM' : 'LIGHT' })).catch(function () {});
+    } catch (_) {}
+    return Promise.resolve();
+  };
+
+  var HAPTIC_SELECTOR = [
+    '[data-sl-action="save"]', '[data-sl-action="add-to-list"]', '[data-action="save"]',
+    '[data-action="favorite"]', '[data-action="save-to-list"]', '[data-action="save-list"]',
+    '[data-save]', '[data-save-venue]', '[data-fav-btn]', '[data-rsvp]',
+    '[aria-label*="Save" i]', '[aria-label*="Favorite" i]', '[aria-label*="Favourite" i]',
+    '.sl-bottom-tabs a', '[data-vote]', '[data-plan-vote]'
+  ].join(',');
+
+  document.addEventListener('click', function (ev) {
+    var t = ev.target;
+    if (!t || !t.closest) return;
+    var hit = t.closest(HAPTIC_SELECTOR);
+    if (!hit || hit.disabled || hit.getAttribute('aria-disabled') === 'true') return;
+    var isTab = hit.matches('.sl-bottom-tabs a');
+    SLNative.haptic(isTab ? 'selection' : 'light');
+  }, true);
+
+  // ── Native share sheet ─────────────────────────────────────────────
+  var webNavigatorShare = typeof navigator.share === 'function' ? navigator.share.bind(navigator) : null;
+  function absoluteUrl(u) {
+    if (!u) return undefined;
+    try { return new URL(u, SITE_ORIGIN + '/').href; } catch (_) { return undefined; }
+  }
+  SLNative.share = function (opts) {
+    opts = opts || {};
+    var Share = plugin('Share');
+    var payload = { title: opts.title || 'SceneLink', text: opts.text || undefined, url: absoluteUrl(opts.url), dialogTitle: opts.dialogTitle || undefined };
+    if (!payload.url && !payload.text) payload.text = payload.title;
+    if (Share && Share.share) {
+      return Promise.resolve(Share.share(payload)).then(function (r) {
+        return { shared: true, activityType: r && r.activityType };
+      }).catch(function (err) {
+        var msg = String((err && err.message) || err || '');
+        if (/cancel/i.test(msg)) { var e = new Error('Share canceled'); e.name = 'AbortError'; throw e; }
+        throw err;
       });
-    } catch (_) { return Promise.resolve(null); }
+    }
+    if (webNavigatorShare) return webNavigatorShare(opts).then(function () { return { shared: true }; });
+    return Promise.resolve({ shared: false });
+  };
+  // Route existing "More…" / share buttons that call navigator.share() to the native sheet.
+  if (plugin('Share')) {
+    try {
+      Object.defineProperty(navigator, 'share', {
+        configurable: true,
+        writable: true,
+        value: function (data) { return SLNative.share(data || {}); }
+      });
+      Object.defineProperty(navigator, 'canShare', { configurable: true, writable: true, value: function () { return true; } });
+    } catch (_) {}
   }
 
-  // ── Status bar (keep dark) ───────────────────────────────────────
-  try {
-    if (Cap.Plugins && Cap.Plugins.StatusBar) {
-      var S = Cap.Plugins.StatusBar;
-      S.setStyle && S.setStyle({ style: 'DARK' }).catch(() => {});
-      S.setBackgroundColor && S.setBackgroundColor({ color: '#0a0a0a' }).catch(() => {});
-      S.setOverlaysWebView && S.setOverlaysWebView({ overlay: false }).catch(() => {});
+  // ── Geolocation: native permission prompt + CoreLocation ────────────
+  (function geolocation() {
+    var G = plugin('Geolocation');
+    if (!G || !G.getCurrentPosition || !navigator.geolocation) return;
+    var watches = {}, nextWatch = 1;
+    function toPos(p) {
+      var c = (p && p.coords) || {};
+      return {
+        coords: {
+          latitude: c.latitude, longitude: c.longitude, accuracy: c.accuracy,
+          altitude: c.altitude == null ? null : c.altitude,
+          altitudeAccuracy: c.altitudeAccuracy == null ? null : c.altitudeAccuracy,
+          heading: c.heading == null ? null : c.heading,
+          speed: c.speed == null ? null : c.speed
+        },
+        timestamp: (p && p.timestamp) || Date.now()
+      };
     }
-  } catch (_) {}
+    function toErr(e) {
+      var msg = String((e && e.message) || e || '');
+      var denied = /denied|permission/i.test(msg);
+      return { code: denied ? 1 : 2, message: msg || 'Location unavailable', PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 };
+    }
+    function nativeOptions(o) {
+      o = o || {};
+      return {
+        enableHighAccuracy: !!o.enableHighAccuracy,
+        timeout: typeof o.timeout === 'number' && isFinite(o.timeout) ? o.timeout : 15000,
+        maximumAge: typeof o.maximumAge === 'number' ? o.maximumAge : 0
+      };
+    }
+    var geo = navigator.geolocation;
+    try {
+      geo.getCurrentPosition = function (success, error, options) {
+        Promise.resolve(G.getCurrentPosition(nativeOptions(options)))
+          .then(function (p) { if (typeof success === 'function') success(toPos(p)); })
+          .catch(function (e) { if (typeof error === 'function') error(toErr(e)); });
+      };
+      geo.watchPosition = function (success, error, options) {
+        var id = nextWatch++;
+        watches[id] = null;
+        Promise.resolve(G.watchPosition(nativeOptions(options), function (p, err) {
+          if (err) { if (typeof error === 'function') error(toErr(err)); }
+          else if (p && typeof success === 'function') success(toPos(p));
+        })).then(function (cbId) {
+          if (id in watches) watches[id] = cbId; else safeCall(function () { return G.clearWatch({ id: cbId }); });
+        }).catch(function (e) { if (typeof error === 'function') error(toErr(e)); });
+        return id;
+      };
+      geo.clearWatch = function (id) {
+        var cbId = watches[id];
+        delete watches[id];
+        if (cbId != null) safeCall(function () { return G.clearWatch({ id: cbId }); });
+      };
+    } catch (_) {}
+  })();
 
-  // ── Push notifications ───────────────────────────────────────────
-  function registerPush() {
-    var P = Cap.Plugins && Cap.Plugins.PushNotifications;
-    if (!P) return;
-
-    P.requestPermissions().then(function (result) {
-      if (result && (result.receive === 'granted' || result.receive === 'prompt-with-rationale')) {
-        P.register();
-      } else {
-        console.log('[native] push permission denied');
+  // ── Offline banner & reconnect ─────────────────────────────────────
+  var banner = null, hideTimer = null, wasOffline = false;
+  function showBanner(online) {
+    onReady(function () {
+      if (!banner) {
+        banner = document.createElement('div');
+        banner.id = 'slNativeOffline';
+        banner.setAttribute('role', 'status');
+        banner.setAttribute('aria-live', 'polite');
+        banner.innerHTML = '<span class="sl-native-dot" aria-hidden="true"></span><span class="sl-native-text"></span>';
+        document.body.appendChild(banner);
       }
-    }).catch((e) => console.warn('[native] push perm err', e));
+      clearTimeout(hideTimer);
+      banner.querySelector('.sl-native-text').textContent = online
+        ? 'Back online'
+        : 'You\u2019re offline \u2014 some features are limited';
+      banner.classList.toggle('is-online', !!online);
+      banner.classList.add('is-visible');
+      if (online) hideTimer = setTimeout(function () { banner.classList.remove('is-visible'); }, 2200);
+    });
+  }
+  function setOnline(online) {
+    online = !!online;
+    if (online === SLNative.online) return;
+    SLNative.online = online;
+    root.classList.toggle('sl-offline', !online);
+    if (!online) { wasOffline = true; showBanner(false); }
+    else if (wasOffline) {
+      wasOffline = false;
+      showBanner(true);
+      window.dispatchEvent(new CustomEvent('sl-native-online'));
+      // Refresh data that failed while offline, without interrupting typing.
+      var ae = document.activeElement;
+      var typing = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName);
+      if (window.SLApi && window.SLApi.me) window.SLApi.me().catch(function () {});
+      if (!typing && /\/offline\.html$/.test(location.pathname)) location.replace('/');
+    }
+  }
+  (function network() {
+    var N = plugin('Network');
+    window.addEventListener('offline', function () { setOnline(false); });
+    window.addEventListener('online', function () { setOnline(true); });
+    if (N && N.getStatus) {
+      Promise.resolve(N.getStatus()).then(function (s) {
+        if (s && s.connected === false) { SLNative.online = true; setOnline(false); }
+      }).catch(function () {});
+    }
+    if (N && N.addListener) {
+      N.addListener('networkStatusChange', function (s) { setOnline(s && s.connected); });
+    }
+    if (navigator.onLine === false) { SLNative.online = true; setOnline(false); }
+  })();
 
+  // ── Push notifications ─────────────────────────────────────────────
+  function authToken() { try { return localStorage.getItem('sl_jwt_token') || ''; } catch (_) { return ''; } }
+
+  function sendTokenWhenReady() {
+    if (!SLNative.pushToken) return;
+    if (!authToken()) return; // wait until the user signs in
+    if (window.SLApi && window.SLApi.registerPushToken) {
+      window.SLApi.registerPushToken(SLNative.pushToken, platform === 'ios' ? 'ios' : 'android', null, SLNative.appVersion)
+        .then(function () { SLNative.pushRegistered = true; })
+        .catch(function (e) { console.warn('[native] push register err', e && e.message); });
+    } else {
+      setTimeout(sendTokenWhenReady, 400);
+    }
+  }
+  window.addEventListener('sl-auth-ready', sendTokenWhenReady);
+
+  var pushListenersAdded = false;
+  function addPushListeners(P) {
+    if (pushListenersAdded) return;
+    pushListenersAdded = true;
     P.addListener('registration', function (token) {
       var raw = token && (token.value || token.token);
       if (!raw) return;
       SLNative.pushToken = raw;
-      var platform = SLNative.platform === 'ios' ? 'ios' : 'android';
-
-      function sendTokenWhenReady() {
-        if (window.SLApi && window.SLApi.registerPushToken) {
-          var tok = null;
-          try { tok = localStorage.getItem('sl_jwt_token'); } catch (_){}
-          if (!tok) return; // wait for user to sign in
-          window.SLApi.registerPushToken(raw, platform, Cap.DeviceId || null, SLNative.appVersion)
-            .then(() => console.log('[native] push token registered'))
-            .catch((e) => console.warn('[native] push register err', e.message));
-        } else {
-          setTimeout(sendTokenWhenReady, 400);
-        }
-      }
       sendTokenWhenReady();
-      // Also send when user signs in later
-      window.addEventListener('sl-auth-ready', sendTokenWhenReady, { once: true });
     });
-
-    P.addListener('registrationError', function (err) {
-      console.warn('[native] push registration error', err);
-    });
-
-    // Foreground: show native-ish toast instead of system notification
+    P.addListener('registrationError', function (err) { console.warn('[native] push registration error', err); });
     P.addListener('pushNotificationReceived', function (n) {
       var title = (n && (n.title || (n.notification && n.notification.title))) || 'SceneLink';
-      var body  = (n && (n.body  || (n.notification && n.notification.body)))  || '';
-      if (window.SLToast) window.SLToast(title + (body ? ' — ' + body : ''), 3500, 'success');
+      var body = (n && (n.body || (n.notification && n.notification.body))) || '';
+      if (typeof window.SLToast === 'function') window.SLToast(title + (body ? ' \u2014 ' + body : ''), 3500, 'success');
     });
-
-    // Tap action: navigate
     P.addListener('pushNotificationActionPerformed', function (a) {
       var data = (a && a.notification && a.notification.data) || {};
-      if (data.url) location.href = data.url;
-      else if (data.type === 'message' && data.user_id) location.href = '/messages.html?user=' + data.user_id;
-      else if (data.type === 'friend_request') location.href = '/profile.html#friends';
-      else if (data.type === 'plan_invite') location.href = '/plan-with-friends.html';
+      var target = null;
+      if (data.url) target = data.url;
+      else if (data.type === 'message' && data.user_id) target = '/messages.html?user=' + encodeURIComponent(data.user_id);
+      else if (data.type === 'friend_request') target = '/profile.html#friends';
+      else if (data.type === 'plan_invite') target = '/plan-with-friends.html';
+      if (target) openInApp(target);
     });
   }
 
-  // Re-register push token on logout/delete-account
+  // Ask for permission only from a user action (Apple discourages prompts at launch).
+  SLNative.enablePush = function () {
+    var P = plugin('PushNotifications');
+    if (!P) return Promise.resolve({ granted: false, reason: 'unavailable' });
+    addPushListeners(P);
+    return Promise.resolve(P.requestPermissions()).then(function (result) {
+      var granted = result && (result.receive === 'granted' || result.receive === 'prompt-with-rationale');
+      if (granted) return Promise.resolve(P.register()).then(function () { return { granted: true }; });
+      return { granted: false, reason: (result && result.receive) || 'denied' };
+    }).catch(function (e) { return { granted: false, reason: String((e && e.message) || e) }; });
+  };
+
+  function registerPushIfAlreadyAllowed() {
+    var P = plugin('PushNotifications');
+    if (!P || !P.checkPermissions) return;
+    addPushListeners(P);
+    Promise.resolve(P.checkPermissions()).then(function (result) {
+      if (result && result.receive === 'granted') P.register();
+    }).catch(function () {});
+  }
+
   SLNative.unregisterPush = function () {
     if (!SLNative.pushToken) return Promise.resolve();
     if (window.SLApi && window.SLApi.unregisterPushToken) {
-      return window.SLApi.unregisterPushToken(SLNative.pushToken).catch(() => {});
+      return window.SLApi.unregisterPushToken(SLNative.pushToken).catch(function () {});
     }
     return Promise.resolve();
   };
-  window.SLPush = { unregister: SLNative.unregisterPush };
+  window.SLPush = { unregister: SLNative.unregisterPush, enable: SLNative.enablePush };
 
-  // ── Deep links (scenelink://... or https://scenelink.app/...) ────
-  try {
-    var A = Cap.Plugins && Cap.Plugins.App;
-    if (A && A.addListener) {
-      A.addListener('appUrlOpen', function (event) {
-        if (!event || !event.url) return;
-        try {
-          var u = new URL(event.url);
-          // Translate web URL or custom scheme to an in-app path
-          var path = u.pathname + (u.search || '') + (u.hash || '');
-          if (path && path !== location.pathname + location.search + location.hash) {
-            location.href = path;
-          }
-        } catch (_) {}
+  // ── Links: keep SceneLink pages in the app, send others to Safari ───
+  function openInApp(url) {
+    try {
+      var u = new URL(url, location.href);
+      var path;
+      if (u.protocol === 'scenelink:') {
+        // scenelink://venues/slug → /venues/slug
+        path = '/' + (u.hostname ? u.hostname + u.pathname : u.pathname).replace(/^\/+/, '') + u.search + u.hash;
+      } else {
+        path = u.pathname + u.search + u.hash;
+      }
+      if (path && path !== location.pathname + location.search + location.hash) location.href = path;
+      else if (u.hash) location.hash = u.hash;
+    } catch (_) {}
+  }
+  function isSceneLinkHost(h) { return h === 'scenelink.app' || h === 'www.scenelink.app'; }
+
+  document.addEventListener('click', function (ev) {
+    if (ev.defaultPrevented || ev.button !== 0) return;
+    var a = ev.target && ev.target.closest && ev.target.closest('a[href]');
+    if (!a) return;
+    var href = a.getAttribute('href') || '';
+    if (!/^https?:/i.test(href) && !/^scenelink:/i.test(href)) return;
+    var u;
+    try { u = new URL(href, location.href); } catch (_) { return; }
+    if (u.protocol === 'scenelink:' || isSceneLinkHost(u.hostname)) {
+      if (a.target === '_blank') {
+        ev.preventDefault();
+        openInApp(u.href);
+      }
+      return;
+    }
+    // External site (venue website, reservations, maps): open in the system browser.
+    ev.preventDefault();
+    window.open(u.href, '_blank', 'noopener');
+  }, false);
+
+  (function appLinks() {
+    var A = plugin('App');
+    if (!A || !A.addListener) return;
+    A.addListener('appUrlOpen', function (event) { if (event && event.url) openInApp(event.url); });
+    if (A.getLaunchUrl) {
+      Promise.resolve(A.getLaunchUrl()).then(function (r) { if (r && r.url) openInApp(r.url); }).catch(function () {});
+    }
+    if (platform === 'android') {
+      A.addListener('backButton', function (ev) {
+        if (ev && ev.canGoBack) history.back();
+        else if (history.length > 1) history.back();
+        else A.exitApp();
       });
     }
-  } catch (_) {}
+    A.addListener('appStateChange', function (state) {
+      if (state && state.isActive) {
+        if (window.SLApi && window.SLApi.me) window.SLApi.me().catch(function () {});
+        sendTokenWhenReady();
+      }
+    });
+  })();
 
-  // ── Android back button ──────────────────────────────────────────
-  try {
-    var A2 = Cap.Plugins && Cap.Plugins.App;
-    if (A2 && A2.addListener && SLNative.platform === 'android') {
-      A2.addListener('backButton', function () {
-        if (history.length > 1) history.back();
-        else A2.exitApp();
-      });
-    }
-  } catch (_) {}
+  // ── Kick off ───────────────────────────────────────────────────────
+  function getAppVersion() {
+    var A = plugin('App');
+    if (!A || !A.getInfo) return Promise.resolve(null);
+    return Promise.resolve(A.getInfo()).then(function (info) {
+      SLNative.appVersion = info && (info.version || info.build) || null;
+      return SLNative.appVersion;
+    }).catch(function () { return null; });
+  }
 
-  // ── Network listener (optional — shows toast) ────────────────────
-  try {
-    var N = Cap.Plugins && Cap.Plugins.Network;
-    if (N && N.addListener) {
-      N.addListener('networkStatusChange', function (s) {
-        if (!s.connected && window.SLToast) window.SLToast('Offline — some features limited', 2500, 'error');
-        else if (s.connected && window.SLToast) window.SLToast('Back online', 1800, 'success');
-      });
-    }
-  } catch (_) {}
-
-  // ── App resume: re-check auth ────────────────────────────────────
-  try {
-    var A3 = Cap.Plugins && Cap.Plugins.App;
-    if (A3 && A3.addListener) {
-      A3.addListener('appStateChange', function (state) {
-        if (state && state.isActive && window.SLApi && window.SLApi.me) {
-          window.SLApi.me().catch(() => {});
-        }
-      });
-    }
-  } catch (_) {}
-
-  // Kick off
-  getAppVersion().finally(function () {
+  getAppVersion().then(function () {
     SLNative.ready = true;
-    registerPush();
+    registerPushIfAlreadyAllowed();
+    var Splash = plugin('SplashScreen');
+    if (Splash && Splash.hide) safeCall(function () { return Splash.hide({ fadeOutDuration: 250 }); });
     window.dispatchEvent(new CustomEvent('sl-native-ready', { detail: SLNative }));
   });
 })();
@@ -6333,10 +6965,14 @@ if (typeof module !== 'undefined' && module.exports) {
       console.warn('[pwa] SW register failed', e.message);
     });
 
-    // Reload when controller changes (after skipWaiting)
+    // Reload when controller changes (after skipWaiting) — but only when an
+    // older worker was already controlling this page. On a first visit the new
+    // worker claims the page (clients.claim) and reloading there would load
+    // every page twice for new visitors.
     var refreshing = false;
+    var hadController = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener('controllerchange', function () {
-      if (refreshing) return;
+      if (refreshing || !hadController) return;
       refreshing = true;
       location.reload();
     });
@@ -6445,32 +7081,14 @@ if (typeof module !== 'undefined' && module.exports) {
     try { console.log('[report]', kind || '', msg); } catch(_){}
   }
 
-  var activeDialog = null;
-  function currentToken(){
-    try { return window.SLAuth && typeof window.SLAuth.token === 'function' ? window.SLAuth.token() : localStorage.getItem('sl_jwt_token') || ''; } catch (_) { return ''; }
-  }
-  function currentGeneration(){
-    if (window.SLAuth && typeof window.SLAuth.accountSessionGeneration === 'function') return window.SLAuth.accountSessionGeneration();
-    if (window.SLAuth && typeof window.SLAuth.sessionEpoch === 'function') return window.SLAuth.sessionEpoch();
-    return null;
-  }
-  function accountChanged(){
-    if (activeDialog && !activeDialog.current()) activeDialog.close();
-  }
-  ['sl-auth-changed','sl-auth-change','sl-auth-ready'].forEach(function(type){
-    window.addEventListener(type,accountChanged);
-    document.addEventListener(type,accountChanged);
-  });
-  window.addEventListener('storage',function(event){if(event.key === null || event.key === 'sl_jwt_token')accountChanged();});
-
   function open(targetType, targetId, opts) {
     opts = opts || {};
     if (!targetType || !targetId) return;
 
     // Require login
-    var tok = currentToken(), generation = currentGeneration();
+    var tok = null;
+    try { tok = localStorage.getItem('sl_jwt_token'); } catch(_) {}
     if (!tok) {
-      if (activeDialog) activeDialog.close();
       if (window.SLAuthOpen) window.SLAuthOpen();
       else toast('Sign in to report content', 'error');
       return;
@@ -6479,11 +7097,8 @@ if (typeof module !== 'undefined' && module.exports) {
     injectStyle();
 
     // Remove any existing modal
-    if (activeDialog) activeDialog.close();
     var prev = document.getElementById('slReportOverlay');
     if (prev) prev.remove();
-    var previousOverflow = document.body.style.overflow;
-    var closed = false, pending = false, context;
 
     var subject = opts.label || (targetType + ' content');
 
@@ -6513,24 +7128,10 @@ if (typeof module !== 'undefined' && module.exports) {
     document.body.appendChild(ov);
     document.body.style.overflow = 'hidden';
 
-    function current(){
-      return !closed && activeDialog === context && ov.isConnected && tok === currentToken() &&
-        (generation === null || generation === currentGeneration());
-    }
-
     function close() {
-      if (closed) return;
-      closed = true;
-      // A report can contain private context. Wipe even detached references;
-      // ending a session must not leave its draft in a later account's dialog.
-      ov.querySelectorAll('textarea,input').forEach(function(input){ input.value=''; if(input.type==='radio')input.checked=false; });
       try { ov.remove(); } catch(_) {}
-      if (activeDialog === context) {
-        activeDialog = null;
-        document.body.style.overflow = previousOverflow;
-      }
+      document.body.style.overflow = '';
     }
-    context = {current:current,close:close};activeDialog = context;
 
     ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
     document.getElementById('slRepCancel').addEventListener('click', close);
@@ -6538,8 +7139,6 @@ if (typeof module !== 'undefined' && module.exports) {
     var chosen = null;
     ov.querySelectorAll('.sl-rep-row').forEach(function (row) {
       row.addEventListener('click', function () {
-        if (!current()) { close(); return; }
-        if (pending) return;
         chosen = row.dataset.k;
         ov.querySelectorAll('.sl-rep-row').forEach(function (r) { r.classList.remove('sel'); });
         row.classList.add('sel');
@@ -6550,9 +7149,7 @@ if (typeof module !== 'undefined' && module.exports) {
     });
 
     document.getElementById('slRepSubmit').addEventListener('click', function () {
-      if (!current()) { close(); return; }
-      if (!chosen || pending) return;
-      pending = true;
+      if (!chosen) return;
       var err = document.getElementById('slRepErr');
       err.style.display = 'none';
       var btn = this;
@@ -6560,20 +7157,15 @@ if (typeof module !== 'undefined' && module.exports) {
       btn.textContent = 'Submitting…';
       var details = (document.getElementById('slRepDetails').value || '').trim().slice(0, 1000);
 
-      var request;
-      try { request = window.SLApi.reportContent(targetType, targetId, chosen, details); }
-      catch (error) { request = Promise.reject(error); }
-      Promise.resolve(request).then(function (r) {
-        if (!current()) return;
+      window.SLApi.reportContent(targetType, targetId, chosen, details).then(function (r) {
         close();
+        window.dispatchEvent(new CustomEvent('sl-content-reported',{detail:{target_type:targetType,target_id:targetId}}));
         if (r && r.already_reported) {
           toast('Already reported — thanks for letting us know.', 'success');
         } else {
           toast('Report submitted. Our team will review it shortly.', 'success');
         }
       }).catch(function (e) {
-        if (!current()) return;
-        pending = false;
         err.textContent = (e && e.message) || 'Could not submit report';
         err.style.display = 'block';
         btn.disabled = false;
@@ -6635,8 +7227,6 @@ if (typeof module !== 'undefined' && module.exports) {
       '.sl-acct-btn:hover{background:rgba(229,57,53,0.1);border-color:#e53935;color:#fff;}',
       '.sl-acct-btn.neutral{color:rgba(255,255,255,0.7);border-color:rgba(255,255,255,0.2);}',
       '.sl-acct-btn.neutral:hover{color:#fff;border-color:#D4AF37;}',
-      '.sl-acct-btn:disabled{opacity:0.5;cursor:not-allowed;}',
-      '.sl-acct-session-actions{display:flex;flex-wrap:wrap;gap:10px;}',
       '#slspPanelSettings .sl-acct-btn{background:transparent;color:#ff8a80;border-color:rgba(229,57,53,0.4);}',
       '#slspPanelSettings .sl-acct-btn:hover{background:rgba(229,57,53,0.1);color:#fff;border-color:#e53935;}',
       '#slspPanelSettings .sl-acct-btn.neutral{color:var(--sl-ui-text,#f5f6f7);border-color:var(--sl-ui-border,#49535e);}',
@@ -6669,19 +7259,12 @@ if (typeof module !== 'undefined' && module.exports) {
     document.head.appendChild(s);
   }
 
-  var closeDialog = null, pendingOwners = new Set(), pendingSessionOwners = new Set();
+  var closeDialog = null, pendingOwners = new Set();
   function sessionKey(){
     try { return localStorage.getItem('sl_jwt_token') || ''; } catch (_) { return ''; }
   }
 
   var observedSession = sessionKey(), sessionGeneration = 0;
-
-  function updateSessionButtons(){
-    var pending = pendingSessionOwners.has(sessionKey());
-    var single = document.getElementById('slAcctLogout'), all = document.getElementById('slAcctLogoutAll');
-    if (single) single.disabled = pending;
-    if (all) { all.disabled = pending; all.textContent = pending ? 'Signing out everywhere…' : 'Sign out everywhere'; }
-  }
 
   function updateDeleteButton(){
     var button = document.getElementById('slAcctDeleteBtn');
@@ -6696,15 +7279,7 @@ if (typeof module !== 'undefined' && module.exports) {
     var returnFocus = document.activeElement;
     var oldOverflow = document.body.style.overflow;
     var closed = false, generation = sessionGeneration, requirementsTimer = null, requirementsRequest = 0, cancelRequirements = null;
-    var accountGeneration = window.SLAuth && typeof window.SLAuth.accountSessionGeneration === 'function' ? window.SLAuth.accountSessionGeneration() : null;
     function ownsSession(){ return sessionKey() === owner && sessionGeneration === generation; }
-    function ownsDeletionReceipt(){
-      // A protected read may observe deletion and invalidate this session before
-      // DELETE's committed receipt arrives. Preserve its cleanup instructions,
-      // while a genuine account replacement or explicit logout still wins.
-      return accountGeneration !== null && window.SLAuth && typeof window.SLAuth.ownsAccountSession === 'function'
-        ? window.SLAuth.ownsAccountSession(owner, accountGeneration) : ownsSession();
-    }
     function ownsDialog(){ return !closed && ownsSession(); }
     var status = document.getElementById('slAcctStatus');
     if (status) status.textContent = '';
@@ -6737,7 +7312,7 @@ if (typeof module !== 'undefined' && module.exports) {
         '<p>Type <b>DELETE</b> to confirm.</p>' +
         '<input type="text" aria-label="Type DELETE to confirm account deletion" id="slAcctConfirm" placeholder="Type DELETE to confirm" autocomplete="off">' +
         '<p id="slAcctRequirementStatus" role="status" aria-live="polite">Checking how to confirm your account…</p>' +
-        '<p id="slAcctAppleRevokeNotice" hidden>Apple authorization is separate from local account deletion. After deletion, we will show any pending revocation or manual step in your Apple Account settings.</p>' +
+        '<p id="slAcctAppleRevokeNotice" hidden>Apple access is not revoked automatically. After deletion, we will show how to disconnect SceneLink in your Apple Account settings.</p>' +
         '<button type="button" id="slAcctRetryRequirements" class="sl-acct-link" hidden>Try again</button>' +
         '<button type="button" id="slAcctReauthenticate" class="sl-acct-link" hidden>Sign in again</button>' +
         pwField +
@@ -6886,13 +7461,9 @@ if (typeof module !== 'undefined' && module.exports) {
       // Once the deadline wins, later completion must never claim success or
       // clear a session, even if the same person has opened a new request.
       Promise.race([Promise.resolve(request),deadline]).then(function (result) {
-        if (!ownsDeletionReceipt()) return;
+        if (!ownsSession()) return;
         if(!result || result.deleted !== true) throw new Error('Deletion was not confirmed. Please try again.');
         var manualAppleRevocation = result.apple_revocation_required === true;
-        var pendingAppleRevocation = !!(result.apple_cleanup && Number(result.apple_cleanup.pending) > 0);
-        var cleanup = result.provider_cleanup && result.provider_cleanup.status;
-        var pendingMedia = cleanup === 'pending' || cleanup === 'pending_and_manual_review';
-        var manualMedia = cleanup === 'manual_review_required' || cleanup === 'pending_and_manual_review';
         close();
         // Preserve native push cleanup while this is still the deleted session.
         if (window.Capacitor && window.SLPush && window.SLPush.unregister) {
@@ -6913,9 +7484,6 @@ if (typeof module !== 'undefined' && module.exports) {
               '<p style="color:rgba(255,255,255,0.7);font-size:14px;line-height:1.5;margin:0 0 24px;">' +
                 'Your SceneLink account has been deleted. A deletion receipt retains your account ID and deletion time.' +
               '</p>' +
-              (pendingMedia ? '<p id="slAcctMediaCleanupPending" style="color:var(--sl-ui-muted,#b9c1ca);font-size:14px;line-height:1.5;">Removal of hosted photos is pending. Account deletion does not confirm that the photo provider, cached copies or backups have finished removing them.</p>' : '') +
-              (manualMedia ? '<p id="slAcctMediaCleanupReview" style="color:var(--sl-ui-muted,#b9c1ca);font-size:14px;line-height:1.5;">Some older photo records require an ownership review before provider removal. Contact SceneLink support for the remaining photo cleanup.</p>' : '') +
-              (pendingAppleRevocation ? '<p id="slAcctAppleRevocationPending" style="color:var(--sl-ui-muted,#b9c1ca);font-size:14px;line-height:1.5;">Removal of your Apple authorization is pending. Your SceneLink account and sessions are deleted; Apple has not yet confirmed the remaining revocation. Contact SceneLink support if you need help with this step.</p>' : '') +
               (manualAppleRevocation ?
                 '<p style="color:var(--sl-ui-muted,#b9c1ca);font-size:14px;line-height:1.5;">Apple access has not been revoked automatically. On your iPhone, open Settings, choose your Apple Account, then Sign in with Apple. Select SceneLink and follow Apple&#39;s steps to remove access.</p>' +
                 '<p><a id="slAcctAppleRevokeHelp" href="https://support.apple.com/102571" target="_blank" rel="noopener noreferrer" style="color:var(--sl-ui-gold,#e3bc54);">Open Apple&#39;s instructions</a></p>' : '') +
@@ -6923,8 +7491,8 @@ if (typeof module !== 'undefined' && module.exports) {
               'padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:600;">Return home</a>' +
             '</div>' +
           '</div>';
-        // Keep remaining provider-cleanup instructions available until the person leaves.
-        if(!manualAppleRevocation && !pendingAppleRevocation && !pendingMedia && !manualMedia) setTimeout(function () { if (!sessionKey()) location.href = '/'; }, 3000);
+        // Keep the remaining Apple instructions available until the person leaves.
+        if(!manualAppleRevocation) setTimeout(function () { if (!sessionKey()) location.href = '/'; }, 3000);
       }).catch(function (e) {
         if (!ownsSession()) return;
         var outcomeUnknown = e && e.code === 'ACCOUNT_DELETION_OUTCOME_UNKNOWN';
@@ -7010,12 +7578,11 @@ if (typeof module !== 'undefined' && module.exports) {
     section.innerHTML =
       '<div class="sl-acct-card">' +
         '<h3>Account</h3>' +
-        '<p>Sign out of this browser, or end every SceneLink session on your devices. Signing out everywhere includes this browser.</p>' +
-        '<div class="sl-acct-session-actions">' +
-          '<button type="button" class="sl-acct-btn neutral" id="slAcctLogout">Sign out</button>' +
-          '<button type="button" class="sl-acct-btn neutral" id="slAcctLogoutAll">Sign out everywhere</button>' +
+        '<p>Manage your SceneLink account preferences and active sessions.</p>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:10px;">' +
+          '<button class="sl-acct-btn neutral" id="slAcctLogout">Sign out</button>' +
+          '<button class="sl-acct-btn neutral" id="slAcctLogoutAll">Sign out of all devices</button>' +
         '</div>' +
-        '<p id="slAcctSessionStatus" role="status" aria-live="polite"></p>' +
       '</div>' +
       '<div class="sl-acct-card sl-acct-danger" style="margin-top:14px;">' +
         '<h3>Danger zone</h3>' +
@@ -7025,7 +7592,6 @@ if (typeof module !== 'undefined' && module.exports) {
       '</div>';
     main.appendChild(section);
     updateDeleteButton();
-    updateSessionButtons();
 
     document.getElementById('slAcctLogout').addEventListener('click', function () {
       if (!confirm('Sign out of SceneLink?')) return;
@@ -7036,30 +7602,20 @@ if (typeof module !== 'undefined' && module.exports) {
       }
     });
 
+    document.getElementById('slAcctLogoutAll').addEventListener('click', function () {
+      if (!confirm('Sign out of SceneLink on all devices? You will need to sign in again everywhere.')) return;
+      var btn = document.getElementById('slAcctLogoutAll');
+      if (btn) { btn.disabled = true; btn.textContent = 'Signing out…'; }
+      var fn = (window.SLAuth && window.SLAuth.logoutAll) ? window.SLAuth.logoutAll : (window.SLApi && window.SLApi.logoutAll);
+      if (fn) {
+        fn({reload:false}).then(function(){
+          if (!sessionKey()) location.href = '/';
+        });
+      }
+    });
+
     document.getElementById('slAcctDeleteBtn').addEventListener('click', function () {
       openDeleteModal();
-    });
-    document.getElementById('slAcctLogoutAll').addEventListener('click', function () {
-      var owner = sessionKey(), generation = sessionGeneration;
-      if (!owner || pendingSessionOwners.has(owner)) return;
-      if (!confirm('Sign out of every SceneLink session, including this browser? You will need to sign in again on each device.')) return;
-      pendingSessionOwners.add(owner); updateSessionButtons();
-      var status = document.getElementById('slAcctSessionStatus');
-      if (status) status.textContent = 'Confirming sign-out on all your devices…';
-      var request;
-      try {
-        if (!window.SLAuth || typeof window.SLAuth.logoutAll !== 'function') throw new Error('Sign-out everywhere is unavailable. Reload the page and try again.');
-        // The canonical operation redirects only after explicit server success,
-        // and only if a newer sign-in has not replaced this session.
-        request = window.SLAuth.logoutAll();
-      } catch (error) { request = Promise.reject(error); }
-      Promise.resolve(request).catch(function(error){
-        if (owner !== sessionKey() || generation !== sessionGeneration) return;
-        var currentStatus = document.getElementById('slAcctSessionStatus');
-        if (currentStatus) currentStatus.textContent = error && error.status === 429
-          ? 'Too many account actions. Wait a minute, then try again.'
-          : 'Sign-out on your other devices could not be confirmed. Check your connection and try again. If this session has expired, sign in again first.';
-      }).finally(function(){ pendingSessionOwners.delete(owner); updateSessionButtons(); });
     });
   }
 
@@ -7118,16 +7674,20 @@ if (typeof module !== 'undefined' && module.exports) {
     s.textContent = [
       /* Only visible on mobile */
       '@media (max-width: 860px) {',
-      '  body { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }',
+      '  html, body { min-height: 100dvh; }',
+      '  body.sl-has-tabs { padding-bottom: calc(148px + env(safe-area-inset-bottom, 0px) + var(--sl-vv-lift, 0px)); }',
+      '  body.sl-has-tabs.sl-hide-concierge, body.sl-has-tabs.sl-keyboard-open, body.sl-has-tabs.sl-form-page { padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px) + var(--sl-vv-lift, 0px)); }',
       '  .sl-bottom-tabs {',
-      '    position: fixed; left: 0; right: 0; bottom: 0;',
+      '    position: fixed; left: 0; right: 0; bottom: var(--sl-vv-lift, 0px);',
+      '    box-sizing: border-box;',
       '    background: rgba(10,10,10,0.92);',
       '    backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);',
       '    border-top: 1px solid rgba(255,255,255,0.08);',
       '    display: flex; justify-content: space-around; align-items: stretch;',
       '    padding-bottom: env(safe-area-inset-bottom, 0px);',
       '    z-index: 9998;',
-      '    height: calc(64px + env(safe-area-inset-bottom, 0px));',
+      '    min-height: calc(56px + env(safe-area-inset-bottom, 0px));',
+      '    height: calc(56px + env(safe-area-inset-bottom, 0px));',
       '  }',
       '  .sl-bottom-tabs a {',
       '    flex: 1; display: flex; flex-direction: column; align-items: center;',
@@ -7182,12 +7742,30 @@ if (typeof module !== 'undefined' && module.exports) {
 
     document.body.appendChild(nav);
     document.body.classList.add('sl-has-tabs');
+    pinViewport();
+  }
+
+  function pinViewport() {
+    var vv = window.visualViewport;
+    var lift = 0;
+    if (vv) lift = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    document.documentElement.style.setProperty('--sl-vv-lift', lift + 'px');
+  }
+
+  function watchViewport() {
+    pinViewport();
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', pinViewport);
+      window.visualViewport.addEventListener('scroll', pinViewport);
+    }
+    window.addEventListener('resize', pinViewport);
   }
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', inject);
+    document.addEventListener('DOMContentLoaded', function () { inject(); watchViewport(); });
   } else {
     inject();
+    watchViewport();
   }
 })();
 
@@ -7315,7 +7893,7 @@ if (typeof module !== 'undefined' && module.exports) {
   function isLoggedIn() {
     try {
       if (window.SLAuth && typeof SLAuth.isLoggedIn === 'function') return !!SLAuth.isLoggedIn();
-      return !!(localStorage.getItem('sl_auth_token') || localStorage.getItem('sl_jwt_token'));
+      return !!(localStorage.getItem('sl_jwt_token') || localStorage.getItem('sl_auth_token'));
     } catch (_) { return false; }
   }
 
@@ -7348,7 +7926,7 @@ if (typeof module !== 'undefined' && module.exports) {
       }
       // Fallback: direct fetch
       var base = (window.SL_API_BASE || '/api').replace(/\/$/, '');
-      var token = localStorage.getItem('sl_auth_token') || localStorage.getItem('sl_jwt_token');
+      var token = localStorage.getItem('sl_jwt_token') || localStorage.getItem('sl_auth_token');
       if (!token) return null;
       var resp = await fetch(base + '/conversations/unread-count', {
         headers: { Authorization: 'Bearer ' + token },

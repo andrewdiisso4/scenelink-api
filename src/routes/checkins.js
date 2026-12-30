@@ -37,6 +37,9 @@ router.post('/', requireAuth, async (req, res) => {
     // Increment going_count
     await pool.query('UPDATE venues SET going_count = going_count + 1 WHERE id = $1', [venue_id]);
 
+    try { await require('../loyalty/service').afterCheckin(pool, req.user.id, result.rows[0]); }
+    catch (err) { console.error('[loyalty] check-in', err && err.message); }
+
     res.status(201).json({ checkin: result.rows[0] });
   } catch (err) {
     console.error('Create checkin error:', err);

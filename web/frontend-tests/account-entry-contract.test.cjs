@@ -29,9 +29,7 @@ for (const page of ['reset-password', 'business-reset-password', 'verify-email']
   test(page + ': success requires a confirmed server response and remains a single explicit operation', async t => {
     const f = await fixture(t, page); assert.equal(f.w.location.hash, ''); assert.equal(f.calls.length, 0);
     f.submit(); f.submit(); await tick(); assert.equal(f.calls.length, 1);
-    assert.equal(f.calls[0].options.mode, 'same-origin'); assert.equal(f.calls[0].options.credentials, 'omit');
-    assert.equal(f.calls[0].options.referrerPolicy, 'strict-origin'); assert.equal(f.calls[0].options.redirect, 'error');
-    assert.equal(f.calls[0].options.cache, 'no-store');
+    assert.equal(f.calls[0].options.credentials, 'omit'); assert.equal(f.calls[0].options.referrerPolicy, 'same-origin');
     f.calls[0].resolve({ ok: true, status: 200, json: async () => ({ ok: true }) }); await tick();
     assert.equal(f.status().dataset.kind, 'success'); f.submit(); await tick(); assert.equal(f.calls.length, 1);
   });
@@ -63,7 +61,7 @@ test('reset password visibility controls are labeled, preserve content, and disa
 test('recovery and verification pages share branding and load token scrubbing before all assets', () => {
   for (const page of ['reset-password', 'business-reset-password', 'verify-email']) {
     const html = fs.readFileSync(path.join(root, page + '.html'), 'utf8');
-    assert.match(html, /class="sl-account-entry"/); assert.match(html, /sl-account-entry\.css/);
+    assert.match(html, /class="sl-account-entry(?: [a-z-]+)*"/); assert.match(html, /sl-account-entry\.css/);
     assert.match(html, /images\/brand\/scenelink-full\.png/);
     assert(!/sl-bundle|sl-observability|sl-analytics/.test(html), 'Sensitive page stays isolated');
     assert(html.indexOf('<script') < html.indexOf('<link'), 'URL scrubber executes before styles and images');

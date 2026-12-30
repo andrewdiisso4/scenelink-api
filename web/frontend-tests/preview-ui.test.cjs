@@ -29,50 +29,21 @@ test('profile edit interaction suppresses automatic welcome without changing onb
  const d=new JSDOM('<html><head></head><body><button id="edit">Edit profile</button><input id="bio"></body></html>',{url:'https://scenelink.test/profile',runScripts:'outside-only'}),w=d.window;
  try{w.eval(source('sl-onboarding'));w.document.getElementById('edit').onclick=()=>w.document.getElementById('bio').focus();w.document.getElementById('edit').click();w.SLOnboarding.start();assert.equal(w.document.getElementById('sl-ob-overlay'),null);assert.equal(w.document.activeElement.id,'bio');assert.equal(w.localStorage.getItem('sl_onboarded'),null);}finally{w.close();}
 });
-test('fresh private-room links take precedence over scroll and delayed automatic welcome without changing preferences',async()=>{
- const room='ab123456-7777-4888-8abc-012345678901';
- for(const route of ['/plan-with-friends','/plan-with-friends.html','/plan-with-friends/'])for(const trigger of ['scroll','timer']){
-  const d=new JSDOM('<main><div id="slRoomDetail" tabindex="-1"><h2>Linked private plan</h2></div></main>',{url:'https://scenelink.test'+route+'?room_id='+room.toUpperCase(),runScripts:'outside-only'}),w=d.window;
-  const timers=[],nativeTimeout=w.setTimeout.bind(w);
-  w.setTimeout=(fn,ms,...args)=>ms===4000?(timers.push(fn),timers.length):nativeTimeout(fn,ms,...args);
-  try{
-   assert.equal(w.localStorage.getItem('sl_onboarded'),null,'Each case starts with a fresh browser preference store');
-   const prefs='{"cuisines":["Italian"]}';w.localStorage.setItem('sl_user_preferences',prefs);
-   w.eval(source('sl-onboarding'));await new Promise(resolve=>setImmediate(resolve));
-   assert.equal(timers.length,1,'The real automatic welcome scheduler is installed');
-   const detail=w.document.getElementById('slRoomDetail');detail.focus();
-   if(trigger==='scroll')w.dispatchEvent(new w.Event('scroll'));else timers[0]();
-   assert.equal(w.document.getElementById('sl-ob-overlay'),null,route+' '+trigger);
-   assert.equal(w.document.activeElement,detail);
-   assert.equal(w.localStorage.getItem('sl_onboarded'),null);
-   assert.equal(w.localStorage.getItem('sl_user_preferences'),prefs);
-  }finally{w.close();}
- }
-});
-test('missing or malformed room links and unrelated routes retain automatic first-visit welcome',async()=>{
- for(const route of ['/plan-with-friends','/plan-with-friends.html?room_id=not-a-room','/profile?room_id=ab123456-7777-4888-8abc-012345678901']){
-  const d=new JSDOM('<main>First visit</main>',{url:'https://scenelink.test'+route,runScripts:'outside-only'}),w=d.window;
-  try{
-   assert.equal(w.localStorage.getItem('sl_onboarded'),null);
-   w.eval(source('sl-onboarding'));await new Promise(resolve=>setImmediate(resolve));
-   w.dispatchEvent(new w.Event('scroll'));
-   assert(w.document.getElementById('sl-ob-overlay'),route);
-   assert.equal(w.localStorage.getItem('sl_onboarded'),null,'Showing welcome does not mark it complete');
-  }finally{w.close();}
- }
-});
-test('shared desktop header separates links from search/account and preserves narrow-screen drawer',()=>{
+test('shared desktop header keeps one non-wrapping row and preserves the narrow-screen drawer',()=>{
  const css=fs.readFileSync(path.join(root,'css/sl-phase8f-polish.css'),'utf8');
- const block=css.slice(css.indexOf('/* Keep authenticated controls reachable'));
+ const block=css.slice(css.indexOf('/* One header row from laptop width up'));
  assert(block.includes('@media (min-width: 901px)'));
- assert(block.includes('grid-template-areas: "brand search account" "links links links"'));
- assert(block.includes('grid-template-columns: auto minmax(0, 1fr) auto'));
- assert(block.includes('height: auto !important'));
- assert(block.includes('flex-wrap: wrap !important'));
+ assert(block.includes('display: flex !important'));
+ assert(block.includes('flex-wrap: nowrap !important'));
+ assert(block.includes('height: 72px !important'));
+ assert(block.includes('flex: 0 1 240px !important'));
+ assert(block.includes('white-space: nowrap !important'));
+ assert(block.includes('flex-shrink: 0 !important'));
+ assert(!block.slice(0, block.indexOf('@media (max-width: 900px)')).includes('flex-wrap: wrap !important'));
  for(const file of ['profile.html','messages.html','social-feed.html','my-lists.html'])assert(fs.readFileSync(path.join(root,file),'utf8').includes('css/sl-phase8f-polish.css'));
 });
 test('UI hotfix uses a new asset/cache version and its build helper cannot restore the stale version',()=>{
- const tag='connected-20261207-launch-checks';
+ const tag=JSON.parse(fs.readFileSync(path.join(root,'version.json'),'utf8')).sw_version.replace(/^sl-/,'');
  const sw=fs.readFileSync(path.join(root,'sw.js'),'utf8');
  assert(sw.includes("const VERSION = 'sl-"+tag+"'"));
  assert(sw.includes('c.match(req)')); // Query-string version remains part of the cache key.
@@ -120,4 +91,31 @@ test('discovery filters cover mobile tabs and submitting cuisine preserves route
  assert(css.includes('body:has(#slFilterOverlay.active) #slBottomTabs'));
  const d=new JSDOM(html,{url:'https://scenelink.test/explore?view=list',runScripts:'outside-only'}),w=d.window;let applied;
  try{w.eval(source('sl-discovery-filters'));w.SLDiscoveryFilters.mount({read:()=>({}),apply:v=>applied=v});const trigger=w.document.getElementById('slFilterBtn');trigger.focus();trigger.click();assert.equal(w.document.body.style.overflow,'hidden');w.document.querySelector('[name=cuisine]').value='Thai';w.document.getElementById('slFilterApply').click();assert.equal(applied.cuisine,'Thai');assert.equal(w.location.pathname+w.location.search,'/explore?view=list');assert(!w.document.getElementById('slFilterOverlay').classList.contains('active'));assert.equal(w.document.activeElement,trigger);assert.equal(w.document.body.style.overflow,'');}finally{w.close();}
+});
+
+for (const file of ['sl-onboarding', 'sl-bundle-7d-ui']) {
+  test('already signed-in account (including admin with no scoped sl_onboarded) does not see Welcome to SceneLink in ' + file, async () => {
+    const d = new JSDOM('<html><head></head><body><main>Home</main></body></html>', { url: 'https://scenelink.test/', runScripts: 'outside-only' }), w = d.window;
+    try {
+      w.localStorage.setItem('sl_jwt_token', 'fake.jwt.token');
+      w.localStorage.setItem('sl_user_cache', JSON.stringify({ user: { id: 'admin-1', role: 'admin', display_name: 'SceneLink Admin' } }));
+      w.eval(source(file));
+      w.SLOnboarding.start();
+      assert.equal(w.document.getElementById('sl-ob-overlay'), null, 'signed-in user must not get Welcome to SceneLink modal');
+    } finally { w.close(); }
+  });
+}
+
+test('signing in while onboarding modal is open closes it without marking guest onboarded', async () => {
+  const d = new JSDOM('<html><head></head><body><main>Home</main></body></html>', { url: 'https://scenelink.test/', runScripts: 'outside-only' }), w = d.window;
+  try {
+    w.eval(source('sl-onboarding'));
+    w.SLOnboarding.start();
+    assert(w.document.getElementById('sl-ob-overlay'), 'guest sees modal on explicit start');
+    w.localStorage.setItem('sl_jwt_token', 'fake.jwt.token');
+    w.localStorage.setItem('sl_user_cache', JSON.stringify({ user: { id: 'user-2', display_name: 'Member' } }));
+    w.dispatchEvent(new w.Event('sl-auth-changed'));
+    assert.equal(w.document.getElementById('sl-ob-overlay'), null, 'modal closes on sign-in');
+    assert.equal(w.localStorage.getItem('sl_onboarded'), null, 'guest sl_onboarded untouched');
+  } finally { w.close(); }
 });

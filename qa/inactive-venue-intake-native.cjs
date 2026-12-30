@@ -58,7 +58,10 @@ function inactiveClaims(row){
   assert.equal(row.is_active,false);assert.equal(row.needs_manual_review,true);
   const facts=new Set(['id','slug','source','external_id','name','type','category','address','city','state','zip_code','lat','lng',
     'is_active','needs_manual_review','is_claimed','has_real_photo','featured','trending','spotlight','review_reasons','field_provenance','duplicate_review','created_at','updated_at']);
-  for(const [key,value]of Object.entries(row))if(!facts.has(key))assert.equal(value,null,'Unknown claim must be null: '+key);
+  for(const [key,value]of Object.entries(row)){
+    if(key==='search_tsv'){assert.equal(typeof value,'string');continue;}
+    if(!facts.has(key))assert.equal(value,null,'Unknown claim must be null: '+key);
+  }
   for(const key of ['is_claimed','has_real_photo','featured','trending','spotlight'])if(Object.hasOwn(row,key))assert.equal(row[key],false);
   for(const key of ['field_provenance','duplicate_review'])if(Object.hasOwn(row,key))assert.deepEqual(row[key],{});
   assert.deepEqual(row.review_reasons,['inactive_source_intake_pending_review']);

@@ -7,6 +7,7 @@ module.exports=async function messagingIntegration({api,pool,check,crypto}){
     for(const role of ['sender','receiver','outsider']){
       const user=await api('POST','/auth/signup',{email:`${role}.${suffix}@example.invalid`,username:`msg_${role}_${suffix}`,display_name:'Local message '+role,password:'Isolated message QA password 123'},null,201);accounts.push(user);
       await pool.query('UPDATE users SET email_verified_at=NOW(),verified_email=lower(email) WHERE id=$1',[user.user.id]);
+      await api('PATCH','/users/me/settings',{allow_messages:'everyone'},user.token);
     }
   });
   const [a,b,c]=accounts;let cid,original,edited,second,last,baseline;

@@ -89,7 +89,10 @@ test('unverified welcome explains separate verification without granting ownersh
  const u=await account();await enqueue(pool,u);await dispatcher.drain();
  assert.match(sends[0].text,/sign in and verify your email first/);assert(!sends[0].html.includes('Test'));assert(!sends[0].html.includes('<Person>'));
  assert.equal((await pool.query('SELECT email_verified_at FROM users WHERE id=$1',[u.id])).rows[0].email_verified_at,null);
- assert.doesNotMatch(sends[0].text,/token=|1,600|AI Concierge/);assert.equal(sends[0].subject,'Welcome to SceneLink');
+ assert.doesNotMatch(sends[0].text,/token=|1,600|real-time data|powered by/i);
+ assert.match(sends[0].text,/Ask AI Concierge for venue ideas/);
+ assert.match(sends[0].text,/Save venues to lists/);
+ assert.equal(sends[0].subject,'Welcome to SceneLink');
 });
 test('verified OAuth welcome has no unnecessary verification instruction',async()=>{
  const u=await account({verified:true});await enqueue(pool,u);await dispatcher.drain();assert.doesNotMatch(sends[0].text,/verify your email first/);assert.match(sends[0].html,/Test &lt;Person&gt;/);

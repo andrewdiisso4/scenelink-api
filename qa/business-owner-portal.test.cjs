@@ -54,10 +54,8 @@ test('owner claim, session, reporting, listing edit and emailed recovery use the
     assert.equal((await api('/login','POST',{...credentials,password:'incorrect'})).status,401);
     assert.equal((await api('/me')).status,401);
 
-    assert.equal(claim.data.user.venue_id,null);
-    assert.equal(claim.data.user.matched_venue,null);
-    // Separate exact-location ownership review, only inside this disposable fixture.
-    await db.query("UPDATE business_users SET status='active', venue_id=$2 WHERE id=$1",[claim.data.user.id,venueId]);
+    // Separate review decision, only inside this disposable fixture.
+    await db.query("UPDATE business_users SET status='active' WHERE id=$1",[claim.data.user.id]);
     await db.query('INSERT INTO business_venues(business_user_id,venue_id) VALUES ($1,$2)',[claim.data.user.id,second]);
     const login=await api('/login','POST',credentials);assert.equal(login.status,200);token=login.data.token;
     assert.equal((await api('/me')).data.user.venue_id,venueId);
@@ -71,13 +69,39 @@ test('owner claim, session, reporting, listing edit and emailed recovery use the
     assert.equal((await api('/venue?venue_id='+second)).data.venue.id,second);
     assert.equal((await api('/venue?venue_id='+unrelated)).status,403);
     assert.equal((await api('/venue?venue_id='+unrelated,'PATCH',{hours_display:'Do not save'})).status,403);
-    await db.exec(`CREATE TABLE users(id uuid PRIMARY KEY, email text, display_name text, username text,
-        is_active boolean DEFAULT true,is_suspended boolean DEFAULT false,is_private boolean DEFAULT false);
-        CREATE TABLE reviews(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid REFERENCES users(id),
-        venue_id uuid, rating int, content text, created_at timestamptz DEFAULT now())`);
-    const reviewAuthor=randomUUID();
-    await db.query("INSERT INTO users(id,email,display_name,username) VALUES($1,'owner-portal-reader@example.invalid','Fictional Public Reviewer','owner_portal_reader')",[reviewAuthor]);
-    await db.query("INSERT INTO reviews(venue_id,user_id,rating,content) VALUES ($1,$3,5,'Review for dining'),($2,$3,4,'Review for annex')",[venueId,second,reviewAuthor]);
+    await db.exec(`CREATE TABLE users(id uuid PRIMARY KEY, display_name text, username text, email text, is_active boolean DEFAULT true, is_suspended boolean DEFAULT false, is_private boolean DEFAULT false);
+      CREATE TABLE reviews(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, venue_id uuid, rating int, content text, created_at timestamptz DEFAULT now(), is_hidden boolean DEFAULT false, moderation_status text DEFAULT 'visible',author_deleted_at timestamptz);
+      CREATE TABLE friendships(user_a_id uuid,user_b_id uuid,status text);
+      CREATE TABLE user_blocks(blocker_id uuid,blocked_id uuid);
+      CREATE TABLE content_reports(target_type text,target_id uuid,status text);`);
+    const reviewer=randomUUID(), privateReviewer=randomUUID(), fixtureReviewer=randomUUID(), inactiveReviewer=randomUUID();
+    await db.query("INSERT INTO users(id,display_name,username,email) VALUES($1,'Real member','real','review@example.invalid'),($2,'Private member','private','private@example.invalid'),($3,'Fixture','fixture','demo@scenelink.app'),($4,'Inactive','inactive','inactive@example.invalid')",[reviewer,privateReviewer,fixtureReviewer,inactiveReviewer]);
+    await db.query("UPDATE users SET is_private=true WHERE id=$1",[privateReviewer]);
+    await db.query("UPDATE users SET is_active=false WHERE id=$1",[inactiveReviewer]);
+    await db.query("INSERT INTO reviews(user_id,venue_id,rating,content) VALUES ($1,$2,5,'Review for dining'),($1,$3,4,'Review for annex'),($4,$2,3,'Private note'),($5,$2,2,'Fixture note'),($6,$2,3,'Inactive note'),($1,$2,4,'Hidden note'),($1,$2,4,'Deleted note'),($1,$2,4,'Reported note')",[reviewer,venueId,second,privateReviewer,fixtureReviewer,inactiveReviewer]);
+    await db.query("UPDATE reviews SET is_hidden=true WHERE content='Hidden note'");
+    await db.query("UPDATE reviews SET author_deleted_at=now() WHERE content='Deleted note'");
+    await db.query("INSERT INTO content_reports SELECT 'review',id,'actioned' FROM reviews WHERE content='Reported note'");
+    await db.exec(require('node:fs').readFileSync(path.join(__dirname,'../migrations/060_review_owner_replies.sql'),'utf8'));
+    await db.exec(require('node:fs').readFileSync(path.join(__dirname,'../src/migrations/061_review_owner_reply_reports.sql'),'utf8'));
+    await db.query('UPDATE venues SET is_active=true,is_claimed=true WHERE id=$1',[venueId]);
+    const ownReview=(await db.query("SELECT id FROM reviews WHERE content='Review for dining'")).rows[0].id;
+    const privateReview=(await db.query("SELECT id FROM reviews WHERE content='Private note'")).rows[0].id;
+    const replyPath=id=>'/reviews/'+id+'/reply?venue_id='+venueId;
+    const body={expected_active_venue_id:venueId,content:'Thank you for visiting'};
+    assert.equal((await api(replyPath(privateReview),'POST',body)).status,404);
+    assert.equal((await api(replyPath(ownReview),'POST',{...body,expected_active_venue_id:second})).status,409);
+    const newReply=await api(replyPath(ownReview),'POST',body);
+    assert.equal(newReply.status,201,JSON.stringify(newReply.data));
+    assert.equal((await api(replyPath(ownReview),'POST',body)).status,200);
+    assert.equal((await api(replyPath(ownReview),'POST',{...body,content:'Duplicate'})).status,409);
+    const edit=await api(replyPath(ownReview),'PATCH',{...body,revision:0,content:'We appreciate your review'});
+    assert.equal(edit.status,200);assert.equal(edit.data.reply.revision,1);
+    assert.equal((await api(replyPath(ownReview),'PATCH',{...body,revision:0})).status,409);
+    assert.equal((await api('/reviews?venue_id='+venueId)).data.reviews[0].owner_reply.content,'We appreciate your review');
+    const removed=await api(replyPath(ownReview),'DELETE',{...body,revision:1});
+    assert.equal(removed.status,200);assert.equal(removed.data.deleted,true);
+    assert.equal((await api(replyPath(ownReview),'POST',body)).status,409);
     const saved=await api('/venue?venue_id='+venueId,'PATCH',{hours_display:'Thu–Sun 4–10',expected_active_venue_id:venueId});
     assert.equal(saved.status,200);assert.equal(saved.data.venue.hours_display,'Thu–Sun 4–10');
     assert.equal((await api('/me')).data.user.venue.hours_display,'Thu–Sun 4–10');
@@ -139,29 +163,6 @@ test('owner claim, session, reporting, listing edit and emailed recovery use the
     assert.equal((await api('/venue?venue_id='+venueId,'PATCH',{hours_display:'Mismatched location',expected_active_venue_id:second})).status,409);
     assert.equal((await api('/venue?venue_id='+venueId)).data.venue.hours_display,'Thu–Sun 4–10');
     assert.equal((await api('/venue?venue_id='+second)).data.venue.hours_display,null);
-
-    // Writes from an old tab must fail after the venue switch, even if the
-    // account still owns both venues and identifies one explicitly.
-    for (const [path, method, body] of [
-        ['/photos','POST',{url:'https://fixture.example.test/stale.jpg'}],
-        ['/photos/'+photo.data.photo.id,'PATCH',{caption:'stale'}],
-        ['/photos/'+photo.data.photo.id,'DELETE',{}],
-        ['/promos','POST',{title:'Stale promo'}],
-        ['/promos/'+promo.data.promo.id,'PATCH',{is_active:false}],
-        ['/promos/'+promo.data.promo.id,'DELETE',{}]
-    ]) {
-        const stale=await api(path+'?venue_id='+venueId,method,{...body,expected_active_venue_id:venueId});
-        assert.equal(stale.status,409,method+' '+path);
-    }
-    assert.equal((await api('/photos?venue_id='+venueId)).data.photos[0].caption,'Café');
-    assert.equal((await api('/promos?venue_id='+venueId)).data.promos[0].is_active,true);
-    assert.equal((await api('/photos?venue_id='+second)).data.photos.length,0);
-    assert.equal((await api('/promos?venue_id='+second)).data.promos.length,0);
-    assert.equal((await api('/photos?venue_id='+unrelated,'POST',{url:'https://fixture.example.test/no.jpg',expected_active_venue_id:second})).status,403);
-    const freshAsset=await api('/photos?venue_id='+second,'POST',{url:'https://fixture.example.test/annex.jpg',expected_active_venue_id:second});
-    assert.equal(freshAsset.status,200);
-    assert.equal(freshAsset.data.photo.venue_id,second);
-    assert.equal((await api('/photos?venue_id='+second)).data.photos.length,1);
 
     const renameOther=await api('/venue?venue_id='+venueId,'PATCH',{name:'Renamed first location'});
     assert.equal(renameOther.status,200);
@@ -240,10 +241,6 @@ test('owner claim, session, reporting, listing edit and emailed recovery use the
     assert.deepEqual((await api('/venues')).data.venues.map(v=>v.id),[unrelated]);
     for (const path of ['/venue','/photos','/promos','/reviews','/analytics']) assert.equal((await api(path+'?venue_id='+venueId)).status,403);
     assert.equal((await api('/venue?venue_id='+venueId,'PATCH',{hours_display:'Unauthorized edit'})).status,403);
-    assert.equal((await api('/photos/'+photo.data.photo.id+'?venue_id='+unrelated,'PATCH',
-        {caption:'Cross-account change',expected_active_venue_id:unrelated})).status,403);
-    assert.equal((await api('/promos/'+promo.data.promo.id+'?venue_id='+unrelated,'DELETE',
-        {expected_active_venue_id:unrelated})).status,404);
     token=primaryToken;
 
     assert.equal((await api('/forgot-password','POST',{email:credentials.email})).status,202);

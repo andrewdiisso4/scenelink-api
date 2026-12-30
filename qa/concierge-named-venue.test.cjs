@@ -9,7 +9,7 @@ function queryFunction(file, start, end, pool, extra = {}) {
   return vm.runInNewContext(source.slice(source.indexOf(start), source.indexOf(end)) + '\n' + start.match(/function (\w+)/)[1], {
     pool, availableVenueSQL: () => 'is_active = true', visibleDiscoveryVenueSQL: () => 'hidden = false',
     reviewedPriceSQL: () => 'reviewed_price', publicVenue: v => v, MAX_CANDIDATE_VENUES: 20,
-    VENUE_SELECT: '*', ...require('../src/services/concierge-query-constraints'), ...extra
+    VENUE_SELECT: '*', ...require('../src/services/concierge-query-constraints'), ...require('../src/services/neighborhoods'), ...extra
   });
 }
 test('explicit parsing isolates names including cuisine/category words and preserves constraints', () => {
@@ -65,7 +65,7 @@ test('real embedded PostgreSQL name lookup reaches beyond20 and excludes unavail
  const {availableVenueSQL}=require('../src/services/venue-helpers');
  const {visibleDiscoveryVenueSQL}=require('../src/services/venue-duplicate-discovery');
  try {
-  await db.exec(`CREATE TABLE venues(id integer primary key,name text,address text,city text,neighborhood text,is_active boolean default true,business_status text,duplicate_of text,duplicate_review jsonb,reviewed_price integer); INSERT INTO venues(id,name) SELECT i,'Alpha '||i FROM generate_series(1,40) i; INSERT INTO venues(id,name,address,city,neighborhood,reviewed_price) VALUES(99,'Zebra Italian Cafe','1 Test','Boston','Back Bay',2),(100,'Alias Cafe','2 Test','Boston','Back Bay',2);`);
+  await db.exec(`CREATE TABLE venues(id integer primary key,name text,address text,city text,neighborhood text,neighborhood_slug text,is_active boolean default true,business_status text,duplicate_of text,duplicate_review jsonb,reviewed_price integer); INSERT INTO venues(id,name) SELECT i,'Alpha '||i FROM generate_series(1,40) i; INSERT INTO venues(id,name,address,city,neighborhood,reviewed_price) VALUES(99,'Zebra Italian Cafe','1 Test','Boston','Back Bay',2),(100,'Alias Cafe','2 Test','Boston','Back Bay',2);`);
   await db.query(`UPDATE venues SET duplicate_of='99',duplicate_review=$1 WHERE id=100`,[JSON.stringify({status:'reviewed_duplicate',canonical_id:'99',alias_identity:{name:'Alias Cafe',address:'2 Test',city:'Boston'},canonical_identity:{name:'Zebra Italian Cafe',address:'1 Test',city:'Boston'}})]);
   const query=queryFunction('conciergeAI.js','async function fetchCandidateVenues','async function fetchVenuesByIds',db,{availableVenueSQL,visibleDiscoveryVenueSQL});
   assert.equal((await resolveNamedVenue(db,'Zebra Italian Cafe')).name,'Zebra Italian Cafe');

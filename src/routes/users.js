@@ -14,6 +14,7 @@
 const express = require('express');
 const pool = require('../config/database');
 const { optionalAuth, requireAuth } = require('../middleware/auth');
+const H = require('../launch/shared');
 
 const router = express.Router();
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -35,31 +36,24 @@ router.get('/me', requireAuth, async (req, res) => {
 
 // GET /api/users/search?q=&limit=20
 // Phase 6E: filters out users blocked by, or who have blocked, the caller (when authenticated).
-router.get('/search', optionalAuth, async (req, res) => {
+router.get('/search', requireAuth, async (req, res) => {
   try {
-    const q = String(req.query.q || '').trim();
+    const q = String(req.query.q || '').trim().replace(/^@/, '');
     if (q.length < 2) return res.json({ results: [] });
     const limit = Math.min(parseInt(req.query.limit, 10) || 20, 50);
-    const me = req.user && req.user.id;
+    const me = req.user.id;
 
-    const like = `%${q.toLowerCase()}%`;
-
-    // When authenticated, exclude blocking pairs in either direction.
-    const blockExclusion = me
-      ? `AND u.id NOT IN (
-            SELECT blocked_id FROM user_blocks WHERE blocker_id = $3
-            UNION
-            SELECT blocker_id FROM user_blocks WHERE blocked_id = $3
-         )`
-      : '';
+    const like = `%${H.like(q.toLowerCase())}%`;
 
     const r = await pool.query(
       `SELECT u.id, u.username, u.display_name, u.avatar_url, u.neighborhood, u.bio
          FROM users u
-        WHERE u.is_active = true
+         LEFT JOIN friendships f ON f.user_a_id = LEAST(u.id, $3::uuid) AND f.user_b_id = GREATEST(u.id, $3::uuid) AND f.status = 'accepted'
+        WHERE ${H.actorSQL('u', '$3')}
+          AND u.id <> $3
+          AND (COALESCE(u.discoverable, true) IS TRUE OR f.status = 'accepted')
+          AND (COALESCE(u.is_private, false) IS FALSE OR LOWER(u.username) = $2 OR f.status = 'accepted')
           AND ( LOWER(u.username) LIKE $1 OR LOWER(u.display_name) LIKE $1 )
-          ${me ? 'AND u.id <> $3' : ''}
-          ${blockExclusion}
         ORDER BY
           CASE WHEN LOWER(u.username) = $2 THEN 0
                WHEN LOWER(u.username) LIKE $2 || '%' THEN 1
@@ -67,7 +61,7 @@ router.get('/search', optionalAuth, async (req, res) => {
                ELSE 3 END,
           u.display_name ASC NULLS LAST
         LIMIT ${limit}`,
-      me ? [like, q.toLowerCase(), me] : [like, q.toLowerCase()]
+      [like, q.toLowerCase(), me]
     );
     res.json({ results: r.rows });
   } catch (err) {

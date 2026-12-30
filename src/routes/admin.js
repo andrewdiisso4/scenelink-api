@@ -10,7 +10,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../config/database');
-const { requireAdmin } = require('../middleware/auth');
+const { requireAdmin, requireStaff } = require('../middleware/auth');
 
 // GET /api/admin/stats
 router.get('/stats', requireAdmin, async (req, res) => {
@@ -61,15 +61,39 @@ router.get('/users', requireAdmin, async (req, res) => {
         const term = typeof req.query.search === 'string' ? req.query.search.trim() : '';
         const search = term ? `%${term}%` : null;
 
-        const where = parameter => search ? `WHERE email ILIKE ${parameter} OR display_name ILIKE ${parameter} OR username ILIKE ${parameter}` : '';
+        const role = ['admin', 'moderator', 'business', 'user'].includes(req.query.role) ? req.query.role : '';
+        const status = ['active', 'suspended', 'unverified'].includes(req.query.status) ? req.query.status : '';
+        const test = ['hide', 'only'].includes(req.query.test) ? req.query.test : '';
+        const filters = [];
+        // Venue owners are separate business_users accounts; a member counts as business when their role
+        // is 'business' or an active (approved) business account uses the same email.
+        let ownerSQL = "EXISTS (SELECT 1 FROM business_users b WHERE lower(b.email) = lower(users.email) AND b.status = 'active')";
+        if (role === 'admin') filters.push("role = 'admin'");
+        if (role === 'moderator') filters.push("role = 'moderator'");
+        if (role === 'business') filters.push("(role = 'business' OR (COALESCE(role, 'user') = 'user' AND " + ownerSQL + "))");
+        if (role === 'user') filters.push("COALESCE(role, 'user') = 'user' AND NOT " + ownerSQL);
+        if (status === 'active') filters.push('COALESCE(is_suspended, false) = false');
+        if (status === 'suspended') filters.push('is_suspended = true');
+        if (status === 'unverified') filters.push('email_verified_at IS NULL');
+        if (test === 'hide') filters.push("NOT COALESCE((to_jsonb(users)->>'is_test_account')::boolean, false)");
+        if (test === 'only') filters.push("COALESCE((to_jsonb(users)->>'is_test_account')::boolean, false)");
+        const where = parameter => {
+            const parts = search ? [`(email ILIKE ${parameter} OR display_name ILIKE ${parameter} OR username ILIKE ${parameter})`] : [];
+            parts.push(...filters);
+            if (!parts.length) return '';
+            if (search && !filters.length) return `WHERE email ILIKE ${parameter} OR display_name ILIKE ${parameter} OR username ILIKE ${parameter}`;
+            return 'WHERE ' + parts.join(' AND ');
+        };
         const params = search ? [limit, offset, search] : [limit, offset];
 
-        const [usersResult, countResult] = await Promise.all([
+        const runList = () => Promise.all([
             pool.query(
                 `SELECT id, email, display_name, username, avatar_url, neighborhood, role, oauth_provider,
-                        is_active, created_at, updated_at,
+                        is_active, created_at, updated_at, (to_jsonb(users)->>'is_suspended')::boolean AS is_suspended,
                         (SELECT COUNT(*) FROM checkins WHERE user_id = users.id) as checkin_count,
-                        (SELECT COUNT(*) FROM favorites WHERE user_id = users.id) as favorite_count
+                        (SELECT COUNT(*) FROM favorites WHERE user_id = users.id) as favorite_count,
+                        ${ownerSQL} AS venue_owner,
+                        COALESCE((to_jsonb(users)->>'is_test_account')::boolean, false) AS is_test_account
                  FROM users ${where('$3')}
                  ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2`,
                 params
@@ -79,9 +103,30 @@ router.get('/users', requireAdmin, async (req, res) => {
                 search ? [search] : []
             ),
         ]);
+        let usersResult, countResult;
+        try {
+            [usersResult, countResult] = await runList();
+        } catch (err) {
+            // Older databases without business_users: treat nobody as an approved venue owner.
+            if (err.code !== '42P01' || !/business_users/.test(err.message || '')) throw err;
+            ownerSQL = 'false';
+            filters.length = 0;
+            if (role === 'admin') filters.push("role = 'admin'");
+            if (role === 'moderator') filters.push("role = 'moderator'");
+            if (role === 'business') filters.push("role = 'business'");
+            if (role === 'user') filters.push("COALESCE(role, 'user') = 'user'");
+            if (status === 'active') filters.push('COALESCE(is_suspended, false) = false');
+            if (status === 'suspended') filters.push('is_suspended = true');
+            if (status === 'unverified') filters.push('email_verified_at IS NULL');
+            if (test === 'hide') filters.push("NOT COALESCE((to_jsonb(users)->>'is_test_account')::boolean, false)");
+            if (test === 'only') filters.push("COALESCE((to_jsonb(users)->>'is_test_account')::boolean, false)");
+            [usersResult, countResult] = await runList();
+        }
 
+        let titleMap = new Map();
+        try { titleMap = await require('../services/user-titles').forUsers(pool, usersResult.rows.map(u => u.id)); } catch (_) { titleMap = new Map(); }
         res.json({
-            users: usersResult.rows,
+            users: usersResult.rows.map(u => ({ ...u, title: titleMap.get(u.id) || null })),
             total: parseInt(countResult.rows[0].total),
             search_supported: true,
             page,
@@ -207,11 +252,13 @@ router.get('/venues/list', requireAdmin, async (req, res) => {
         const params = [limit, offset];
         let where = '1=1';
         if (q) {
-            params.push('%' + q + '%');
-            where = `(LOWER(name) LIKE LOWER($${params.length}) OR LOWER(neighborhood) LIKE LOWER($${params.length}))`;
+            params.push('%' + String(q).slice(0, 100).replace(/[\\%_]/g, '\\$&') + '%');
+            where = `(name ILIKE $${params.length} OR neighborhood ILIKE $${params.length})`;
         }
         const rows = await pool.query(
-            `SELECT id, name, neighborhood, type, cuisine, rating, image_url AS image, website, featured AS is_featured, trending AS is_trending, is_active, created_at
+            `SELECT id, name, neighborhood, type, cuisine, rating, image_url AS image, website, featured AS is_featured, trending AS is_trending, is_active, created_at,
+                    (to_jsonb(venues)->>'hidden_at') IS NOT NULL AS is_hidden,
+                    COALESCE(to_jsonb(venues)->'duplicate_review'->>'status', '') = 'reviewed_duplicate' AS is_duplicate
              FROM venues
              WHERE ${where}
              ORDER BY created_at DESC
@@ -333,6 +380,21 @@ router.patch('/contacts/:id', requireAdmin, async (req, res) => {
     }
 });
 
+// GET /api/admin/business — list business users
+router.get('/business', requireAdmin, async (req, res) => {
+    try {
+        const limit = Math.min(200, parseInt(req.query.limit) || 50);
+        const result = await pool.query(
+            `SELECT id, email, venue_name, venue_id, tier, status, phone, website, created_at, last_login
+             FROM business_users ORDER BY created_at DESC LIMIT $1`, [limit]
+        ).catch(() => ({ rows: [] }));
+        const cnt = await pool.query('SELECT COUNT(*) as total FROM business_users').catch(() => ({ rows: [{ total: 0 }] }));
+        res.json({ business_users: result.rows, total: parseInt(cnt.rows[0].total) });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
 // POST /api/admin/test-email — verify SMTP configuration via centralized mailer
 router.post('/test-email', requireAdmin, async (req, res) => {
     const mailer = require('../services/mailer');
@@ -349,6 +411,7 @@ router.post('/test-email', requireAdmin, async (req, res) => {
                 'SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURE',
                 'SMTP_USER (info@scenelink.app)', 'SMTP_PASS (Render env only)',
                 'FROM_EMAIL (info@scenelink.app)', 'FROM_NAME',
+                'REPLY_TO_EMAIL (falls back to SUPPORT_EMAIL)',
                 'SUPPORT_EMAIL', 'CONTACT_FORWARD_TO', 'APP_BASE_URL',
             ],
             current: {
@@ -582,13 +645,14 @@ router.delete('/events/:id', requireAdmin, async (req, res) => {
 router.patch('/reviews/:id', requireAdmin, async (req, res) => {
     try {
         const { is_hidden } = req.body || {};
-        // Ensure column exists
         try {
             await pool.query(`ALTER TABLE reviews ADD COLUMN IF NOT EXISTS is_hidden BOOLEAN DEFAULT false`);
+            await pool.query(`ALTER TABLE reviews ADD COLUMN IF NOT EXISTS moderation_status TEXT DEFAULT 'visible'`);
         } catch (_) {}
+        const hidden = !!is_hidden;
         const q = await pool.query(
-            'UPDATE reviews SET is_hidden=$1 WHERE id=$2 RETURNING *',
-            [!!is_hidden, req.params.id]
+            `UPDATE reviews SET is_hidden=$1, moderation_status=CASE WHEN $1 THEN 'hidden' ELSE 'visible' END WHERE id=$2 RETURNING id, is_hidden, moderation_status`,
+            [hidden, req.params.id]
         );
         if (!q.rows.length) return res.status(404).json({ error: 'Not found' });
         res.json({ ok: true, review: q.rows[0] });
@@ -597,6 +661,147 @@ router.patch('/reviews/:id', requireAdmin, async (req, res) => {
     }
 });
 
-// Business account decisions are mounted only by adminBusiness.js. Keeping a
-// legacy status-only activation handler here would bypass ownership review.
+// POST /api/admin/badges — grant or revoke Editor, Critic, or Influencer.
+// Members have no self-serve grant. An admin cannot badge their own account.
+router.post('/badges', requireAdmin, async (req, res) => {
+    try {
+        const result = await require('../launch/badges').changeBadge(pool, req.user && req.user.id || null, req.body || {});
+        res.json(result);
+    } catch (err) {
+        const status = err.status || 500;
+        if (status >= 500) console.error('[admin/badges]', err.message);
+        res.status(status).json({ error: status >= 500 ? 'Internal server error' : err.message });
+    }
+});
+
+// ═══════════════════════════════════════════════════════════════════════
+// BUSINESS ACCOUNT MODERATION
+// ═══════════════════════════════════════════════════════════════════════
+
+// PATCH /api/admin/business-users/:id  — enable/disable business account
+router.patch('/business-users/:id', requireAdmin, async (req, res) => {
+    try {
+        const { status } = req.body || {};
+        if (!['active', 'disabled', 'pending'].includes(status)) {
+            return res.status(400).json({ error: 'status must be active | disabled | pending' });
+        }
+        const q = await pool.query(
+            'UPDATE business_users SET status=$1 WHERE id=$2 RETURNING id, email, venue_name, status',
+            [status, req.params.id]
+        );
+        if (!q.rows.length) return res.status(404).json({ error: 'Not found' });
+        res.json({ ok: true, business_user: q.rows[0] });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// GET /api/admin/reports — member reports that previously had no reviewer.
+router.get('/reports', requireAdmin, async (req, res) => {
+    try {
+        const status = req.query.status || 'open';
+        if (!['open', 'reviewing', 'actioned', 'dismissed', 'all'].includes(status)) {
+            return res.status(400).json({ error: 'invalid status' });
+        }
+        const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50));
+        const params = [];
+        let where = '';
+        if (status !== 'all') {
+            params.push(status);
+            where = `WHERE r.status = $${params.length}`;
+        }
+        params.push(limit);
+        const result = await pool.query(
+            `SELECT r.id, r.target_type, r.target_id, r.reason, r.details, r.status, r.action_taken, r.created_at, r.reviewed_at,
+                    reporter.username AS reporter_username, reporter.display_name AS reporter_display_name
+             FROM content_reports r
+             JOIN users reporter ON reporter.id = r.reporter_id
+             ${where}
+             ORDER BY r.created_at DESC, r.id DESC
+             LIMIT $${params.length}`,
+            params
+        );
+        res.json({ reports: result.rows, total: result.rows.length });
+    } catch (err) {
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// PATCH /api/admin/reports/:id — dismiss, mark in review, or act on the reported item.
+router.patch('/reports/:id', requireAdmin, async (req, res) => {
+    const { status } = req.body || {};
+    if (!['reviewing', 'dismissed', 'actioned'].includes(status)) {
+        return res.status(400).json({ error: 'status must be reviewing, dismissed, or actioned' });
+    }
+    const id = req.params.id;
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const current = await client.query('SELECT * FROM content_reports WHERE id = $1 FOR UPDATE', [id]);
+        if (!current.rows.length) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ error: 'Report not found' });
+        }
+        const report = current.rows[0];
+        let actionTaken = null;
+        if (status === 'actioned' && report.status !== 'actioned') {
+            actionTaken = await applyReportAction(client, report);
+        }
+        const reviewer = req.user && req.user.id || null;
+        const updated = await client.query(
+            `UPDATE content_reports
+             SET status = $2, reviewed_by = $3, reviewed_at = NOW(),
+                 action_taken = COALESCE($4, action_taken)
+             WHERE id = $1
+             RETURNING id, status, action_taken, reviewed_at`,
+            [id, status, reviewer, actionTaken]
+        );
+        await client.query('COMMIT');
+        res.json({ report: updated.rows[0] });
+    } catch (err) {
+        try { await client.query('ROLLBACK'); } catch (_) {}
+        const code = err.status || 500;
+        res.status(code).json({ error: code >= 500 ? 'Internal server error' : err.message });
+    } finally {
+        client.release();
+    }
+});
+
+async function applyReportAction(client, report) {
+    const target = report.target_id;
+    if (report.target_type === 'post') {
+        const removed = await client.query('DELETE FROM posts WHERE id = $1 RETURNING id', [target]);
+        return removed.rows.length ? 'post_removed' : 'post_already_gone';
+    }
+    if (report.target_type === 'comment') {
+        const removed = await client.query('DELETE FROM post_comments WHERE id = $1 RETURNING post_id', [target]);
+        if (removed.rows.length) {
+            await client.query('UPDATE posts SET comment_count = (SELECT count(*) FROM post_comments WHERE post_id = $1) WHERE id = $1', [removed.rows[0].post_id]);
+            return 'comment_removed';
+        }
+        return 'comment_already_gone';
+    }
+    if (report.target_type === 'review') {
+        await client.query('ALTER TABLE reviews ADD COLUMN IF NOT EXISTS is_hidden BOOLEAN DEFAULT false');
+        await client.query("ALTER TABLE reviews ADD COLUMN IF NOT EXISTS moderation_status TEXT DEFAULT 'visible'");
+        const hidden = await client.query("UPDATE reviews SET is_hidden = true, moderation_status = 'hidden' WHERE id = $1 RETURNING id", [target]);
+        return hidden.rows.length ? 'review_hidden' : 'review_already_gone';
+    }
+    if(report.target_type==='review_reply'){
+        const hidden=await client.query("UPDATE review_owner_replies SET moderation_status='hidden' WHERE id=$1 AND deleted_at IS NULL RETURNING id",[target]);
+        return hidden.rows.length?'review_reply_hidden':'review_reply_already_gone';
+    }
+    if (report.target_type === 'message') {
+        const hidden = await client.query("UPDATE messages SET body = '', deleted_at = COALESCE(deleted_at, NOW()) WHERE id = $1 RETURNING id", [target]);
+        return hidden.rows.length ? 'message_removed' : 'message_already_gone';
+    }
+    if (report.target_type === 'user') {
+        const suspended = await client.query('UPDATE users SET is_suspended = true, suspended_reason = $2, suspended_at = COALESCE(suspended_at, NOW()) WHERE id = $1 RETURNING id', [target, 'Reported content']);
+        return suspended.rows.length ? 'user_suspended' : 'user_already_gone';
+    }
+    const error = new Error('Unsupported report target');
+    error.status = 400;
+    throw error;
+}
+
 module.exports = router;

@@ -7,6 +7,8 @@
   'use strict';
   // The canonical integration owns notifications on these pages. Do not mount a second legacy bell.
   if (document.querySelector('script[src*="sl-social-integration-9a.js"]')) return;
+  // The shared site header has its own bell (bound by the social layer).
+  if (document.getElementById('slHeader')) return;
 
   function ready(fn) {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fn);
@@ -209,6 +211,18 @@
         text = '<b>' + esc(actor) + '</b> sent you a friend request';
         href = '/profile.html';
         break;
+      case 'follow':
+        text = '<b>' + esc(actor) + '</b> started following you';
+        href = n.actor_username ? '/profile?u=' + encodeURIComponent(n.actor_username) : '/profile';
+        break;
+      case 'follow_request':
+        text = '<b>' + esc(actor) + '</b> requested to follow you';
+        href = '/profile';
+        break;
+      case 'follow_accepted':
+        text = '<b>' + esc(actor) + '</b> accepted your follow request';
+        href = n.actor_username ? '/profile?u=' + encodeURIComponent(n.actor_username) : '/profile';
+        break;
       case 'friend_accept':
         text = '<b>' + esc(actor) + '</b> accepted your friend request';
         href = '/profile.html';
@@ -219,11 +233,19 @@
         break;
       case 'post_like':
         text = '<b>' + esc(actor) + '</b> liked your post';
-        href = '/social-feed.html';
+        href = postHref(n);
         break;
       case 'post_comment':
         text = '<b>' + esc(actor) + '</b> commented on your post';
-        href = '/social-feed.html';
+        href = postHref(n);
+        break;
+      case 'mention':
+        text = '<b>' + esc(actor) + '</b> mentioned you';
+        href = postHref(n);
+        break;
+      case 'comment_reply':
+        text = '<b>' + esc(actor) + '</b> replied to your comment';
+        href = postHref(n);
         break;
       case 'plan_invite':
         text = '<b>' + esc(actor) + '</b> invited you to a plan';
@@ -247,6 +269,11 @@
     );
   }
 
+  function postHref(n) {
+    var d = n.data || {}, re = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    var pid = (n.ref_type === 'post' && re.test(n.ref_id || '')) ? n.ref_id : (re.test(d.post_id || '') ? d.post_id : null);
+    return '/social-feed' + (pid ? '?post=' + encodeURIComponent(pid) : '');
+  }
   function esc(s) {
     if (s == null) return '';
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

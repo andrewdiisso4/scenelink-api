@@ -11,7 +11,7 @@ test('NULL-only discovery guard preserves pre017, reviewed, malformed and compos
 });
 test('guard stays NULL-only and the full expression remains parenthesized',()=>{
   const sql=discovery.visibleDiscoveryVenueSQL('venues');
-  assert.ok(sql.startsWith("(to_jsonb(venues)->>'duplicate_of' IS NULL OR NOT EXISTS ("));
+  assert.ok(sql.startsWith("((to_jsonb(venues)->>'hidden_at') IS NULL AND (to_jsonb(venues)->>'duplicate_of' IS NULL OR NOT EXISTS ("));
   assert.ok(sql.endsWith('))'));
   assert.throws(()=>discovery.visibleDiscoveryVenueSQL('duplicate_canonical'));
   for(const alias of ['','v.x','v;DROP TABLE venues','v) OR TRUE --']) assert.throws(()=>discovery.visibleDiscoveryVenueSQL(alias));

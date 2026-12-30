@@ -57,4 +57,22 @@ test('verified OAuth sign-in preserves existing SceneLink profile choices',async
   const read=(await db.query('SELECT avatar_url,profile_revision FROM users WHERE id=$1',[result.user.id])).rows[0];
   assert.equal(result.is_new,true);assert.equal(read.avatar_url,'https://example.invalid/provider-picture.webp');assert.equal(read.profile_revision,1);assert.deepEqual(enqueued,[result.user.id]);
  });
+ await t.test('linking a verified password account keeps the password and session version',async()=>{
+  const user=await existing(null,false);
+  const before=(await db.query('SELECT password_hash,auth_version FROM users WHERE id=$1',[user.id])).rows[0];
+  await login(user.email,user.subject);
+  const after=(await db.query('SELECT password_hash,auth_version FROM users WHERE id=$1',[user.id])).rows[0];
+  assert.equal(after.password_hash,before.password_hash);
+  assert.equal(Number(after.auth_version),Number(before.auth_version));
+ });
+ await t.test('Google adopts an unverified password account and revokes its old session version',async()=>{
+  const id=randomUUID(),email=id+'@example.invalid',subject='unverified-'+id;
+  await db.query(`INSERT INTO users(id,email,password_hash,username,display_name,auth_version) VALUES($1,$2,'preset-hash',$3,'Unverified Person',4)`,[id,email,'u_'+id.slice(0,8)]);
+  const result=await login(email,subject);
+  assert.equal(result.user.email_verified,true);assert.equal(result.is_new,false);
+  const row=(await db.query('SELECT password_hash,auth_version,verified_email,oauth_provider,oauth_id,email_verified_at FROM users WHERE id=$1',[id])).rows[0];
+  assert.equal(row.password_hash,null);assert.equal(Number(row.auth_version),5);
+  assert.equal(row.verified_email,email);assert.equal(row.oauth_provider,'google');assert.equal(row.oauth_id,subject);
+  assert.ok(row.email_verified_at);assert.equal(jwt.decode(result.token).v,5);
+ });
 });

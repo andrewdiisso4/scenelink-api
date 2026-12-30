@@ -7,8 +7,7 @@
   const E = value => C().esc(value);
   const $ = id => document.getElementById(id);
   const providers = {instagram:'Instagram',facebook:'Facebook',tiktok:'TikTok',x:'X',youtube:'YouTube',linkedin:'LinkedIn',snapchat:'Snapchat'};
-  const emptyPage = () => ({items:[],cursor:null,more:false,loading:false,loaded:false,serial:0,error:null,retryMore:false});
-  const state = {epoch:0,session:null,user:null,own:false,public:null,busy:new Set(),achievementSerial:0,search:0,query:'',searchItems:[],searchMore:false,searchNext:0,friendSerial:0,friendItems:[],friendMore:false,friendNext:0,friendLoading:false,friendsLoaded:false,requests:{incoming:emptyPage(),outgoing:emptyPage()},blocked:emptyPage()};
+  const state = {epoch:0,session:null,user:null,own:false,public:null,busy:new Set(),search:0,query:'',searchItems:[],searchMore:false,friendSerial:0,friendItems:[],friendMore:false,friendsLoaded:false};
   const formLocks=new WeakMap();
   function lockPendingControls(form) {
     const controls=form&&formLocks.get(form);if(!controls)return;
@@ -26,142 +25,263 @@
     const url = C().safeUrl(u.avatar_url, true), cl = 'slsp-avatar' + (small ? ' slsp-person-avatar' : ''), initial = name(u).trim().slice(0,1).toUpperCase();
     return url ? '<img class="' + cl + '" src="' + E(url) + '" data-initial="' + E(initial) + '" alt="" referrerpolicy="no-referrer">' : '<span class="' + cl + '" aria-hidden="true">' + E(initial) + '</span>';
   }
-  function photoPreview(user) { return avatar(user,true) + '<p class="slsp-muted slsp-small">' + (user.avatar_url ? 'Your current saved photo.' : 'No photo saved. Your initial appears instead.') + '</p>'; }
-  function action(kind, label, id, fid, extra) { return '<button type="button" data-action="' + E(kind) + '"' + (id ? ' data-id="' + E(id) + '"' : '') + (fid ? ' data-fid="' + E(fid) + '"' : '') + (id && state.busy.has('person:' + id) ? ' disabled data-person-busy="true"' : '') + (extra || '') + '>' + E(label) + '</button>'; }
+  function photoPreview(user) { return avatar(user,true) + '<p class="slsp-muted slsp-small">' + (user.avatar_url ? 'Profile photo' : 'No photo yet') + '</p>'; }
+  function action(kind, label, id, fid, extra) { return '<button type="button" data-action="' + E(kind) + '"' + (id ? ' data-id="' + E(id) + '"' : '') + (fid ? ' data-fid="' + E(fid) + '"' : '') + (extra || '') + '>' + E(label) + '</button>'; }
   function profileLink(u) { return '/profile?u=' + encodeURIComponent(u.id || u.username); }
-  function relationshipActions(u, rel, message) {
+  function relationshipActions(u, rel, message, request) {
     let out = '';
     if (rel && rel.status === 'accepted') out += action('remove','Remove friend',u.id, null, ' class="slsp-danger"');
     else if (rel && rel.status === 'pending' && rel.direction === 'incoming') out += action('accept','Accept request',u.id,rel.id) + action('decline','Decline',u.id,rel.id);
     else if (rel && rel.status === 'pending') out += '<span class="slsp-muted slsp-small">Request pending</span>' + action('remove','Cancel request',u.id);
     else out += action('request','Add friend',u.id);
     if (message) out += '<a class="slsp-button" href="/messages?to=' + encodeURIComponent(u.id) + '">Message</a>';
+    else if (request) out += '<a class="slsp-button" href="/messages?to=' + encodeURIComponent(u.id) + '">Message request</a>';
     return out;
   }
+
+  const linkIcons = {instagram:'fa-instagram',facebook:'fa-facebook-f',tiktok:'fa-tiktok',x:'fa-x-twitter',youtube:'fa-youtube',linkedin:'fa-linkedin-in',snapchat:'fa-snapchat'};
   function renderLinks(user) {
     const links = Array.isArray(user.social_links) ? user.social_links.filter(l => providers[l.provider] && C().safeUrl(l.url)) : [];
-    return '<section class="slsp-card"><h2>Social links</h2><p class="slsp-muted slsp-small">External profile links added by this member. Not connected accounts or verified ownership.</p>' + (links.length ? '<div class="slsp-pills">' + links.map(l => '<a class="slsp-pill" href="' + E(C().safeUrl(l.url)) + '" target="_blank" rel="noopener noreferrer">' + E(providers[l.provider]) + ' ↗</a>').join('') + '</div>' : '<p class="slsp-empty">No social links shared.</p>') + '</section>';
+    if (!links.length) return '';
+    return '<div class="pf-links" aria-label="Social links">' + links.map(l => '<a class="pf-link-chip" href="' + E(C().safeUrl(l.url)) + '" target="_blank" rel="noopener noreferrer" title="' + E(providers[l.provider]) + ' (external link, not verified)"><i class="fab ' + E(linkIcons[l.provider] || 'fa-link') + '" aria-hidden="true"></i><span>' + E(providers[l.provider]) + '</span></a>').join('') + '<span class="pf-sr">Links added by this member. Not connected accounts or verified ownership.</span></div>';
+  }
+  // Member title from the admin-managed ladder (Explorer, Regular, Insider, Local Legend), computed from real activity or set by an admin.
+  function titlePill(t) {
+    if (!t || typeof t.name !== 'string' || !t.name) return '';
+    return '<span class="slsp-title-pill pf-title" data-title-source="' + E(t.source === 'override' ? 'override' : 'computed') + '"><span aria-hidden="true">' + E(String(t.icon || '').slice(0, 8)) + '</span> ' + E(t.name.slice(0, 40)) + '</span>';
+  }
+  function coverHtml(u) {
+    const url = C().safeUrl(u.cover_url || u.cover_image_url, true);
+    return '<div class="pf-cover' + (url ? ' has-img' : '') + '" aria-hidden="true">' + (url ? '<img src="' + E(url) + '" alt="" referrerpolicy="no-referrer">' : '<svg class="pf-cover-art" viewBox="0 0 1200 240" preserveAspectRatio="xMidYMax slice"><path d="M0 240V196h60v-30h30v30h40v-60h24v-28h12v28h24v90h40v-44h50v-70h10v-26h8v26h10v70h40v54h50v-110l30-24 30 24v110h40v-40h60v40h30v-80h20v-40h6v40h20v80h50v-50h70v50h40v-120l46-30v150h40v-64h50v64h60v-36h70v36h50v-90h24v90h56V240z" fill="currentColor"/></svg>') + '</div>';
+  }
+  function moreMenu(u, extra) {
+    return '<details class="pf-more"><summary class="pf-icon-btn" aria-label="More options"><i class="fas fa-ellipsis" aria-hidden="true"></i></summary><div class="pf-menu" role="menu">' + (extra || '') + action('mute','Mute',u.id,null,' role="menuitem"') + action('report','Report',u.id,null,' role="menuitem" class="slsp-danger"') + '</div></details>';
+  }
+  function heroRelationship(u, rel, message, request) {
+    let main = '', menu = '';
+    if (rel && rel.status === 'accepted') { main += '<span class="pf-btn pf-is-friend" aria-label="You are friends"><i class="fas fa-user-check" aria-hidden="true"></i> Friends</span>'; menu += action('remove','Remove friend',u.id,null,' role="menuitem"'); }
+    else if (rel && rel.status === 'pending' && rel.direction === 'incoming') { main += action('accept','Accept request',u.id,rel.id,' class="pf-btn pf-primary"'); menu += action('decline','Decline request',u.id,rel.id,' role="menuitem"'); }
+    else if (rel && rel.status === 'pending') { main += '<span class="pf-btn pf-is-pending">Requested</span>'; menu += action('remove','Cancel friend request',u.id,null,' role="menuitem"'); }
+    else main += action('request','Add friend',u.id,null,' class="pf-btn"');
+    if (message) main += '<a class="pf-btn" href="/messages?to=' + encodeURIComponent(u.id) + '">Message</a>';
+    else if (request) main += '<a class="pf-btn" href="/messages?to=' + encodeURIComponent(u.id) + '">Message</a>';
+    return main + moreMenu(u, menu) + action('block','Block',u.id,null,' class="pf-btn pf-block-btn slsp-danger"');
   }
   function renderHero() {
-    const u = state.user, p = state.public || {}, own = state.own;
-    return '<section class="slsp-card slsp-hero">' + avatar(u) + '<div class="slsp-grow"><div class="slsp-hero-identity"><p class="slsp-kicker">' + (own ? 'Your SceneLink' : 'SceneLink member') + '</p><h1>' + E(name(u)) + '</h1><p class="slsp-muted">' + E(u.username ? '@' + u.username : 'Username not set') + '</p></div><div class="slsp-hero-details">' + ((own || p.can_view === true) && u.bio ? '<p class="slsp-bio">' + E(u.bio) + '</p>' : '') + ((own || p.can_view === true) && (u.neighborhood || u.city) ? '<p class="slsp-muted slsp-small">' + E([u.neighborhood,u.city].filter(Boolean).join(' · ')) + '</p>' : '') + '<div class="slsp-row">' + (own ? action('edit','Edit profile',null,null,' class="slsp-primary"') + '<a class="slsp-button" href="/messages">Open inbox</a>' : C().token() ? relationshipActions(u,p.friendship_status,p.can_message === true) + action('block','Block',u.id) + action('report','Report',u.id) : '<button type="button" class="sl-auth-trigger slsp-primary">Sign in to connect</button>') + '</div>' + (!own && C().token() && p.can_message !== true ? '<p class="slsp-muted slsp-small slsp-actions">Messaging is unavailable under the current privacy settings.</p>' : '') + '</div></div></section>';
+    const u = state.user, p = state.public || {}, own = state.own, show = own || p.can_view === true;
+    const place = show ? [u.neighborhood, u.city].filter(Boolean).join(' · ') : '';
+    let actions;
+    if (own) actions = action('edit','Edit profile',null,null,' class="pf-btn"') + '<button type="button" class="pf-btn" data-pf="share">Share profile</button><button type="button" class="pf-icon-btn" id="slspTabFriends" data-tab="friends" aria-label="Friends"><i class="fas fa-user-group" aria-hidden="true"></i></button><button type="button" class="pf-icon-btn" id="slspTabSettings" data-tab="settings" aria-label="Settings"><i class="fas fa-gear" aria-hidden="true"></i></button>';
+    else if (C().token()) actions = '<span id="pfFollowSlot" class="pf-follow-slot"></span>' + heroRelationship(u,p.friendship_status,p.can_message === true,p.message_request === true);
+    else actions = '<button type="button" class="sl-auth-trigger slsp-primary pf-btn">Sign in to connect</button>';
+    return '<section class="slsp-hero pf-hero">' + coverHtml(u) + '<div class="pf-head"><div class="pf-avatar">' + avatar(u) + '</div><div class="pf-actions slsp-row">' + actions + '</div></div><div class="pf-ident"><h1>' + E(name(u)) + '</h1>' + titlePill(p.title) + '<p class="pf-handle">' + E(u.username ? '@' + u.username : 'Username not set') + '</p>' + (show && u.bio ? '<p class="slsp-bio pf-bio">' + E(u.bio) + '</p>' : '') + (place ? '<p class="pf-place"><i class="fas fa-location-dot" aria-hidden="true"></i> ' + E(place) + '</p>' : '') + (show ? renderLinks(u) : '') + '</div><div class="pf-stats-slot" id="pfStats"></div><div id="pfMatch"></div>' + (!own && C().token() && p.can_message !== true && p.message_request !== true ? '<p class="pf-note">Messaging is off for this profile.</p>' : '') + '</section>';
   }
   function editForm() {
     const u = state.user, links = Object.fromEntries((u.social_links || []).map(l => [l.provider,l.url]));
-    return '<section class="slsp-card" id="slspEdit" aria-labelledby="slspEditTitle" hidden><div class="slsp-row slsp-end"><h2 id="slspEditTitle">Edit your profile</h2>' + action('cancel-edit','Cancel') + '</div><form id="slspEditForm" data-revision="' + E(u.profile_revision) + '"><div class="slsp-form-grid"><label>Display name<input name="display_name" maxlength="80" required value="' + E(u.display_name || '') + '"></label><label>Username<input name="username" minlength="3" maxlength="24" pattern="[a-z0-9_]{3,24}" required autocapitalize="none" value="' + E(u.username || '') + '"><small>3–24 lowercase letters, numbers or underscores.</small></label><label class="slsp-full">Bio<textarea name="bio" maxlength="500" rows="3">' + E(u.bio || '') + '</textarea></label><label>Neighborhood<input name="neighborhood" maxlength="80" value="' + E(u.neighborhood || '') + '"></label><label>City<input name="city" maxlength="80" value="' + E(u.city || '') + '"></label><div class="slsp-full"><h3>Profile photo</h3><div id="slspAvatarPreview" class="slsp-row">' + photoPreview(u) + '</div><div id="slspAvatarCapability" aria-live="polite"><p class="slsp-muted slsp-small">Checking upload availability…</p></div><label id="slspRemoveAvatar"' + (u.avatar_url ? '' : ' hidden') + '><input type="checkbox" name="remove_avatar">Remove my current photo when saving</label></div></div><h3>Link your social profiles</h3><p class="slsp-notice">These are external profile links, not OAuth connections or verified accounts. Never enter passwords. Clear a URL to remove a link.</p><div class="slsp-form-grid">' + Object.entries(providers).map(([key,label]) => '<label>' + E(label) + ' URL<input name="social_' + key + '" type="url" maxlength="400" placeholder="https://…" value="' + E(links[key] || '') + '"></label>').join('') + '</div><p id="slspEditStatus" class="slsp-status" role="status"></p><div class="slsp-row"><button class="slsp-primary" type="submit">Save changes</button>' + action('reload-edit','Reload saved profile') + '</div></form></section>';
+    return '<section class="pf-modal" id="slspEdit" aria-labelledby="slspEditTitle" role="dialog" aria-modal="true" hidden><div class="pf-modal-panel"><header class="pf-modal-head">' + action('cancel-edit','Cancel',null,null,' class="pf-text-btn"') + '<h2 id="slspEditTitle">Edit profile</h2><button class="pf-text-btn pf-strong" type="submit" form="slspEditForm">Save</button></header><form id="slspEditForm" data-revision="' + E(u.profile_revision) + '">'
+      + '<div class="pf-edit-photos"><div class="slsp-photo"><button type="button" class="slsp-photo-hit" data-action="change-photo" aria-label="Change photo"><span id="slspAvatarPreview" class="slsp-row">' + photoPreview(u) + '</span></button><div id="slspAvatarCapability" aria-live="polite"><p class="slsp-muted slsp-small">Checking upload availability…</p></div><label id="slspRemoveAvatar" class="slsp-remove-photo"' + (u.avatar_url ? '' : ' hidden') + '><input type="checkbox" name="remove_avatar">Remove photo</label></div><div class="pf-cover-edit"><span id="slspCoverCapability"><input id="slspCoverFile" class="slsp-file" type="file" accept="image/png,image/jpeg,image/webp"><button type="button" class="pf-btn" data-action="change-cover"><i class="fas fa-image" aria-hidden="true"></i> Change cover</button><p id="slspCoverStatus" class="slsp-status" role="status"></p></span></div></div>'
+      + '<h3 class="pf-group-title">About you</h3><div class="pf-fields"><label>Name<input name="display_name" maxlength="80" required value="' + E(u.display_name || '') + '"></label><label>Username<input name="username" minlength="3" maxlength="24" pattern="[a-z0-9_]{3,24}" required autocapitalize="none" value="' + E(u.username || '') + '"><small>Lowercase letters, numbers and underscores.</small></label><label>Bio<textarea name="bio" maxlength="500" rows="3" placeholder="What are your go-to spots?">' + E(u.bio || '') + '</textarea></label><label>City<input name="city" maxlength="80" value="' + E(u.city || '') + '"></label><label>Home neighborhood<input name="neighborhood" maxlength="80" list="slspNeighborhoods" autocomplete="off" value="' + E(u.neighborhood || '') + '"><datalist id="slspNeighborhoods"></datalist></label><label>Favorite neighborhoods<input name="favorite_neighborhoods" maxlength="200" placeholder="Back Bay, South End" autocomplete="off"><small>Up to five Boston neighborhoods, separated by commas.</small></label></div>'
+      + '<h3 class="pf-group-title">Links</h3><p class="pf-hint">Show your other profiles. Paste the full URL; clear one to remove it.</p><div class="pf-fields">' + Object.entries(providers).map(([key,label]) => '<label class="pf-link-field"><span><i class="fab ' + E(linkIcons[key]) + '" aria-hidden="true"></i> ' + E(label) + '</span><input name="social_' + key + '" type="url" maxlength="400" placeholder="https://…" value="' + E(links[key] || '') + '" aria-label="' + E(label) + ' URL"></label>').join('') + '</div>'
+      + '<p id="slspEditStatus" class="slsp-status" role="status"></p><div class="pf-modal-foot"><button class="slsp-primary pf-btn pf-primary" type="submit">Save changes</button>' + action('reload-edit','Discard changes',null,null,' class="pf-text-btn"') + '</div></form></div></section>';
   }
-  function setting(name, title, description, checked) { return '<label class="slsp-checkbox"><input type="checkbox" name="' + name + '"' + (checked ? ' checked' : '') + '>' + title + '<span>' + description + '</span></label>'; }
+  function setting(name, title, description, checked) { return '<label class="slsp-checkbox pf-toggle-row"><span class="pf-toggle-text"><strong>' + title + '</strong><span>' + description + '</span></span><input type="checkbox" role="switch" name="' + name + '"' + (checked ? ' checked' : '') + '><span class="pf-switch" aria-hidden="true"></span></label>'; }
+  function selectRow(label, name, options, value, hint) { return '<label class="pf-select-row"><span class="pf-toggle-text"><strong>' + label + '</strong>' + (hint ? '<span>' + hint + '</span>' : '') + '</span><select name="' + name + '">' + options.map(([v,t]) => '<option value="' + v + '"' + (v === value ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></label>'; }
+  function infoRow(label, value, control) { return '<div class="pf-select-row pf-info-row"><span class="pf-toggle-text"><strong>' + label + '</strong>' + (value ? '<span>' + value + '</span>' : '') + '</span>' + (control || '') + '</div>'; }
+  async function loadAccount() {
+    const target = $('pfAccount'); if (!target) return; const epoch = state.epoch, session = C().token();
+    try {
+      const d = await C().request('/auth/me'); if (!valid(epoch,session) || !target.isConnected) return; const u = d.user || {};
+      const provider = u.oauth_provider === 'google' ? 'Google' : u.oauth_provider === 'apple' ? 'Apple' : 'Email and password';
+      state.accountEmail = u.email || '';
+      target.innerHTML = infoRow('Email', E(u.email || 'Not set') + (u.email_verified ? ' · <span class="pf-ok">Verified</span>' : ' · Not verified'))
+        + infoRow('Sign-in method', E(provider))
+        + infoRow('Password', u.oauth_provider ? 'You sign in with ' + E(provider) + '. You can also set a password by email.' : 'We will email you a secure reset link.', '<button type="button" class="pf-btn pf-sm" data-pf="reset">Send reset link</button>')
+        + infoRow('Your data', 'Download a copy of your profile, posts, lists and activity.', '<button type="button" class="pf-btn pf-sm" data-pf="export">Download</button>')
+        + '<p id="pfAccountStatus" class="slsp-status pf-row-status" role="status"></p>';
+    } catch (e) { if (valid(epoch,session) && target.isConnected) target.innerHTML = '<p class="slsp-status" data-kind="error">' + E(errorText(e)) + '</p>'; }
+  }
+  async function sendReset(btn) {
+    if (!state.accountEmail) return; btn.disabled = true; status('pfAccountStatus','Sending…');
+    try { await C().request('/auth/forgot-password',{method:'POST',body:{email:state.accountEmail}}); status('pfAccountStatus','Check your inbox for a reset link.','success'); }
+    catch (e) { status('pfAccountStatus',errorText(e),'error'); } finally { btn.disabled = false; }
+  }
+  async function exportData(btn) {
+    btn.disabled = true; status('pfAccountStatus','Preparing your download…');
+    try { const d = await C().request('/auth/account/export'); const blob = new Blob([JSON.stringify(d,null,2)],{type:'application/json'}); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'scenelink-data-export.json'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); status('pfAccountStatus','Your data download has started.','success'); }
+    catch (e) { status('pfAccountStatus',errorText(e),'error'); } finally { btn.disabled = false; }
+  }
   function settingsPanel() {
-    const u = state.user;
-    return '<section class="slsp-card"><h2>Privacy & messaging</h2><p class="slsp-muted">You control how other members find and contact you.</p><form id="slspSettingsForm" data-revision="' + E(u.profile_revision) + '">' + setting('is_private','Private profile','Only accepted friends can see your shared profile details and activity.',u.is_private === true) + setting('discoverable','Appear in people search','Private profiles require an exact @username search by non-friends. Turning search off hides you from non-friends.',u.discoverable !== false) + '<label>Who can message you?<select name="allow_messages"><option value="friends"' + (u.allow_messages === 'friends' ? ' selected' : '') + '>Accepted friends</option><option value="everyone"' + (u.allow_messages === 'everyone' ? ' selected' : '') + '>Everyone</option><option value="none"' + (u.allow_messages === 'none' ? ' selected' : '') + '>No one</option></select><small>The server checks these permissions for new and existing conversations.</small></label>' + setting('show_achievements','Share earned achievements','Show earned badges to people who can view your profile. Private activity counters are never shared.',u.show_achievements === true) + setting('share_read_receipts','Share read receipts','Let conversation partners see messages you have actually opened. This does not share presence or typing status.',u.share_read_receipts === true) + '<p id="slspSettingsStatus" class="slsp-status" role="status"></p><div class="slsp-row"><button type="submit" class="slsp-primary">Save privacy settings</button>' + action('reload-settings','Reload saved settings') + '</div></form></section><section class="slsp-card"><h2>Blocked people</h2><p class="slsp-muted slsp-small">Unblocking does not restore an old friendship.</p><div id="slspBlocked"><p class="slsp-status">Not loaded yet.</p></div>' + action('blocked','Refresh blocked list') + '</section>';
+    const u = state.user, saved = u.saved_visibility === 'friends' || u.saved_visibility === 'public' ? u.saved_visibility : 'private', visits = u.visits_visibility === 'private' || u.visits_visibility === 'friends' ? u.visits_visibility : 'public', msg = ['friends','everyone','none'].includes(u.allow_messages) ? u.allow_messages : 'friends';
+    return '<header class="pf-panel-head"><button type="button" class="pf-icon-btn" data-tab="profile" id="slspTabProfile" aria-label="Back to profile"><i class="fas fa-chevron-left" aria-hidden="true"></i></button><h2>Settings</h2></header>'
+      + '<section class="pf-group"><h3 class="pf-group-title">Account</h3><div class="pf-list" id="pfAccount"><p class="slsp-status">Loading account…</p></div></section>'
+      + '<section class="pf-group"><h3 class="pf-group-title">Your stuff</h3><nav class="pf-list pf-nav-list" aria-label="Your stuff"><a class="pf-nav-row" href="/my-lists"><i class="fas fa-layer-group" aria-hidden="true"></i><span>My lists</span><i class="fas fa-chevron-right pf-chev" aria-hidden="true"></i></a><a class="pf-nav-row" href="/events#my-rsvps">My RSVPs</a><a class="pf-nav-row" href="/plan-with-friends"><i class="fas fa-calendar" aria-hidden="true"></i><span>Plans</span><i class="fas fa-chevron-right pf-chev" aria-hidden="true"></i></a></nav></section>'
+      + '<section class="pf-group"><h3 class="pf-group-title">Privacy</h3><form id="slspSettingsForm" class="pf-list" data-revision="' + E(u.profile_revision) + '">'
+      + setting('is_private','Private profile','Only friends and people whose follow request you approved see your activity.',u.is_private === true)
+      + setting('discoverable','Show me in people search','When off, only friends can find you.',u.discoverable !== false)
+      + selectRow('Who can message you','allow_messages',[['friends','Friends'],['everyone','Everyone'],['none','No one']],msg)
+      + selectRow('Saved places','saved_visibility',[['private','Only you'],['friends','Friends'],['public','Anyone who can see your profile']],saved)
+      + selectRow('Shared visits','visits_visibility',[['private','Only you'],['friends','Friends'],['public','Anyone who can see your profile']],visits,'A visit you mark private always stays private.')
+      + setting('show_achievements','Show badges on my profile','Earned badges only. Private counts are never shared.',u.show_achievements === true)
+      + setting('share_read_receipts','Read receipts','Let people see when you have read their messages.',u.share_read_receipts === true)
+      + '<p id="slspSettingsStatus" class="slsp-status" role="status"></p><div class="pf-list-foot"><button type="submit" class="slsp-primary pf-btn pf-primary">Save privacy settings</button>' + action('reload-settings','Discard changes',null,null,' class="pf-text-btn"') + '</div></form>'
+      + '<form id="slspRanksForm" class="pf-list pf-list-tight">' + setting('show_ranks','Show neighborhood ranks','Ranks like Local Explorer appear on your profile.',u.show_ranks !== false) + '</form></section>'
+      + '<section class="pf-group"><h3 class="pf-group-title">Blocked</h3><div class="pf-list" id="slspBlocked"><p class="slsp-status">Not loaded yet.</p></div></section>'
+      + '<section class="pf-group"><h3 class="pf-group-title">Muted</h3><div class="pf-list" id="slspMuted"><p class="slsp-status">Not loaded yet.</p></div><p class="pf-hint">Muted people are not told. Unblocking does not restore a friendship.</p></section>';
   }
-  function profileRendered(identityConfirmed) {
-    const u=state.user,detail=identityConfirmed&&state.own?{identity:{id:u.id,username:u.username,display_name:u.display_name,avatar_url:u.avatar_url}}:null;
-    host.dispatchEvent(new CustomEvent('sl:profile-rendered',{bubbles:true,detail}));
+  function loyaltyShell() {
+    return '<section class="pf-card sl-loyalty-card" id="slLoyalty" aria-labelledby="slLoyaltyTitle"><header class="pf-card-head"><h2 id="slLoyaltyTitle">Your progress</h2></header><div id="slLoyaltyBody"><div class="pf-skel" style="height:64px"></div></div><div id="slspRanks" class="pf-ranks"><div id="slspRankList"></div></div><div class="pf-badges"><header class="pf-row-head"><h3>Badges</h3><button type="button" class="pf-link-btn" data-pf="badges">See all</button></header><div id="slspAchievements"><div class="pf-skel" style="height:84px"></div></div></div><div class="pf-activity"><h3>Recent activity</h3><div id="slspActivity"><div class="pf-skel" style="height:40px"></div></div></div><details class="pf-info pf-info-corner"><summary aria-label="About points and badges"><i class="fas fa-circle-info" aria-hidden="true"></i></summary><div class="pf-info-pop" id="slLoyaltyInfo"><p>Points and badges come from your SceneLink activity. They have no cash value and are not proof of a real-world visit. Milestones can change if activity is removed.</p></div></details></section>';
   }
-  function inviteCard(user) {
-    // A stable profile link, not a token or a communication. Creating and
-    // copying it never creates a friendship, uploads contacts or sends mail.
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(user.id || '')) return '';
-    const url = new URL(profileLink(user), window.location.origin);
-    return '<section class="slsp-card" aria-labelledby="slspInviteTitle"><h2 id="slspInviteTitle">Invite a friend</h2><p class="slsp-muted">Share your profile link with someone you know. They can sign in or create an account and send a friend request. You decide whether to accept it. Your profile privacy settings still apply.</p><div class="slsp-search"><label>Profile link<input id="slspInviteLink" type="url" readonly value="' + E(url.href) + '"></label>' + action('copy-invite','Copy invite link') + '</div><p class="slsp-status" id="slspInviteStatus" role="status"></p></section>';
+  function loyaltyNum(value) {
+    const n = Number(value);
+    return Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : null;
   }
-  async function copyInvite(button) {
-    const field = $('slspInviteLink'), session = C().token(), epoch = state.epoch;
-    if (!state.own || !session || !field || button.disabled) return;
-    button.disabled = true;
-    try {
-      if (typeof navigator.clipboard?.writeText !== 'function') throw new Error('Clipboard unavailable');
-      await navigator.clipboard.writeText(field.value);
-      if (valid(epoch, session) && field.isConnected) status('slspInviteStatus','Invite link copied. Nothing was sent.','success');
-    } catch (_) {
-      if (valid(epoch, session) && field.isConnected) {
-        field.focus(); field.select();
-        status('slspInviteStatus','Copy the selected link and share it yourself.');
-      }
-    } finally {
-      if (button.isConnected) button.disabled = false;
+  const badgeIcon = b => { const s = String((b.key || b.id || '') + ' ' + (b.title || '')).toLowerCase();
+    return /verified/.test(s) ? 'fa-certificate' : /review/.test(s) ? 'fa-star' : /photo/.test(s) ? 'fa-camera' : /neighborhood|explorer/.test(s) ? 'fa-map-location-dot' : /weekend/.test(s) ? 'fa-champagne-glasses' : /check/.test(s) ? 'fa-location-dot' : /plan/.test(s) ? 'fa-calendar-check' : /share|moment|post/.test(s) ? 'fa-share-nodes' : /friend|connection|circle/.test(s) ? 'fa-user-group' : /save|find|shortlist|list/.test(s) ? 'fa-bookmark' : 'fa-award'; };
+  function badgeSet() {
+    const out = [], seen = new Set(), add = (b, st) => { if (!b || typeof b.title !== 'string') return; const k = b.title.trim().toLowerCase(); if (seen.has(k)) return; seen.add(k); const threshold = Math.max(1, loyaltyNum(b.threshold) || 1), progress = Math.min(threshold, loyaltyNum(b.progress) || 0); out.push({...b, threshold, progress, st: st || (b.earned === true ? 'earned' : progress > 0 ? 'progress' : 'locked'), src: st ? 'loyalty' : 'activity'}); };
+    const L = state.loyalty && state.loyalty.achievements || {};
+    (L.earned || []).forEach(b => add(b,'earned')); (L.in_progress || []).forEach(b => add(b,'progress')); (L.locked || []).forEach(b => add(b,'locked'));
+    const A = state.ach && state.ach.source === 'persisted_scenelink_activity' && Array.isArray(state.ach.badges) ? state.ach.badges : [];
+    A.forEach(b => add(b));
+    return out;
+  }
+  function badgeHtml(b) {
+    const ratio = b.st === 'earned' ? 1 : b.progress / b.threshold;
+    return '<article class="slsp-badge sl-loyalty-chip pf-badge" data-state="' + b.st + '" data-earned="' + (b.st === 'earned') + '" title="' + E(b.description || '') + '"><span class="pf-ring" style="--p:' + ratio.toFixed(3) + '"><i class="fas ' + badgeIcon(b) + '" aria-hidden="true"></i></span><h3>' + E(b.title) + '</h3><p class="pf-badge-sub">' + (b.st === 'earned' ? 'Earned' : E(b.progress) + ' / ' + E(b.threshold)) + '</p>' + (b.description ? '<span class="pf-sr">' + E(b.description) + '</span>' : '') + '</article>';
+  }
+  function drawBadges() {
+    const target = $('slspAchievements'); if (!target) return;
+    if (!state.loyalty && !state.ach) return;
+    const all = badgeSet(), earned = all.filter(b => b.st === 'earned'), next = all.filter(b => b.st !== 'earned').sort((a, b) => b.progress / b.threshold - a.progress / a.threshold).slice(0, 3);
+    if (!all.length) { target.innerHTML = '<p class="pf-empty-line">Badges are unavailable right now.</p>'; return; }
+    target.innerHTML = '<p class="pf-caption">' + (earned.length ? E(earned.length) + ' of ' + E(all.length) + ' earned' : 'No achievements earned yet. Closest to unlocking:') + '</p><div class="pf-badge-row">' + earned.slice(0, 3).map(badgeHtml).join('') + next.map(badgeHtml).join('') + '</div>';
+  }
+  function drawActivity() {
+    const target = $('slspActivity'); if (!target || !state.loyalty) return;
+    const labels = {checkin:'Check-in',neighborhood:'New neighborhood',review:'Review',save_milestone:'Saved place',friend_milestone:'Accepted friend',achievement_bonus:'Achievement',spend:'Spent',activity:'Activity'};
+    const entries = (Array.isArray(state.loyalty.entries) ? state.loyalty.entries : []).map(entry => {
+      const delta = Number(entry && entry.balance_delta);
+      if (!Number.isFinite(delta) || typeof entry.event_type !== 'string') return '';
+      return '<li><span>' + E(labels[entry.event_type] || 'Activity') + '</span><strong>' + E((delta > 0 ? '+' : '') + delta) + ' pts</strong></li>';
+    }).filter(Boolean);
+    target.innerHTML = entries.length ? '<ul class="sl-loyalty-list pf-points">' + entries.slice(0, 5).join('') + '</ul>' : '<div class="pf-empty-mini"><i class="fas fa-bolt" aria-hidden="true"></i><div><strong>No activity yet</strong><span>Log a visit or rank a place to start your activity.</span></div><a class="pf-btn pf-sm" href="/social-feed?compose=visit">Log a visit</a></div>';
+  }
+  function renderLoyalty(data, target) {
+    const balance = data && loyaltyNum(data.balance);
+    const lifetime = data && loyaltyNum(data.lifetime_points);
+    const tierName = data && data.tier && typeof data.tier.display_name === 'string' ? data.tier.display_name : '';
+    const daily = data && data.caps && data.caps.daily;
+    const weekly = data && data.caps && data.caps.weekly;
+    const dailyLimit = daily ? loyaltyNum(daily.limit) : null;
+    const dailyUsed = daily ? loyaltyNum(daily.used) : null;
+    const weekLimit = weekly ? loyaltyNum(weekly.limit) : null;
+    const weekUsed = weekly ? loyaltyNum(weekly.used) : null;
+    const span = data && data.progress ? loyaltyNum(data.progress.span) : null;
+    const current = data && data.progress ? loyaltyNum(data.progress.current) : null;
+    if (!data || data.source !== 'loyalty_account' || balance == null || lifetime == null || !tierName || dailyLimit == null || dailyUsed == null || weekLimit == null || weekUsed == null || span == null || current == null) {
+      state.loyalty = null;
+      target.innerHTML = '<p class="pf-empty-line">Loyalty activity is unavailable.</p>' + action('loyalty','Retry',null,null,' class="pf-btn pf-sm"');
+      const act = $('slspActivity'); if (act) act.innerHTML = '';
+      drawBadges();
+      return;
     }
+    state.loyalty = data;
+    const nextName = data.next_tier && typeof data.next_tier.display_name === 'string' ? data.next_tier.display_name : '';
+    const meterMax = Math.max(1, span);
+    const meterValue = Math.max(0, Math.min(meterMax, current));
+    const toward = nextName ? E(meterValue) + ' of ' + E(meterMax) + ' pts toward ' + E(nextName) : E(tierName) + ' · highest tier';
+    target.innerHTML = '<div class="sl-loyalty pf-tier"><div class="pf-tier-top"><span class="pf-tier-icon" aria-hidden="true"><i class="fas fa-crown"></i></span><div class="pf-grow"><p class="pf-tier-name">' + E(tierName) + '</p><p class="pf-caption">Lifetime ' + E(lifetime) + ' pts</p></div><p class="sl-loyalty-value pf-points-big">' + E(balance) + ' <span>pts</span></p></div><div class="sl-loyalty-meter pf-meter"><progress value="' + meterValue + '" max="' + meterMax + '" aria-label="' + E(nextName ? 'Progress to ' + nextName : tierName + ' tier') + '"></progress><p class="pf-caption">' + toward + '</p></div></div>';
+    const info = $('slLoyaltyInfo');
+    if (info) { info.querySelectorAll('.pf-caps').forEach(el => el.remove()); info.insertAdjacentHTML('beforeend', '<div class="pf-caps sl-loyalty-meter"><progress value="' + Math.min(Math.max(dailyLimit, 1), dailyUsed) + '" max="' + Math.max(dailyLimit, 1) + '" aria-label="Daily activity cap"></progress><p>Today ' + E(Math.min(dailyUsed, dailyLimit)) + ' of ' + E(dailyLimit) + ' pts</p><p>This week ' + E(Math.min(weekUsed, weekLimit)) + ' of ' + E(weekLimit) + ' pts</p></div>'); }
+    drawBadges(); drawActivity();
   }
-  const ROOM_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  const ROOM_STATES = {planning:'Planning',confirmed:'Venue selected · not booked',cancelled:'Cancelled'};
-  const planDate = raw => typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}(?:T|$)/.test(raw) ? raw.slice(0,10) : '';
-  const planName = p => typeof p?.name === 'string' && p.name.trim() ? p.name : 'Untitled plan';
-
-  function planCard() {
-    return '<section class="slsp-card" aria-labelledby="slspPlansTitle"><h2 id="slspPlansTitle">Your plans & saved places</h2>' +
-      '<p class="slsp-muted">Open a saved itinerary or get back to a private group plan. Only you see this section on your profile.</p>' +
-      '<div class="slsp-row">' + action('plans','Show saved plans',null,null,' id="slspShowPlans" aria-controls="slspSavedPlans" aria-expanded="false"') +
-      '<a class="slsp-button" href="/my-lists#want-to-try">Favorites</a><a class="slsp-button" href="/my-lists">Saved lists</a>' +
-      '<a class="slsp-button" href="/events#my-rsvps">My RSVPs</a><a class="slsp-button" href="/plan-with-friends">Plan with friends</a>' +
-      '<a class="slsp-button" href="/social-feed">Social feed</a></div><p id="slspPlansStatus" class="slsp-status" role="status"></p>' +
-      '<div id="slspSavedPlans" hidden></div></section>';
+  function openSheet(title, html) {
+    document.querySelectorAll('.pf-sheet').forEach(el => el.remove());
+    const wrap = document.createElement('div'); wrap.className = 'pf-sheet'; wrap.setAttribute('role','dialog'); wrap.setAttribute('aria-modal','true'); wrap.setAttribute('aria-label', title);
+    wrap.innerHTML = '<div class="pf-sheet-panel"><span class="pf-grabber" aria-hidden="true"></span><header class="pf-modal-head"><h2>' + E(title) + '</h2><button type="button" class="pf-icon-btn" data-close aria-label="Close"><i class="fas fa-xmark" aria-hidden="true"></i></button></header><div class="pf-sheet-body">' + html + '</div></div>';
+    const close = () => { wrap.classList.remove('is-open'); setTimeout(() => wrap.remove(), 200); document.removeEventListener('keydown', onKey); };
+    const onKey = e => { if (e.key === 'Escape') close(); };
+    wrap.addEventListener('click', e => { if (e.target === wrap || e.target.closest('[data-close]')) close(); });
+    document.addEventListener('keydown', onKey); document.body.appendChild(wrap); requestAnimationFrame(() => wrap.classList.add('is-open'));
+    const btn = wrap.querySelector('[data-close]'); if (btn) btn.focus();
+    return wrap;
   }
-  function planRows(rooms) {
-    const rows = rooms.filter(r => r && typeof r.id === 'string' && ROOM_ID.test(r.id) &&
-      Object.prototype.hasOwnProperty.call(ROOM_STATES,r.state)).slice(0,5);
-    if (!rows.length) return rooms.length ? '<p>Group plan details could not be displayed.</p>' : '<p>No group plans yet.</p>';
-    return '<ul>' + rows.map(r => '<li><a href="/plan-with-friends?room_id=' + encodeURIComponent(r.id.toLowerCase()) + '">' +
-      E(planName(r)) + '</a><br><small class="slsp-muted">' + E([planDate(r.event_date),
-        r.access_restricted === true ? 'Access restricted' : ROOM_STATES[r.state]].filter(Boolean).join(' · ')) + '</small></li>').join('') + '</ul>';
+  function openBadges() {
+    const all = badgeSet(), earned = all.filter(b => b.st === 'earned'), rest = all.filter(b => b.st !== 'earned').sort((a, b) => b.progress / b.threshold - a.progress / a.threshold);
+    openSheet('Badges', (earned.length ? '<h3 class="pf-group-title">Earned</h3><div class="pf-badge-grid">' + earned.map(badgeHtml).join('') + '</div>' : '') + (rest.length ? '<h3 class="pf-group-title">Up next</h3><div class="pf-badge-grid">' + rest.map(b => badgeHtml(b).replace('</article>', '<p class="pf-badge-desc">' + E(b.description || '') + '</p></article>')).join('') + '</div>' : '') + (all.length ? '' : '<p class="pf-empty-line">Badges are unavailable right now.</p>'));
   }
-  function itineraryRows(plans) {
-    const order = p => Date.parse(p.updated_at || p.created_at || '') || 0;
-    const recent = plans.filter(p => p && typeof p === 'object').sort((a,b) => order(b)-order(a)).slice(0,5);
-    if (!recent.length) return plans.length ? '<p>Itinerary details could not be displayed.</p>' : '<p>No saved itineraries yet.</p>';
-    const stops = (values,tag) => Array.isArray(values) && values.length
-      ? '<' + tag + '>' + values.map(v => '<li>' + E(v?.venue_name || v?.name || 'Unnamed venue') +
-        (v?.venue_available === false ? ' · Currently unavailable' : '') + '</li>').join('') + '</' + tag + '>' : '';
-    return recent.map(p => {
-      const ordered = stops(p.stops,'ol'), legacy = stops(p.legacy_venues,'ul'), date = planDate(p.date);
-      return '<details class="slsp-notice"><summary>' + E(planName(p)) + '</summary>' + (date ? '<p>' + E(date) + '</p>' : '') +
-        (ordered ? '<h4>Stops</h4>' + ordered : '') + (legacy ? '<h4>Other saved venues</h4>' + legacy : '') +
-        (!ordered && !legacy ? '<p>' + (Array.isArray(p.stops) ? 'No stops saved yet.' : 'Stop details unavailable.') + '</p>' : '') +
-        '<p class="slsp-muted slsp-small">A saved itinerary is not a reservation.</p></details>';
-    }).join('');
-  }
-  async function loadPrivatePlans(btn) {
-    const target = $('slspSavedPlans'), session = C().token(), epoch = state.epoch;
-    if (!state.own || !session || !target || btn.disabled) return;
-    btn.disabled = true;
-    status('slspPlansStatus','Loading your saved plans…');
-    try {
-      const [rooms, itineraries] = await Promise.allSettled([
-        C().request('/rooms?limit=5&offset=0'), C().request('/plans')
-      ]);
-      if (!valid(epoch,session) || !target.isConnected) return;
-      const roomsOK = rooms.status === 'fulfilled' && Array.isArray(rooms.value?.rooms);
-      const itinerariesOK = itineraries.status === 'fulfilled' && Array.isArray(itineraries.value?.plans);
-      target.innerHTML = '<h3>Recent group plans</h3>' + (roomsOK ? planRows(rooms.value.rooms) :
-        '<p>Group plans could not be loaded.</p>') + '<h3>Recent saved itineraries</h3>' +
-        (itinerariesOK ? itineraryRows(itineraries.value.plans) : '<p>Saved itineraries could not be loaded.</p>') +
-        '<p><a href="/plan-with-friends">See all plans and itineraries</a></p>';
-      target.hidden = false;btn.setAttribute('aria-expanded','true');
-      status('slspPlansStatus',roomsOK && itinerariesOK ? 'Saved plans loaded.' :
-        'Some saved plans could not be loaded. Refresh to try again.',roomsOK && itinerariesOK ? 'success' : 'error');
-      btn.textContent = 'Refresh saved plans';
-    } finally {if (btn.isConnected) btn.disabled = false;}
-  }
-  function render(identityConfirmed) {
-    state.search++;state.friendSerial++;state.query='';state.searchItems=[];state.searchMore=false;state.searchNext=0;state.friendItems=[];state.friendMore=false;state.friendNext=0;state.friendLoading=false;state.friendsLoaded=false;state.requests={incoming:emptyPage(),outgoing:emptyPage()};state.blocked=emptyPage();
-    const u = state.user, own = state.own, p = state.public || {};
-    host.innerHTML = renderHero() + '<p id="slspActionStatus" class="slsp-status" role="status"></p>' + (own ? editForm() + '<div class="slsp-tabs" role="tablist" aria-label="Your profile sections"><button type="button" id="slspTabProfile" role="tab" data-tab="profile" aria-controls="slspPanelProfile">Overview</button><button type="button" id="slspTabFriends" role="tab" data-tab="friends" aria-controls="slspPanelFriends">Friends & search</button><button type="button" id="slspTabSettings" role="tab" data-tab="settings" aria-controls="slspPanelSettings">Privacy & settings</button></div><section id="slspPanelProfile" role="tabpanel" aria-labelledby="slspTabProfile"><div class="slsp-grid"><section class="slsp-card"><div class="slsp-row slsp-end"><h2>Earned on SceneLink</h2>' + action('achievements','Refresh') + '</div><p class="slsp-muted slsp-small">From your saved venues, accepted friendships, shared posts and collaborative plans. Current milestones can change if activity is removed. Not proof of a real-world visit.</p><div id="slspAchievements"><p class="slsp-status">Loading recorded activity…</p></div></section><div>' + renderLinks(u) + '' + planCard() + '</div></div></section><section id="slspPanelFriends" role="tabpanel" aria-labelledby="slspTabFriends" hidden><section class="slsp-card"><h2>Find your people</h2><p class="slsp-muted">Search SceneLink usernames or names. Requests only become friendships when accepted.</p><form id="slspSearchForm" class="slsp-search"><label>Find a member<input id="slspSearchInput" name="q" type="search" minlength="2" maxlength="80" placeholder="Name or @username" autocomplete="off" required></label><button type="submit" class="slsp-primary">Search</button></form><div id="slspSearchResults" aria-live="polite"><p class="slsp-muted slsp-small">Use an exact @username to look for a private profile. Search visibility settings apply.</p></div></section>' + inviteCard(u) + '<div class="slsp-grid"><section class="slsp-card"><div class="slsp-row slsp-end"><h2>Friend requests</h2>' + action('friends','Refresh') + '</div><div id="slspRequests"><p class="slsp-status">Loading requests…</p></div></section><section class="slsp-card"><h2>Your friends</h2><div id="slspFriends"><p class="slsp-status">Loading friends…</p></div></section></div></section><section id="slspPanelSettings" role="tabpanel" aria-labelledby="slspTabSettings" hidden>' + settingsPanel() + '</section>' : p.can_view !== true ? '<section class="slsp-card"><h2>This profile is private</h2><p class="slsp-muted">Connect as friends to see the details this member shares.</p></section>' : '<div class="slsp-grid">' + renderLinks(u) + '<section class="slsp-card"><h2>Earned achievements</h2><div id="slspPublicAchievements"></div></section></div>') + (!own ? '<section class="slsp-card" id="slspReport" hidden><h2>Report this member</h2><p class="slsp-muted slsp-small">A report sends information to SceneLink moderation. It does not automatically block a member or guarantee a moderation outcome.</p><form id="slspReportForm"><label>Reason<select name="reason"><option value="spam">Spam</option><option value="harassment">Harassment</option><option value="hate_speech">Hate speech</option><option value="impersonation">Impersonation</option><option value="violence">Violence</option><option value="sexual_content">Sexual content</option><option value="self_harm">Self-harm concern</option><option value="other">Other</option></select></label><label>Additional details<textarea name="details" maxlength="1000" rows="3"></textarea></label><p id="slspReportStatus" class="slsp-status" role="status"></p><div class="slsp-row"><button type="submit">Submit report</button>' + action('cancel-report','Cancel') + '</div></form></section>' : '');
-    if (own) { selectTab(location.hash.slice(1),false); loadAchievements(); }
-    else if ($('slspPublicAchievements')) renderAchievements(p.achievements,$('slspPublicAchievements'),false);
-    // Notify controls that mount inside the freshly replaced profile panels.
-    profileRendered(identityConfirmed);
+  async function shareProfile() {
+    const u = state.user; if (!u) return;
+    const url = location.origin + '/profile?u=' + encodeURIComponent(u.username || u.id), title = name(u) + ' on SceneLink';
+    try { if (navigator.share) { await navigator.share({title, url}); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(url); status('slspActionStatus', 'Profile link copied.', 'success'); } catch (_) { status('slspActionStatus', url, ''); }
   }
   function renderAchievements(data, target, own) {
-    if (!data || data.source !== 'persisted_scenelink_activity') { target.innerHTML = '<p class="slsp-muted">' + (own ? 'Recorded achievements are unavailable.' : 'No achievements are shared with you.') + '</p>'; return; }
-    const badges = (Array.isArray(data.badges) ? data.badges : []).filter(b => own || b.earned === true);
-    let counts = '';
-    if (own && data.source === 'persisted_scenelink_activity' && data.counts) counts = '<div class="slsp-count-grid">' + [['saved_venues','Saved venues'],['friends','Accepted friends'],['shared_posts','Shared posts'],['collaborative_plans','Collaborative plans']].map(([key,label]) => '<div class="slsp-count"><strong>' + E(data.counts[key] != null && data.counts[key] !== '' && Number.isFinite(Number(data.counts[key])) ? Math.max(0,Number(data.counts[key])) : '—') + '</strong>' + label + '</div>').join('') + '</div>';
-    target.innerHTML = counts + (badges.length ? '<div class="slsp-badge-grid">' + badges.map(b => { const threshold = Math.max(1,Number(b.threshold)||1), progress = Math.max(0,Number(b.progress)||0); return '<article class="slsp-badge" data-earned="' + (b.earned === true) + '"><span class="slsp-earned">' + (b.earned === true ? 'Earned' : 'In progress') + '</span><h3>' + E(b.title) + '</h3><p>' + E(b.description) + '</p>' + (own ? '<progress value="' + Math.min(threshold,progress) + '" max="' + threshold + '" aria-label="' + E(b.title) + '"></progress><p>' + E(progress) + ' / ' + E(threshold) + '</p>' : '') + '</article>'; }).join('') + '</div>' : '<p class="slsp-empty">No earned achievements yet.</p>');
+    if (own) { state.ach = data && data.source === 'persisted_scenelink_activity' ? data : null; drawBadges(); if (!state.ach && !state.loyalty) target.innerHTML = '<p class="pf-empty-line">Recorded achievements are unavailable.</p>'; return; }
+    const card = target.closest('.pf-card');
+    const badges = data && data.source === 'persisted_scenelink_activity' && Array.isArray(data.badges) ? data.badges.filter(b => b.earned === true) : [];
+    if (!badges.length) { if (card) card.hidden = true; target.innerHTML = '<p class="slsp-muted">No achievements are shared with you.</p>'; return; }
+    target.innerHTML = '<div class="pf-badge-row">' + badges.map(b => badgeHtml({...b, threshold: 1, progress: 1, st: 'earned'})).join('') + '</div>';
+  }
+  async function loadLoyalty() {
+    const epoch = state.epoch, session = C().token(), target = $('slLoyaltyBody');
+    if (!target) return;
+    try {
+      const data = await C().request('/loyalty/me');
+      if (valid(epoch, session) && target.isConnected) renderLoyalty(data, target);
+    } catch (e) {
+      if (valid(epoch, session) && target.isConnected) target.innerHTML = '<p class="slsp-muted">Loyalty activity is unavailable.</p>' + action('loyalty','Retry');
+    }
   }
   async function loadAchievements() {
-    const epoch = state.epoch, session = C().token(), target = $('slspAchievements'), serial=++state.achievementSerial; if (!target) return;
-    try { const d = await C().request('/users/me/achievements'); if (valid(epoch,session) && serial===state.achievementSerial && target.isConnected) renderAchievements(d,target,true); }
-    catch (e) { if (valid(epoch,session) && serial===state.achievementSerial && target.isConnected) target.innerHTML = '<p class="slsp-status" data-kind="error">' + E(errorText(e)) + '</p>' + action('achievements','Retry achievements'); }
+    const epoch = state.epoch, session = C().token(), target = $('slspAchievements'); if (!target) return;
+    try { const d = await C().request('/users/me/achievements'); if (valid(epoch,session) && target.isConnected) renderAchievements(d,target,true); }
+    catch (e) { if (valid(epoch,session) && target.isConnected) target.innerHTML = '<p class="slsp-status" data-kind="error">' + E(errorText(e)) + '</p>' + action('achievements','Retry achievements'); }
+  }
+  async function loadRanks() {
+    const epoch = state.epoch, session = C().token(), target = $('slspRankList'); if (!target) return;
+    try {
+      const data = await C().request('/users/me/ranks'); if (!valid(epoch,session) || !target.isConnected) return;
+      const earned = Array.isArray(data.earned) ? data.earned : [];
+      target.innerHTML = earned.length ? '<div class="pf-rank-chips">' + earned.map(rank => '<span class="pf-rank-chip"><i class="fas fa-medal" aria-hidden="true"></i> <strong>' + E(rank.title) + '</strong>' + (rank.neighborhood ? ' · ' + E(rank.neighborhood) : '') + ' <span class="pf-muted">' + E(rank.venues) + ' venues</span></span>').join('') + '</div>' : '';
+    } catch (e) { if (valid(epoch,session) && target.isConnected) target.innerHTML = ''; }
+  }
+  function render() {
+    state.search++;state.friendSerial++;state.query='';state.searchItems=[];state.searchMore=false;state.friendItems=[];state.friendMore=false;state.friendsLoaded=false;state.loyalty=null;state.ach=null;
+    const u = state.user, own = state.own, p = state.public || {};
+    const friendsPanel = '<section id="slspPanelFriends" class="pf-panel" role="tabpanel" hidden><header class="pf-panel-head"><button type="button" class="pf-icon-btn" data-tab="profile" aria-label="Back to profile"><i class="fas fa-chevron-left" aria-hidden="true"></i></button><h2>Friends</h2></header><form id="slspSearchForm" class="slsp-search pf-search"><label class="pf-search-field"><i class="fas fa-magnifying-glass" aria-hidden="true"></i><input id="slspSearchInput" name="q" type="search" minlength="2" maxlength="80" placeholder="Search by name or @username" aria-label="Find a member" autocomplete="off" required></label><button type="submit" class="slsp-primary pf-btn pf-primary">Search</button></form><div id="slspSearchResults" aria-live="polite"><p class="pf-hint">Private profiles show up for an exact @username.</p></div><section class="pf-group"><header class="pf-row-head"><h3 class="pf-group-title">Requests</h3>' + action('friends','Refresh',null,null,' class="pf-link-btn"') + '</header><div id="slspRequests" class="pf-list"><p class="slsp-status">Loading requests…</p></div></section><section class="pf-group"><h3 class="pf-group-title">Your friends</h3><div id="slspFriends" class="pf-list"><p class="slsp-status">Loading friends…</p></div></section></section>';
+    const report = '<section class="pf-modal" id="slspReport" role="dialog" aria-modal="true" aria-labelledby="slspReportTitle" hidden><div class="pf-modal-panel pf-modal-sm"><header class="pf-modal-head">' + action('cancel-report','Cancel',null,null,' class="pf-text-btn"') + '<h2 id="slspReportTitle">Report</h2><span></span></header><form id="slspReportForm"><p class="pf-hint">Reports go to SceneLink moderation. They do not block this member.</p><label>Reason<select name="reason"><option value="spam">Spam</option><option value="harassment">Harassment</option><option value="hate_speech">Hate speech</option><option value="impersonation">Impersonation</option><option value="violence">Violence</option><option value="sexual_content">Sexual content</option><option value="self_harm">Self-harm concern</option><option value="other">Other</option></select></label><label>Details (optional)<textarea name="details" maxlength="1000" rows="3"></textarea></label><p id="slspReportStatus" class="slsp-status" role="status"></p><div class="pf-modal-foot"><button type="submit" class="pf-btn pf-primary">Submit report</button></div></form></div></section>';
+    let body;
+    if (own) body = editForm() + '<section id="slspPanelProfile" class="pf-panel" role="tabpanel"><div class="pf-body"><div class="pf-main" id="pfMain"></div><aside class="pf-rail">' + loyaltyShell() + '</aside></div></section>' + friendsPanel + '<section id="slspPanelSettings" class="pf-panel" role="tabpanel" hidden>' + settingsPanel() + '</section>';
+    else if (p.can_view !== true) body = '<div class="pf-body pf-single"><div class="pf-main" id="pfMain"><section class="pf-card pf-locked"><i class="fas fa-lock" aria-hidden="true"></i><h2>This profile is private</h2><p>Connect as friends to see what ' + E(name(u)) + ' shares.</p></section></div></div>';
+    else body = '<div class="pf-body"><div class="pf-main" id="pfMain"></div><aside class="pf-rail"><section class="pf-card"><header class="pf-card-head"><h2>Badges</h2></header><div id="slspPublicAchievements"></div></section></aside></div>';
+    host.innerHTML = '<div class="pf" data-own="' + own + '">' + renderHero() + '<p id="slspActionStatus" class="slsp-status pf-toast-line" role="status"></p>' + body + (!own ? report : '') + '</div>';
+    if (own) { selectTab(location.hash.slice(1),false); loadAchievements(); loadLoyalty(); loadRanks(); const cover=$('slspCoverFile'); if(cover&&!cover.dataset.bound){cover.dataset.bound='1';cover.addEventListener('change',()=>uploadCover());} }
+    else if ($('slspPublicAchievements')) { renderAchievements(p.achievements,$('slspPublicAchievements'),false); const rail = host.querySelector('.pf-rail'); if (rail && !rail.querySelector('.pf-card:not([hidden])')) { rail.remove(); host.querySelector('.pf-body').classList.add('pf-single'); } }
+    // Notify controls that mount inside the freshly replaced profile panels.
+    host.dispatchEvent(new CustomEvent('sl:profile-rendered',{bubbles:true}));
+  }
+  async function saveRankVisibility(form) {
+    const epoch = state.epoch, session = C().token();
+    try {
+      await C().request('/users/me/settings', { method: 'PATCH', body: { show_ranks: form.elements.show_ranks.checked, revision: Number(state.user.profile_revision) } });
+      if (!valid(epoch,session)) return;
+      const read = await C().request('/users/me'); if (!valid(epoch,session) || !read.user) return;
+      state.user = read.user; status('slspActionStatus', 'Rank visibility saved.', 'success');
+    } catch (e) { if (valid(epoch,session)) status('slspActionStatus', errorText(e), 'error'); }
+  }
+  async function uploadCover() {
+    const input = $('slspCoverFile'), file = input && input.files && input.files[0]; if (!file) return;
+    if (!['image/png','image/jpeg','image/webp'].includes(file.type)) { status('slspCoverStatus', 'Use a PNG, JPEG or WebP image.', 'error'); return; }
+    const epoch = state.epoch, session = C().token();
+    status('slspCoverStatus', 'Uploading cover…');
+    try {
+      const data = await readDataURL(file); if (!valid(epoch,session)) return;
+      const result = await C().request('/media/upload', { method: 'POST', body: { kind: 'cover', data } });
+      if (!valid(epoch,session)) return;
+      if (!result.asset || result.asset.kind !== 'cover') throw new Error('Cover upload was not confirmed.');
+      input.value = ''; status('slspCoverStatus', 'Cover saved.', 'success');
+    } catch (e) { if (valid(epoch,session)) status('slspCoverStatus', errorText(e), 'error'); }
   }
   function highlightWorkspace(tab) {
     document.querySelectorAll('.sl-community-nav [data-sl-workspace]').forEach(link => {
@@ -178,24 +298,14 @@
     host.querySelectorAll('[data-tab]').forEach(b => { const active = b.dataset.tab === tab; b.setAttribute('aria-selected',String(active)); b.tabIndex = active ? 0 : -1; });
     ['profile','friends','settings'].forEach(t => { const el = $('slspPanel' + t[0].toUpperCase() + t.slice(1)); if (el) el.hidden = t !== tab; });
     if (history) window.history.pushState(null,'',location.pathname + location.search + '#' + tab);
+    const root = host.querySelector('.pf'); if (root) root.dataset.view = tab;
+    // Friends and Settings hide the profile header, so the Settings gear lives in the Friends title row there.
+    const gear = $('slspTabSettings'), acts = host.querySelector('.pf-hero .pf-actions'), fhead = host.querySelector((tab === 'settings' ? '#slspPanelSettings' : '#slspPanelFriends') + ' .pf-panel-head');
+    if (gear && acts && fhead) { if (tab === 'profile') { if (gear.parentNode !== acts) acts.appendChild(gear); } else if (gear.parentNode !== fhead) fhead.appendChild(gear); } if (history) window.scrollTo(0, 0);
     if (tab === 'friends' && !state.friendsLoaded) loadFriends();
-    if (tab === 'settings') loadBlocked();
+    if (tab === 'settings') { loadBlocked(); loadMuted(); loadAccount(); }
   }
-  function person(u, actions, linked = true) { return '<li class="slsp-person" data-person="' + E(u.id) + '">' + avatar(u,true) + '<div class="slsp-grow">' + (linked ? '<a href="' + E(profileLink(u)) + '"><strong>' + E(name(u)) + '</strong></a>' : '<strong>' + E(name(u)) + '</strong>') + '<p class="slsp-muted slsp-small">' + E(u.username ? '@' + u.username : '') + '</p></div><div class="slsp-row">' + actions + '</div></li>'; }
-  function pageFocus(target) {
-    const active=document.activeElement,kind=active?.dataset?.action;
-    if(!target?.contains(active)||!['friends','friends-more','requests-refresh','requests-more','blocked','blocked-more','search','search-more'].includes(kind))return null;
-    return {target,kind,direction:active.dataset.direction,ids:new Set([...target.querySelectorAll('[data-person]')].map(row=>row.dataset.person))};
-  }
-  function parkPageFocus(focus) {if(focus){focus.target.tabIndex=-1;focus.target.focus({preventScroll:true});}}
-  function restorePageFocus(focus,failed) {
-    if(!focus||document.activeElement!==focus.target||focus.target.closest('[hidden]'))return;
-    const {target,ids,kind,direction}=focus;
-    const row=failed?null:[...target.querySelectorAll('[data-person]')].find(node=>!ids.has(node.dataset.person));
-    const retry=[...target.querySelectorAll('button[data-action]')].find(button=>!button.disabled&&button.dataset.action===kind&&button.dataset.direction===direction);
-    const next=row?.querySelector('a,button:not(:disabled)')||retry;
-    if(next)next.focus({preventScroll:true});
-  }
+  function person(u, actions) { return '<li class="slsp-person">' + avatar(u,true) + '<div class="slsp-grow"><a href="' + E(profileLink(u)) + '"><strong>' + E(name(u)) + '</strong></a><p class="slsp-muted slsp-small">' + E(u.username ? '@' + u.username : '') + '</p></div><div class="slsp-row">' + actions + '</div></li>'; }
   function memberRows(data, key, identifiers) {
     const rows=data&&data[key], fields=identifiers||['id'];
     if(!Array.isArray(rows)||rows.some(row=>!row||fields.some(field=>typeof row[field]!=='string'||!row[field].trim())))
@@ -204,104 +314,129 @@
   }
   function renderFriendList(error, more) {
     const target=$('slspFriends');if(!target)return;
-    target.setAttribute('aria-busy',String(state.friendLoading));
-    target.innerHTML=(state.friendLoading?'<p class="slsp-status" role="status">'+(state.friendItems.length?'Refreshing your friends…':'Loading your friends…')+'</p>':'')+(state.friendItems.length?'<p class="slsp-page-count">'+E(state.friendItems.length)+(state.friendItems.length===1?' friend':' friends')+' loaded</p><ul class="slsp-list">'+state.friendItems.map(u=>person(u,relationshipActions(u,{status:'accepted'},u.can_message===true))).join('')+'</ul>':state.friendLoading?'':'<p class="slsp-empty">'+(error?'Friends could not be loaded.':'No accepted friends yet. Search above to send a request.')+'</p>')+(error?'<p class="slsp-status" data-kind="error">'+E(errorText(error))+'</p>'+action(more?'friends-more':'friends','Retry friends'):state.friendMore?action('friends-more','Load more friends',null,null,state.friendLoading?' disabled':''):'');
+    target.innerHTML=(state.friendItems.length?'<ul class="slsp-list">'+state.friendItems.map(u=>person(u,relationshipActions(u,{status:'accepted'},u.can_message===true,u.message_request===true))).join('')+'</ul>':'<p class="slsp-empty">'+(error?'Friends could not be loaded.':'No accepted friends yet. Search above to send a request.')+'</p>')+(error?'<p class="slsp-status" data-kind="error">'+E(errorText(error))+'</p>'+action(more?'friends-more':'friends','Retry friends'):state.friendMore?action('friends-more','Load more friends'):'');
   }
   async function loadFriends(more) {
-    if(!state.own||more&&state.friendLoading)return;const epoch=state.epoch,session=C().token(),serial=++state.friendSerial,offset=more?state.friendNext:0,focus=pageFocus($('slspFriends'));
-    state.friendLoading=true;renderFriendList();parkPageFocus(focus);
-    const requests=more?Promise.resolve():Promise.all([loadRequests('incoming'),loadRequests('outgoing')]);
-    let failure=null;
-    try {
-      const d=await C().request('/friends?limit=50&offset='+offset),rows=memberRows(d,'friends');
-      if(!valid(epoch,session)||serial!==state.friendSerial)return;
-      const next=d.next_offset===undefined?offset+rows.length:d.next_offset;
-      if(!Number.isSafeInteger(next)||next<offset||d.has_more===true&&next<=offset)throw new Error('The next friends page could not be verified. Refresh your friends.');
-      state.friendItems=[...new Map([...(more?state.friendItems:[]),...rows].map(u=>[u.id,u])).values()];state.friendMore=d.has_more===true;state.friendNext=next;state.friendsLoaded=true;
-    } catch(e) { if(valid(epoch,session)&&serial===state.friendSerial){failure=e;state.friendsLoaded=false;} }
-    finally {if(valid(epoch,session)&&serial===state.friendSerial){state.friendLoading=false;renderFriendList(failure,more);restorePageFocus(focus,!!failure);}await requests;}
-  }
-  function cursorPage(data, previous, rows) {
-    if(typeof data.has_more!=='boolean'||data.has_more&&(!rows.length||typeof data.next_cursor!=='string'||!data.next_cursor||data.next_cursor.length>1000||data.next_cursor===previous))throw new Error('This page could not be verified. Refresh and try again.');
-    return data.has_more?data.next_cursor:null;
-  }
-  function renderRequests(direction) {
-    const root=$('slspRequests');if(!root)return;
-    if(!$('slspIncomingRequests'))root.innerHTML=['incoming','outgoing'].map(d=>'<section class="slsp-request-section" aria-labelledby="slsp'+(d==='incoming'?'Incoming':'Outgoing')+'Title"><h3 id="slsp'+(d==='incoming'?'Incoming':'Outgoing')+'Title">'+(d==='incoming'?'Incoming':'Sent')+'</h3><div id="slsp'+(d==='incoming'?'Incoming':'Outgoing')+'Requests"></div></section>').join('');
-    const page=state.requests[direction],target=$('slsp'+(direction==='incoming'?'Incoming':'Outgoing')+'Requests');
-    target.setAttribute('aria-busy',String(page.loading));
-    target.innerHTML=(page.loading?'<p class="slsp-status" role="status">Loading '+(direction==='incoming'?'incoming':'sent')+' requests…</p>':'')+(page.items.length?'<p class="slsp-page-count">'+E(page.items.length)+' loaded'+(page.more?' · More available':'')+'</p><ul class="slsp-list">'+page.items.map(raw=>{const u={...raw,id:raw.other_user_id};return person(u,relationshipActions(u,{id:raw.friendship_id,status:'pending',direction},false));}).join('')+'</ul>':page.loaded&&!page.error?'<p class="slsp-muted slsp-small">No '+direction+' requests.</p>':'')+(page.error?'<p class="slsp-status" data-kind="error">'+E(errorText(page.error))+'</p>'+action(page.retryMore?'requests-more':'requests-refresh','Retry requests',null,null,' data-direction="'+direction+'"'):page.more?action('requests-more','Load more '+(direction==='incoming'?'incoming':'sent')+' requests',null,null,' data-direction="'+direction+'"'+(page.loading?' disabled':'')):'');
-  }
-  async function loadRequests(direction,more) {
-    if(!state.own||!['incoming','outgoing'].includes(direction))return;
-    const page=state.requests[direction];if(more&&(!page.more||page.loading))return;
-    const epoch=state.epoch,session=C().token(),serial=++page.serial,cursor=more?page.cursor:null,focus=pageFocus($('slsp'+(direction==='incoming'?'Incoming':'Outgoing')+'Requests'));
-    page.loading=true;page.error=null;page.retryMore=!!more;renderRequests(direction);parkPageFocus(focus);
-    try {
-      const d=await C().request('/friends/pending?direction='+direction+'&limit=50'+(cursor?'&cursor='+encodeURIComponent(cursor):'')),rows=memberRows(d,direction,['other_user_id','friendship_id']);
-      if(!valid(epoch,session)||state.requests[direction]!==page||serial!==page.serial)return;
-      if(d.direction!==direction)throw new Error('The request direction could not be verified. Refresh and try again.');
-      const next=cursorPage(d,cursor,rows);
-      page.items=[...new Map([...(more?page.items:[]),...rows].map(u=>[u.friendship_id,u])).values()];page.cursor=next;page.more=d.has_more;page.loaded=true;
-    } catch(e) {if(valid(epoch,session)&&state.requests[direction]===page&&serial===page.serial)page.error=e;}
-    finally {if(valid(epoch,session)&&state.requests[direction]===page&&serial===page.serial){page.loading=false;renderRequests(direction);restorePageFocus(focus,!!page.error);}}
+    if(!state.own)return;const epoch=state.epoch,session=C().token(),serial=++state.friendSerial,offset=more?state.friendItems.length:0;
+    if(!more){state.friendItems=[];state.friendMore=false;}
+    const results=await Promise.allSettled([C().request('/friends?limit=50&offset='+offset).then(d=>{memberRows(d,'friends');return d;}),C().request('/friends/pending').then(d=>{memberRows(d,'incoming',['other_user_id','friendship_id']);memberRows(d,'outgoing',['other_user_id','friendship_id']);return d;})]);
+    if(!valid(epoch,session)||serial!==state.friendSerial||!$('slspFriends'))return;
+    state.friendsLoaded=results.every(r=>r.status==='fulfilled');const f=results[0],p=results[1];
+    if(f.status==='fulfilled'){state.friendItems=[...new Map([...state.friendItems,...(f.value.friends||[])].map(u=>[u.id,u])).values()];state.friendMore=f.value.has_more===true;renderFriendList();}else renderFriendList(f.reason,more);
+    $('slspRequests').innerHTML=p.status==='fulfilled'?['incoming','outgoing'].map(direction=>'<h3>'+(direction==='incoming'?'Incoming':'Sent')+'</h3>'+((p.value[direction]||[]).length?'<ul class="slsp-list">'+p.value[direction].map(raw=>{const u=Object.assign({},raw,{id:raw.other_user_id});return person(u,relationshipActions(u,{id:raw.friendship_id,status:'pending',direction},false));}).join('')+'</ul>':'<p class="slsp-muted slsp-small">No '+direction+' requests.</p>')).join('<hr class="slsp-divider">')+((p.value.incoming||[]).length+(p.value.outgoing||[]).length>=500?'<p class="slsp-muted slsp-small">Showing up to 500 recent pending requests.</p>':''):'<p class="slsp-status" data-kind="error">'+E(errorText(p.reason))+'</p>'+action('friends','Retry requests');
   }
   function renderSearch(error, more) {
     const target=$('slspSearchResults');if(!target)return;
-    target.innerHTML=(state.searchItems.length?'<ul class="slsp-list">'+state.searchItems.map(u=>person(u,relationshipActions(u,u.friendship_status,u.can_message===true))).join('')+'</ul>':error?'':'<p class="slsp-empty">No visible matches. Try an exact @username; some members have chosen not to appear in search.</p>')+(error?'<p class="slsp-status" data-kind="error">'+E(errorText(error))+'</p>'+action(more?'search-more':'search','Retry search'):state.searchMore?action('search-more','Load more people'):'');
+    target.innerHTML=(state.searchItems.length?'<ul class="slsp-list">'+state.searchItems.map(u=>person(u,relationshipActions(u,u.friendship_status,u.can_message===true,u.message_request===true))).join('')+'</ul>':error?'':'<p class="slsp-empty">No visible matches. Try an exact @username; some members have chosen not to appear in search.</p>')+(error?'<p class="slsp-status" data-kind="error">'+E(errorText(error))+'</p>'+action(more?'search-more':'search','Retry search'):state.searchMore?action('search-more','Load more people'):'');
   }
   async function search(more) {
     const input=$('slspSearchInput'),target=$('slspSearchResults');if(!input||!target)return;
     const q=input.value.trim(),serial=++state.search,epoch=state.epoch,session=C().token();
-    if(q.length<2){target.innerHTML='<p class="slsp-muted">Enter at least two characters.</p>';return;}
-    if(!more||state.query!==q){state.searchItems=[];state.searchMore=false;state.searchNext=0;more=false;}
-    state.query=q;const offset=more?state.searchNext:0,focus=pageFocus(target);
+    if(q.replace(/^@/,'').length<2){target.innerHTML='<p class="slsp-muted">Enter at least two characters.</p>';return;}
+    if(!more||state.query!==q){state.searchItems=[];state.searchMore=false;more=false;}
+    state.query=q;const offset=more?state.searchItems.length:0;
     if(!more)target.innerHTML='<p class="slsp-status">Searching members…</p>';
     else {const button=target.querySelector('[data-action=search-more]');if(button)button.disabled=true;}
-    parkPageFocus(focus);
     try{const d=await C().request('/users/search?q='+encodeURIComponent(q)+'&limit=20&offset='+offset);if(!valid(epoch,session)||serial!==state.search||input.value.trim()!==q)return;
-      const rows=memberRows(d,'results'),next=d.next_offset===undefined?offset+rows.length:d.next_offset;
-      if(!Number.isSafeInteger(next)||next<offset||d.has_more===true&&next<=offset)throw new Error('The next search page could not be verified. Search again.');
-      state.searchItems=[...new Map([...state.searchItems,...rows].map(u=>[u.id,u])).values()];state.searchMore=d.has_more===true;state.searchNext=next;renderSearch();restorePageFocus(focus,false);
-    }catch(e){if(valid(epoch,session)&&serial===state.search){renderSearch(e,more);restorePageFocus(focus,true);}}
+      state.searchItems=[...new Map([...state.searchItems,...memberRows(d,'results')].map(u=>[u.id,u])).values()];state.searchMore=d.has_more===true;renderSearch();
+    }catch(e){if(valid(epoch,session)&&serial===state.search)renderSearch(e,more);}
   }
-  function renderBlocked() {
-    const target=$('slspBlocked'),page=state.blocked;if(!target)return;
-    target.setAttribute('aria-busy',String(page.loading));
-    target.innerHTML=(page.loading?'<p class="slsp-status" role="status">Loading blocked people…</p>':'')+(page.items.length?'<p class="slsp-page-count">'+E(page.items.length)+(page.items.length===1?' blocked person':' blocked people')+' loaded</p><ul class="slsp-list">'+page.items.map(u=>person(u,action('unblock','Unblock',u.id),false)).join('')+'</ul>':page.loaded&&!page.error?'<p class="slsp-empty">No blocked people.</p>':'')+(page.error?'<p class="slsp-status" data-kind="error">'+E(errorText(page.error))+'</p>'+action(page.retryMore?'blocked-more':'blocked','Retry blocked people'):page.more?action('blocked-more','Load more blocked people',null,null,page.loading?' disabled':''):'');
+  async function loadBlocked() {
+    const target = $('slspBlocked'); if (!target || state.busy.has('blocked')) return; state.busy.add('blocked');
+    const epoch = state.epoch, session = C().token();
+    target.innerHTML='<p class="slsp-status" role="status">Loading blocked people…</p>';
+    try { const d = await C().request('/users/blocked'); if (!valid(epoch,session) || !target.isConnected) return; const rows=memberRows(d,'blocked'); target.innerHTML = rows.length ? '<ul class="slsp-list">' + rows.map(u => person(u,action('unblock','Unblock',u.id))).join('') + '</ul>'+(rows.length>=200?'<p class="slsp-muted slsp-small">Showing up to 200 blocked people.</p>':'') : '<p class="slsp-empty">No blocked people.</p>'; }
+    catch(e) { if (valid(epoch,session) && target.isConnected) target.innerHTML = '<p class="slsp-status" data-kind="error">' + E(errorText(e)) + '</p>'+action('blocked','Retry blocked people'); }
+    finally {state.busy.delete('blocked');}
   }
-  async function loadBlocked(more) {
-    if(!state.own||!$('slspBlocked'))return;
-    const page=state.blocked;if(more&&(!page.more||page.loading))return;
-    const epoch=state.epoch,session=C().token(),serial=++page.serial,cursor=more?page.cursor:null,focus=pageFocus($('slspBlocked'));page.loading=true;page.error=null;page.retryMore=!!more;renderBlocked();parkPageFocus(focus);
-    try { const d=await C().request('/users/blocked?limit=50'+(cursor?'&cursor='+encodeURIComponent(cursor):'')),rows=memberRows(d,'blocked');
-      if(!valid(epoch,session)||state.blocked!==page||serial!==page.serial)return;
-      const next=cursorPage(d,cursor,rows);page.items=[...new Map([...(more?page.items:[]),...rows].map(u=>[u.id,u])).values()];page.cursor=next;page.more=d.has_more;page.loaded=true;
-    } catch(e) {if(valid(epoch,session)&&state.blocked===page&&serial===page.serial)page.error=e;}
-    finally {if(valid(epoch,session)&&state.blocked===page&&serial===page.serial){page.loading=false;renderBlocked();restorePageFocus(focus,!!page.error);}}
+  async function loadMuted() {
+    const target = $('slspMuted'); if (!target || state.busy.has('muted')) return; state.busy.add('muted');
+    const epoch = state.epoch, session = C().token();
+    target.innerHTML='<p class="slsp-status" role="status">Loading muted people…</p>';
+    try { const d = await C().request('/users/muted'); if (!valid(epoch,session) || !target.isConnected) return; const rows=memberRows(d,'muted'); target.innerHTML = rows.length ? '<ul class="slsp-list">' + rows.map(u => person(u,action('unmute','Unmute',u.id))).join('') + '</ul>' : '<p class="slsp-empty">No muted people.</p>'; }
+    catch(e) { if (valid(epoch,session) && target.isConnected) target.innerHTML = '<p class="slsp-status" data-kind="error">' + E(errorText(e)) + '</p>'+action('muted','Retry muted people'); }
+    finally {state.busy.delete('muted');}
+  }
+  async function loadNeighborhoods() {
+    const list=$('slspNeighborhoods'); if(!list || list.childElementCount) return;
+    try { const d=await C().request('/neighborhoods'); const names=(d.neighborhoods||[]).map(n=>n&&n.name).filter(Boolean); list.innerHTML=names.map(n=>'<option value="'+E(n)+'"></option>').join(''); }
+    catch(_) { /* The text field still saves. The server rejects unknown neighborhoods. */ }
+  }
+  async function loadSharedPlaces() {
+    const box=$('slspPlaces'), user=state.user; if(!box||!user) return;
+    const epoch=state.epoch, session=C().token();
+    try {
+      const d=await C().request('/profiles/'+encodeURIComponent(user.username||user.id)+'/summary');
+      if(!valid(epoch,session)||!box.isConnected) return;
+      const saved=Array.isArray(d.saved_venues)?d.saved_venues:null, visits=Array.isArray(d.recent_visits)?d.recent_visits:null;
+      const lists=Array.isArray(d.lists)?d.lists:[];
+      if(saved===null&&visits===null&&!lists.length&&!d.is_me){box.replaceChildren();return;}
+      const place=row=>'<li><a href="/explore?venue='+encodeURIComponent(row.venue_id)+'">'+E(row.venue_name||'Venue')+'</a>'+(row.venue_neighborhood?' <span class="slsp-muted slsp-small">'+E(row.venue_neighborhood)+'</span>':'')+'</li>';
+      const visName=v=>v==='public'?'Public':v==='friends'?'Friends':'Private';
+      const listHref=l=>l.visibility==='public'&&!d.is_me?'/lists/'+encodeURIComponent(l.id):'/my-lists?list='+encodeURIComponent(l.id);
+      const listCard=l=>'<li><a class="slsp-listcard" href="'+listHref(l)+'"><span class="slsp-listcover" aria-hidden="true">'+(C().safeUrl(l.cover_url,true)?'<img src="'+E(C().safeUrl(l.cover_url,true))+'" alt="" loading="lazy" referrerpolicy="no-referrer">':(l.emoji?'<span>'+E(l.emoji)+'</span>':'<span class="slsp-listinitials">'+E(String(l.name||'List').trim().split(/\s+/).slice(0,2).map(w=>w.charAt(0)).join('').toUpperCase()||'L')+'</span>'))+'</span><span class="slsp-listname">'+(l.emoji&&l.cover_url?E(l.emoji)+' ':'')+E(l.name||'List')+'</span><span class="slsp-listmeta">'+E((Number(l.venue_count)||0)+((Number(l.venue_count)||0)===1?' place':' places'))+' · '+E(visName(l.visibility))+'</span></a></li>';
+      const listsCard='<section class="slsp-card slsp-lists"><div class="slsp-row slsp-end"><h2>'+(d.is_me?'Your lists':'Lists')+'</h2>'+(d.is_me?'<a class="slsp-link" href="/my-lists">'+(lists.length?'See all':'Create a list')+'</a>':'')+'</div>'+(lists.length?'<ul class="slsp-listgrid">'+lists.map(listCard).join('')+'</ul>':'<p class="slsp-empty">'+(d.is_me?'Start a list for date nights, brunch spots or a weekend plan, then share it with friends.':'No lists to show yet.')+'</p>')+'</section>';
+      box.innerHTML=(d.is_me||lists.length?listsCard:'')+'<div class="slsp-grid">'+(saved?'<section class="slsp-card"><h2>Saved places</h2>'+(saved.length?'<ul class="slsp-list">'+saved.map(place).join('')+'</ul>':'<p class="slsp-empty">No saved places to show.</p>')+'</section>':'')+(visits?'<section class="slsp-card"><h2>Visits</h2>'+(visits.length?'<ul class="slsp-list">'+visits.map(place).join('')+'</ul>':'<p class="slsp-empty">No shared visits.</p>')+'</section>':'')+'</div>';
+    } catch(_) { if(valid(epoch,session)&&box.isConnected) box.replaceChildren(); }
   }
   async function loadAvatarCapability() {
     const target=$('slspAvatarCapability'),epoch=state.epoch,session=C().token(); if(!target||target.querySelector('input[type=file]')||target.dataset.loading==='true')return;
     const restoreFocus=target.contains(document.activeElement);
-    target.dataset.loading='true';target.setAttribute('aria-busy','true');target.innerHTML='<p class="slsp-muted slsp-small">Checking upload availability…</p>';
+    target.dataset.loading='true';target.setAttribute('aria-busy','true');target.innerHTML='<p class="slsp-muted slsp-small">Checking photo uploads…</p>';
     try { const d=await C().request('/media/capability'); if(!valid(epoch,session)||!target.isConnected)return;
-      if(d.enabled===true && d.contract==='server-upload-v1'){state.media=d;target.innerHTML='<label>Choose a photo<input id="slspAvatarFile" type="file" accept="image/png,image/jpeg,image/webp"><small>PNG, JPEG or WebP, up to 4 MB. Upload saves the photo immediately, separately from your profile draft.</small></label>'+action('upload-avatar','Upload photo')+'<p id="slspAvatarStatus" class="slsp-status" role="status"></p>';}
-      else target.innerHTML='<p class="slsp-muted slsp-small">Photo uploads are not connected. No photo will be uploaded. Existing photos can be removed when saving.</p>'+action('retry-avatar','Check upload availability again');
-    }catch(e){if(valid(epoch,session)&&target.isConnected)target.innerHTML='<p class="slsp-muted slsp-small">Photo upload availability could not be checked. You can still edit the rest of your profile.</p>'+action('retry-avatar','Retry upload availability');}
+      if(d.enabled===true && d.contract==='server-upload-v1'){state.media=d;target.innerHTML='<input id="slspAvatarFile" class="slsp-file" type="file" accept="image/png,image/jpeg,image/webp" tabindex="-1">'+action('change-photo','Change photo')+action('upload-avatar','Use photo','',null,' class="slsp-file"')+'<progress id="slspAvatarProgress" hidden></progress><p id="slspAvatarStatus" class="slsp-status" role="status"></p>';const file=$('slspAvatarFile');if(file&&!file.dataset.bound){file.dataset.bound='1';file.addEventListener('change',()=>{const picked=file.files&&file.files[0];if(!picked)return;openCrop(picked);});}}
+      else target.innerHTML='<p class="slsp-muted slsp-small">Photo uploads are not connected right now.</p>'+action('retry-avatar','Try again','',null,' class="pf-link-btn"');
+    }catch(e){if(valid(epoch,session)&&target.isConnected)target.innerHTML='<p class="slsp-muted slsp-small">Could not check photo uploads.</p>'+action('retry-avatar','Try again','',null,' class="pf-link-btn"');}
     finally { delete target.dataset.loading;target.removeAttribute('aria-busy');if(valid(epoch,session)&&target.isConnected){lockPendingControls(target.closest('form'));if(restoreFocus&&document.activeElement===document.body)target.querySelector('input,button')?.focus();} }
   }
+  function closeCrop(){const ov=$('slspCrop');if(ov){if(ov._url)URL.revokeObjectURL(ov._url);ov.remove();}}
+  function openCrop(file){
+    closeCrop();
+    const url=URL.createObjectURL(file),ov=document.createElement('div');
+    ov.id='slspCrop';ov.className='slsp-crop';ov._url=url;ov.setAttribute('role','dialog');ov.setAttribute('aria-modal','true');ov.setAttribute('aria-label','Crop profile photo');
+    ov.innerHTML='<div class="slsp-crop-card"><h3>Crop photo</h3><div class="slsp-crop-frame"><img src="'+E(url)+'" alt="Selected photo preview"></div><label>Zoom<input id="slspCropZoom" type="range" min="1" max="2.4" step="0.01" value="1"></label><div class="slsp-row"><button type="button" class="slsp-primary" data-action="confirm-photo">Use photo</button><button type="button" data-action="cancel-photo">Cancel</button></div><p id="slspCropStatus" class="slsp-status" role="status"></p></div>';
+    document.body.appendChild(ov);
+    ov.querySelector('[data-action=cancel-photo]').addEventListener('click',()=>{const input=$('slspAvatarFile');if(input)input.value='';closeCrop();status('slspAvatarStatus','');});
+    ov.querySelector('[data-action=confirm-photo]').addEventListener('click',function(){uploadAvatar(this);});
+    const frame=ov.querySelector('.slsp-crop-frame img'),zoom=ov.querySelector('#slspCropZoom');
+    zoom.addEventListener('input',()=>{frame.style.transform='scale('+zoom.value+')';});
+  }
+  function readDataURL(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reader.onabort=()=>reject(new Error('The image could not be read.'));reader.readAsDataURL(file);});}
+  function cropSquare(file){
+    if(typeof OffscreenCanvas!=='function')return Promise.resolve(null);
+    return new Promise(resolve=>{
+      const url=URL.createObjectURL(file),img=new Image();
+      const finish=data=>{try{URL.revokeObjectURL(url);}catch(_){}resolve(data);};
+      img.onload=()=>{
+        try{
+          const w=img.naturalWidth||0,h=img.naturalHeight||0;
+          if(!(w>0&&h>0)){finish(null);return;}
+          const zoom=Number(($('slspCropZoom')||{}).value||1)||1;
+          const side=Math.min(w,h);
+          const src=Math.max(1,Math.round(side/zoom));
+          const canvas=document.createElement('canvas');canvas.width=512;canvas.height=512;
+          const ctx=canvas.getContext('2d');if(!ctx){finish(null);return;}
+          ctx.drawImage(img,Math.max(0,Math.round((w-src)/2)),Math.max(0,Math.round((h-src)/2)),src,src,0,0,512,512);
+          const data=canvas.toDataURL('image/jpeg',0.9);
+          finish(data&&data.startsWith('data:image/')&&data.length>64?data:null);
+        }catch(_){finish(null);}
+      };
+      img.onerror=()=>finish(null);
+      img.src=url;
+    });
+  }
   async function uploadAvatar(button) {
-    if(state.busy.has('avatar')||state.busy.has('profile-mutation'))return;const input=$('slspAvatarFile'),file=input&&input.files[0];
-    if(!file){status('slspAvatarStatus','Choose an image first.','error');return;}
-    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||!file.size||file.size>Math.min(state.media.max_bytes||4194304,4194304)){status('slspAvatarStatus','Use a PNG, JPEG or WebP image up to 4 MB.','error');return;}
-    const epoch=state.epoch,session=C().token(),beforeRevision=state.user.profile_revision;state.busy.add('avatar');state.busy.add('profile-mutation');button.disabled=true;input.disabled=true;status('slspAvatarStatus','Uploading photo…');
-    try {const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reader.onabort=()=>reject(new Error('The image could not be read.'));reader.readAsDataURL(file);});
+    if(state.busy.has('avatar')||state.busy.has('profile-mutation'))return;const input=$('slspAvatarFile'),file=input&&input.files&&input.files[0];
+    if(!file){if(input&&!input.disabled)input.click();return;}
+    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||!file.size||file.size>Math.min(state.media.max_bytes||4194304,4194304)){status('slspAvatarStatus','Use a PNG, JPEG or WebP image up to 4 MB.','error');closeCrop();return;}
+    const epoch=state.epoch,session=C().token(),beforeRevision=state.user.profile_revision,progress=$('slspAvatarProgress');state.busy.add('avatar');state.busy.add('profile-mutation');if(button)button.disabled=true;input.disabled=true;if(progress)progress.hidden=false;status('slspAvatarStatus','Uploading photo…');
+    try {let data=await cropSquare(file);if(!data)data=await readDataURL(file);
       if(!valid(epoch,session))return;const result=await C().request('/media/upload',{method:'POST',body:{kind:'avatar',data,revision:beforeRevision}});if(!valid(epoch,session))return;
-      if(result.pending_review){status('slspAvatarStatus',result.cleanup_pending===true?'This photo was not approved for attachment and is being removed. Choose another photo.':'The provider is reviewing this photo. It has not been attached to your profile.');return;}
+      if(result.pending_review){status('slspAvatarStatus','The provider is reviewing this photo. It has not been attached to your profile.');return;}
       if(!result.asset||result.asset.kind!=='avatar'||!C().safeUrl(result.asset.url,true))throw new Error('Upload did not return a verified profile photo. Reload your profile before retrying.');
-      const read=await C().request('/users/me');if(!valid(epoch,session))return;if(!read.user||read.user.id!==state.user.id||read.user.avatar_url!==result.asset.url||!Number.isSafeInteger(read.user.profile_revision)||read.user.profile_revision<=beforeRevision)throw new Error('The uploaded photo could not be confirmed on your account.');input.value='';state.user=read.user;const onlyUpload=read.user.profile_revision===beforeRevision+1;if(onlyUpload)host.querySelectorAll('#slspEditForm,#slspSettingsForm').forEach(f=>{if(Number(f.dataset.revision)===beforeRevision)f.dataset.revision=read.user.profile_revision;});status('slspAvatarStatus',onlyUpload?'Photo saved and read back. Other profile edits are still unsaved.':'Photo saved and read back. Your account also changed elsewhere. Reload saved profile before applying other edits; your draft is unchanged.','success');const hero=host.querySelector('.slsp-hero');if(hero)hero.outerHTML=renderHero();if($('slspAvatarPreview'))$('slspAvatarPreview').innerHTML=photoPreview(read.user);if($('slspRemoveAvatar'))$('slspRemoveAvatar').hidden=false;profileRendered(true);
+      const read=await C().request('/users/me');if(!valid(epoch,session))return;if(!read.user||read.user.id!==state.user.id||read.user.avatar_url!==result.asset.url||!Number.isSafeInteger(read.user.profile_revision)||read.user.profile_revision<=beforeRevision)throw new Error('The uploaded photo could not be confirmed on your account.');input.value='';state.user=read.user;publishProfile(read.user);const onlyUpload=read.user.profile_revision===beforeRevision+1;if(onlyUpload)host.querySelectorAll('#slspEditForm,#slspSettingsForm').forEach(f=>{if(Number(f.dataset.revision)===beforeRevision)f.dataset.revision=read.user.profile_revision;});status('slspAvatarStatus',onlyUpload?'Photo saved and read back. Other profile edits are still unsaved.':'Photo saved and read back. Your account also changed elsewhere. Reload saved profile before applying other edits; your draft is unchanged.','success');const hero=host.querySelector('.slsp-hero');if(hero)hero.outerHTML=renderHero();if($('slspAvatarPreview'))$('slspAvatarPreview').innerHTML=photoPreview(read.user);if($('slspRemoveAvatar'))$('slspRemoveAvatar').hidden=false;
     }catch(e){if(valid(epoch,session))status('slspAvatarStatus',errorText(e)+' Check the saved profile before retrying an upload.','error');}
-    finally{if(valid(epoch,session)){state.busy.delete('avatar');state.busy.delete('profile-mutation');}if(button.isConnected)button.disabled=false;if(input.isConnected)input.disabled=false;}
+    finally{state.busy.delete('avatar');state.busy.delete('profile-mutation');closeCrop();if(progress&&progress.isConnected)progress.hidden=true;if(button&&button.isConnected)button.disabled=false;if(input.isConnected)input.disabled=false;}
   }
   function hasUnsavedDraft(form) {
     return form && [...form.elements].some(el => {
@@ -315,7 +450,7 @@
   function keepOtherDraft(settings, savedUser) {
     const form = $(settings ? 'slspEditForm' : 'slspSettingsForm');
     if (!hasUnsavedDraft(form)) return null;
-    const fields = settings ? ['display_name','username','bio','neighborhood','city','avatar_url','social_links'] : ['is_private','discoverable','allow_messages','show_achievements','share_read_receipts'];
+    const fields = settings ? ['display_name','username','bio','neighborhood','city','avatar_url','social_links'] : ['is_private','discoverable','allow_messages','show_achievements','share_read_receipts','saved_visibility','visits_visibility'];
     const sameBase = fields.every(key => JSON.stringify(state.user[key] ?? null) === JSON.stringify(savedUser[key] ?? null));
     const safeRevision = sameBase && Number(form.dataset.revision) === state.user.profile_revision;
     // Keep the actual node, including a selected but not yet uploaded photo.
@@ -332,10 +467,16 @@
     status(sid, draft.safeRevision ? 'Your draft is still unsaved.' : 'Your draft is still unsaved. Reload the saved profile before applying it because its revision is out of date.', draft.safeRevision ? '' : 'error');
   }
   const privacyFlags = ['is_private','discoverable','show_achievements','share_read_receipts'];
+  const audienceSettings = ['saved_visibility','visits_visibility'];
+  function audienceValue(user, key) { return user[key] || (key === 'saved_visibility' ? 'private' : 'public'); }
   function matchesPrivacy(user, payload, minimumRevision) {
     return Number.isSafeInteger(minimumRevision) && minimumRevision > 0 &&
       Number.isSafeInteger(user.profile_revision) && user.profile_revision >= minimumRevision &&
-      privacyFlags.every(key => user[key] === payload[key]) && user.allow_messages === payload.allow_messages;
+      privacyFlags.every(key => user[key] === payload[key]) && user.allow_messages === payload.allow_messages &&
+      audienceSettings.every(key => audienceValue(user, key) === payload[key]);
+  }
+  function publishProfile(user) {
+    if (window.SLAuth && typeof window.SLAuth.noteProfile === 'function') window.SLAuth.noteProfile(user);
   }
   function comparableLinks(links) {
     if(!Array.isArray(links))return null;
@@ -356,8 +497,8 @@
   async function saveProfile(form, settings) {
     const key = settings ? 'settings-save' : 'profile-save', sid = settings ? 'slspSettingsStatus' : 'slspEditStatus'; if (state.busy.has(key)||state.busy.has('profile-mutation')) return;
     const epoch = state.epoch, session = C().token(), payload = {revision:Number(form.dataset.revision)}, data = new FormData(form);
-    if (settings) { privacyFlags.forEach(k => payload[k] = data.has(k)); payload.allow_messages = data.get('allow_messages'); }
-    else { ['display_name','username','bio','neighborhood','city'].forEach(k => payload[k] = String(data.get(k)||'').trim()); if(data.has('remove_avatar'))payload.avatar_url=null; payload.social_links = Object.keys(providers).map(provider => ({provider,url:String(data.get('social_' + provider)||'').trim()})).filter(l => l.url); }
+    if (settings) { privacyFlags.forEach(k => payload[k] = data.has(k)); payload.allow_messages = data.get('allow_messages'); audienceSettings.forEach(k => payload[k] = data.get(k)); }
+    else { ['display_name','username','bio','neighborhood','city'].forEach(k => payload[k] = String(data.get(k)||'').trim()); if(form.elements.favorite_neighborhoods)payload.favorite_neighborhoods=String(form.elements.favorite_neighborhoods.value||'').split(',').map(item=>item.trim()).filter(Boolean); if(data.has('remove_avatar'))payload.avatar_url=null; payload.social_links = Object.keys(providers).map(provider => ({provider,url:String(data.get('social_' + provider)||'').trim()})).filter(l => l.url); }
     const controls=new Map();formLocks.set(form,controls);
     state.busy.add(key); state.busy.add('profile-mutation'); lockPendingControls(form); form.setAttribute('aria-busy','true'); status('slspActionStatus',''); status(sid,'Saving…'); let saved = false;
     try {
@@ -370,13 +511,13 @@
       if (!read.user || read.user.id !== state.user.id) throw new Error('The saved profile could not be read back. Reload to verify.');
       if (!(settings?matchesPrivacy:matchesProfile)(read.user,payload,result.user.profile_revision)) throw new Error('The saved profile does not match the submitted choices.');
       const draft = keepOtherDraft(settings,read.user);
-      state.user = read.user; state.friendsLoaded = false; render(!settings); restoreOtherDraft(draft); if (settings) selectTab('settings',false);
+      state.user = read.user; state.friendsLoaded = false; publishProfile(read.user); render(); restoreOtherDraft(draft); if (settings) selectTab('settings',false);
       status('slspActionStatus',settings ? 'Privacy settings saved and read back from your account.' : 'Profile saved and read back from your account.','success');
       // A confirmation opened while saving owns focus until the person closes it.
       if(!document.activeElement?.closest('[role="dialog"][aria-modal="true"]'))
         (settings?$('slspSettingsForm').querySelector('[type=submit]'):host.querySelector('[data-action=edit]'))?.focus();
     } catch (e) { if (valid(epoch,session)) status(sid,saved ? (settings ? 'Privacy readback failed to confirm your choices. Your draft is still here. Reload saved settings to verify before making another change.' : 'Profile readback failed to confirm your changes. Your draft is still here. Reload the saved profile to verify before making another change.') : errorText(e),'error'); }
-    finally {if(valid(epoch,session)){state.busy.delete(key);state.busy.delete('profile-mutation');}if(form.isConnected){controls.forEach((disabled,el)=>{if(form.contains(el))el.disabled=disabled;});form.removeAttribute('aria-busy');}formLocks.delete(form);}
+    finally {state.busy.delete(key); state.busy.delete('profile-mutation'); if(form.isConnected){controls.forEach((disabled,el)=>{if(form.contains(el))el.disabled=disabled;});form.removeAttribute('aria-busy');}formLocks.delete(form);}
   }
   function confirmedRelationshipMessage(kind, result, id, fid) {
     const r=result||{};
@@ -398,42 +539,38 @@
       if(r.success!==true||r[kind==='block'?'blocked_id':'unblocked_id']!==id)return unconfirmed();
       return kind==='block'?'Member blocked. They can no longer contact you.':'Member unblocked. No friendship was restored.';
     }
+    if(kind==='mute'||kind==='unmute'){
+      if(r.success!==true||r[kind==='mute'?'muted_id':'unmuted_id']!==id)return unconfirmed();
+      return kind==='mute'?'Muted. Their posts and notifications are hidden from you.':'Mute removed.';
+    }
     return unconfirmed();
   }
   async function friendAction(btn) {
     const kind = btn.dataset.action, id = btn.dataset.id, fid = btn.dataset.fid, key = 'person:' + id;
     if (!C().token()) { if(window.SLAuthUI)window.SLAuthUI.open('login'); return; }
     if (state.busy.has(key)) return;
-    if (['remove','block','unblock'].includes(kind) && !window.confirm(kind === 'block' ? 'Block this member? This ends any friendship and prevents contact.' : kind === 'unblock' ? 'Unblock this member? This will not restore the friendship.' : 'Remove this friendship or cancel the pending request?')) return;
-    const routes = {request:['POST','/friends/request',{user_id:id}],accept:['POST','/friends/accept',{friendship_id:fid}],decline:['POST','/friends/decline',{friendship_id:fid}],remove:['DELETE','/friends/'+encodeURIComponent(id)],block:['POST','/users/'+encodeURIComponent(id)+'/block'],unblock:['DELETE','/users/'+encodeURIComponent(id)+'/block']};
+    if (['remove','block','unblock','mute','unmute'].includes(kind) && !window.confirm(kind === 'block' ? 'Block this member? This ends any friendship and prevents contact.' : kind === 'unblock' ? 'Unblock this member? This will not restore the friendship.' : kind === 'mute' ? 'Mute this member? Their posts and notifications are hidden from you. Messaging stays available, and they are not told.' : kind === 'unmute' ? 'Unmute this member?' : 'Remove this friendship or cancel the pending request?')) return;
+    const routes = {request:['POST','/friends/request',{user_id:id}],accept:['POST','/friends/accept',{friendship_id:fid}],decline:['POST','/friends/decline',{friendship_id:fid}],remove:['DELETE','/friends/'+encodeURIComponent(id)],block:['POST','/users/'+encodeURIComponent(id)+'/block'],unblock:['DELETE','/users/'+encodeURIComponent(id)+'/block'],mute:['POST','/users/'+encodeURIComponent(id)+'/mute'],unmute:['DELETE','/users/'+encodeURIComponent(id)+'/mute']};
     const route = routes[kind]; if (!route) return;
-    const epoch = state.epoch, session = C().token(), restoreFocus=document.activeElement===btn;
-    state.busy.add(key);host.querySelectorAll('button[data-id]').forEach(control=>{if(control.dataset.id===id){control.disabled=true;control.dataset.personBusy='true';}});status('slspActionStatus','Saving your choice…');
+    const epoch = state.epoch, session = C().token(); state.busy.add(key); btn.disabled=true; status('slspActionStatus','Saving your choice…');
     try { const result=await C().request(route[1],{method:route[0],body:route[2]}); if (!valid(epoch,session))return; const confirmation=confirmedRelationshipMessage(kind,result,id,fid);
-      if (kind === 'block' && !state.own) { const ownsFocus=restoreFocus&&(document.activeElement===btn||document.activeElement===document.body);host.innerHTML = '<section class="slsp-card"><h1 tabindex="-1">Member blocked</h1><p>They can no longer contact you. You can manage blocked people in privacy settings.</p><a class="slsp-button" href="/profile#settings">Back to your profile</a></section>';if(ownsFocus)host.querySelector('h1').focus();return; }
-      if (state.own) {
-        // Confirmed mutations supersede reads started before them. Keep a
-        // failed refresh from restoring a request or block just removed.
-        for(const direction of ['incoming','outgoing']){const page=state.requests[direction];page.serial++;page.loading=false;if(['accept','decline','remove','block'].includes(kind))page.items=page.items.filter(row=>row.other_user_id!==id);renderRequests(direction);}
-        if(['remove','block'].includes(kind))state.friendItems=state.friendItems.filter(row=>row.id!==id);
-        if(kind==='unblock'){state.blocked.serial++;state.blocked.loading=false;state.blocked.items=state.blocked.items.filter(row=>row.id!==id);renderBlocked();}
-        await loadFriends();if(!valid(epoch,session))return;if(state.query)await search();if(!valid(epoch,session))return;if(kind==='unblock')await loadBlocked();loadAchievements();
-      }
+      if (kind === 'block' && !state.own) { host.innerHTML = '<section class="slsp-card"><h1>Member blocked</h1><p>They can no longer contact you. You can manage blocked people in privacy settings.</p><a class="slsp-button" href="/profile#settings">Back to your profile</a></section>'; return; }
+      if (state.own) { await loadFriends(); if(state.query)await search(); if(kind==='unblock')await loadBlocked(); if(kind==='unmute')await loadMuted(); loadAchievements(); }
       else { const d = await C().request('/users/'+encodeURIComponent(who())); if (!valid(epoch,session))return; state.public=d;state.user=d.user;render(); }
       if(valid(epoch,session))status('slspActionStatus',confirmation,'success');
     } catch (e) { if(valid(epoch,session))status('slspActionStatus',errorText(e),'error'); }
-    finally {if(valid(epoch,session)){state.busy.delete(key);host.querySelectorAll('button[data-person-busy]').forEach(control=>{if(control.dataset.id===id){control.disabled=false;delete control.dataset.personBusy;}});if(restoreFocus&&(document.activeElement===btn||document.activeElement===document.body)){const visible=control=>!control.disabled&&!control.closest('[hidden]'),replacement=[...host.querySelectorAll('button[data-id]')].find(control=>control.dataset.id===id&&visible(control)),fallback=[...host.querySelectorAll(kind==='unblock'?'[data-action="blocked"]':'[data-action="friends"],[data-action="blocked"]')].find(visible);(replacement||fallback)?.focus();}}}
+    finally {state.busy.delete(key); if(btn.isConnected)btn.disabled=false;}
   }
   async function report(form) {
     if(state.busy.has('report'))return; const epoch=state.epoch,session=C().token(),data=new FormData(form),button=form.querySelector('button[type=submit]');state.busy.add('report');button.disabled=true;
     try { await C().request('/reports',{method:'POST',body:{target_type:'user',target_id:state.user.id,reason:data.get('reason'),details:data.get('details')}});if(valid(epoch,session))status('slspReportStatus','Report received by the service. No moderation outcome has been decided.','success'); }
     catch(e){if(valid(epoch,session))status('slspReportStatus',errorText(e),'error');}
-    finally{if(valid(epoch,session))state.busy.delete('report');if(button.isConnected)button.disabled=false;}
+    finally{state.busy.delete('report');if(button.isConnected)button.disabled=false;}
   }
   async function boot(force) {
     if (!C()) { host.innerHTML='<p class="slsp-status" data-kind="error">The profile service could not initialize. Reload this page.</p>';return; }
     const session=C().token(),identifier=who();if(!force&&state.session===session)return;
-    state.session=session;state.epoch++;state.user=null;state.public=null;state.search++;state.query='';state.searchItems=[];state.searchMore=false;state.searchNext=0;state.friendSerial++;state.friendItems=[];state.friendMore=false;state.friendNext=0;state.friendLoading=false;state.friendsLoaded=false;state.requests={incoming:emptyPage(),outgoing:emptyPage()};state.blocked=emptyPage();state.busy.clear();
+    state.session=session;state.epoch++;state.user=null;state.public=null;state.search++;state.query='';state.searchItems=[];state.searchMore=false;state.friendSerial++;state.friendItems=[];state.friendMore=false;state.friendsLoaded=false;state.busy.clear();
     const epoch=state.epoch;
     if(!session&&!identifier){host.innerHTML='<section class="slsp-card"><p class="slsp-kicker">Your people. Your plans.</p><h1>Your SceneLink profile</h1><p class="slsp-muted">Sign in to edit your profile, find friends and manage your privacy.</p><div class="slsp-row"><button type="button" class="sl-auth-trigger slsp-primary">Sign in / Create account</button><a class="slsp-button" href="/">Back to exploring</a></div></section>';return;}
     host.innerHTML='<p class="slsp-status" role="status">Loading profile…</p>';
@@ -444,36 +581,41 @@
   host.addEventListener('click',async event=>{
     const btn=event.target.closest('button');if(!btn||!host.contains(btn))return;
     if(btn.dataset.tab){selectTab(btn.dataset.tab,true);return;}
+    if(btn.dataset.pf==='share'){shareProfile();return;}
+    if(btn.dataset.pf==='badges'){openBadges();return;}
+    if(btn.dataset.pf==='reset'){sendReset(btn);return;}
+    if(btn.dataset.pf==='export'){exportData(btn);return;}
+    if(btn.closest('.pf-menu')){const d=btn.closest('details');if(d)d.open=false;}
     const kind=btn.dataset.action;
-    if(['request','accept','decline','remove','block','unblock'].includes(kind)){friendAction(btn);return;}
-    if(kind==='edit'){const el=$('slspEdit');el.hidden=false;el.querySelector('input').focus();loadAvatarCapability();}
+    if(['request','accept','decline','remove','block','unblock','mute','unmute'].includes(kind)){friendAction(btn);return;}
+    if(kind==='edit'){const el=$('slspEdit');el.hidden=false;el.querySelector('input[name=display_name]').focus();loadAvatarCapability();loadNeighborhoods();}
     else if(kind==='cancel-edit'){$('slspEdit').hidden=true;const b=host.querySelector('[data-action=edit]');if(b)b.focus();}
-    else if(kind==='reload-edit'||kind==='reload-settings'){if(window.confirm('Discard any unsaved draft and reload your saved profile?')){await boot(true);if(kind==='reload-settings')selectTab('settings',false);else if($('slspEdit')){$('slspEdit').hidden=false;$('slspEdit').querySelector('input').focus();loadAvatarCapability();}}}
+    else if(kind==='reload-edit'||kind==='reload-settings'){if(window.confirm('Discard any unsaved draft and reload your saved profile?')){await boot(true);if(kind==='reload-settings')selectTab('settings',false);else if($('slspEdit')){$('slspEdit').hidden=false;$('slspEdit').querySelector('input[name=display_name]').focus();loadAvatarCapability();}}}
     else if(kind==='retry-avatar')loadAvatarCapability();
-    else if(kind==='upload-avatar')uploadAvatar(btn);
+    else if(kind==='change-photo'){const input=$('slspAvatarFile');if(input&&!input.disabled)input.click();}
+    else if(kind==='change-cover'){const input=$('slspCoverFile');if(input&&!input.disabled)input.click();}
+    else if(kind==='upload-avatar'||kind==='confirm-photo')uploadAvatar(btn);
     else if(kind==='reload')boot(true);
     else if(kind==='achievements')loadAchievements();
-    else if(kind==='plans')await loadPrivatePlans(btn);
+    else if(kind==='loyalty')loadLoyalty();
     else if(kind==='friends'){
       const epoch=state.epoch,session=C().token();
       status('slspActionStatus','');await loadFriends();
       if(valid(epoch,session)&&state.query)await search();
     }
     else if(kind==='friends-more')loadFriends(true);
-    else if(kind==='requests-more')loadRequests(btn.dataset.direction,true);
-    else if(kind==='requests-refresh')loadRequests(btn.dataset.direction);
-    else if(kind==='copy-invite')copyInvite(btn);
     else if(kind==='search')search();
     else if(kind==='search-more')search(true);
     else if(kind==='blocked')loadBlocked();
-    else if(kind==='blocked-more')loadBlocked(true);
+    else if(kind==='muted')loadMuted();
     else if(kind==='report'){$('slspReport').hidden=false;$('slspReport').querySelector('select').focus();}
     else if(kind==='cancel-report'){$('slspReport').hidden=true;host.querySelector('[data-action=report]').focus();}
   });
-  host.addEventListener('submit',event=>{const form=event.target;if(!['slspEditForm','slspSettingsForm','slspSearchForm','slspReportForm'].includes(form.id))return;event.preventDefault();if(form.id==='slspSearchForm')search();else if(form.id==='slspReportForm')report(form);else saveProfile(form,form.id==='slspSettingsForm');});
+  host.addEventListener('submit',event=>{const form=event.target;if(!['slspEditForm','slspSettingsForm','slspSearchForm','slspReportForm','slspRanksForm'].includes(form.id))return;event.preventDefault();if(form.id==='slspSearchForm')search();else if(form.id==='slspReportForm')report(form);else if(form.id==='slspRanksForm')saveRankVisibility(form);else saveProfile(form,form.id==='slspSettingsForm');});
+  host.addEventListener('change',event=>{const t=event.target;if(t&&t.name==='show_ranks'&&t.form&&t.form.id==='slspRanksForm')saveRankVisibility(t.form);});
   host.addEventListener('input',event=>{if(event.target.id==='slspSearchInput'){state.search++;state.query='';const target=$('slspSearchResults');if(target)target.innerHTML='<p class="slsp-muted slsp-small">Press Search to find members.</p>';}});
   host.addEventListener('error',event=>{const img=event.target;if(!img.matches||!img.matches('img.slsp-avatar'))return;const fallback=document.createElement('span');fallback.className=img.className;fallback.textContent=img.dataset.initial||'S';fallback.setAttribute('aria-hidden','true');img.replaceWith(fallback);},true);
-  host.addEventListener('keydown',event=>{if(event.target.matches('[role=tab]')&&['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){event.preventDefault();const tabs=[...host.querySelectorAll('[role=tab]')],i=tabs.indexOf(event.target),next=event.key==='Home'?0:event.key==='End'?tabs.length-1:(i+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;selectTab(tabs[next].dataset.tab,true);tabs[next].focus();}if(event.key==='Escape'){const edit=$('slspEdit'),rep=$('slspReport');if(edit&&!edit.hidden){edit.hidden=true;host.querySelector('[data-action=edit]').focus();}else if(rep&&!rep.hidden){rep.hidden=true;host.querySelector('[data-action=report]').focus();}}});
+  host.addEventListener('keydown',event=>{if(event.target.matches('#slspTabProfile,#slspTabFriends,#slspTabSettings')&&['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){event.preventDefault();const tabs=['slspTabProfile','slspTabFriends','slspTabSettings'].map($).filter(Boolean),i=tabs.indexOf(event.target),next=event.key==='Home'?0:event.key==='End'?tabs.length-1:(i+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;selectTab(tabs[next].dataset.tab,true);tabs[next].focus();}if(event.key==='Escape'){const edit=$('slspEdit'),rep=$('slspReport');if(edit&&!edit.hidden){edit.hidden=true;host.querySelector('[data-action=edit]').focus();}else if(rep&&!rep.hidden){rep.hidden=true;host.querySelector('[data-action=report]').focus();}}});
   window.addEventListener('popstate',()=>selectTab(location.hash.slice(1),false));
   window.addEventListener('hashchange',()=>selectTab(location.hash.slice(1),false));
   ['sl-auth-change','sl-auth-changed'].forEach(type=>{window.addEventListener(type,()=>boot(false));document.addEventListener(type,()=>boot(false));});

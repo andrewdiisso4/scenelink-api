@@ -378,6 +378,12 @@ const PlanWithFriends = (function () {
     function addToCalendar(planId) {
         var plan = plans.find(function (p) { return p.id === planId; });
         if (!plan) return;
+        var legacyDate = typeof plan.date === 'string' ? plan.date : '';
+        var parsedDate = new Date(legacyDate + 'T12:00:00Z');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(legacyDate) || !Number.isFinite(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== legacyDate) {
+            showToast('A confirmed plan date is required before exporting to calendar. Choose and save a date for this plan first.', '📅');
+            return;
+        }
 
         var winner = plan.venues.find(function (v) { return v.winner; }) || plan.venues[0];
         var title = encodeURIComponent(plan.title);

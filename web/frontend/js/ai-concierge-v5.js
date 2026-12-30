@@ -110,11 +110,11 @@
     /* ═══════════════════════════════════════════════════════
        QUERY CLASSIFIER
        ═══════════════════════════════════════════════════════ */
+    // Last-resort client parser. The API lexicon (neighborhoods table, 52 areas
+    // plus aliases) is authoritative; this list only runs if that request fails.
+    // Longest phrase first so "south boston waterfront" wins over "south boston".
     var NEIGHBORHOODS = [
-        'north end','south end','back bay','seaport','cambridge','fort point','somerville',
-        'downtown','beacon hill','allston','fenway','jamaica plain','chinatown','charlestown',
-        'brookline','dorchester','east boston','west end','leather district','theater district',
-        'financial district','brighton','roxbury','davis square','kendall square','harvard square'
+        'south boston waterfront','wellington-harrington','cambridge highlands','financial district','downtown crossing','neighborhood nine','washington square','leather district','seaport district','theater district','theatre district','coolidge corner','north cambridge','strawberry hill','central square','east cambridge','fenway kenmore','fenway/kenmore','harvard square','kendall square','west cambridge','cambridgeport','huron village','jamaica plain','mid cambridge','mid-cambridge','nubian square','porter square','davis square','inman square','mission hill','south boston','union square','west roxbury','bay village','beacon hill','charlestown','east boston','central sq','dorchester','fort point','harvard sq','kendall sq','roslindale','somerville','arlington','braintree','brookline','cambridge','chinatown','hyde park','lexington','north end','porter sq','riverside','south end','watertown','back bay','brighton','downtown','inman sq','longwood','mattapan','northend','west end','winthrop','allston','backbay','baldwin','belmont','chelsea','everett','kenmore','medford','melrose','needham','roxbury','seaport','southie','waltham','dedham','eastie','fenway','malden','milton','newton','quincy','revere'
     ];
 
     var CUISINE_MAP = {
@@ -188,21 +188,108 @@
        CONVERSATION ENGINE
        ═══════════════════════════════════════════════════════ */
     // ═══════════════════════════════════════════════════════════════
-    //  Canonical Concierge requests preserve server-owned search constraints.
-    //  A failed request is never replayed or replaced with weaker client results.
+    //  Backend-first generateResponse
+    //  Tries POST /api/concierge (real intent + DB queries), falls back to
+    //  the local client-side classifier if backend is unreachable.
     // ═══════════════════════════════════════════════════════════════
     var _conciergeSession = 'sess_' + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+    var _backendAvailable = null;
     var sessionGeneration = 0;
     var _typedPlan = null;
     var _convoHistory = []; // last few turns for multi-turn context
     var _searchContext = null; // bounded public preferences returned by the backend
     var _requestQueue = Promise.resolve();
+    var _chatV2 = null;      // null: try v2 chat; false: endpoint missing, use the legacy route
+    var _chatState = null;   // server-issued follow-up state (shown ids + bounded filters)
+    var _chatLocation = null; // approximate, tab-memory only, after the user taps "Use my location"
 
+  // Account-scoped browser choices. AI/Concierge consent, the personalization switch,
+  // onboarding preferences and recent searches belong to one account (or to the signed-out
+  // guest), never to the browser as a whole, so a second account on a shared browser never
+  // inherits the first account's choices. Signing out clears the signed-out account's copies.
+  var SLScope = (function () {
+    var OWNER_KEY = 'sl_choice_owner';
+    var LEGACY_MEMBER = ['sl_concierge_ai_consent:member', 'sl_concierge_personalize'];
+    var GUEST_LEGACY = ['sl_recent_searches', 'sl_recent_searches_v1', 'sl_user_preferences', 'sl_onboarded', 'sl_hint_v1_dismissed'];
+    function ls() { return window.localStorage; }
+    function token() {
+      try {
+        var t = window.SLAuth && typeof window.SLAuth.getToken === 'function' ? window.SLAuth.getToken() : '';
+        return t || ls().getItem('sl_jwt_token') || ls().getItem('sl_auth_token') || '';
+      } catch (_) { return ''; }
+    }
+    function jwtId(t) {
+      try {
+        var parts = String(t).split('.');
+        if (parts.length !== 3) return null;
+        var b = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+        while (b.length % 4) b += '=';
+        var p = JSON.parse(decodeURIComponent(escape(window.atob(b))));
+        return p && typeof p.id === 'string' && p.id ? p.id : null;
+      } catch (_) { return null; }
+    }
+    function cacheUser() {
+      try {
+        var c = JSON.parse(ls().getItem('sl_user_cache') || ls().getItem('sl_user') || 'null');
+        var u = c && (c.user || c);
+        return u && typeof u === 'object' ? u : null;
+      } catch (_) { return null; }
+    }
+    // Stable per account: a token refresh for the same account keeps the same owner.
+    function owner() {
+      var t = token();
+      if (!t) return 'guest';
+      var id = jwtId(t);
+      if (id) return 'user:' + id;
+      var bound = null;
+      try { bound = JSON.parse(ls().getItem(OWNER_KEY) || 'null'); } catch (_) {}
+      if (bound && bound.t === t && typeof bound.o === 'string' && bound.o !== 'guest') return bound.o;
+      var u = cacheUser(), cid = u && u.id != null && String(u.id) ? 'user:' + String(u.id) : null;
+      var prevOwner = bound && typeof bound.o === 'string' ? bound.o : null;
+      // Opaque (non-JWT) token that differs from the recorded one: the cached profile may still
+      // describe the previous account, so only trust it once it names somebody else.
+      if (bound && (bound.t || '') !== t && prevOwner && prevOwner !== 'guest' && cid === prevOwner) cid = null;
+      if (cid) return cid;
+      return 'session:' + t;
+    }
+    function scopedKeys(o) {
+      return ['sl_concierge_ai_consent:' + o, 'sl_concierge_personalize:' + o].concat(GUEST_LEGACY.map(function (k) { return k + ':' + o; }));
+    }
+    function remove(keys) { keys.forEach(function (k) { try { ls().removeItem(k); } catch (_) {} }); }
+    function sync() {
+      var o;
+      try { o = owner(); } catch (_) { return; }
+      var prev = null;
+      try { prev = JSON.parse(ls().getItem(OWNER_KEY) || 'null'); } catch (_) {}
+      var prevOwner = prev && typeof prev.o === 'string' ? prev.o : null;
+      // Choices saved before this change were shared by every member of the browser: drop them.
+      remove(LEGACY_MEMBER);
+      // Sign-out: the account that left loses its device copies, and legacy shared keys go too,
+      // so the next guest or account starts clean. A direct switch (A -> B) keeps A's own
+      // copies under A's key, which B never reads, so A gets them back when A returns.
+      if (o === 'guest' && prevOwner && prevOwner !== 'guest') { remove(scopedKeys(prevOwner)); remove(GUEST_LEGACY); }
+      var t = token();
+      if (!prev || prevOwner !== o || (prev.t || '') !== t) {
+        try { ls().setItem(OWNER_KEY, JSON.stringify({ o: o, t: t })); } catch (_) {}
+      }
+    }
+    function key(base) {
+      sync();
+      var o = owner();
+      if (o === 'guest' && GUEST_LEGACY.indexOf(base) !== -1) return base;
+      return base + ':' + o;
+    }
+    function get(base) { try { return ls().getItem(key(base)); } catch (_) { return null; } }
+    function set(base, value) { try { ls().setItem(key(base), value); } catch (_) {} }
+    function del(base) { try { ls().removeItem(key(base)); } catch (_) {} }
+    return { owner: owner, sync: sync, key: key, get: get, set: set, remove: del };
+  })();
     function getAuthToken() {
         try {
-            if (typeof window.SLAuth?.token === 'function') return window.SLAuth.token() || null;
-            if (typeof window.SLAuth?.getToken === 'function') return window.SLAuth.getToken() || null;
-            return localStorage.getItem('sl_jwt_token') || null;
+            return (window.SLAuth && typeof SLAuth.getToken === 'function' && SLAuth.getToken()) ||
+                   localStorage.getItem('sl_auth_token') ||
+                   localStorage.getItem('sl_jwt_token') ||
+                   null;
         } catch (_) { return null; }
     }
 
@@ -211,7 +298,7 @@
     }
 
     async function getPilotAvailability(token) {
-        if (!token) return false;
+        if (!token || _backendAvailable === false) return false;
         var controller = new AbortController();
         var timeout = setTimeout(function () { controller.abort(); }, 1200);
         try {
@@ -239,90 +326,113 @@
     async function requestConciergeResponse(query, optIn, tok) {
         var generation = sessionGeneration;
 
-        try {
-            var headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
-            if (tok) headers['Authorization'] = 'Bearer ' + tok;
+        if (_backendAvailable !== false) {
+            try {
+                var headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
+                if (tok) headers['Authorization'] = 'Bearer ' + tok;
 
-            // Build pageContext from current page (no PII)
-            var pageContext = { pageId: (location.pathname.split('/').pop() || 'index').replace(/\.html$/, '') };
-            if (_searchContext !== null) pageContext.search = _searchContext;
-            if (optIn && _typedPlan !== null) pageContext.typedPlan = _typedPlan;
-            _typedPlan = null;
+                // Build pageContext from current page (no PII)
+                var pageContext = { pageId: (location.pathname.split('/').pop() || 'index').replace(/\.html$/, '') };
+                if (_searchContext !== null) pageContext.search = _searchContext;
+                // Pointer to what the user is viewing (venue, event, neighborhood); the API re-reads facts.
+                var pagePointer = null;
+                try { pagePointer = window.SLPageContext ? window.SLPageContext() : null; } catch (_) { pagePointer = null; }
+                if (optIn && _typedPlan !== null) pageContext.typedPlan = _typedPlan;
+                _typedPlan = null;
 
-            var res = await fetch(API_BASE + '/concierge', {
-                method: 'POST',
-                headers: headers,
-                body: JSON.stringify({
-                    message: query,
-                    ai: optIn,
-                    session_id: _conciergeSession,
-                    history: _convoHistory.slice(-6),
-                    context: pageContext
-                })
-            });
-            if (!isCurrentSession(generation, tok)) return null;
-            if (res.status === 429) {
-                var rd = await res.json().catch(function(){ return {}; });
+                var controller = new AbortController();
+                var timer = setTimeout(function () { controller.abort(); }, 20000);
+                var res = await fetch(API_BASE + '/concierge', {
+                    method: 'POST',
+                    headers: headers,
+                    signal: controller.signal,
+                    body: JSON.stringify({
+                        message: query,
+                        ai: optIn,
+                        session_id: _conciergeSession,
+                        history: _convoHistory.slice(-6),
+                        context: pageContext,
+                        page: pagePointer
+                    })
+                });
+                clearTimeout(timer);
+                timer = null;
                 if (!isCurrentSession(generation, tok)) return null;
-                return {
-                    text: rd.reply || 'Whoa — slow down for a moment. Try again in a few seconds.',
-                    plan: null, venueCards: [], quickReplies: [], requiresLogin: false, isLoggedIn: !!tok, notice: null
-                };
-            }
-            if (res.ok) {
-                var data = await res.json();
-                if (!isCurrentSession(generation, tok)) return null;
-                if (data.ok) {
-                    _searchContext = data.search_context || null;
-                    if (optIn && data.source === 'openai') _typedPlan = data.typed_plan || null;
-                    // Only successful canonical replies advance retained search context.
-                    _convoHistory.push({ role: 'user', content: query });
-                    var reply = typeof data.response === 'string' ? data.response : (data.reply || '');
-                    if (reply) _convoHistory.push({ role: 'assistant', content: reply });
-                    if (_convoHistory.length > 10) _convoHistory = _convoHistory.slice(-10);
-
+                if (res.status === 429) {
+                    _backendAvailable = true;
+                    var rd = await res.json().catch(function(){ return {}; });
+                    if (!isCurrentSession(generation, tok)) return null;
                     return {
-                        text: reply,
-                        plan: data.itinerary || data.recommendedPlan || null,
-                        venueCards: Array.isArray(data.venues) ? data.venues : (data.venueCards || []),
-                        recommendedVenues: data.recommendedVenues || [],
-                        recommendedEvents: Array.isArray(data.events) ? data.events : (data.recommendedEvents || []),
-                        quickReplies: data.quickReplies || [],
-                        notice: data.notice || null,
-                        isLoggedIn: !!tok,
-                        requiresLogin: !!data.requiresLogin,
-                        source: optIn && data.source === 'openai' ? 'openai' : data.source === 'openai' ? null : data.source,
-                        intent: data.intent
+                        text: rd.reply || 'Whoa — slow down for a moment. Try again in a few seconds.',
+                        plan: null, venueCards: [], quickReplies: [], requiresLogin: false, isLoggedIn: !!tok, notice: null
                     };
                 }
-            }
-            if (res.status >= 400 && res.status < 500) {
-                var ed = await res.json().catch(function(){ return {}; });
+                if (res.ok) {
+                    _backendAvailable = true;
+                    var data = await res.json();
+                    if (!isCurrentSession(generation, tok)) return null;
+                    if (data.ok) {
+                        _searchContext = data.search_context || null;
+                        if (optIn && data.source === 'openai') _typedPlan = data.typed_plan || null;
+                        // Track conversation for context
+                        _convoHistory.push({ role: 'user', content: query });
+                        var reply = typeof data.response === 'string' ? data.response : (data.reply || '');
+                        if (reply) _convoHistory.push({ role: 'assistant', content: reply });
+                        if (_convoHistory.length > 10) _convoHistory = _convoHistory.slice(-10);
+                        // Let the map (or any page) show these grounded results.
+                        try { window.dispatchEvent(new CustomEvent('sl-concierge-results', { detail: { venues: Array.isArray(data.venues) ? data.venues : [], events: Array.isArray(data.events) ? data.events : [] } })); } catch (_) {}
+
+                        return {
+                            text: reply,
+                            plan: data.itinerary || data.recommendedPlan || null,
+                            venueCards: Array.isArray(data.venues) ? data.venues : (data.venueCards || []),
+                            recommendedVenues: data.recommendedVenues || [],
+                            recommendedEvents: Array.isArray(data.events) ? data.events : (data.recommendedEvents || []),
+                            quickReplies: data.quickReplies || [],
+                            notice: data.notice || null,
+                            isLoggedIn: !!tok,
+                            requiresLogin: !!data.requiresLogin,
+                            source: data.source || null,
+                            intent: data.intent
+                        };
+                    }
+                }
+                if (res.status >= 400 && res.status < 500) {
+                    var ed = await res.json().catch(function(){ return {}; });
+                    if (!isCurrentSession(generation, tok)) return null;
+                    return {
+                        text: ed.error || 'That message didn\u2019t work — try rephrasing?',
+                        plan: null, venueCards: [], quickReplies: [], requiresLogin: false, isLoggedIn: !!tok, notice: null
+                    };
+                }
+                _backendAvailable = false;
+            } catch (err) {
+                if (timer) clearTimeout(timer);
                 if (!isCurrentSession(generation, tok)) return null;
-                return {
-                    text: ed.error || 'That message didn\u2019t work — try rephrasing?',
-                    plan: null, venueCards: [], quickReplies: [], requiresLogin: false, isLoggedIn: !!tok, notice: null
-                };
+                if (err && err.name === 'AbortError') {
+                    return {
+                        text: 'That request timed out. Please try again.',
+                        plan: null, venueCards: [], quickReplies: [], requiresLogin: false, isLoggedIn: !!tok, notice: null, source: 'timeout'
+                    };
+                }
+                console.warn('[concierge] backend unavailable, using client fallback');
+                _backendAvailable = false;
             }
-        } catch (err) {
-            if (!isCurrentSession(generation, tok)) return null;
-            console.warn('[concierge] request unavailable');
         }
 
-        // Keep the last successful search context. The next explicit prompt can
-        // try again with fresh consent; the server owns any model-to-directory fallback.
+        // Last-resort client-side fallback (should rarely hit — backend has its own fallback)
+        var cs = await generateResponseClientSide(query);
         if (!isCurrentSession(generation, tok)) return null;
         return {
-            text: 'Concierge is temporarily unavailable. Please try your request again.',
+            text: cs.text,
             plan: null,
-            venueCards: [],
+            venueCards: cs.venues || [],
             recommendedVenues: [],
-            recommendedEvents: [],
             quickReplies: [],
             notice: null,
-            isLoggedIn: !!tok,
-            requiresLogin: false,
-            source: 'unavailable'
+            isLoggedIn: !!getAuthToken(),
+            requiresLogin: true,
+            source: 'client-fallback'
         };
     }
 
@@ -330,10 +440,10 @@
         if (!intent || !venues || !venues.length) return '';
         if (intent.is_booking) return 'Tap the book button on any card to reserve. I can also plan a night with friends — just ask!';
         if (intent.cuisines && intent.cuisines.indexOf('italian') !== -1 && intent.neighborhoods && intent.neighborhoods.indexOf('north end') !== -1) {
-            return 'Pro tip: pair dinner with cannoli from Mike\'s or Modern Pastry for the full North End experience.';
+            return 'Open a venue page for the stored neighborhood, price, and hours. Missing details are not filled in.';
         }
         if (intent.vibes && intent.vibes.indexOf('romantic') !== -1) {
-            return 'Follow dinner with cocktails at a speakeasy like Drink or Yvonne\'s for a perfect date night.';
+            return 'These are directory matches. Hours and seating still need confirmation with each venue.';
         }
         if (intent.times && intent.times.indexOf('tonight') !== -1) {
             return 'Tap any venue to save it, or "Plan with friends" to vote together.';
@@ -359,7 +469,7 @@
 
             case 'help':
                 return {
-                    text: "I can help you find:<br>• <strong>Restaurants</strong> — by cuisine, vibe, or neighborhood<br>• <strong>Bars & Nightlife</strong> — cocktail bars, rooftops, clubs<br>• <strong>Events</strong> — what's on tonight or this week<br>• <strong>Plans</strong> — date night, group dinner, bar crawl ideas<br><br>Try asking: \"Italian in the North End\" or \"rooftop bars with views\".",
+                    text: "I can help you find:<br>• <strong>Restaurants</strong> — by cuisine, vibe, or neighborhood<br>• <strong>Bars & Nightlife</strong> — cocktail bars, rooftops, clubs<br>• <strong>Events</strong> — events tonight or this week<br>• <strong>Plans</strong> — date night, group dinner, bar crawl ideas<br><br>Try asking: \"Italian in the North End\" or \"rooftop bars with views\".",
                     quickActions: ['Tonight', 'Date night', 'Rooftops', 'Happy hour']
                 };
 
@@ -422,7 +532,7 @@
                 return {
                     text: venues.length ? "Matching " + (c.label || 'picks') + ":" : "Nothing matches right now.",
                     venues: venues,
-                    followUp: c.value === 'romantic' ? 'Pro tip: follow dinner with cocktails at a speakeasy like Drink or Yvonne\'s for the perfect night.' : ''
+                    followUp: c.value === 'romantic' ? 'These are directory matches. Hours and seating still need confirmation with each venue.' : ''
                 };
             }
 
@@ -438,7 +548,7 @@
 
             default:
                 return {
-                    text: "I'd love to help! Try asking me about cuisines (\"Italian food\"), neighborhoods (\"South End\"), vibes (\"date night\"), or times (\"what's on tonight\").",
+                    text: "I'd love to help! Try asking me about cuisines (\"Italian food\"), neighborhoods (\"South End\"), vibes (\"date night\"), or times (\"events tonight\").",
                     quickActions: ['Tonight', 'Date night', 'North End', 'Rooftops']
                 };
         }
@@ -468,6 +578,8 @@
 
         // Booking remains on SceneLink; a provider URL is not a supported integration.
         var bookBtn = venueId ? '<button class="slc-btn-book" data-venue-id="' + safeAttr(venueId) + '" title="Check in-site booking capability">Booking status</button>' : '';
+        var pageLink = v.slug ? '<a class="slc-venue-page" href="/venues/' + encodeURIComponent(v.slug) + '">Venue page</a>' : '';
+        if (venueId) pageLink += '<a class="slc-venue-page slc-map-link" href="/map?focus=' + encodeURIComponent('venue:' + venueId) + '" aria-label="' + safeAttr('Show ' + (v.name || 'venue') + ' on the map') + '">Map</a>';
 
         return '<div class="slc-venue-card"' + (licensedMarkup ? ' style="display:block"' : '') + ' data-venue-id="' + safeAttr(venueId) + '" data-venue-slug="' + safeAttr(venueSlug) + '">' +
             (licensedMarkup || ('<div class="slc-venue-img" style="background-image:url(\'' + img + '\')">' +
@@ -479,7 +591,9 @@
                 (desc ? '<div class="slc-venue-desc">' + safeAttr(desc) + '</div>' : '') +
                 '<div class="slc-venue-actions">' +
                     '<button class="slc-btn-view" data-action="view">View</button>' +
+                    pageLink +
                     bookBtn +
+                    (venueId ? '<button type="button" class="slc-btn-icon" data-action="save-list" data-venue-id="' + safeAttr(venueId) + '" data-venue-name="' + safeAttr(v.name) + '" aria-label="Save to a list">List</button>' : '') +
                     '<button class="slc-btn-icon" data-sl-action="save" data-sl-venue-id="' + safeAttr(venueId) + '" data-sl-venue-name="' + safeAttr(v.name) + '" data-sl-venue-type="' + safeAttr(type) + '" data-sl-venue-neighborhood="' + safeAttr(nbhd) + '" data-sl-venue-image="' + safeAttr(img) + '" aria-label="Save"><i class="far fa-heart"></i></button>' +
                     '<button class="slc-btn-icon" data-sl-action="plan" data-sl-venue-id="' + safeAttr(venueId) + '" data-sl-venue-name="' + safeAttr(v.name) + '" data-sl-venue-type="' + safeAttr(type) + '" data-sl-venue-neighborhood="' + safeAttr(nbhd) + '" data-sl-venue-image="' + safeAttr(img) + '" aria-label="Add to Plan"><i class="fas fa-plus"></i></button>' +
                 '</div>' +
@@ -491,20 +605,67 @@
         var img = e.image_url || e.cover_image_url || '/assets/img/placeholder-venue.svg';
         var d = e.start_date || e.event_date;
         var dateStr = '';
-        if (d) {
-            var dd = new Date(d);
-            dateStr = dd.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-            var t = dd.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-            if (t && t !== '12:00 AM') dateStr += ' · ' + t;
-        }
-        return '<div class="slc-event-card">' +
+        // Event dates are Boston calendar days (YYYY-MM-DD); never parse them as UTC midnight.
+        var day = /^\d{4}-\d{2}-\d{2}/.exec(String(d || ''));
+        if (day) dateStr = new Date(day[0] + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+        function clock(t) { var m = /^(\d{2}):(\d{2})/.exec(t || ''); if (!m) return ''; var h = +m[1]; return (h % 12 || 12) + ':' + m[2] + (h >= 12 ? ' PM' : ' AM'); }
+        var slots = Array.isArray(e.slots) ? e.slots : [];
+        if (slots.length > 1) dateStr += ' · ' + slots.length + ' times from ' + clock(slots[0].start_time);
+        else if (clock(e.start_time)) dateStr += ' · ' + clock(e.start_time);
+        var links = e.id ? '<div class="slc-venue-actions"><a class="slc-venue-page" href="/events/' + encodeURIComponent(e.id) + '">' + (slots.length > 1 ? 'See times' : 'Event page') + '</a>' +
+            '<a class="slc-venue-page slc-map-link" href="/map?focus=' + encodeURIComponent('event:' + e.id) + '" aria-label="' + safeAttr('Show ' + (e.title || 'event') + ' on the map') + '">Map</a></div>' : '';
+        return '<div class="slc-event-card" data-event-id="' + safeAttr(e.id || '') + '">' +
             '<div class="slc-event-img" style="background-image:url(\'' + img + '\')"></div>' +
             '<div class="slc-event-body">' +
                 '<div class="slc-event-title">' + safeAttr(e.title || e.name || 'Event') + '</div>' +
                 '<div class="slc-event-meta">' + safeAttr(dateStr) + (e.venue_name ? ' · ' + safeAttr(e.venue_name) : '') + '</div>' +
                 (e.short_description || e.description ? '<div class="slc-event-desc">' + safeAttr((e.short_description || e.description).substring(0, 100)) + '…</div>' : '') +
+                links +
             '</div>' +
         '</div>';
+    }
+
+    // Small line icons for suggestion chips (inline SVG, no icon font needed).
+    var CHIP_ICONS = {
+        spark: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z',
+        pin: 'M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z M12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+        near: 'M12 3v3M12 18v3M3 12h3M18 12h3 M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+        coffee: 'M4 8h12v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z M16 9h1.5a2.5 2.5 0 0 1 0 5H16 M7 3v2M11 3v2',
+        food: 'M6 3v8a2 2 0 0 0 4 0V3M8 11v10 M17 3c-1.5 1.5-2 3.5-2 6 0 1.5.7 2.5 2 3v9',
+        drink: 'M4 4h16l-8 9z M12 13v7M8 20h8',
+        music: 'M9 18V5l11-2v13 M9 18a3 3 0 1 1-3-3 3 3 0 0 1 3 3z M20 16a3 3 0 1 1-3-3 3 3 0 0 1 3 3z',
+        moon: 'M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z',
+        sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+        heart: 'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z',
+        users: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M2.5 20a6.5 6.5 0 0 1 13 0 M16 4.5a3.5 3.5 0 0 1 0 6.8M18 14.5a6.5 6.5 0 0 1 3.5 5.5',
+        calendar: 'M4 6h16v14H4z M4 10h16M8 3v4M16 3v4',
+        tag: 'M3 12V4h8l10 10-8 8z M7.5 8.5h.01',
+        map: 'M9 4L3 6.5v13L9 17l6 2.5 6-2.5v-13L15 6.5z M9 4v13M15 6.5v13',
+        refresh: 'M20 12a8 8 0 1 1-2.3-5.7 M20 4v5h-5',
+        plus: 'M12 5v14M5 12h14',
+        clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2'
+    };
+    function chipIconKey(label) {
+        var t = String(label || '').toLowerCase();
+        if (/map/.test(t)) return 'map';
+        if (/location|near me|closer|nearby/.test(t)) return 'near';
+        if (/try again|show the list/.test(t)) return 'refresh';
+        if (/new chat/.test(t)) return 'plus';
+        if (/coffee|caf[eé]|work from/.test(t)) return 'coffee';
+        if (/music|concert|live/.test(t)) return 'music';
+        if (/late|midnight|nightclub/.test(t)) return 'moon';
+        if (/brunch|breakfast|early|lunch|dinner|restaurant|food|sushi|sandwich|bites|italian|eat/.test(t)) return 'food';
+        if (/drink|bar|cocktail|rooftop|happy hour|pub/.test(t)) return 'drink';
+        if (/date|romantic/.test(t)) return 'heart';
+        if (/group|friends/.test(t)) return 'users';
+        if (/tonight|weekend|event|what’s on|what's on/.test(t)) return 'calendar';
+        if (/cheap|budget|price|upscale/.test(t)) return 'tag';
+        if (/open/.test(t)) return 'clock';
+        if (/ in |only/.test(t)) return 'pin';
+        return 'spark';
+    }
+    function chipIcon(label) {
+        return '<svg class="slc-chip-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + CHIP_ICONS[chipIconKey(label)] + '"/></svg>';
     }
 
     /* ═══════════════════════════════════════════════════════
@@ -521,27 +682,31 @@
 
         var panel = document.createElement('div');
         panel.className = 'sl-concierge-panel sl-concierge-panel-v5';
+        var MSG_SPARK = '<svg class="slc-spark" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M11 2.6c.5 4.6 2.8 6.9 7.4 7.4-4.6.5-6.9 2.8-7.4 7.4-.5-4.6-2.8-6.9-7.4-7.4 4.6-.5 6.9-2.8 7.4-7.4z"/><path fill="currentColor" opacity=".85" d="M18.3 14.4c.25 1.9 1.1 2.75 3 3-1.9.25-2.75 1.1-3 3-.25-1.9-1.1-2.75-3-3 1.9-.25 2.75-1.1 3-3z"/></svg>';
+        var SPARK_MARK = '<svg class="slc-spark" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M11 2.6c.5 4.6 2.8 6.9 7.4 7.4-4.6.5-6.9 2.8-7.4 7.4-.5-4.6-2.8-6.9-7.4-7.4 4.6-.5 6.9-2.8 7.4-7.4z"/><path fill="currentColor" opacity=".85" d="M18.3 14.4c.25 1.9 1.1 2.75 3 3-1.9.25-2.75 1.1-3 3-.25-1.9-1.1-2.75-3-3 1.9-.25 2.75-1.1 3-3z"/></svg>';
         panel.innerHTML =
+            '<div class="slc-grab" aria-hidden="true"><span></span></div>' +
             '<div class="slc-header">' +
                 '<div class="slc-header-left">' +
-                    '<div class="slc-avatar">' +
-                        '<svg viewBox="0 0 24 24" width="20" height="20" fill="#0a0a0a"><path d="M12 2l2.4 5.4L20 9l-4.5 4 1.5 6L12 16l-5 3 1.5-6L4 9l5.6-1.6L12 2z"/></svg>' +
-                    '</div>' +
-                    '<div>' +
-                        '<div class="slc-title">SceneLink Concierge</div>' +
-                        '<div class="slc-subtitle">Boston venues &amp; events</div>' +
+                    '<div class="slc-avatar slc-avatar-mark">' + SPARK_MARK + '</div>' +
+                    '<div class="slc-heading">' +
+                        '<div class="slc-title" id="slcPanelTitle">SceneLink Concierge</div>' +
+                        '<div class="slc-subtitle"><span class="slc-online-dot" aria-hidden="true"></span><span>Online</span><span class="slc-sub-sep" aria-hidden="true">·</span><span>Boston</span></div>' +
                     '</div>' +
                 '</div>' +
-                '<button class="slc-close" aria-label="Close">' +
-                    '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>' +
-                '</button>' +
+                '<div class="slc-header-actions"><button type="button" class="slc-new" aria-label="New chat" title="New chat"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>' +
+                '<button type="button" class="slc-close" aria-label="Close concierge">' +
+                    '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>' +
+                '</button></div>' +
             '</div>' +
-            '<div class="slc-messages" id="slcMessages"></div>' +
+            '<div class="slc-messages" id="slcMessages" role="log" aria-live="polite" aria-relevant="additions" aria-label="Conversation"></div>' +
             '<div class="slc-input-area">' +
-                '<input type="text" class="slc-input" placeholder="Ask about Boston — ex: Italian in South End" />' +
-                '<button class="slc-send" aria-label="Send">' +
-                    '<svg viewBox="0 0 24 24" width="18" height="18" fill="#0a0a0a"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>' +
-                '</button>' +
+                '<div class="slc-composer">' +
+                    '<textarea class="slc-input" rows="1" placeholder="Ask about Boston spots…" maxlength="500" aria-label="Message SceneLink Concierge" autocomplete="off" enterkeyhint="send"></textarea>' +
+                    '<button type="button" class="slc-send" aria-label="Send" disabled>' +
+                        '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#0a0a0a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>' +
+                    '</button>' +
+                '</div>' +
             '</div>';
 
         document.body.appendChild(fab);
@@ -551,6 +716,7 @@
         var input = panel.querySelector('.slc-input');
         var send = panel.querySelector('.slc-send');
         var close = panel.querySelector('.slc-close');
+        var newBtn = panel.querySelector('.slc-new');
 
         var state = { open: false, greeted: false };
         var focusTimer = null, opener = null;
@@ -563,17 +729,21 @@
             pendingChoice = null;
         }
         var draftStore = window.SLConciergeDraft;
-        input.addEventListener('input',function(){clearChoice();if(draftStore)draftStore.save(input.value);});
+        input.addEventListener('input',function(){clearChoice();if(draftStore)draftStore.save(input.value);syncComposer();});
         panel.id = 'slConciergePanel';
         panel.hidden = true;
         panel.setAttribute('role','dialog');
         panel.setAttribute('aria-label','SceneLink Concierge');
+        panel.setAttribute('aria-modal','true');
+        panel.setAttribute('tabindex','-1');
+        fab.setAttribute('aria-controls','slConciergePanel');
+        fab.setAttribute('aria-expanded','false');
 
         function addMessage(html, who) {
             var w = document.createElement('div');
             w.className = 'slc-msg slc-msg-' + who;
             if (who === 'bot') {
-                w.innerHTML = '<div class="slc-msg-avatar"><svg viewBox="0 0 24 24" width="14" height="14" fill="#D4AF37"><path d="M12 2l2.4 5.4L20 9l-4.5 4 1.5 6L12 16l-5 3 1.5-6L4 9l5.6-1.6L12 2z"/></svg></div>' +
+                w.innerHTML = '<div class="slc-msg-avatar" aria-hidden="true">' + MSG_SPARK + '</div>' +
                     '<div class="slc-msg-bubble">' + html + '</div>';
             } else {
                 var bubble = document.createElement('div');
@@ -589,7 +759,7 @@
         function addTyping() {
             var w = document.createElement('div');
             w.className = 'slc-msg slc-msg-bot slc-typing';
-            w.innerHTML = '<div class="slc-msg-avatar"><svg viewBox="0 0 24 24" width="14" height="14" fill="#D4AF37"><path d="M12 2l2.4 5.4L20 9l-4.5 4 1.5 6L12 16l-5 3 1.5-6L4 9l5.6-1.6L12 2z"/></svg></div>' +
+            w.innerHTML = '<div class="slc-msg-avatar" aria-hidden="true">' + MSG_SPARK + '</div>' +
                 '<div class="slc-msg-bubble"><div class="slc-typing-dots"><span></span><span></span><span></span></div></div>';
             messages.appendChild(w);
             messages.scrollTop = messages.scrollHeight;
@@ -602,8 +772,10 @@
             w.className = 'slc-quick-actions';
             actions.forEach(function (a) {
                 var b = document.createElement('button');
+                b.type = 'button';
                 b.className = 'slc-chip';
-                b.textContent = a;
+                b.innerHTML = chipIcon(a) + '<span class="slc-chip-label"></span>';
+                b.querySelector('.slc-chip-label').textContent = a;
                 b.addEventListener('click', function () { handleMessage(a); });
                 w.appendChild(b);
             });
@@ -643,6 +815,18 @@
                 });
             });
             // Whole-card click
+            w.querySelectorAll('[data-action="save-list"]').forEach(function (btn) {
+                btn.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    var id = btn.getAttribute('data-venue-id');
+                    var name = btn.getAttribute('data-venue-name') || 'This venue';
+                    if (window.SLVenueActions && typeof window.SLVenueActions.addToList === 'function') {
+                        window.SLVenueActions.addToList(id, btn);
+                        return;
+                    }
+                    saveVenueToList(id, name);
+                });
+            });
             w.querySelectorAll('.slc-venue-card').forEach(function (card) {
                 card.addEventListener('click', function (e) {
                     if (e.target.closest('button, a')) return;
@@ -671,6 +855,8 @@
                 venue_name: e.venueName || e.venue_name,
                 venue_slug: e.venueSlug || e.venue_slug,
                 event_url: e.eventUrl || e.event_url,
+                start_time: e.start_time || null,
+                slots: Array.isArray(e.slots) ? e.slots : [],
                 category: e.category
             };
         }
@@ -685,8 +871,373 @@
             // Event cards stay in SceneLink. External source URLs are informational only.
             w.querySelectorAll('.slc-event-card').forEach(function(card){
                 card.style.cursor = 'pointer';
-                card.addEventListener('click', function(){ window.location.href = '/events'; });
+                card.addEventListener('click', function(ev){
+                    if (ev.target.closest && ev.target.closest('a,button')) return;
+                    var id = card.getAttribute('data-event-id');
+                    if (!id) { window.location.href = '/events'; return; }
+                    window.location.href = '/events/' + encodeURIComponent(id);
+                });
             });
+        }
+
+        // ─────────────────────────────────────────────────────────────────
+        // CONCIERGE v2: streaming, tool-grounded answers (POST /api/concierge/chat)
+        // Every card comes from the server's tool results; nothing here invents places.
+        // Saves and plans run only after the user taps a confirm button.
+        // ─────────────────────────────────────────────────────────────────
+        var activeStream = null;
+        var lastStreamQuery = '';
+        var SEND_ICON = send.innerHTML;
+        var STOP_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="#0a0a0a" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
+        // Personalization is opt-in: off unless this browser explicitly turned it on.
+        function personalizeOn() { try { return SLScope.get('sl_concierge_personalize') === 'on'; } catch (_) { return false; } }
+        // OpenAI data-sharing choice. Nothing is sent to Concierge until the person explicitly picks
+        // "Share with OpenAI" or "Don't share (directory only)". The choice is kept per account on this device.
+        function consentKey() { return SLScope.key('sl_concierge_ai_consent'); }
+        function aiConsentChoice() { try { var v = localStorage.getItem(consentKey()); return v === 'ai' || v === 'directory' ? v : null; } catch (_) { return null; } }
+        function saveAiConsentChoice(v) { try { if (v) localStorage.setItem(consentKey(), v); else localStorage.removeItem(consentKey()); } catch (_) {} }
+        var pendingConsent = null;
+        function consentText() {
+            var personal = getAuthToken()
+                ? (personalizeOn()
+                    ? 'Personalization is ON: your rankings, saved lists and plans may also be shared with OpenAI to tailor answers.'
+                    : 'Personalization is OFF: your rankings, saved lists and plans are not shared with OpenAI.')
+                : 'You are not signed in, so no account data is shared.';
+            return 'Before your first Concierge request: choose how SceneLink answers you. If you share with OpenAI, your message, relevant search preferences from this chat, and public SceneLink venue and event details are sent to OpenAI to write the answer. ' + personal + ' Please don\u2019t include personal details. You can change this later.';
+        }
+        function askAiConsent(text, opts) {
+            clearChoice();
+            var box = document.createElement('div');
+            box.className = 'slc-msg slc-msg-bot slc-consent';
+            box.setAttribute('role', 'group');
+            box.setAttribute('aria-label', 'Choose whether to share Concierge requests with OpenAI');
+            var content = document.createElement('div');
+            content.className = 'slc-msg-bubble';
+            var title = document.createElement('p');
+            title.className = 'slc-consent-title';
+            title.textContent = 'Share Concierge requests with OpenAI?';
+            var description = document.createElement('p');
+            description.className = 'slc-consent-copy';
+            description.textContent = consentText();
+            content.appendChild(title);
+            content.appendChild(description);
+            if (text) { var preview = document.createElement('p'); preview.className = 'slc-consent-preview'; preview.textContent = 'Your message: ' + text; content.appendChild(preview); }
+            function chip(label, choice) {
+                var b = document.createElement('button');
+                b.type = 'button'; b.className = 'slc-chip'; b.textContent = label;
+                b.setAttribute('data-slc-consent', choice || 'cancel');
+                b.addEventListener('click', function () {
+                    var queued = pendingConsent; pendingConsent = null;
+                    clearChoice();
+                    if (!choice) { input.focus(); return; }
+                    saveAiConsentChoice(choice);
+                    if (queued && queued.text) {
+                        if (_chatV2 !== false) submitStream(queued.text, queued.opts || {});
+                        else submitMessage(queued.text, choice === 'ai', { echoed: true });
+                    }
+                    input.focus();
+                });
+                content.appendChild(b);
+                return b;
+            }
+            chip('Share with OpenAI', 'ai');
+            var directory = chip('Don\u2019t share (directory only)', 'directory');
+            chip('Cancel', null);
+            box.appendChild(content);
+            pendingChoice = box;
+            pendingConsent = text ? { text: text, opts: opts || {} } : null;
+            messages.appendChild(box);
+            messages.scrollTop = messages.scrollHeight;
+            directory.focus();
+        }
+        function setStreaming(controller) {
+            activeStream = controller;
+            send.classList.toggle('slc-stop', !!controller);
+            send.setAttribute('aria-label', controller ? 'Stop' : 'Send');
+            send.innerHTML = controller ? STOP_ICON : SEND_ICON;
+            panel.classList.toggle('slc-busy', !!controller);
+            syncComposer();
+        }
+        // Auto-grow the composer and enable Send only when there is text (Stop stays enabled while streaming).
+        function syncComposer() {
+            input.style.height = 'auto';
+            var h = Math.min(input.scrollHeight || 0, 132);
+            if (h > 0) input.style.height = h + 'px';
+            input.style.overflowY = (input.scrollHeight || 0) > 132 ? 'auto' : 'hidden';
+            var empty = !String(input.value || '').trim();
+            send.disabled = !activeStream && empty;
+            panel.classList.toggle('slc-has-text', !empty);
+        }
+        function stopStream() { if (activeStream) { try { activeStream.abort(); } catch (_) {} } }
+
+        function streamBubble() {
+            var w = document.createElement('div');
+            w.className = 'slc-msg slc-msg-bot slc-stream slc-typing';
+            w.setAttribute('aria-live', 'polite');
+            w.innerHTML = '<div class="slc-msg-avatar" aria-hidden="true">' + MSG_SPARK + '</div>' +
+                '<div class="slc-msg-bubble"><div class="slc-typing-dots"><span></span><span></span><span></span></div><div class="slc-stream-text"></div><div class="slc-stream-status" role="status"></div></div>';
+            messages.appendChild(w);
+            messages.scrollTop = messages.scrollHeight;
+            return { wrap: w, dots: w.querySelector('.slc-typing-dots'), text: w.querySelector('.slc-stream-text'), status: w.querySelector('.slc-stream-status') };
+        }
+        function settle(b, text) {
+            if (b.dots) { b.dots.remove(); b.dots = null; }
+            b.status.textContent = '';
+            if (typeof text === 'string') b.text.textContent = text;
+            b.wrap.classList.add('slc-stream-done');
+            b.wrap.classList.remove('slc-typing');
+        }
+
+        function pctx() { try { return window.SLPageContext ? window.SLPageContext() : null; } catch (_) { return null; } }
+        function mapKeys(venues, events) {
+            return (venues || []).filter(function (v) { return v && v.id && v.lat != null; }).map(function (v) { return 'venue:' + v.id; })
+                .concat((events || []).filter(function (e) { return e && e.id && e.lat != null; }).map(function (e) { return 'event:' + e.id; })).slice(0, 12);
+        }
+        function showOnMap(venues, events) {
+            var keys = mapKeys(venues, events);
+            if (!keys.length) { addMessage('These picks don’t have map locations yet.', 'bot'); return; }
+            if (window.SLMapExplorer) {
+                try { window.dispatchEvent(new CustomEvent('sl-concierge-results', { detail: { venues: venues || [], events: events || [] } })); } catch (_) {}
+                if (window.matchMedia && window.matchMedia('(max-width: 640px)').matches) closePanel();
+                return;
+            }
+            window.location.href = '/map?picks=' + encodeURIComponent(keys.join(','));
+        }
+
+        // Directory fallback descriptions are often just "italian · North End";
+        // repeating the meta line under itself looks broken, so skip it.
+        function sameAsMeta(desc, meta) {
+            var norm = function (t) { return String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); };
+            var d = norm(desc), m = norm(meta.join(' '));
+            return !d || d === m || (d.length <= 60 && m.indexOf(d) !== -1);
+        }
+        function richVenueCard(v) {
+            var licensed = window.SLVenueData && window.SLVenueData.licensedPhotoMarkup ? window.SLVenueData.licensedPhotoMarkup(v) : '';
+            var img = v.image_url || (v.image_urls && v.image_urls[0]) || '';
+            var url = v.url || (v.slug ? '/venues/' + encodeURIComponent(v.slug) : '');
+            var kind = v.cuisine || v.category || v.type || '';
+            if (kind && kind === kind.toLowerCase()) kind = kind.replace(/(^|[\s/-])([a-z])/g, function (m, pre, ch) { return pre + ch.toUpperCase(); });
+            var meta = [kind, v.neighborhood, v.price_label, v.distance_mi != null ? (v.distance_mi < 0.1 ? 'Under 0.1 mi' : v.distance_mi.toFixed(1) + ' mi') : ''].filter(Boolean);
+            var open = v.open_status === 'open' ? '<span class="slc-vc-badge slc-vc-open">Open now</span>' : v.open_status === 'closed' ? '<span class="slc-vc-badge">Closed now</span>' : '';
+            var score = v.community && v.community.score != null ? '<span class="slc-vc-score" title="Average of ' + v.community.rankings + ' public SceneLink rankings"><span aria-hidden="true">★</span> ' + Number(v.community.score).toFixed(1) + '<small> · ' + v.community.rankings + ' rankings</small></span>' : '';
+            var photo = licensed ? '<div class="slc-vc-photo slc-vc-licensed">' + licensed + open + '</div>'
+                : '<div class="slc-vc-photo">' + (img ? '<img src="' + safeAttr(img) + '" alt="" loading="lazy" decoding="async" onerror="this.remove()">' : '') + '<span class="slc-vc-ph" aria-hidden="true"></span>' + open + '</div>';
+            return '<article class="slc-vcard" data-venue-id="' + safeAttr(v.id) + '">' + photo +
+                '<div class="slc-vc-body">' +
+                    '<div class="slc-vc-top">' + (url ? '<a class="slc-vc-name" href="' + safeAttr(url) + '">' + escHtmlC(v.name) + '</a>' : '<span class="slc-vc-name">' + escHtmlC(v.name) + '</span>') + score + '</div>' +
+                    '<div class="slc-vc-meta">' + escHtmlC(meta.join(' · ')) + '</div>' +
+                    (v.short_desc && !sameAsMeta(v.short_desc, meta) ? '<div class="slc-vc-desc">' + escHtmlC(v.short_desc) + '</div>' : '') +
+                    (v.hours_display ? '<div class="slc-vc-hours">' + escHtmlC(window.SLVenueFormat ? window.SLVenueFormat.friendlyHours(v.hours_display) : v.hours_display) + '</div>' : '') +
+                '</div>' +
+                    '<div class="slc-vc-actions">' +
+                        (url ? '<a class="slc-act slc-act-primary" href="' + safeAttr(url) + '">View</a>' : '') +
+                        '<button type="button" class="slc-act" data-sl-action="plan" data-sl-venue-id="' + safeAttr(v.id) + '" data-sl-venue-name="' + safeAttr(v.name) + '">Add to plan</button>' +
+                        (v.lat != null ? '<button type="button" class="slc-act" data-slc-map="' + safeAttr(v.id) + '">Map</button>' : '') +
+                        '<button type="button" class="slc-act slc-act-icon" data-action="save-list" data-venue-id="' + safeAttr(v.id) + '" data-venue-name="' + safeAttr(v.name) + '" aria-label="' + safeAttr('Save ' + v.name + ' to a list') + '">♡</button>' +
+                    '</div>' +
+            '</article>';
+        }
+        function addRichVenues(venues) {
+            if (!venues || !venues.length) return;
+            var w = document.createElement('div');
+            w.className = 'slc-cards-stack slc-vcards';
+            w.innerHTML = venues.map(richVenueCard).join('');
+            messages.appendChild(w);
+            w.querySelectorAll('[data-action="save-list"]').forEach(function (btn) {
+                btn.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); saveVenueToList(btn.getAttribute('data-venue-id'), btn.getAttribute('data-venue-name')); });
+            });
+            w.querySelectorAll('[data-sl-action="plan"]').forEach(function (btn) {
+                // sl-connected-actions handles this site-wide; this is the fallback when it is absent.
+                btn.addEventListener('click', function () { window.location.href = '/plan-with-friends?venue_id=' + encodeURIComponent(btn.getAttribute('data-sl-venue-id')); });
+            });
+            w.querySelectorAll('[data-slc-map]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    var id = btn.getAttribute('data-slc-map');
+                    var v = venues.filter(function (x) { return x.id === id; });
+                    if (window.SLMapExplorer) showOnMap(v, []); else window.location.href = '/map?focus=' + encodeURIComponent('venue:' + id);
+                });
+            });
+            messages.scrollTop = messages.scrollHeight;
+        }
+
+        function addConfirm(action, venues) {
+            if (!action || !action.venue_ids || !action.venue_ids.length) return;
+            var picked = action.venue_ids.map(function (id) { return venues.filter(function (v) { return v.id === id; })[0]; }).filter(Boolean);
+            if (!picked.length) return;
+            var w = document.createElement('div');
+            w.className = 'slc-msg slc-msg-bot slc-confirm';
+            var names = picked.map(function (v) { return escHtmlC(v.name); }).join(', ');
+            var save = action.type === 'save_to_list';
+            w.innerHTML = '<div class="slc-msg-bubble"><div class="slc-confirm-text">' + (save ? 'Save ' + picked.length + (picked.length === 1 ? ' place' : ' places') + ' to a list? ' : 'Start a plan with ') + names + (save ? '' : '?') + '</div>' +
+                '<div class="slc-confirm-row"><button type="button" class="slc-act slc-act-primary" data-yes>' + (save ? 'Save to list' : 'Open plan builder') + '</button><button type="button" class="slc-act" data-no>Not now</button></div></div>';
+            messages.appendChild(w);
+            messages.scrollTop = messages.scrollHeight;
+            w.querySelector('[data-no]').addEventListener('click', function () { w.remove(); });
+            w.querySelector('[data-yes]').addEventListener('click', async function () {
+                w.remove();
+                if (!save) { window.location.href = '/plan-with-friends?venue_id=' + encodeURIComponent(picked[0].id); return; }
+                for (var i = 0; i < picked.length; i++) await saveVenueToList(picked[i].id, picked[i].name);
+            });
+        }
+
+        function requestLocation() {
+            if (!navigator.geolocation || window.isSecureContext === false) { addMessage('This browser can’t share your location here. Tell me a neighborhood instead.', 'bot'); return; }
+            var note = addMessage('Finding your location…', 'bot');
+            navigator.geolocation.getCurrentPosition(function (pos) {
+                note.remove();
+                // Rounded to ~100 m, kept only in this tab's memory, sent only with Concierge requests.
+                _chatLocation = { lat: Math.round(pos.coords.latitude * 1000) / 1000, lng: Math.round(pos.coords.longitude * 1000) / 1000 };
+                addMessage('<span class="slc-notice">Using your approximate location for this chat only.</span>', 'bot');
+                if (lastStreamQuery) submitStream(lastStreamQuery, { silent: true });
+            }, function (err) {
+                note.remove();
+                addMessage(err && err.code === 1 ? 'Location is blocked for SceneLink. Allow it in your browser settings, or tell me a neighborhood.' : 'I couldn’t get your location. Try again, or tell me a neighborhood.', 'bot');
+            }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 });
+        }
+
+        function addStreamChips(list, data) {
+            if (!list || !list.length) return;
+            var w = document.createElement('div');
+            w.className = 'slc-quick-actions';
+            list.forEach(function (label) {
+                var b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'slc-chip';
+                b.innerHTML = chipIcon(label) + '<span class="slc-chip-label"></span>';
+                b.querySelector('.slc-chip-label').textContent = label;
+                b.addEventListener('click', function () {
+                    if (/^show (these |them )?on (the )?map$/i.test(label)) return showOnMap(data.venues, data.events);
+                    if (/^use my location$/i.test(label)) return requestLocation();
+                    if (/^new chat$/i.test(label)) return newChat();
+                    handleMessage(label);
+                });
+                w.appendChild(b);
+            });
+            messages.appendChild(w);
+            messages.scrollTop = messages.scrollHeight;
+        }
+
+        function addRetry(text) {
+            var w = document.createElement('div');
+            w.className = 'slc-quick-actions';
+            var b = document.createElement('button');
+            b.type = 'button'; b.className = 'slc-chip'; b.textContent = 'Try again';
+            b.addEventListener('click', function () { w.remove(); submitStream(text, { silent: true }); });
+            w.appendChild(b); messages.appendChild(w); messages.scrollTop = messages.scrollHeight;
+        }
+
+        function renderStreamDone(b, data, query) {
+            settle(b, data.reply || '');
+            if (data.notice) addMessage('<span class="slc-notice">' + escHtmlC(data.notice) + '</span>', 'bot');
+            _convoHistory.push({ role: 'user', content: query });
+            if (data.reply) _convoHistory.push({ role: 'assistant', content: data.reply });
+            if (_convoHistory.length > 24) _convoHistory = _convoHistory.slice(-24);
+            _chatState = data.state || null;
+            var venues = Array.isArray(data.venues) ? data.venues : [], events = Array.isArray(data.events) ? data.events : [];
+            addRichVenues(venues);
+            addEvents(events);
+            addConfirm(data.action, venues);
+            try { window.dispatchEvent(new CustomEvent('sl-concierge-results', { detail: { venues: venues, events: events } })); } catch (_) {}
+            var chips = (Array.isArray(data.suggestions) ? data.suggestions : []).slice(0, 4);
+            var hasPins = mapKeys(venues, events).length > 0;
+            if (data.needs_location && !_chatLocation && chips.indexOf('Use my location') < 0) chips.unshift('Use my location');
+            chips = chips.filter(function (c) { return hasPins || !/^show (these |them )?on (the )?map$/i.test(c); });
+            if (hasPins && !chips.some(function (c) { return /on (the )?map$/i.test(c); })) chips.push('Show on map');
+            addStreamChips(chips.slice(0, 5), { venues: venues, events: events });
+            if (data.show_on_map && hasPins && window.SLMapExplorer) showOnMap(venues, events);
+        }
+
+        function searchIntentFor(text) {
+            try {
+                var stored = window.__SL_SEARCH_INTENT__;
+                if (stored && stored.intent && String(stored.q || '').trim() === String(text || '').trim()) return stored.intent;
+            } catch (_) {}
+            return undefined;
+        }
+        async function submitStream(text, opts) {
+            opts = opts || {};
+            // Retries, location follow-ups and chips all pass here: never send before an explicit choice.
+            var consent = aiConsentChoice();
+            if (!consent) { askAiConsent(text, opts); return; }
+            var generation = sessionGeneration, token = getAuthToken();
+            if (draftStore) draftStore.clear();
+            if (!opts.silent) addMessage(text, 'user');
+            input.value = '';
+            syncComposer();
+            lastStreamQuery = text;
+            var b = streamBubble();
+            var controller = new AbortController(), reason = null, streamed = '';
+            setStreaming(controller);
+            var idle = null;
+            function bump() { clearTimeout(idle); idle = setTimeout(function () { reason = 'timeout'; controller.abort(); }, 30000); }
+            bump();
+            var headers = { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' };
+            if (token) headers['Authorization'] = 'Bearer ' + token;
+            var sentHistory = _convoHistory.slice(-12);
+            try {
+                var res = await fetch(API_BASE + '/concierge/chat', {
+                    method: 'POST', headers: headers, signal: controller.signal, cache: 'no-store',
+                    body: JSON.stringify({ message: text, session_id: _conciergeSession, history: sentHistory, state: _chatState, page: pctx(), location: _chatLocation, personalize: personalizeOn(), ai: consent === 'ai', intent: searchIntentFor(text) })
+                });
+                if (!isCurrentSession(generation, token)) return;
+                if (res.status === 404 || res.status === 405) { _chatV2 = false; b.wrap.remove(); return submitMessage(text, aiConsentChoice() === 'ai', { echoed: true }); }
+                if (res.status === 429 || res.status === 400) {
+                    var ej = await res.json().catch(function () { return {}; });
+                    settle(b, ej.error || 'Give me a moment and try again.');
+                    return addRetry(text);
+                }
+                if (!res.ok || !res.body || !res.body.getReader) throw new Error('unavailable');
+                _chatV2 = true;
+                var reader = res.body.getReader(), decoder = new TextDecoder(), buffer = '', finished = false;
+                while (!finished) {
+                    var chunk = await reader.read();
+                    if (chunk.done) break;
+                    if (!isCurrentSession(generation, token)) { controller.abort(); return; }
+                    bump();
+                    buffer += decoder.decode(chunk.value, { stream: true });
+                    var idx;
+                    while ((idx = buffer.indexOf('\n\n')) >= 0) {
+                        var raw = buffer.slice(0, idx); buffer = buffer.slice(idx + 2);
+                        var ev = 'message', data = '';
+                        raw.split('\n').forEach(function (line) { if (line.indexOf('event:') === 0) ev = line.slice(6).trim(); else if (line.indexOf('data:') === 0) data += line.slice(5).trim(); });
+                        if (!data) continue;
+                        var payload; try { payload = JSON.parse(data); } catch (_) { continue; }
+                        if (ev === 'status') { b.status.textContent = payload.label || ''; }
+                        else if (ev === 'delta') { if (b.dots) { b.dots.remove(); b.dots = null; } streamed += payload.text || ''; b.text.textContent = streamed; messages.scrollTop = messages.scrollHeight; }
+                        else if (ev === 'reset') { streamed = ''; b.text.textContent = ''; }
+                        else if (ev === 'done') { finished = true; renderStreamDone(b, payload, text); }
+                        else if (ev === 'error') { finished = true; settle(b, payload.error || 'Concierge is having trouble right now.'); addRetry(text); }
+                    }
+                }
+                if (!finished) throw new Error('incomplete');
+            } catch (err) {
+                if (!isCurrentSession(generation, token)) return;
+                if (err && err.name === 'AbortError') {
+                    if (reason === 'timeout') { settle(b, streamed ? streamed + ' …' : 'That took too long. Try again?'); addRetry(text); }
+                    else { settle(b, streamed || ''); var s = document.createElement('div'); s.className = 'slc-stopped'; s.textContent = 'Stopped'; b.wrap.querySelector('.slc-msg-bubble').appendChild(s); }
+                    return;
+                }
+                if (!streamed) { _chatV2 = false; b.wrap.remove(); return submitMessage(text, aiConsentChoice() === 'ai', { echoed: true }); }
+                settle(b, streamed + ' …');
+                addMessage('<span class="slc-notice">The connection dropped. Try again?</span>', 'bot');
+                addRetry(text);
+            } finally {
+                clearTimeout(idle);
+                if (activeStream === controller) setStreaming(null);
+            }
+        }
+
+        function newChat() {
+            stopStream();
+            sessionGeneration++;
+            clearChoice();
+            _conciergeSession = 'sess_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+            _convoHistory = []; _searchContext = null; _chatState = null; _typedPlan = null; _requestQueue = Promise.resolve();
+            messages.textContent = '';
+            saveStates = {};
+            state.greeted = false;
+            welcome();
+            try { input.focus(); } catch (_) {}
         }
 
         async function handleMessage(text) {
@@ -695,13 +1246,14 @@
             if (!state.open || !text) return;
             clearChoice();
             var choice = choiceGeneration, generation = sessionGeneration, token = getAuthToken();
+            if (!aiConsentChoice()) { askAiConsent(text, {}); return; }
             var guided = /^(plan my night|build my night|dinner then drinks)$/i.test(text);
             var eligible = !guided && token && await getPilotAvailability(token);
             function current() {
                 return state.open && choice === choiceGeneration && isCurrentSession(generation, token);
             }
             if (!current()) return;
-            if (!eligible) return submitMessage(text, false);
+            if (!eligible) return (!guided && _chatV2 !== false) ? submitStream(text) : submitMessage(text, aiConsentChoice() === 'ai');
 
             var box = document.createElement('div');
             box.className = 'slc-msg slc-msg-bot';
@@ -739,11 +1291,12 @@
             directory.focus();
         }
 
-        async function submitMessage(text, optIn) {
+        async function submitMessage(text, optIn, opts) {
             var generation = sessionGeneration, token = getAuthToken();
             if (draftStore) draftStore.clear();
-            addMessage(text, 'user');
+            if (!(opts && opts.echoed)) addMessage(text, 'user');
             input.value = '';
+            syncComposer();
 
             // Intent shortcuts for signature chips
             var low = text.toLowerCase();
@@ -775,7 +1328,7 @@
 
             if (resp.source === 'openai') {
                 addMessage('<span class="slc-notice">AI-ranked SceneLink venues</span>', 'bot');
-            } else if (optIn && resp.source && resp.source !== 'unavailable') {
+            } else if (optIn && resp.source) {
                 addMessage('<span class="slc-notice">AI wasn’t used for these results. Showing SceneLink directory results.</span>', 'bot');
             }
 
@@ -861,283 +1414,21 @@
                 .replace(/"/g, '&quot;').replace(/\'/g, '&#39;');
         }
 
-        // A handoff creates an ordinary private room and adds its venue options.
-        // Keep its UUID and exact submitted body in this account's in-memory
-        // draft: a lost response must never cause a second room to be created.
-        var shortlistStates = new Set();
-        var SHORTLIST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-        function shortlistDate(value) {
-            if (value == null || value === '') return '';
-            if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}(?:T|$)/.test(value)) return null;
-            var day = value.slice(0, 10), date = new Date(day + 'T12:00:00Z');
-            return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day &&
-                Number(day.slice(0, 4)) >= 2020 && Number(day.slice(0, 4)) <= 2100 ? day : null;
-        }
-
-        function shortlistDraft(resp) {
-            var plan = resp.plan || {}, seen = new Set(), invalid = 0, notes = [];
-            [plan.summary, plan.description, plan.notes].forEach(function (value) {
-                if (typeof value === 'string' && value.trim() && notes.indexOf(value.trim()) < 0) notes.push(value.trim());
-            });
-            var stops = (Array.isArray(plan.stops) ? plan.stops : []).reduce(function (out, stop) {
-                if (!stop || typeof stop.venueId !== 'string' || !SHORTLIST_ID.test(stop.venueId)) { invalid++; return out; }
-                var id = stop.venueId.toLowerCase();
-                if (seen.has(id)) return out;
-                seen.add(id);
-                var card = findCardInResp(resp.venueCards, stop.venueId);
-                var label = String(card && card.name || stop.name || 'Venue option').trim();
-                var suggestion = [];
-                if (typeof stop.notes === 'string' && stop.notes.trim()) suggestion.push(stop.notes.trim());
-                var time = stop.bestTime || stop.arrival_time;
-                if (typeof time === 'string' && time.trim()) suggestion.push('suggested time ' + time.trim() + ' (confirm with venue)');
-                if (suggestion.length) notes.push(label + ': ' + suggestion.join('; '));
-                out.push({id: id, label: label}); return out;
-            }, []);
-            var title = typeof plan.title === 'string' && plan.title.trim() || 'SceneLink group shortlist';
-            var description = notes.join('\n\n'), rawDate = plan.event_date || plan.date || plan.plan_date;
-            return {stops: stops, invalid: invalid, name: title.slice(0, 100), description: description.slice(0, 1000),
-                shortened: title.length > 100 || description.length > 1000, date: shortlistDate(rawDate), hasDate: !!rawDate};
-        }
-
-        function shortlistProblem(message, code) {
-            var error = new Error(message); error.code = code; return error;
-        }
-
-        function shortlistControls(draft) {
-            if (!draft.view || !draft.view.isConnected) return;
-            var form = draft.view.querySelector('form');
-            form.querySelectorAll('input,textarea').forEach(function (field) { field.disabled = draft.busy || draft.attempted; });
-            var create = form.querySelector('[data-action="create-shortlist"]');
-            create.hidden = !!draft.attempted;
-            create.disabled = draft.busy || !draft.ready;
-            var retry = form.querySelector('[data-action="retry-shortlist"]');
-            retry.hidden = !draft.attempted || draft.complete;
-            retry.disabled = draft.busy;
-            var refresh = draft.view.querySelector('[data-action="refresh-shortlist"]');
-            refresh.hidden = !!draft.attempted;
-            refresh.disabled = draft.busy || draft.blocked;
-            var open = draft.view.querySelector('[data-action="open-shortlist"]');
-            open.hidden = !draft.attempted;
-            if (draft.id) open.href = '/plan-with-friends?room_id=' + encodeURIComponent(draft.id);
-            open.textContent = draft.seen ? 'Open private plan' : 'Check this private plan';
-            draft.view.setAttribute('aria-busy', draft.busy ? 'true' : 'false');
-        }
-
-        function shortlistStatus(draft, text) {
-            if (draft.view && draft.view.isConnected) draft.view.querySelector('[data-shortlist-status]').textContent = text;
-        }
-
-        function shortlistRun(draft) {
-            var generation = sessionGeneration, token = getAuthToken(), operation = ++draft.operation;
-            draft.busy = true; draft.view.dataset.shortlistState = 'checking'; shortlistControls(draft);
-            return function () {
-                return operation === draft.operation && state.open && draft.view && draft.view.isConnected &&
-                    token === draft.token && isCurrentSession(generation, token);
-            };
-        }
-
-        async function shortlistRequest(draft, path, options) {
-            var api = window.SLConnected;
-            if (!api || typeof api.request !== 'function' || typeof api.token !== 'function') {
-                throw shortlistProblem('Planning is not ready on this page. Refresh and try again.');
-            }
-            if (!draft.token || draft.token !== getAuthToken() || draft.token !== api.token()) {
-                throw shortlistProblem('Your account changed. Open Concierge again to start a private plan.', 'SESSION_CHANGED');
-            }
-            return api.request(path, options);
-        }
-
-        async function checkShortlistVenues(draft) {
-            if (draft.busy || draft.attempted || draft.blocked || !state.open || !draft.view.isConnected || draft.token !== getAuthToken()) return;
-            draft.ready = false; draft.eligible = [];
-            var current = shortlistRun(draft), operation = draft.operation, failed = false;
-            shortlistStatus(draft, 'Checking the current venue listings…');
-            try {
-                for (var stop of draft.stops) {
-                    if (!current()) return;
-                    try {
-                        var data = await shortlistRequest(draft, '/venues/' + encodeURIComponent(stop.id));
-                        if (!current()) return;
-                        var venue = data.venue || data;
-                        if (!venue || typeof venue.id !== 'string' || venue.id.toLowerCase() !== stop.id ||
-                            typeof venue.name !== 'string' || !venue.name.trim() || venue.is_active === false) {
-                            throw shortlistProblem('The venue response could not be checked.');
-                        }
-                        stop.label = venue.name; stop.available = true;
-                    } catch (error) {
-                        if (!current()) return;
-                        stop.available = error.status === 404 ? false : null;
-                        if (stop.available === null) failed = true;
-                    }
-                }
-                if (!current()) return;
-                draft.view.querySelector('[data-shortlist-venues]').innerHTML = draft.stops.map(function (stop) {
-                    return '<li>' + escHtmlC(stop.label) + (stop.available === true ? '' : stop.available === false ? ' · Currently unavailable; will not be added' : ' · Could not check; try again') + '</li>';
-                }).join('');
-                draft.eligible = draft.stops.filter(function (stop) { return stop.available === true; });
-                draft.ready = !failed && draft.eligible.length > 0;
-                draft.view.dataset.shortlistState = draft.ready ? 'ready' : 'unavailable';
-                var unavailable = draft.stops.length - draft.eligible.length;
-                shortlistStatus(draft, failed ? 'Some listings could not be checked. Check venues again before creating the plan.' :
-                    !draft.eligible.length ? 'None of these venues is currently available. No private plan was created.' :
-                    draft.eligible.length + ' venue' + (draft.eligible.length === 1 ? '' : 's') + ' ready to add.' +
-                    (unavailable ? ' ' + unavailable + ' unavailable venue' + (unavailable === 1 ? '' : 's') + ' will be left out.' : '') + ' Review the details, then create your private plan.');
-            } finally {
-                if (operation === draft.operation) { draft.busy = false; shortlistControls(draft); }
-            }
-        }
-
-        function ownedShortlist(data, draft) {
-            var room = data && data.room;
-            if (!room || room.id !== draft.id || room.is_owner !== true || !Array.isArray(room.options) ||
-                !['planning', 'confirmed', 'cancelled'].includes(room.state) || room.options.length > 30 ||
-                !room.options.every(function (option) { return option && typeof option.venue_id === 'string' &&
-                    SHORTLIST_ID.test(option.venue_id) && typeof option.name === 'string' && typeof option.is_active === 'boolean'; })) {
-                throw shortlistProblem('Could not confirm that this is your private plan. Open your plans before trying again.');
-            }
-            return room;
-        }
-
-        async function createPrivateShortlist(draft) {
-            if (draft.busy || draft.complete || !draft.ready || !state.open || !draft.view.isConnected || draft.token !== getAuthToken()) return;
-            var form = draft.view.querySelector('form');
-            if (!draft.payload) {
-                var name = form.elements.name.value.trim(), description = form.elements.description.value.trim();
-                var eventDate = shortlistDate(form.elements.event_date.value);
-                if (!name || name.length > 100 || description.length > 1000 || eventDate === null || /\u0000/.test(name + description)) {
-                    shortlistStatus(draft, 'Use a plan name of 1–100 characters, notes of up to 1,000 characters, and a valid date from 2020–2100.'); return;
-                }
-                if (!window.crypto || typeof window.crypto.randomUUID !== 'function') {
-                    shortlistStatus(draft, 'Your browser cannot safely create this plan. Use a current browser and try again.'); return;
-                }
-                draft.id = window.crypto.randomUUID();
-                draft.payload = {client_id: draft.id, name: name, description: description, event_date: eventDate || null};
-                draft.requested = draft.eligible.map(function (stop) { return {id: stop.id, label: stop.label}; });
-            }
-            var current = shortlistRun(draft), operation = draft.operation, room = null, writeError = null;
-            shortlistStatus(draft, draft.attempted ? 'Checking this same private plan before continuing…' : 'Creating your private plan…');
-            try {
-                // A previous POST may have committed even when its reply was lost.
-                // Never compare a replay against mutable room details or replace a
-                // room that was already observed and then deleted/restricted.
-                if (draft.attempted) {
-                    try { room = ownedShortlist(await shortlistRequest(draft, '/rooms/' + draft.id), draft); }
-                    catch (error) { if (error.status !== 404 || draft.seen) throw error; }
-                    if (!current()) return;
-                }
-                if (!room) {
-                    draft.attempted = true; shortlistControls(draft);
-                    try { await shortlistRequest(draft, '/rooms', {method: 'POST', body: draft.payload}); }
-                    catch (error) { writeError = error; }
-                    if (!current()) return;
-                    // Readback is authoritative, including an ambiguous POST.
-                    try { room = ownedShortlist(await shortlistRequest(draft, '/rooms/' + draft.id), draft); }
-                    catch (error) { throw writeError || error; }
-                    if (!current()) return;
-                }
-                draft.seen = true; shortlistControls(draft);
-                if (room.state !== 'planning') throw shortlistProblem('This private plan is now closed to changes. Open it to review or reopen it; no further venues were added.', 'ROOM_CLOSED');
-                var present = new Set(room.options.map(function (option) { return option.venue_id; }));
-                var missing = draft.requested.filter(function (stop) { return !present.has(stop.id); });
-                if (room.options.length + missing.length > 30) throw shortlistProblem('This plan would exceed its 30-venue limit. Open it to review its options before continuing.');
-                for (var stop of missing) {
-                    if (!current()) return;
-                    try { await shortlistRequest(draft, '/rooms/' + draft.id + '/options/' + stop.id, {method: 'PUT', body: {}}); }
-                    catch (error) {
-                        if (!current()) return;
-                        writeError = error;
-                        // A withdrawn listing can be left out while other options
-                        // continue. Stop for privacy, room state or transport errors.
-                        if (error.status !== 404) break;
-                    }
-                }
-                if (!current()) return;
-                room = ownedShortlist(await shortlistRequest(draft, '/rooms/' + draft.id), draft);
-                if (!current()) return;
-                present = new Set(room.options.map(function (option) { return option.venue_id; }));
-                missing = draft.requested.filter(function (stop) { return !present.has(stop.id); });
-                var unavailable = room.options.filter(function (option) {
-                    return option.is_active === false && draft.requested.some(function (stop) { return stop.id === option.venue_id; });
-                });
-                draft.complete = missing.length === 0 && unavailable.length === 0;
-                draft.view.dataset.shortlistState = draft.complete ? 'complete' : 'partial';
-                var count = draft.requested.length - missing.length;
-                var result = count + ' of ' + draft.requested.length + ' venues are in your private plan.';
-                if (missing.length) result += ' Not added: ' + missing.map(function (stop) { return stop.label; }).join(', ') + '. Retry checks this same plan and adds only missing venues.';
-                if (unavailable.length) result += ' Currently unavailable on the plan: ' + unavailable.map(function (option) { return option.name || 'Venue'; }).join(', ') + '.';
-                if (room.state !== 'planning') result += ' The plan is now closed to changes. Open it to review.';
-                else if (!missing.length) result += ' Open it to invite accepted friends and vote.';
-                if (writeError && missing.length && writeError.status !== 404) result += ' ' + writeError.message;
-                shortlistStatus(draft, result + ' No invitations were sent and no reservation was made.');
-            } catch (error) {
-                if (current()) {
-                    draft.view.dataset.shortlistState = 'unverified';
-                    shortlistStatus(draft, (error.message || 'Could not confirm this private plan.') +
-                        (draft.attempted ? ' Check this private plan or retry; the same plan will be checked before any further changes.' : ''));
-                }
-            } finally {
-                if (operation === draft.operation) { draft.busy = false; shortlistControls(draft); }
-            }
-        }
-
-        function showPrivateShortlist(resp, draft, trigger) {
-            if (!trigger.isConnected || !state.open) return;
-            if (!getAuthToken()) { showLoginPromptMsg('create a private group plan'); return; }
-            if (draft.token !== getAuthToken()) { syncAccount(); return; }
-            if (draft.view && draft.view.isConnected) {
-                draft.view.querySelector('[data-shortlist-status]').focus(); return;
-            }
-            var values = shortlistDraft(resp);
-            draft.stops = values.stops; draft.blocked = values.invalid > 0 || values.stops.length > 30 || !values.stops.length;
-            var view = document.createElement('section'); draft.view = view;
-            view.className = 'slc-shortlist-review';
-            view.innerHTML = '<h3>Review your private group shortlist</h3>' +
-                '<p>These venues become options for a group decision. Stop order and suggested times are not a schedule. Your original itinerary stays unchanged.</p>' +
-                '<ul data-shortlist-venues></ul><form class="slc-shortlist-form">' +
-                '<label>Plan name<input name="name" required maxlength="100" autocomplete="off"></label>' +
-                '<label>Date (optional)<input name="event_date" type="date" min="2020-01-01" max="2100-12-31"></label>' +
-                '<label>Notes and suggestions (optional)<textarea name="description" maxlength="1000" rows="4"></textarea></label>' +
-                '<p>Only you can open the new plan until you invite an accepted friend and they accept. Creating it sends no invitation or message and makes no booking.</p>' +
-                '<button type="submit" data-action="create-shortlist" disabled>Create private plan</button>' +
-                '<button type="submit" data-action="retry-shortlist" hidden>Check and retry this plan</button></form>' +
-                '<button type="button" data-action="refresh-shortlist">Check venues again</button>' +
-                '<p data-shortlist-status role="status" aria-live="polite" tabindex="-1"></p>' +
-                '<a data-action="open-shortlist" hidden>Open private plan</a>';
-            var form = view.querySelector('form');
-            form.elements.name.value = values.name; form.elements.event_date.value = values.date || ''; form.elements.description.value = values.description;
-            view.querySelector('[data-shortlist-venues]').innerHTML = draft.stops.map(function (stop) { return '<li>' + escHtmlC(stop.label) + '</li>'; }).join('');
-            if (values.shortened || values.hasDate && values.date === null) {
-                var note = document.createElement('p'); note.textContent = (values.shortened ? 'Long names or notes have been shortened to fit. Review them before creating the plan. ' : '') +
-                    (values.hasDate && values.date === null ? 'The suggested date could not be copied. Choose a calendar date if needed.' : ''); form.prepend(note);
-            }
-            form.addEventListener('submit', function (event) { event.preventDefault(); createPrivateShortlist(draft); });
-            view.querySelector('[data-action="refresh-shortlist"]').addEventListener('click', function () { checkShortlistVenues(draft); });
-            messages.appendChild(view); messages.scrollTop = messages.scrollHeight;
-            form.elements.name.focus();
-            if (draft.blocked) {
-                shortlistStatus(draft, values.invalid ? 'Some itinerary stops do not have a valid venue identity. Refresh the suggestions before creating a private plan.' :
-                    values.stops.length > 30 ? 'A private plan supports up to 30 distinct venues. Choose a smaller itinerary before continuing.' : 'There are no venue stops to add.');
-                shortlistControls(draft);
-            } else checkShortlistVenues(draft);
-        }
-
-        function addPlanCTAs(resp, shortlistOnly) {
+        function addPlanCTAs(resp) {
             var w = document.createElement('div');
-            var draft = {token: getAuthToken(), operation: 0, busy: false, ready: false};
-            shortlistStates.add(draft);
             w.className = 'slc-plan-ctas';
             w.innerHTML =
-                (shortlistOnly ? '' : '<button class="slc-btn-plan-save" data-action="save-plan"><i class="fas fa-bookmark"></i> Save this plan</button>') +
-                '<button class="slc-btn-plan-invite" data-action="invite-friends"><i class="fas fa-user-friends"></i> Plan with friends</button>' +
-                (shortlistOnly ? '' : '<button class="slc-btn-plan-share" data-action="share-plan"><i class="fas fa-share-alt"></i> Share</button>');
+                '<button class="slc-btn-plan-save" data-action="save-plan"><i class="fas fa-bookmark"></i> Save this plan</button>' +
+                '<button class="slc-btn-plan-invite" data-action="invite-friends"><i class="fas fa-user-friends"></i> Invite friends</button>' +
+                '<button class="slc-btn-plan-share" data-action="share-plan"><i class="fas fa-share-alt"></i> Share</button>';
             messages.appendChild(w);
             messages.scrollTop = messages.scrollHeight;
-            if (!shortlistOnly) w.querySelector('[data-action="save-plan"]').addEventListener('click', function () { return handleSavePlanWithPicker(resp); });
+            w.querySelector('[data-action="save-plan"]').addEventListener('click', function () { return handleSavePlanWithPicker(resp); });
             w.querySelector('[data-action="invite-friends"]').addEventListener('click', function () {
-                showPrivateShortlist(resp, draft, this);
+                if (!resp.isLoggedIn) return showLoginPromptMsg('invite friends and build your night');
+                window.location.href = 'plan-with-friends.html';
             });
-            if (!shortlistOnly) w.querySelector('[data-action="share-plan"]').addEventListener('click', function () { return handleSharePlan(resp); });
+            w.querySelector('[data-action="share-plan"]').addEventListener('click', function () { return handleSharePlan(resp); });
         }
 
         async function handleSavePlanWithPicker(resp) {
@@ -1310,11 +1601,188 @@
             }
         }
 
+        // One status element per venue, updated in place: "Saving…" -> "Saved to <list>".
+        // Repeated taps while a save is running, or after it succeeded, do nothing and call no API.
+        var saveStates = {};
+        function saveStatusFor(venueId) {
+            var prev = saveStates[venueId];
+            if (prev && prev.node && prev.node.isConnected) return prev.node;
+            var node = document.createElement('div');
+            node.className = 'slc-save-status';
+            node.setAttribute('role', 'status');
+            node.setAttribute('aria-live', 'polite');
+            node.setAttribute('data-venue-id', venueId);
+            var card = null;
+            messages.querySelectorAll('.slc-vcard[data-venue-id], .slc-venue-card[data-venue-id]').forEach(function (c) {
+                if (!card && c.getAttribute('data-venue-id') === String(venueId)) card = c;
+            });
+            if (card) card.insertAdjacentElement('afterend', node);
+            else messages.appendChild(node);
+            return node;
+        }
+        var CHECK_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+        function saveLink(label, cls) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'slc-save-link' + (cls ? ' ' + cls : '');
+            b.textContent = label;
+            return b;
+        }
+        function renderSaveStatus(node, kind, venueId, venueName, list) {
+            node.className = 'slc-save-status slc-save-' + kind;
+            node.textContent = '';
+            var icon = document.createElement('span');
+            icon.className = 'slc-save-icon';
+            icon.setAttribute('aria-hidden', 'true');
+            var text = document.createElement('span');
+            text.className = 'slc-save-text';
+            var listName = (list && list.name) || 'your list';
+            if (kind === 'saving') {
+                icon.innerHTML = '<span class="slc-save-spinner"></span>';
+                text.textContent = 'Saving ' + venueName + '…';
+            } else if (kind === 'saved') {
+                icon.innerHTML = CHECK_ICON;
+                text.textContent = 'Saved to ' + listName;
+            } else {
+                text.textContent = 'Removed ' + venueName + ' from ' + listName;
+            }
+            if (kind !== 'removed') node.appendChild(icon);
+            node.appendChild(text);
+            if (kind === 'saved') {
+                var view = document.createElement('a');
+                view.className = 'slc-save-link';
+                view.href = '/my-lists';
+                view.textContent = 'View list';
+                node.appendChild(view);
+                if (list && list.id) {
+                    var undo = saveLink('Undo', 'slc-save-undo');
+                    undo.setAttribute('aria-label', 'Undo saving ' + venueName);
+                    undo.addEventListener('click', function () { undoSave(venueId, venueName, list, node, undo); });
+                    node.appendChild(undo);
+                }
+            }
+            messages.scrollTop = messages.scrollHeight;
+        }
+        function renderSaveError(node, message, retry) {
+            node.className = 'slc-save-status slc-save-error';
+            node.textContent = '';
+            var text = document.createElement('span');
+            text.className = 'slc-save-text';
+            text.textContent = message;
+            node.appendChild(text);
+            var b = saveLink('Try again');
+            b.addEventListener('click', retry);
+            node.appendChild(b);
+        }
+        function markSaveButtons(venueId, saved) {
+            messages.querySelectorAll('[data-action="save-list"]').forEach(function (btn) {
+                if (btn.getAttribute('data-venue-id') !== String(venueId)) return;
+                btn.classList.toggle('slc-saved', !!saved);
+                btn.setAttribute('aria-pressed', saved ? 'true' : 'false');
+            });
+        }
+        async function undoSave(venueId, venueName, list, node, button) {
+            var st = saveStates[venueId];
+            if (!st || st.status !== 'saved') return;
+            st.status = 'undoing';
+            button.disabled = true;
+            var generation = sessionGeneration, token = getAuthToken();
+            try {
+                var res = await fetch(API_BASE + '/lists/' + encodeURIComponent(list.id) + '/venues/' + encodeURIComponent(venueId), {
+                    method: 'DELETE', headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/json' }
+                });
+                if (!isCurrentSession(generation, token) || !node.isConnected) return;
+                if (!res.ok) throw new Error('undo failed');
+                saveStates[venueId] = { status: 'idle', node: node };
+                markSaveButtons(venueId, false);
+                renderSaveStatus(node, 'removed', venueId, venueName, list);
+            } catch (_) {
+                if (!isCurrentSession(generation, token)) return;
+                st.status = 'saved';
+                renderSaveStatus(node, 'saved', venueId, venueName, list);
+                var err = document.createElement('span');
+                err.className = 'slc-save-text';
+                err.textContent = 'Couldn’t undo.';
+                node.appendChild(err);
+            }
+        }
+        async function saveVenueToList(venueId, venueName) {
+            var token = getAuthToken();
+            if (!token) return showLoginPromptMsg('save this to a list');
+            venueId = String(venueId || '');
+            venueName = String(venueName || 'This venue');
+            if (!venueId) return;
+            var st = saveStates[venueId];
+            if (st && (st.status === 'saving' || st.status === 'saved' || st.status === 'undoing')) {
+                // Already saving or saved: keep the single existing status and gently highlight it.
+                if (st.node && st.node.isConnected) {
+                    st.node.classList.remove('slc-save-pulse');
+                    void st.node.offsetWidth;
+                    st.node.classList.add('slc-save-pulse');
+                }
+                return;
+            }
+            var generation = sessionGeneration;
+            var node = saveStatusFor(venueId);
+            saveStates[venueId] = { status: 'saving', node: node };
+            renderSaveStatus(node, 'saving', venueId, venueName);
+            function live() { return isCurrentSession(generation, token); }
+            try {
+                var headers = { 'Authorization': 'Bearer ' + token, 'Accept': 'application/json', 'Content-Type': 'application/json' };
+                var listed = await fetch(API_BASE + '/lists', { headers: headers, cache: 'no-store' });
+                if (!live()) return;
+                if (listed.status === 401 || listed.status === 403) {
+                    saveStates[venueId] = { status: 'idle', node: node };
+                    node.remove();
+                    return showLoginPromptMsg('save this to a list');
+                }
+                if (!listed.ok) throw new Error('Lists could not be loaded.');
+                var data = await listed.json();
+                var lists = Array.isArray(data.lists) ? data.lists.filter(function (list) {
+                    return list && (list.can_add_venues === true || list.is_owner === true);
+                }) : [];
+                var list = lists[0];
+                if (!list) {
+                    var created = await fetch(API_BASE + '/lists', {
+                        method: 'POST', headers: headers,
+                        body: JSON.stringify({
+                            client_id: (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : '00000000-0000-4000-8000-' + String(Date.now()).slice(-12).padStart(12, '0'),
+                            name: 'Concierge picks',
+                            description: 'Saved from SceneLink Concierge',
+                            is_public: false
+                        })
+                    });
+                    if (!created.ok) throw new Error('A list could not be created.');
+                    list = (await created.json()).list;
+                }
+                if (!list || !list.id) throw new Error('A list could not be created.');
+                var added = await fetch(API_BASE + '/lists/' + encodeURIComponent(list.id) + '/venues', {
+                    method: 'POST', headers: headers, body: JSON.stringify({ venue_id: venueId })
+                });
+                if (added.status === 404) throw new Error('That venue is not available to save.');
+                if (!added.ok) throw new Error('The venue could not be added.');
+                var confirmed = await fetch(API_BASE + '/lists/' + encodeURIComponent(list.id), { headers: headers, cache: 'no-store' });
+                var body = confirmed.ok ? await confirmed.json() : null;
+                var present = body && body.list && Array.isArray(body.list.venues) && body.list.venues.some(function (venue) {
+                    return (venue.venue_id || venue.id) === venueId;
+                });
+                if (!present) throw new Error('The list could not be read back.');
+                if (!live()) return;
+                saveStates[venueId] = { status: 'saved', node: node, list: list };
+                markSaveButtons(venueId, true);
+                renderSaveStatus(node, 'saved', venueId, venueName, list);
+            } catch (err) {
+                if (!live()) return;
+                saveStates[venueId] = { status: 'error', node: node };
+                renderSaveError(node, err && err.message ? err.message : 'Could not save that venue.', function () { saveVenueToList(venueId, venueName); });
+            }
+        }
+
         function showLoginPromptMsg(action) {
             var w = document.createElement('div');
             w.className = 'slc-msg slc-msg-bot';
             w.innerHTML =
-                '<div class="slc-msg-avatar"><svg viewBox="0 0 24 24" width="14" height="14" fill="#D4AF37"><path d="M12 2l2.4 5.4L20 9l-4.5 4 1.5 6L12 16l-5 3 1.5-6L4 9l5.6-1.6L12 2z"/></svg></div>' +
+                '<div class="slc-msg-avatar" aria-hidden="true">' + MSG_SPARK + '</div>' +
                 '<div class="slc-msg-bubble slc-login-prompt">' +
                     '<div class="slc-login-prompt-title">Log in to ' + escHtmlC(action || 'continue') + '</div>' +
                     '<div class="slc-login-prompt-sub">Sign in to save plans, invite friends, and build your night.</div>' +
@@ -1393,8 +1861,8 @@
                 }
                 var seen = new Set();
                 var stops = responses.map(function (response) {
-                    // Unavailable segments must not use unrelated directory cards.
-                    var unavailable = !response || response.source === 'unavailable' || response.source === 'client-fallback';
+                    // Broad directory fallback does not establish a match for a plan segment.
+                    var unavailable = !response || response.source === 'client-fallback';
                     var cards = !unavailable && Array.isArray(response.venueCards) ? response.venueCards : [];
                     var valid = cards.filter(function (card) {
                         return card && typeof card.id === 'string' && card.id.trim() &&
@@ -1416,14 +1884,6 @@
                 });
                 if (count) {
                     addMessage('<span class="slc-tip">Opening hours, menus and space for your group need confirmation with each venue. No reservation has been made. Use <strong>Add to Plan</strong> to save an option.</span>', 'bot');
-                    // The directory-only pilot can hand off the real options too;
-                    // this action never makes another Concierge/model request.
-                    var chosen = stops.filter(function (stop) { return !!stop.venue; }).map(function (stop) { return stop.venue; });
-                    addPlanCTAs({isLoggedIn: !!token, venueCards: chosen, plan: {
-                        title: hood ? 'Group shortlist in ' + hood : 'SceneLink group shortlist',
-                        summary: 'Venue options from the SceneLink directory. Confirm hours, menus and space for your group with each venue.',
-                        stops: chosen.map(function (venue) { return {venueId: venue.id, name: venue.name}; })
-                    }}, true);
                 }
                 addQuickActions(['Plan my night', 'Explore venues']);
             } catch (e) {
@@ -1467,26 +1927,61 @@
             messages.scrollTop = messages.scrollHeight;
         }
 
+        function personalLine() {
+            if (!getAuthToken()) return '';
+            var on = personalizeOn();
+            return '<div class="slc-personal"><span class="slc-personal-text">' + (on ? 'Personalized with your rankings, lists and plans' : 'Personalization is off') + '</span>' +
+                '<button type="button" class="slc-switch" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" data-slc-personal aria-label="Personalize with my rankings"><span class="slc-switch-knob" aria-hidden="true"></span></button></div>';
+        }
+        messages.addEventListener('click', function (e) {
+            var t = e.target.closest && e.target.closest('[data-slc-personal]');
+            if (!t) return;
+            try { SLScope.set('sl_concierge_personalize', personalizeOn() ? 'off' : 'on'); } catch (_) {}
+            var line = t.closest('.slc-personal');
+            if (line) {
+                line.outerHTML = personalLine();
+                var again = messages.querySelector('[data-slc-personal]');
+                if (again) { try { again.focus(); } catch (_) {} }
+            }
+        });
+        function consentStatusLine() {
+            var c = aiConsentChoice();
+            var label = c === 'ai' ? 'OpenAI sharing: on' : c === 'directory' ? 'OpenAI sharing: off (directory only)' : 'OpenAI sharing: not chosen yet';
+            return '<div class="slc-personal slc-consent-status"><span class="slc-personal-text">' + label + '</span>' +
+                (c ? '<button type="button" class="slc-chip slc-consent-change" data-slc-consent-change>Change</button>' : '') + '</div>';
+        }
+        messages.addEventListener('click', function (e) {
+            var t = e.target.closest && e.target.closest('[data-slc-consent-change]');
+            if (!t) return;
+            saveAiConsentChoice(null);
+            askAiConsent('', null);
+        });
         function welcome() {
             if (state.greeted) return;
             state.greeted = true;
             var ctx = getPageContext();
-            addMessage(
-                '<div class="slc-ctx-badge"><i class="fas fa-location-dot"></i> ' + ctx.page + '</div>' +
-                '<strong>Ask SceneLink Concierge</strong><br>' +
-                getGreeting() + '! I can help you explore venues listed on SceneLink. Tell me what you\'re in the mood for, and I\'ll help you plan your night.',
+            var w = addMessage(
+                '<div class="slc-welcome">' +
+                    '<div class="slc-welcome-title">' + getGreeting() + '! What are you in the mood for?</div>' +
+                    '<p class="slc-welcome-copy">Tell me a craving, a neighborhood or a plan, and I’ll find real SceneLink spots and events.</p>' +
+                    '<p class="slc-fineprint"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>Only venues listed on SceneLink; missing hours or prices stay missing. Messages are processed by OpenAI to answer you, so please don’t share personal details.</span></p>' +
+                    personalLine() + consentStatusLine() +
+                '</div>',
                 'bot'
             );
+            if (w) w.classList.add('slc-welcome-msg');
             var generation = sessionGeneration, token = getAuthToken();
             var fallback = getQuickActions(ctx);
             var fallbackChips = addQuickActions(fallback);
+            if (fallbackChips) fallbackChips.classList.add('slc-welcome-chips');
             // Try backend suggestions (time-of-day aware)
             try {
                 fetch(API_BASE + '/concierge/suggestions').then(function(r){return r.ok?r.json():null;}).then(function(d){
                     if (state.open && isCurrentSession(generation, token) && d && d.suggestions && d.suggestions.length) {
                         if (fallbackChips && fallbackChips.parentNode === messages && messages.lastElementChild === fallbackChips) {
                             fallbackChips.remove();
-                            addQuickActions(d.suggestions);
+                            var next = addQuickActions(d.suggestions);
+                            if (next) next.classList.add('slc-welcome-chips');
                         }
                     }
                 }).catch(function(){});
@@ -1506,16 +2001,12 @@
             panel.style.display = '';
             panel.classList.add('slc-panel-visible');
             fab.classList.add('slc-fab-open');
+            fab.setAttribute('aria-expanded','true');
             document.body.classList.add('slc-open');
+            syncViewport();
+            syncComposer();
             welcome();
-            // A fast directory response can open a review form before this
-            // animation finishes. Respect focus already inside the dialog so
-            // typing a plan name cannot be redirected into the chat composer.
-            focusTimer = setTimeout(function () {
-                if (state.open && !panel.contains(document.activeElement)) {
-                    try { input.focus(); } catch(_){}
-                }
-            }, 300);
+            focusTimer = setTimeout(function () { if (state.open) { try { input.focus(); } catch(_){} } }, 300);
             try { window.dispatchEvent(new CustomEvent('sl:concierge-opened')); } catch(_){}
         }
 
@@ -1526,23 +2017,19 @@
             var picker = document.getElementById('slcPlanPicker');
             if (picker) picker.remove();
             sessionGeneration++;
-            shortlistStates.forEach(function (draft) {
-                if (!draft.busy) return;
-                draft.operation++; draft.busy = false;
-                if (draft.view && draft.view.isConnected) {
-                    draft.view.dataset.shortlistState = 'paused';
-                    shortlistStatus(draft, draft.attempted ? 'Paused. Your private plan may already contain some venues. Check and retry this same plan when you are ready.' : 'Venue checks paused. Check venues again when you are ready.');
-                    shortlistControls(draft);
-                }
-            });
+            stopStream();
             clearTimeout(focusTimer);
             clearChoice();
             if (draftStore) draftStore.clear();
-            if (opener && opener.isConnected) { try { opener.focus(); } catch(_){} }
             panel.classList.remove('slc-panel-visible');
             panel.hidden = true;
             fab.classList.remove('slc-fab-open');
+            fab.setAttribute('aria-expanded','false');
             document.body.classList.remove('slc-open');
+            // Restore focus after the launcher is visible again (it is hidden while the panel is open).
+            if (opener && opener.isConnected) { try { opener.focus(); } catch(_){} }
+            panel.style.transform = '';
+            panel.classList.remove('slc-dragging');
             // Force-clear any inline style leftover so fab is clickable next time
             fab.style.pointerEvents = 'auto';
             fab.style.display = '';
@@ -1566,10 +2053,77 @@
         });
         panel.addEventListener('click', function (e) { e.stopPropagation(); });
 
-        // ESC to close
+        // ESC to close; Tab cycles inside the open dialog (focus trap)
+        function focusables() {
+            return Array.prototype.filter.call(panel.querySelectorAll('a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'), function (el) {
+                return !el.hidden && (el.offsetParent !== null || el === document.activeElement || typeof el.offsetParent === 'undefined');
+            });
+        }
         document.addEventListener('keydown', function (e) {
-            if (e.key === 'Escape' && state.open) closePanel();
+            if (!state.open) return;
+            if (e.key === 'Escape') {
+                if (document.getElementById('slcPlanPicker') || document.getElementById('slListPicker')) return;
+                closePanel();
+                return;
+            }
+            if (e.key !== 'Tab') return;
+            var items = focusables();
+            if (!items.length) { e.preventDefault(); panel.focus(); return; }
+            var first = items[0], last = items[items.length - 1], active = document.activeElement;
+            if (!panel.contains(active)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+            else if (e.shiftKey && (active === first || active === panel)) { e.preventDefault(); last.focus(); }
+            else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
         });
+        // Mobile sheet: follow the visual viewport so the composer stays above the on-screen keyboard.
+        function syncViewport() {
+            var vv = window.visualViewport;
+            if (!vv || !window.matchMedia || !window.matchMedia('(max-width: 640px)').matches) {
+                panel.style.removeProperty('--slc-vvh');
+                panel.style.removeProperty('--slc-vvtop');
+                return;
+            }
+            panel.style.setProperty('--slc-vvh', Math.round(vv.height) + 'px');
+            panel.style.setProperty('--slc-vvtop', Math.round(vv.offsetTop) + 'px');
+        }
+        if (window.visualViewport) {
+            window.visualViewport.addEventListener('resize', function () { if (state.open) syncViewport(); });
+            window.visualViewport.addEventListener('scroll', function () { if (state.open) syncViewport(); });
+        }
+        window.addEventListener('resize', function () { if (state.open) syncViewport(); });
+        // Mobile sheet: swipe down on the grab handle or header to close.
+        (function () {
+            var startY = null, dy = 0, startT = 0;
+            var zones = [panel.querySelector('.slc-grab'), panel.querySelector('.slc-header')];
+            function down(e) {
+                if (!state.open || !e.touches || e.touches.length !== 1) return;
+                if (e.target.closest && e.target.closest('button, a')) return;
+                startY = e.touches[0].clientY; dy = 0; startT = Date.now();
+            }
+            function move(e) {
+                if (startY === null) return;
+                dy = Math.max(0, e.touches[0].clientY - startY);
+                if (dy > 4) {
+                    panel.classList.add('slc-dragging');
+                    panel.style.transform = 'translateY(' + dy + 'px)';
+                }
+            }
+            function up() {
+                if (startY === null) return;
+                var fast = dy > 40 && Date.now() - startT < 300;
+                startY = null;
+                panel.classList.remove('slc-dragging');
+                panel.style.transform = '';
+                if (dy > 90 || fast) closePanel();
+                dy = 0;
+            }
+            zones.forEach(function (z) {
+                if (!z) return;
+                z.addEventListener('touchstart', down, { passive: true });
+                z.addEventListener('touchmove', move, { passive: true });
+                z.addEventListener('touchend', up);
+                z.addEventListener('touchcancel', up);
+            });
+        })();
         // Outside click to close
         document.addEventListener('click', function (e) {
             if (!state.open) return;
@@ -1578,10 +2132,20 @@
             if (e.target.closest && e.target.closest('[data-ai-concierge-nav], .slus-ai, .sl-concierge-launcher, [data-slus-ask-ai]')) return;
             closePanel();
         });
-        send.addEventListener('click', function () { handleMessage(input.value); });
-        input.addEventListener('keydown', function (e) {
-            if (e.key === 'Enter') { e.preventDefault(); handleMessage(input.value); }
+        send.addEventListener('click', function () {
+            if (activeStream) { stopStream(); return; }
+            if (!String(input.value || '').trim()) return;
+            handleMessage(input.value);
+            syncComposer();
+            try { input.focus(); } catch (_) {}
         });
+        input.addEventListener('keydown', function (e) {
+            if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return; // Shift+Enter = new line
+            e.preventDefault();
+            if (!activeStream && String(input.value || '').trim()) handleMessage(input.value);
+            syncComposer();
+        });
+        newBtn.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); newChat(); });
 
         function resetSession() {
             sessionGeneration++;
@@ -1590,13 +2154,18 @@
             _bmnState = null;
             _conciergeSession = 'sess_' + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
             input.value = '';
+            syncComposer();
             if (draftStore) draftStore.clear();
+            stopStream();
             _convoHistory = [];
             _searchContext = null;
+            _chatState = null;
+            _chatLocation = null;
+            _chatV2 = null;
             _typedPlan = null;
+            _backendAvailable = null;
+            saveStates = {};
             _requestQueue = Promise.resolve();
-            shortlistStates.forEach(function (draft) { draft.operation++; });
-            shortlistStates.clear();
             messages.textContent = '';
             state.greeted = false;
             closePanel();
@@ -1606,13 +2175,14 @@
             if (accountToken !== getAuthToken()) resetSession();
         }
 
-        ['sl:auth-changed', 'sl-auth-changed', 'sl-auth-change', 'sl-auth-ready'].forEach(function (type) { window.addEventListener(type, syncAccount); });
+        window.addEventListener('sl:auth-changed', syncAccount);
         window.addEventListener('storage', syncAccount);
 
         function setDraft(q) {
             clearChoice();
             openPanel();
             input.value = String(q || '').slice(0, 500);
+            syncComposer();
             if (draftStore) draftStore.save(input.value);
         }
 
@@ -1632,7 +2202,7 @@
                 '[data-sl-concierge], [data-ask-concierge], .tv2-ask-ai-btn, ' +
                 '.sl-concierge-trigger, [data-concierge-ask], .ask-concierge-btn'
             );
-            if (!trigger || trigger.hasAttribute('data-sl-real-ai-link')) return;
+            if (!trigger) return;
             e.preventDefault();
             e.stopPropagation();
             var q = trigger.getAttribute('data-sl-concierge') ||
@@ -1655,6 +2225,7 @@
             if (askParam !== null) {
                 openPanel();
                 input.value = String(askParam).slice(0,500);
+                syncComposer();
                 // Remove potentially personal draft text before later navigation.
                 params.delete('ask');
                 var remaining = params.toString();

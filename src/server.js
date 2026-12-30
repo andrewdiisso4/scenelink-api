@@ -22,8 +22,9 @@ const PORT = process.env.PORT || 3001;
 // wrap every downstream handler.
 sentry.attachRequestHandlers(app);
 
-// Trust Render / Cloudflare proxy headers so rate-limiting + logging see real client IPs.
-// Render terminates TLS and forwards via X-Forwarded-For.
+// Trust one proxy hop. Render terminates TLS and appends the connecting address
+// to X-Forwarded-For. When that hop is Netlify, auth limiters read the visitor
+// from X-Nf-Client-Connection-Ip instead of the shared edge address.
 app.set('trust proxy', 1);
 
 // ==================== MIDDLEWARE ====================
@@ -66,6 +67,9 @@ app.use((req, res, next) => {
 app.use(compression());
 // Never log credential-bearing query strings or message bodies.
 app.use(morgan((tokens, req, res) => [tokens.method(req,res), req.path, tokens.status(req,res), tokens['response-time'](req,res), 'ms'].join(' ')));
+app.post('/api/business/stripe-webhook', express.raw({type: 'application/json', limit: '1mb'}), (req, res) => {
+  require('./services/promotion-billing').webhook(req, res, pool);
+});
 app.use(express.json({ limit: '10mb' }));
 app.use(cookieParser());
 
@@ -87,31 +91,45 @@ app.get('/api/health', async (req, res) => {
 });
 
 // ==================== API ROUTES ====================
+app.use('/api/events/track', require('./routes/events-track')); // First-party product analytics (before the launch router's /events guard)
 app.use('/api', require('./launch/router')); // Canonical permission-checked launch routes
 // All legacy auth endpoints are implemented by launch/router. Do not mount
 // older reset/logout implementations alongside the canonical handlers.
 app.use('/api/auth', require('./routes/oauth')); // Google + Apple OAuth
-app.use('/api/admin', require('./middleware/auth').requireAdmin, require('./launch/shared').noStore);
-app.use('/api/admin', require('./routes/adminBusiness')); // Reviewed ownership and account access decisions
+app.use('/api/admin', require('./middleware/auth').adminGate, require('./launch/shared').noStore); // Admins, plus moderators on moderation routes only
 app.use('/api/admin', require('./routes/admin')); // Admin dashboard API
+app.use('/api/admin', require('./routes/admin-upgrade')); // Analytics, users, titles, notes, moderation, claims, venue editor, CSV import
 app.use('/api/admin', require('./routes/demo'));  // Demo/reviewer account seed (admin-gated)
 app.use('/api/venues', require('./routes/venues'));
+app.use(require('./routes/venue-pages'));
+app.use(require('./routes/event-pages'));
+app.use(require('./routes/list-pages'));
 // Legacy query-token SSE is intentionally not mounted; canonical /events/stream rejects it.
 app.use('/api/events', require('./routes/events'));
 app.use('/api/activity', require('./routes/activity'));
 app.use('/api/favorites', require('./routes/favorites'));
 app.use('/api/lists', require('./routes/lists'));
+app.use('/api/share', require('./routes/share'));
 app.use('/api/plans', require('./routes/plans'));
 app.use('/api/reviews', require('./routes/reviews'));
 app.use('/api/checkins', require('./routes/checkins'));
+app.use('/api/loyalty', require('./routes/loyalty'));
+app.use('/api/business', require('./routes/promotion-billing'));
 app.use('/api/business', require('./routes/business'));
 app.use('/api/analytics', require('./routes/analytics'));
-app.use('/api/concierge', require('./routes/concierge'));
+// Concierge v2 (POST /chat streaming, GET /usage admin) mounts first; the directory routes follow.
+const conciergeRouter = require('./routes/concierge');
+app.use('/api/concierge', require('./routes/concierge-chat').createChatRouter(conciergeRouter.pageContext));
+app.use('/api/concierge', conciergeRouter);
 app.use('/api/contact', require('./routes/contact'));
 app.use('/api/newsletter', require('./routes/newsletter')); // Newsletter subscriptions
 app.use('/api/support', require('./routes/support')); // Dedicated contact support AI (separate from /api/concierge)
-app.use('/api/photo', require('./routes/photo_proxy')); // Google Places photo proxy (keeps API key server-side)
+app.use('/api/photo', require('./routes/photo_proxy'));
+app.use('/api/street-photo', require('./routes/street_photo')); // Mapillary street-view thumbnails resolved from stored image ids // Google Places photo proxy (keeps API key server-side)
+app.use('/api/map', require('./routes/map')); // Interactive map: all plottable venues + grouped upcoming events
+app.use('/api/neighborhoods', require('./routes/neighborhoods'));
 app.use('/api/search', require('./routes/search')); // Universal header search across venues, neighborhoods, users
+app.use('/api/ai-search', require('./routes/ai-search')); // Shared natural-language search
 
 // Phase 3: Social + messaging (route files present but previously not mounted).
 // Tables already exist in prod: conversations, conversation_participants, messages,
@@ -199,12 +217,23 @@ async function applySqlMigrations() {
   }
   files.sort((a, b) => path.basename(a).localeCompare(path.basename(b)) || a.localeCompare(b));
   const runAll = process.env.RUN_ALL_SQL_MIGRATIONS === 'true';
-  const selected = runAll ? files : files.filter((file) => /^(002_|003_|004_|005_|006_|007_|008_|009_|010_|011_|012_|013_|014_|016_|018_|019_|020_|024_).*\.sql$/i.test(path.basename(file)));
+  const legacy = /^(002_|003_|004_|005_|006_|007_|008_|009_|010_|011_|012_|013_|014_|016_|018_|019_|020_|021_|025_|026_|027_|029_|030_|031_|032_|033_|034_|035_|036_|037_|038_).*\.sql$/i;
+  const selected = runAll ? files : files.filter((file) => {
+    const base = path.basename(file);
+    if (legacy.test(base)) return true;
+    const number = /^(\d{3})_.*\.sql$/i.exec(base);
+    return Boolean(number && Number(number[1]) >= 39);
+  });
   for (const file of selected) {
     try {
       const sql = fs.readFileSync(file, 'utf8');
       if (!sql.trim()) continue;
-      await pool.query(sql);
+      if (/\bCONCURRENTLY\b/i.test(sql)) {
+        const statements = sql.replace(/--[^\n]*/g, '').split(';').map((part) => part.trim()).filter(Boolean);
+        for (const statement of statements) await pool.query(statement);
+      } else {
+        await pool.query(sql);
+      }
       console.log(`✅ Migration applied/verified: ${path.relative(path.join(__dirname, '..'), file)}`);
     } catch (err) {
       console.error(`❌ Migration failed: ${file}`, err.message || String(err));
@@ -221,6 +250,12 @@ async function initDatabase() {
     await pool.query(schema);
     console.log('✅ Database schema initialized');
     await applySqlMigrations();
+    const postHidden = await pool.query("SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'posts' AND column_name = 'hidden_at'");
+    require('./launch/shared').setPostHiddenColumn(postHidden.rows.length > 0);
+    const seeded = await require('./services/neighborhoods').seed(pool);
+    console.log(`✅ Neighborhoods seeded: ${seeded.upserted}`);
+    const areas = await require('./services/concierge-areas').refresh(pool);
+    console.log(`✅ Concierge neighborhoods: ${areas.count} via ${areas.source}`);
     await require('./routes/business').initialize();
 
     // Check if we need to seed. Re-seed if the DB was seeded with the old small dataset
@@ -236,6 +271,7 @@ async function initDatabase() {
     } else {
       console.log(`✅ Database already has ${n} venues`);
     }
+    await require('./routes/neighborhoods').warmDirectory();
   } catch (err) {
     // Preserve the error for startup failure; never continue with partial schema.
     throw err;
@@ -256,6 +292,9 @@ app.get('/api/_sentry-test', (req, res, next) => {
 });
 
 // ==================== ERROR HANDLING ====================
+// Friendly Business Portal paths. Netlify _redirects serves the same pages.
+app.use(require('./routes/business-pages'));
+
 // 404 handler for unknown API routes (after all routes are mounted)
 app.use('/api', (req, res) => {
   res.status(404).json({ error: 'Endpoint not found', path: req.originalUrl });
@@ -280,6 +319,22 @@ app.use((err, req, res, next) => {
 if (require.main === module) {
   require('./launch/bootstrap').start({app,pool,initialize:initDatabase,port:PORT})
     .then(() => require('./services/welcome').start())
+    .then(() => {
+      const search = require('./services/ai-search');
+      const areas = require('./services/concierge-areas');
+      const concierge = require('./services/concierge-agent');
+      // After listen, so /api/health is already serving. The model call uses
+      // the keep-alive OpenAI agent. Failures are logged and do not exit.
+      search.warmParse();
+      return Promise.allSettled([
+        pool.query('SELECT 1'),
+        pool.query('SELECT id FROM venues WHERE is_active IS TRUE LIMIT 1'),
+        areas.refresh(pool),
+        search.warmSearch(pool),
+        concierge.warmModel()
+      ]);
+    })
+    .then(() => require('./services/event-import-scheduler').start(pool))
     .catch(async () => { console.error('[launch] Startup failed; no application traffic accepted'); process.exitCode=1; await pool.end(); });
 }
 

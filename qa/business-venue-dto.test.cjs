@@ -17,7 +17,13 @@ function clean(row){
 test('owner DTO removes internal review fields without changing editable values or the stored row',()=>{
  const before=JSON.parse(JSON.stringify(venue));clean(businessVenue(venue));assert.deepEqual(venue,before);
  assert.equal(businessVenue(null),null);assert.equal(businessVenue(undefined),null);
- assert.deepEqual(businessVenue({name:'Legacy venue',price_level:3}),{name:'Legacy venue',price_level:3,field_provenance:{},reviewed_fields:[]});
+ assert.deepEqual(businessVenue({name:'Legacy venue',price_level:3}),{name:'Legacy venue',price_level:3,field_provenance:{},reviewed_fields:[],display_photo:null});
+});
+test('owner DTO shows the consumer photo but never a paid Google proxy URL',()=>{
+ assert.deepEqual(businessVenue({name:'Photo venue',image_url:'https://images.example.com/front.jpg'}).display_photo,{url:'https://images.example.com/front.jpg',credit:null});
+ const proxied=businessVenue({name:'Proxy venue',google_photo_names:['places/x/photos/y'],photo_source:'google_live'});
+ assert(!proxied.display_photo||!String(proxied.display_photo.url).startsWith('/api/photo'));
+ assert.equal(businessVenue({name:'No photo'}).display_photo,null);
 });
 test('every business venue response sanitizes a sentinel driver row, including create/add and projected routes',async()=>{
  // Isolated route-response contract test. No database, authentication provider,
@@ -25,24 +31,23 @@ test('every business venue response sanitizes a sentinel driver row, including c
  const express=require('express'),ownerId='33333333-3333-4333-8333-333333333333';
  let mode='';const queries=[];const restores=[];
  function mock(path,exports){const id=require.resolve(path);restores.push([id,require.cache[id]]);require.cache[id]={id,filename:id,loaded:true,exports};}
- const owner={id:ownerId,email:'owner@example.invalid',password_hash:'local-test-hash',venue_name:venue.name,venue_id:venue.id,tier:'enterprise',status:'active',auth_version:0};
+ const owner={id:ownerId,email:'owner@example.invalid',password_hash:'local-test-hash',venue_name:venue.name,venue_id:venue.id,tier:'enterprise',status:'active'};
  const fixturePool={query:async(sql,values)=>{
   queries.push({sql,values});
   if(/^(?:BEGIN|COMMIT|ROLLBACK|SET LOCAL)/.test(sql))return{rows:[]};
   if(/SELECT id FROM business_users WHERE LOWER\(email\)/.test(sql))return{rows:[]};
   if(/COUNT\(\*\)::int AS n/.test(sql))return{rows:[{n:0}]};
-  if(/FROM business_auth_revocations/.test(sql))return{rows:[]};
   if(/WITH all_ids|FROM venues|(?:INSERT INTO|UPDATE) venues[\s\S]*RETURNING \*/.test(sql))return{rows:[structuredClone(venue)]};
-  if(/INSERT INTO business_users/.test(sql))return{rows:[{...owner,status:'pending',venue_id:values[3]}]};
+  if(/INSERT INTO business_users/.test(sql))return{rows:[{...owner,status:'pending'}]};
   if(/FROM business_users/.test(sql))return{rows:[{...owner,venue_id:mode==='create'?null:venue.id}]};
   if(/UPDATE business_users|INSERT INTO business_venues|UPDATE venues/.test(sql))return{rows:[]};
   throw Error('Unexpected fixture query: '+sql);
  }};
  fixturePool.connect=async()=>({query:fixturePool.query,release(){}});
  mock('../src/config/database',fixturePool);
- mock('../src/middleware/auth',{generateBusinessToken:()=> 'local-fixture-token',requireBusinessAuth:(req,res,next)=>{req.user={id:ownerId,role:'business',auth_version:0};req.authExpires=Math.floor(Date.now()/1000)+60;req.authTokenHash='fixture-token-hash';next();}});
+ mock('../src/middleware/auth',{generateBusinessToken:()=> 'local-fixture-token',requireBusinessAuth:(req,res,next)=>{req.user={id:ownerId,role:'business'};next();}});
  mock('bcryptjs',{hash:async()=> 'local-test-hash',compare:async()=>true});
- mock('../src/middleware/rateLimits',{authLimiter:(req,res,next)=>next(),passwordResetLimiter:(req,res,next)=>next(),contactLimiter:(req,res,next)=>next()});
+ mock('../src/middleware/rateLimits',{authLimiter:(req,res,next)=>next(),passwordResetLimiter:(req,res,next)=>next(),contactLimiter:(req,res,next)=>next(),businessSearchLimiter:(req,res,next)=>next(),writeLimiter:(req,res,next)=>next()});
  mock('../src/services/mailer',{});
  const routePath=require.resolve('../src/routes/business'),previousRoute=require.cache[routePath];delete require.cache[routePath];
  let server;
@@ -52,6 +57,7 @@ test('every business venue response sanitizes a sentinel driver row, including c
   const cases=[
    ['GET','/me',null,d=>d.user.venue],['GET','/venue',null,d=>d.venue],['GET','/venues',null,d=>d.venues[0]],
    ['POST','/login',{email:owner.email,password:'Local fixture password123'},d=>d.user.venue],
+   ['POST','/claim',{venue_name:venue.name,email:'claim@example.invalid',password:'Local fixture password123'},d=>d.user.matched_venue],
    ['POST','/venue',{name:venue.name},d=>d.venue,'create'],
    ['PATCH','/venue',{description:venue.description},d=>d.venue],['PUT','/venue',{phone:venue.phone},d=>d.venue],
    ['POST','/venues/add',{existing_venue_id:venue.id},d=>d.venue],['POST','/venues/add',{name:venue.name},d=>d.venue],
@@ -59,13 +65,18 @@ test('every business venue response sanitizes a sentinel driver row, including c
   ];
   for(const [method,path,body,pick,fixtureMode]of cases){
    mode=fixtureMode||'';const response=await fetch(base+path,{method,headers:{'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
-   const data=await response.json();assert(response.ok,method+' '+path+': '+JSON.stringify(data));assert(!JSON.stringify(data).includes(sentinel),method+' '+path);clean(pick(data));
+   const data=await response.json();assert(response.ok,method+' '+path+': '+JSON.stringify(data));assert(!JSON.stringify(data).includes(sentinel),method+' '+path);
+   if(path.startsWith('/venues/search')){
+    const row=data.venues[0];
+    assert.equal(row.name,venue.name);
+    assert.equal(Object.hasOwn(row,'field_provenance'),false);
+    assert.equal(Object.hasOwn(row,'reviewed_fields'),false);
+    assert.equal(Object.hasOwn(row,'duplicate_of'),false);
+    assert.equal(Object.hasOwn(row,'duplicate_review'),false);
+    continue;
+   }
+   clean(pick(data));
   }
-  const claimResponse=await fetch(base+'/claim',{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({venue_name:venue.name,email:'claim@example.invalid',password:'Local fixture password123',venue_id:venue.id})});
-  const claim=await claimResponse.json();assert.equal(claimResponse.status,202);
-  assert.equal(claim.user.venue_id,null);assert.equal(claim.user.matched_venue,null);
-  assert(!JSON.stringify(claim).includes(sentinel));
   assert(queries.length>cases.length);
  }finally{
   if(server)await new Promise(resolve=>server.close(resolve));

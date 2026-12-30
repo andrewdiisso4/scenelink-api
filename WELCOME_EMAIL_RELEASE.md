@@ -6,7 +6,7 @@ Isolated candidate based on `release/connected-20261108` commit `4aa5983eb17dc53
 
 - A successful new password, Google or Apple signup queues one welcome email atomically with account creation. Login, provider linking, verification and verification resends do not enqueue another welcome. There is no existing-account backfill.
 - The existing SMTP configuration and sender are reused. No new provider, credential, frontend change or newsletter subscription is introduced. The CI workflow adds a separate native PostgreSQL welcome-queue matrix job.
-- Unverified password signups receive a generic welcome that explains the separate verification step. Untrusted signup names are not reflected into that email. Provider-verified accounts can receive an HTML-escaped greeting. Unsupported venue counts and AI promises were removed.
+- Unverified password signups receive a generic welcome that explains the separate verification step. Untrusted signup names are not reflected into that email. Provider-verified accounts can receive an HTML-escaped greeting. The message names Boston venue discovery, the in-app AI Concierge, and lists. It does not include venue counts or delivery promises.
 - Verification tokens, read-only restrictions, ownership checks, session revocation and sign-in responses are unchanged. Welcome emails neither verify accounts nor contain verification tokens.
 - SMTP sending is asynchronous and does not delay or invalidate successful signup. If SMTP is disabled, pending jobs remain for later processing by the API instance. The queue is scanned on startup and every 30 seconds, with an immediate wake after signup, up to 10 jobs per pass.
 

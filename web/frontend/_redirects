@@ -6,8 +6,8 @@
 
 # Explicit page routes (must come before SPA fallback)
 /explore          /explore.html          200
-/venue            /venue.html            200
-/venue-photos     /venue-photos.html     200
+/discover         /discover.html         200
+/map              /map.html              200
 /nightlife        /nightlife.html        200
 /events           /events.html           200
 /tonight          /tonight.html          200
@@ -24,10 +24,12 @@
 /saved            /my-lists.html         200
 /favorites        /my-lists.html         200
 /about            /about.html            200
-/careers          /careers.html          200
-/press            /press.html            200
 /contact          /contact.html          200
 /business         /business.html         200
+/for-business     /business.html         200
+/business/login   /business.html         200
+/pricing          /business.html         200
+/claim            /business.html         200
 /privacy          /privacy.html          200
 /terms            /terms.html            200
 /my-lists         /my-lists.html         200
@@ -59,6 +61,30 @@
 # Paired account recovery pages
 /reset-password /reset-password.html 200
 /verify-email /verify-email.html 200
+
+# Deep links and emails open sign-in or sign-up instead of a 404
+/login             /login.html            200
+/signup            /signup.html           200
+
+# Retired marketing page and crawlable directory routes
+/careers            /about.html            301
+/careers.html       /about.html            301
+/press              /about.html            301
+/press.html         /about.html            301
+/neighborhoods      /neighborhoods.html    200
+/neighborhoods/back-bay    /neighborhoods/back-bay.html    200
+/neighborhoods/north-end   /neighborhoods/north-end.html   200
+/neighborhoods/seaport     /neighborhoods/seaport.html     200
+/neighborhoods/south-end   /neighborhoods/south-end.html   200
+/neighborhoods/cambridge   /neighborhoods/cambridge.html   200
+/neighborhoods/fenway      /neighborhoods/fenway.html      200
+/neighborhoods/beacon-hill /neighborhoods/beacon-hill.html 200
+/neighborhoods/downtown    /neighborhoods/downtown.html    200
+/neighborhoods/*           /neighborhoods/_slug.html           200
+/events/*           https://scenelink-api-prod.onrender.com/events/:splat  200
+/venues/*           https://scenelink-api-prod.onrender.com/venues/:splat  200
+/lists/*            https://scenelink-api-prod.onrender.com/lists/:splat  200
+/sitemap-venues.xml https://scenelink-api-prod.onrender.com/sitemap-venues.xml  200
 
 # Soft 404 for unknown routes: send to custom 404 page with 404 status
 # (Real static files like /favicon.ico, /robots.txt, /sitemap.xml are served directly)

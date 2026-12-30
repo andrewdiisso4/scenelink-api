@@ -6,10 +6,13 @@
  *   - times out (default 12s) and never hangs
  *   - catches errors and returns a normalized { ok, status, data, error } shape
  *   - never throws into the app shell
- *   - clears a rejected bearer session without discarding valid password retries
+ *   - treats 401 as logged-out (ok:false, status:401, loggedOut:true)
  *
- * Unread badges use visible-page polling every 45 seconds. JWTs are never
- * placed in event-stream URLs, and a session change invalidates older reads.
+ * Realtime: SSE (/api/events/stream) for unread badges, with:
+ *   - exponential backoff reconnect
+ *   - pause while document.hidden
+ *   - polling fallback every 45s if SSE fails
+ *   - single connection per tab
  *
  * This file MUST NOT break the homepage, nav, search, auth, AI Concierge,
  * lists, or venue discovery if any social call fails.
@@ -38,11 +41,6 @@
     var to = setTimeout(function () { controller.abort(); }, opts.timeout || DEFAULT_TIMEOUT);
     var headers = { 'Content-Type': 'application/json' };
     var tok = token();
-    var epoch = window.SLAuth && typeof window.SLAuth.sessionEpoch === 'function' ? window.SLAuth.sessionEpoch() : null;
-    function currentSession() {
-      return tok === token() && (epoch === null || !window.SLAuth || typeof window.SLAuth.sessionEpoch !== 'function' || epoch === window.SLAuth.sessionEpoch());
-    }
-    function changedSession() { return { ok: false, status: 401, sessionChanged: true, data: null, error: 'Your session changed. Please retry.' }; }
     if (tok) headers['Authorization'] = 'Bearer ' + tok;
 
     return fetch(BASE + path, {
@@ -52,41 +50,24 @@
       credentials: 'omit',
       signal: controller.signal,
     }).then(function (res) {
-      if (!currentSession()) return changedSession();
-      function result(data, unreadable) {
-        if (!currentSession()) return changedSession();
-        // Incorrect credential proof can also use 401. Only the shared auth
-        // policy can revoke a session; legacy social-only pages keep their
-        // normalized logged-out result on ordinary protected endpoints.
-        var rejected = res.status === 401 && (window.SLAuth && typeof window.SLAuth.isSessionRejection === 'function'
-          ? window.SLAuth.isSessionRejection(path, method, res.status, data)
-          : data && data.code === 'AUTH_SESSION_INVALID' ||
-            /^\/(?:users|friends|social|posts|checkins|conversations|notifications|lists|plans|media)(?:[/?]|$)/.test(path) &&
-            !/(?:password|reauth)/i.test(path) && (!data || !data.code || data.code === 'AUTH_REQUIRED'));
-        if (rejected) {
-          if (tok && window.SLAuth && typeof window.SLAuth.invalidateSession === 'function') window.SLAuth.invalidateSession(tok, epoch === null ? undefined : epoch);
-          return { ok: false, status: 401, loggedOut: true, data: null, error: 'Your session expired. Sign in again.' };
-        }
-        if (unreadable) return { ok: false, status: res.status, data: null, error: 'The service returned an unreadable response. Please retry.' };
+      clearTimeout(to);
+      return res.text().then(function (txt) {
+        var data = null;
+        try { data = txt ? JSON.parse(txt) : null; } catch (_) { data = { raw: txt }; }
+        if (tok !== token()) return { ok: false, status: 401, sessionChanged: true, data: null, error: 'Your session changed. Please retry.' };
+        if (res.status === 401) return { ok: false, status: 401, loggedOut: true, data: data, error: 'Not logged in' };
         if (res.status === 403) return { ok: false, status: 403, forbidden: true, data: data, error: (data && data.error) || 'Forbidden' };
         if (res.status === 404) return { ok: false, status: 404, notFound: true, data: data, error: (data && data.error) || 'Not found' };
         if (res.status === 429) return { ok: false, status: 429, rateLimited: true, data: data, error: 'Slow down a moment' };
         if (!res.ok) return { ok: false, status: res.status, data: data, error: (data && data.error) || ('HTTP ' + res.status) };
         return { ok: true, status: res.status, data: data };
-      }
-      return Promise.resolve().then(function () { return res.text(); }).then(function (txt) {
-        var data = null;
-        try { data = txt ? JSON.parse(txt) : null; } catch (_) { data = { raw: txt }; }
-        return result(data, false);
-      }, function () {
-        return result(null, true);
       });
     }).catch(function (e) {
-      if (!currentSession()) return changedSession();
+      clearTimeout(to);
       var aborted = e && (e.name === 'AbortError');
       return { ok: false, status: 0, networkError: true, timeout: aborted, data: null,
                error: aborted ? 'Request timed out' : 'Network error' };
-    }).finally(function () { clearTimeout(to); });
+    });
   }
 
   var GET = function (p, o) { return request('GET', p, null, o); };
@@ -122,6 +103,8 @@
     removeFriend:         function (userId) { return DEL('/friends/' + encodeURIComponent(userId)); },
     blockUser:            function (userId) { return POST('/users/' + encodeURIComponent(userId) + '/block'); },
     unblockUser:          function (userId) { return DEL('/users/' + encodeURIComponent(userId) + '/block'); },
+    muteUser:             function (userId) { return POST('/users/' + encodeURIComponent(userId) + '/mute'); },
+    unmuteUser:           function (userId) { return DEL('/users/' + encodeURIComponent(userId) + '/mute'); },
     reportUser:           function (userId, reason) { return POST('/reports', { target_type: 'user', target_id: userId, reason: reason }); },
     reportContent:        function (type, id, reason) { return POST('/reports', { target_type: type, target_id: id, reason: reason }); },
 
@@ -129,17 +112,18 @@
     getFeed:        function (cursor, limit, scope) {
       var qp = '?limit=' + (limit || 20);
       if (scope === 'friends') qp += '&scope=friends';
+      else if (scope === 'following') qp += '&scope=following';
       if (cursor) qp += '&cursor=' + encodeURIComponent(cursor);
       return GET('/posts/feed' + qp);
     },
     getUserPosts:   function (userId) { return GET('/posts?user_id=' + encodeURIComponent(userId)); },
     createPost:     function (payload) { return POST('/posts', payload); }, // { body, venue_id?, image_url? }
     deletePost:     function (postId) { return DEL('/posts/' + encodeURIComponent(postId)); },
-    getPost:        function (postId) { return GET('/posts/' + encodeURIComponent(postId)); },
-    setPostLike:     function (postId, liked) { return PUT('/posts/' + encodeURIComponent(postId) + '/like', { liked: liked }); },
     likePost:       function (postId) { return POST('/posts/' + encodeURIComponent(postId) + '/like'); }, // toggle
     getComments:    function (postId) { return GET('/posts/' + encodeURIComponent(postId) + '/comments'); },
-    commentPost:    function (postId, text) { return POST('/posts/' + encodeURIComponent(postId) + '/comments', { body: text }); },
+    commentPost:    function (postId, text, parentId) { var body={ body: text }; if(parentId) body.parent_id=parentId; return POST('/posts/' + encodeURIComponent(postId) + '/comments', body); },
+    editComment:    function (postId, commentId, text, revision) { return PATCH('/posts/' + encodeURIComponent(postId) + '/comments/' + encodeURIComponent(commentId), { body: text, revision: revision }); },
+    likeComment:    function (postId, commentId) { return POST('/posts/' + encodeURIComponent(postId) + '/comments/' + encodeURIComponent(commentId) + '/like'); },
     deleteComment:  function (postId, commentId) { return DEL('/posts/' + encodeURIComponent(postId) + '/comments/' + encodeURIComponent(commentId)); },
 
     // Check-ins + venue activity
@@ -189,8 +173,8 @@
     // or browser-supplied asset registrations, and never continue across accounts.
     uploadMedia: function (file, kind) {
       kind=kind || 'post';
-      var captured=token(), capturedEpoch=window.SLAuth && typeof window.SLAuth.sessionEpoch==='function'?window.SLAuth.sessionEpoch():null, maxBytes=4*1024*1024;
-      var changed=function(){return captured!==token() || capturedEpoch!==null && capturedEpoch!==window.SLAuth.sessionEpoch();};
+      var captured=token(), maxBytes=4*1024*1024;
+      var changed=function(){return captured!==token();};
       var sessionError=function(){return {ok:false,status:401,sessionChanged:true,error:'Your session changed. Choose the photo again in your current account.'};};
       if(!captured)return Promise.resolve({ok:false,status:401,loggedOut:true,error:'Sign in before uploading a photo.'});
       if(!['avatar','post'].includes(kind))return Promise.resolve({ok:false,error:'Unsupported photo type.'});
@@ -213,7 +197,7 @@
                 if(changed()){resolve(sessionError());return;}
                 if(!result.ok){resolve(result);return;}
                 var data=result.data || {},asset=data.asset;
-                if(data.pending_review===true){resolve({ok:false,pending_review:true,cleanup_pending:data.cleanup_pending===true,error:data.cleanup_pending===true?'This photo was not approved for attachment and is being removed. Choose another photo.':'This photo is awaiting provider review. It has not been attached to your profile or post.'});return;}
+                if(data.pending_review===true){resolve({ok:false,pending_review:true,error:'This photo is awaiting provider review. It has not been attached to your profile or post.'});return;}
                 var url;
                 try {url=new URL(asset && asset.url);if(url.protocol!=='https:'||url.username||url.password)throw Error();}catch(_){resolve({ok:false,error:'The service did not confirm a saved photo.'});return;}
                 if(!asset || typeof asset.id!=='string' || !asset.id || asset.kind!==kind){resolve({ok:false,error:'The service did not confirm a saved photo.'});return;}
@@ -228,7 +212,7 @@
   };
 
   // ─────────────────────────────────────────────────────────────────────────
-  // Unread badge polling. Pause network reads while hidden.
+  // Realtime (SSE) — unread badge sync. Pause when hidden, backoff reconnect.
   // ─────────────────────────────────────────────────────────────────────────
   var rt = (function () {
     var es = null, backoff = 1000, MAXB = 30000, pollTimer = null, listeners = [];

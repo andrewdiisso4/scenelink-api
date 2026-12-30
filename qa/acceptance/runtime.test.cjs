@@ -33,7 +33,9 @@ test('startup permits only the bound QA host, database, mode and origin', () => 
   const valid = validateEnvironment(env,root);
   assert.equal(valid.databaseName,env.ACCEPTANCE_DB_NAME);
   assert.equal(valid.bindHost,'127.0.0.1');
+  assert.equal(validateEnvironment({...env,ACCEPTANCE_PUBLIC_ORIGIN:'https://127.0.0.1:4443'},root).origin,'https://127.0.0.1:4443');
   for (const changes of [
+    {ACCEPTANCE_PUBLIC_ORIGIN:'https://127.0.0.1'}, {ACCEPTANCE_PUBLIC_ORIGIN:'https://localhost:4443'}, {ACCEPTANCE_PUBLIC_ORIGIN:'https://example.invalid:4443'},
     {ACCEPTANCE_MODE:''},{ACCEPTANCE_ENVIRONMENT_ID:'production'}, {ACCEPTANCE_DB_NAME:'scenelink_prod'},
     {ACCEPTANCE_DB_HOST:'different.invalid'}, {DATABASE_URL:env.DATABASE_URL+'?host=production.invalid'},
     {DATABASE_URL:env.DATABASE_URL+'#ignored'}, {DATABASE_URL:env.DATABASE_URL.replace('127.0.0.1','localhost'),ACCEPTANCE_DB_HOST:'localhost'},

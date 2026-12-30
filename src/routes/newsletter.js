@@ -2,18 +2,26 @@
 
 const { createHash, randomBytes, timingSafeEqual } = require('node:crypto');
 const express = require('express');
-const { contactLimiter, writeLimiter } = require('../middleware/rateLimits');
+const { newsletterLimiter, writeLimiter } = require('../middleware/rateLimits');
 
 const tokenHash = (token) => createHash('sha256').update(token).digest('hex');
 const emailPattern = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}$/;
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
+// Closed set of placement ids. Anything else is stored as footer so the column
+// cannot be used to smuggle free text, and the public response stays neutral.
+const NEWSLETTER_SOURCES = new Set(['footer', 'home-band', 'neighborhood', 'venue', 'events', 'tonight', 'explore-list', 'map']);
+const newsletterSource = (value) => (typeof value === 'string' && NEWSLETTER_SOURCES.has(value) ? value : 'footer');
 const generic = { ok: true, message: 'If confirmation is needed, check your inbox for a link to join.' };
 const unavailable = { error: 'Email signup is temporarily unavailable. Please try again later.' };
 
-function createRouter({ pool, mailer, logger = console, sendTimeoutMs = 12000 }) {
+function createRouter({ pool, mailer, logger = console, sendTimeoutMs = 12000, limiter = newsletterLimiter }) {
     const router = express.Router();
     router.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
-    router.post('/subscribe', contactLimiter, async (req, res) => {
+    router.post('/subscribe', limiter, async (req, res) => {
+        // Honeypot: real visitors never see or fill this field. Answer exactly like a
+        // normal success so a bot learns nothing; nothing is stored and nothing is sent.
+        const trap = req.body?.company_website;
+        if (trap !== undefined && trap !== null && String(trap).trim() !== '') return res.status(202).json(generic);
         const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
         if (email.length > 254 || !emailPattern.test(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
         // Backward-compatible endpoint for the legacy native waitlist modal.
@@ -28,7 +36,7 @@ function createRouter({ pool, mailer, logger = console, sendTimeoutMs = 12000 })
             } catch (_) { return res.status(503).json(unavailable); }
         }
         if (!(mailer.isReadyFor ? mailer.isReadyFor('newsletter-confirm') : mailer.isReady())) return res.status(503).json(unavailable);
-        const source = 'footer';
+        const source = newsletterSource(requestedSource);
         const token = randomBytes(32).toString('base64url');
         let timeout;
         try {

@@ -35,19 +35,34 @@ function https(value) {
   try { const u = new URL(value); if (u.protocol !== 'https:' || u.username || u.password || /[\s\\]/.test(value)) throw Error(); return u.href; }
   catch (_) { throw new HttpError(400, 'Invalid image URL'); }
 }
-function nonFixtureSQL(alias = 'u') {
-  // Exact accounts created by src/seeds/seed.js and src/routes/demo.js, plus the
-  // historical seed-reviewer namespace and qa/phase9a-social-{api-smoke,e2e}.mjs.
-  // Names, whole test domains and example.invalid are not fixture markers.
-  // Regex keeps underscores literal; SQL LIKE treated them as any character.
-  const email = `lower(COALESCE(${alias}.email, ''))`;
-  return `(${email} NOT IN ('demo@scenelink.app', 'reviewer@scenelink.app', 'reviewer-friend@scenelink.app')
-    AND ${email} !~ '^seed_reviewer_.*@scenelink[.]app$'
-    AND ${email} !~ '^qa9[ae]_[ab]_[0-9]{13}@scenelink[.]test$')`;
+// Demo, reviewer, seed and flagged QA/test accounts (users.is_test_account, migration 054) are never other people's real members.
+// The account can still see itself. Rows are left in place; they are not deleted.
+function fixtureAccountSQL(alias = 'u') {
+  return `(lower(COALESCE(${alias}.email, '')) IN ('demo@scenelink.app','reviewer@scenelink.app','reviewer-friend@scenelink.app') OR lower(COALESCE(${alias}.email, '')) LIKE 'seed_reviewer_%@scenelink.app' OR COALESCE((to_jsonb(${alias})->>'is_test_account')::boolean, false) IS TRUE)`;
+}
+// Venue review lists are public surfaces. Fixture and suspended accounts never
+// appear, including to themselves. Private profiles are visible to the author
+// and accepted friends only — an accepted follow is not enough.
+function reviewAudienceSQL(alias = 'u', viewer = '$1') {
+  return `(${alias}.is_active IS TRUE AND COALESCE(${alias}.is_suspended, false) = false
+    AND NOT ${fixtureAccountSQL(alias)}
+    AND (${viewer}::uuid IS NULL OR NOT EXISTS (SELECT 1 FROM user_blocks b WHERE
+      (b.blocker_id = ${viewer}::uuid AND b.blocked_id = ${alias}.id) OR
+      (b.blocked_id = ${viewer}::uuid AND b.blocker_id = ${alias}.id)))
+    AND (${alias}.id = ${viewer}::uuid OR COALESCE(${alias}.is_private, false) = false OR ${friendSQL(alias + '.id', viewer)}))`;
+}
+function reviewModerationSQL(alias = 'r') {
+  return `((to_jsonb(${alias})->>'author_deleted_at') IS NULL
+    AND COALESCE((to_jsonb(${alias})->>'is_hidden')::boolean, false) IS NOT TRUE
+    AND COALESCE(NULLIF(to_jsonb(${alias})->>'moderation_status', ''), 'visible') = 'visible')`;
+}
+function reviewReportSQL(alias = 'r') {
+  return `NOT EXISTS (SELECT 1 FROM content_reports cr
+    WHERE cr.target_type = 'review' AND cr.target_id = ${alias}.id AND cr.status = 'actioned')`;
 }
 function actorSQL(alias = 'u', viewer = '$1') {
   return `(${alias}.is_active IS TRUE AND COALESCE(${alias}.is_suspended, false) = false
-    AND ${nonFixtureSQL(alias)}
+    AND (${alias}.id = ${viewer}::uuid OR NOT ${fixtureAccountSQL(alias)})
     AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE
       (b.blocker_id = ${viewer}::uuid AND b.blocked_id = ${alias}.id) OR
       (b.blocked_id = ${viewer}::uuid AND b.blocker_id = ${alias}.id)))`;
@@ -56,16 +71,37 @@ function friendSQL(owner, viewer = '$1') {
   return `EXISTS (SELECT 1 FROM friendships f WHERE f.status = 'accepted'
     AND f.user_a_id = LEAST(${owner}, ${viewer}::uuid) AND f.user_b_id = GREATEST(${owner}, ${viewer}::uuid))`;
 }
+// Accepted followers of a private account may view it (Instagram model). Pending
+// follow requests grant nothing. "friends" audience content stays friends-only.
+function followSQL(owner, viewer = '$1') {
+  return `EXISTS (SELECT 1 FROM user_follows uf WHERE uf.follower_id = ${viewer}::uuid AND uf.followee_id = ${owner} AND uf.status = 'accepted')`;
+}
 function profileSQL(alias = 'u', viewer = '$1') {
-  return `(${actorSQL(alias, viewer)} AND (${alias}.id = ${viewer}::uuid OR COALESCE(${alias}.is_private, false) = false OR ${friendSQL(alias + '.id', viewer)}))`;
+  return `(${actorSQL(alias, viewer)} AND (${alias}.id = ${viewer}::uuid OR COALESCE(${alias}.is_private, false) = false OR ${friendSQL(alias + '.id', viewer)} OR ${followSQL(alias + '.id', viewer)}))`;
+}
+// One-way mute: the muter stops seeing that member's activity. It is not a block.
+function notMutedSQL(alias = 'u', viewer = '$1') {
+  return `NOT EXISTS (SELECT 1 FROM user_mutes um WHERE um.muter_id = ${viewer}::uuid AND um.muted_id = ${alias}.id)`;
+}
+// Account ceiling on top of each item's own audience. Missing column values stay public
+// so older rows keep their previous visibility until a member chooses otherwise.
+function audienceCeilingSQL(alias, column, viewer = '$1', fallback = 'public') {
+  const value = `COALESCE(${alias}.${column}, '${fallback}')`;
+  return `(${alias}.id IS NOT DISTINCT FROM ${viewer}::uuid OR ${value} = 'public' OR (${value} = 'friends' AND ${friendSQL(alias + '.id', viewer)}))`;
+}
+function engagementVisibleSQL(userIdExpr, viewer = '$1') {
+  return `EXISTS (SELECT 1 FROM users eng WHERE eng.id = ${userIdExpr} AND ${actorSQL('eng', viewer)} AND ${notMutedSQL('eng', viewer)})`;
 }
 function audienceSQL(owner, expression, viewer = '$1') {
   return `(${owner} = ${viewer}::uuid OR ${expression} = 'public' OR (${expression} = 'friends' AND ${friendSQL(owner, viewer)}))`;
 }
+// Set once at boot, after migration 052 adds posts.hidden_at. Hand-built test schemas without the column keep the old filter.
+let postHiddenColumn = false;
+function setPostHiddenColumn(value) { postHiddenColumn = Boolean(value); }
 function postSQL(p = 'p', u = 'u', viewer = '$1') {
   // Old is_public=false posts remain private. Never reinterpret them as friends-visible.
   const visibility = `COALESCE(${p}.audience, CASE WHEN ${p}.is_public THEN 'public' ELSE 'private' END)`;
-  return `(${profileSQL(u, viewer)} AND ${audienceSQL(p + '.user_id', visibility, viewer)}
+  return `(${postHiddenColumn ? p + '.hidden_at IS NULL AND ' : ''}${profileSQL(u, viewer)} AND ${notMutedSQL(u, viewer)} AND ${audienceSQL(p + '.user_id', visibility, viewer)}
     AND (${p}.ref_type IS DISTINCT FROM 'list_share' OR EXISTS (SELECT 1 FROM lists l WHERE l.id = ${p}.ref_id AND (l.user_id = ${viewer}::uuid OR l.is_public IS TRUE)))
     AND (${p}.ref_type IS DISTINCT FROM 'plan_share' OR EXISTS (SELECT 1 FROM plans pl WHERE pl.id = ${p}.ref_id AND (pl.user_id = ${viewer}::uuid OR EXISTS (SELECT 1 FROM plan_invites pi WHERE pi.plan_id=pl.id AND pi.invitee_id=${viewer}::uuid AND pi.status='accepted')))))`;
 }
@@ -76,10 +112,7 @@ function cursor(value, scope) {
     if (typeof value !== 'string' || value.length > 1000 || !/^[A-Za-z0-9_-]+$/.test(value)) throw Error();
     const c = JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
     if (c.v !== 1 || c.s !== scope || typeof c.t !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/.test(c.t) || !Number.isFinite(Date.parse(c.t))) throw Error();
-    // Date.parse normalizes impossible dates (for example February 30). Reject
-    // those before the SQL cast while retaining the original microsecond text.
-    if (c.t.startsWith('0000-') || new Date(c.t).toISOString().slice(0,19) !== c.t.slice(0,19)) throw Error();
-    id(c.i); if (!['post','checkin','review','comment','message','friendship','block'].includes(c.k)) throw Error();
+    id(c.i); if (!['post','checkin','review','ranking','comment','message','save','plan'].includes(c.k)) throw Error();
     return c;
   } catch (_) { throw new HttpError(400, 'Invalid or expired pagination cursor', 'INVALID_CURSOR'); }
 }
@@ -107,8 +140,7 @@ async function relation(db, me, target, { lock = false } = {}) {
   const r = await db.query(`SELECT u.id,u.username,u.display_name,u.avatar_url,u.is_private,u.allow_messages,
     ${friendSQL('u.id')} AS is_friend,
     EXISTS (SELECT 1 FROM user_blocks b WHERE (b.blocker_id=$1 AND b.blocked_id=u.id) OR (b.blocked_id=$1 AND b.blocker_id=u.id)) AS blocked
-    FROM users u WHERE u.id=$2 AND u.is_active IS TRUE AND COALESCE(u.is_suspended,false)=false
-    AND ${nonFixtureSQL()} AND EXISTS(SELECT 1 FROM users actor WHERE actor.id=$1 AND ${nonFixtureSQL('actor')})`, [me,target]);
+    FROM users u WHERE u.id=$2 AND u.is_active IS TRUE AND COALESCE(u.is_suspended,false)=false`, [me,target]);
   if (!r.rows.length || r.rows[0].blocked) throw new HttpError(404, 'User unavailable');
   return r.rows[0];
 }
@@ -129,4 +161,23 @@ function wrap(fn) { return async (req,res,next) => {
 }; }
 function noStore(req,res,next) { res.setHeader('Cache-Control','private, no-store'); res.vary('Authorization'); next(); }
 function newId(value) { return value === undefined ? crypto.randomUUID() : id(value, 'client_id'); }
-module.exports = { UUID,HttpError,id,text,integer,audience,like,https,nonFixtureSQL,actorSQL,friendSQL,profileSQL,audienceSQL,postSQL,cursor,encodeCursor,page,timeSQL,transaction,lockPair,relation,notify,wrap,noStore,newId };
+// Accounts created by the QA/E2E harnesses use reserved test domains (qa/phase9a-social-*.mjs
+// signs up qa9a_/qa9e_ accounts at @scenelink.test). New signups on those domains are flagged as
+// test accounts so they never surface to members. The local test suites' @example.invalid
+// accounts are deliberately not matched.
+const TEST_SIGNUP_DOMAINS = new Set(['scenelink.test', 'scenelinktest.dev', 'scenelink-qa.app', 'scenelink-qa.test',
+  'scenelink-test.dev', 'scenelink-test.app', 'scenelinkqa.test', 'mailinator.com']);
+function isTestSignupEmail(email) {
+  const domain = String(email || '').trim().toLowerCase().split('@')[1] || '';
+  return TEST_SIGNUP_DOMAINS.has(domain);
+}
+async function flagTestSignup(db, userId, email) {
+  if (!userId || !isTestSignupEmail(email)) return false;
+  // Column arrives with migration 054; a missing column must never fail a signup.
+  const has = await db.query("SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'users' AND column_name = 'is_test_account'");
+  if (!has.rows.length) return false;
+  await db.query('UPDATE users SET is_test_account = true WHERE id = $1 AND is_test_account IS NOT TRUE', [userId]);
+  return true;
+}
+
+module.exports = { isTestSignupEmail, flagTestSignup, TEST_SIGNUP_DOMAINS, commentReportSQL: require('../services/moderation').commentReportSQL, UUID,HttpError,id,text,integer,audience,like,https,fixtureAccountSQL,reviewAudienceSQL,reviewModerationSQL,reviewReportSQL,actorSQL,friendSQL,followSQL,profileSQL,notMutedSQL,audienceCeilingSQL,engagementVisibleSQL,audienceSQL,postSQL,setPostHiddenColumn,cursor,encodeCursor,page,timeSQL,transaction,lockPair,relation,notify,wrap,noStore,newId };

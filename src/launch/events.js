@@ -2,8 +2,12 @@
 // SceneLink attendance intent only. No payment, ticket inventory, capacity promise,
 // provider request, or provider confirmation is created by these endpoints.
 const H=require('./shared');
+const {parseQuery, eventRecall, eventWindowSQL, eventMusicSQL, searchIndexed}=require('../services/ai-search');
 const {EVENT_TODAY_SQL}=require('../services/event-calendar');
+const {groupEventSlots, collapseRecurring}=require('../services/event-grouping');
 const {safePublicHttps,availableVenueSQL}=require('../services/venue-helpers');
+const {applyReviewedEventCoords}=require('../services/event-venue-coords');
+const {eventVenuePhoto,publicEventPhoto,eventTileKind}=require('../services/event-photo');
 const SOURCES=new Set(['official_venue','organizer','ticketmaster','eventbrite']);
 const STATUSES=new Set(['going','interested','not_going']);
 function PUBLIC_EVENT(e='e',v='v') {
@@ -21,16 +25,24 @@ const EVENT_COLUMNS=`e.id,e.title,e.description,e.category,e.venue_id,
   e.image_url,to_char(e.date,'YYYY-MM-DD') AS date,e.start_time,e.end_time,e.price,
   e.is_featured,false AS is_live,NULL::numeric AS rating,e.created_at,e.updated_at,e.event_url,
   e.source,e.external_id,e.source_url,e.source_review_status,e.source_reviewed_at,
-  v.lat AS venue_lat,v.lng AS venue_lng,
+  v.lat AS venue_lat,v.lng AS venue_lng,e.attraction_key,e.event_class,
+  COALESCE(v.lat,e.lat) AS lat,COALESCE(v.lng,e.lng) AS lng,
+  CASE WHEN v.lat IS NOT NULL THEN 'venue' WHEN e.lat IS NOT NULL THEN 'provider_venue' ELSE NULL END AS location_source,
   (SELECT count(*)::int FROM event_rsvps er JOIN users attendee ON attendee.id=er.user_id
     WHERE er.event_id=e.id AND er.status='going' AND er.audience='public'
       AND attendee.is_active IS TRUE AND COALESCE(attendee.is_suspended,false)=false
-      AND COALESCE(attendee.is_private,false)=false) AS attending_count`;
+      AND COALESCE((to_jsonb(attendee)->>'is_test_account')::boolean, false) IS NOT TRUE
+      AND COALESCE(attendee.is_private,false)=false) AS attending_count,
+  CASE WHEN v.id IS NOT NULL THEN to_jsonb(v) ELSE NULL END AS venue_photo_row`;
 function safeURL(value) {
   return safePublicHttps(value);
 }
-function publicEvent(row) {
-  const event={...row,image_url:safeURL(row.image_url),event_url:safeURL(row.event_url),source_url:safeURL(row.source_url),
+function publicEvent(input) {
+  const {venue_photo_row:venueRow,...rest}=input||{};
+  const row=applyReviewedEventCoords(rest);
+  // Feed artwork is never shown; the image is the linked venue's own photo (credited first) or the branded tile.
+  const event={...row,image_url:null,venue_photo:publicEventPhoto(eventVenuePhoto(venueRow)),tile_kind:eventTileKind(row),
+    url:'/events/'+row.id,event_url:safeURL(row.event_url),source_url:safeURL(row.source_url),
     my_rsvp:row.my_rsvp??null,my_rsvp_audience:row.my_rsvp_audience??null,my_rsvp_revision:row.my_rsvp_revision??null,
     attending_count_source:'public_scenelink_rsvps',rsvp_is_reservation:false,booking_status:'not_booked',
     booking:{status:safeURL(row.event_url)?'external_link':'not_available',url:safeURL(row.event_url),reservation_confirmed:false,requires_external_confirmation:true}};
@@ -62,13 +74,43 @@ function install({router,pool,auth,write}) {
     if(req.query.venue_id)conditions.push('e.venue_id='+add(H.id(req.query.venue_id,'venue'))+'::uuid');
     if(req.query.category&&req.query.category!=='all')conditions.push('e.category ILIKE '+add('%'+H.like(H.text(req.query.category,'category',100))+'%'));
     if(req.query.is_featured==='true')conditions.push('e.is_featured IS TRUE');
-    if(req.query.q)conditions.push(`concat_ws(' ',e.title,e.description,CASE WHEN e.venue_id IS NOT NULL THEN v.name ELSE e.venue_name END) ILIKE ${add('%'+H.like(H.text(req.query.q,'search',160))+'%')}`);
+    if(req.query.q){
+      const parsed=parseQuery(H.text(req.query.q,'search',160));
+      const indexed=await searchIndexed(pool);
+      const recall=eventRecall(parsed, add, { vector: indexed.event });
+      const windowSql=eventWindowSQL(parsed);
+      if(recall.sql) conditions.push(recall.sql);
+      else if(recall.neighborhoodSql) conditions.push(recall.neighborhoodSql);
+      else if(!windowSql) conditions.push('FALSE');
+      if(windowSql) conditions.push(windowSql);
+      const musicSql=eventMusicSQL(parsed);
+      if(musicSql) conditions.push(musicSql);
+    }
     const limit=H.integer(req.query.limit,24,1,100),offset=H.integer(req.query.offset,0,0,100000,'offset');
     const join='FROM events e LEFT JOIN venues v ON v.id=e.venue_id LEFT JOIN event_rsvps mine ON mine.event_id=e.id AND mine.user_id=$1';
-    const count=await pool.query(`SELECT count(*)::int total ${join} WHERE ${conditions.join(' AND ')}`,values);
-    const r=await pool.query(`SELECT ${EVENT_COLUMNS},${personal} ${join} WHERE ${conditions.join(' AND ')}
-      ORDER BY e.date,e.start_time NULLS LAST,e.id LIMIT ${add(limit)} OFFSET ${add(offset)}`,values);
-    res.json({events:r.rows.map(publicEvent),total:count.rows[0].total,limit,offset,has_more:offset+r.rows.length<count.rows[0].total});
+    if(req.query.group==='slots'){
+      // Display grouping only: one card per attraction/venue/day with every slot's own link.
+      const all=await pool.query(`SELECT ${EVENT_COLUMNS},${personal} ${join} WHERE ${conditions.join(' AND ')}
+        ORDER BY e.date,e.start_time NULLS LAST,e.id LIMIT 3000`,values);
+      const cards=collapseRecurring(groupEventSlots(all.rows.map(publicEvent)));
+      const page=cards.slice(offset,offset+limit);
+      return res.json({events:page,total:cards.length,total_listings:all.rows.length,grouped:'slots',limit,offset,has_more:offset+page.length<cards.length});
+    }
+    const venueKey=`COALESCE(e.venue_id::text, lower(btrim(COALESCE(CASE WHEN e.venue_id IS NOT NULL THEN v.name ELSE e.venue_name END,''))))`;
+    // The next DATE of each title at each venue is kept, and every performance on
+    // that date is listed (e.g. Holiday Pops at 3:00 PM and 7:30 PM). Later dates of
+    // a recurring listing stay folded; an exact repeat of the same start time counts once.
+    const series = `lower(btrim(COALESCE(e.title,''))) AS series_title, ${venueKey} AS series_venue`;
+    const matched = `SELECT ${EVENT_COLUMNS},${personal}, ${series} ${join} WHERE ${conditions.join(' AND ')}`;
+    const nextDate = `SELECT m.*, min(m.date) OVER (PARTITION BY m.series_title, m.series_venue) AS series_first_date FROM (${matched}) m`;
+    const performances = `SELECT DISTINCT ON (n.series_title, n.series_venue, n.start_time) * FROM (${nextDate}) n
+      WHERE n.date = n.series_first_date
+      ORDER BY n.series_title, n.series_venue, n.start_time NULLS LAST, n.id`;
+    const count=await pool.query(`SELECT count(*)::int total FROM (${performances}) performances`,values);
+    const r=await pool.query(`SELECT * FROM (${performances}) performances
+      ORDER BY date, start_time NULLS LAST, id LIMIT ${add(limit)} OFFSET ${add(offset)}`,values);
+    const stripSeries = ({series_title, series_venue, series_first_date, ...row}) => row;
+    res.json({events:r.rows.map(row => publicEvent(stripSeries(row))),total:count.rows[0].total,limit,offset,has_more:offset+r.rows.length<count.rows[0].total});
   }));
   router.get('/events/rsvps/mine',...secured,H.wrap(async(req,res)=>{
     const limit=H.integer(req.query.limit,30,1,100),offset=H.integer(req.query.offset,0,0,100000,'offset');
@@ -77,7 +119,12 @@ function install({router,pool,auth,write}) {
     const r=await pool.query(`SELECT er.event_id,er.status,er.audience,er.revision,er.created_at,er.updated_at,
       COALESCE((${PUBLIC_EVENT()}),false) AS event_available,
       CASE WHEN ${PUBLIC_EVENT()} THEN e.title ELSE NULL END AS title,
-      CASE WHEN ${PUBLIC_EVENT()} THEN to_char(e.date,'YYYY-MM-DD') ELSE NULL END AS date
+      CASE WHEN ${PUBLIC_EVENT()} THEN to_char(e.date,'YYYY-MM-DD') ELSE NULL END AS date,
+      CASE WHEN ${PUBLIC_EVENT()} THEN e.start_time ELSE NULL END AS start_time,
+      CASE WHEN ${PUBLIC_EVENT()} THEN e.venue_id ELSE NULL END AS venue_id,
+      CASE WHEN ${PUBLIC_EVENT()} THEN COALESCE(v.name,e.venue_name) ELSE NULL END AS venue_name,
+      CASE WHEN ${PUBLIC_EVENT()} THEN v.neighborhood ELSE NULL END AS neighborhood,
+      CASE WHEN ${PUBLIC_EVENT()} THEN e.category ELSE NULL END AS category
       FROM event_rsvps er JOIN events e ON e.id=er.event_id LEFT JOIN venues v ON v.id=e.venue_id
       WHERE er.user_id=$1 ORDER BY er.updated_at DESC,er.event_id LIMIT $2 OFFSET $3`,[req.user.id,limit+1,offset]);
     res.json({rsvps:r.rows.slice(0,limit).map(row=>({...row,rsvp_is_reservation:false,booking_status:'not_booked'})),has_more:r.rows.length>limit,offset});
@@ -87,7 +134,15 @@ function install({router,pool,auth,write}) {
     const r=await pool.query(`SELECT ${EVENT_COLUMNS},${personal} FROM events e LEFT JOIN venues v ON v.id=e.venue_id
       LEFT JOIN event_rsvps mine ON mine.event_id=e.id AND mine.user_id=$1 WHERE e.id=$2 AND ${PUBLIC_EVENT()}`,[req.user?.id||null,eventId]);
     if(!r.rows.length)throw new H.HttpError(404,'Event unavailable');
-    res.json({event:publicEvent(r.rows[0])});
+    const one=publicEvent(r.rows[0]);
+    if(req.query.with_slots!=='1')return res.json({event:one});
+    // Sibling time slots of the same listing on the same day (same grouping rule as the list).
+    const sib=await pool.query(`SELECT ${EVENT_COLUMNS},${personal} FROM events e LEFT JOIN venues v ON v.id=e.venue_id
+      LEFT JOIN event_rsvps mine ON mine.event_id=e.id AND mine.user_id=$1
+      WHERE ${PUBLIC_EVENT()} AND e.date=$2::date AND lower(e.title)=lower($3)
+      ORDER BY e.start_time NULLS LAST,e.id LIMIT 60`,[req.user?.id||null,one.date,one.title]);
+    const card=groupEventSlots(sib.rows.map(publicEvent)).find(c=>c.slots.some(slot=>slot.id===one.id));
+    res.json({event:card&&card.grouped?{...one,grouped:true,slot_count:card.slot_count,slots:card.slots}:{...one,grouped:false,slot_count:1,slots:card?card.slots:[]}});
   }));
   router.put('/events/:eventId/rsvp',...secured,write,H.wrap(async(req,res)=>{
     const eventId=H.id(req.params.eventId,'event'),me=req.user.id,b=req.body||{};

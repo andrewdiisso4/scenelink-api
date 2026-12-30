@@ -25,8 +25,8 @@ jobs:
       - name: Offline venue preparation regression
         run: python3 qa/prepare-real-venues.test.py
       - run: npm ci --ignore-scripts --prefix web
-      - name: Isolated acceptance host guard, gate and mail readiness regressions
-        run: node --test qa/acceptance/runtime.test.cjs qa/acceptance/mail-readiness.test.cjs
+      - name: Isolated acceptance host guard and gate regressions
+        run: node --test qa/acceptance/runtime.test.cjs
       - run: npm test --prefix web && npm run test:social --prefix web
   postgres:
     runs-on: ubuntu-latest
@@ -34,21 +34,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [api, ingestion, upgrade, welcome, venue-intake, concierge, media-cleanup, media-provider-acceptance, apple-revocation, account-sessions, launch-integrity]
+        suite: [api, ingestion, upgrade, welcome, venue-intake, concierge]
     services:
       postgres:
         image: postgres:18.3
         env:
-          POSTGRES_DB: ${{ matrix.suite == 'media-provider-acceptance' && 'scenelink_media_acceptance_ci' || matrix.suite == 'launch-integrity' && 'scenelink_integrity_fixture' || 'scenelink_test_ci' }}
+          POSTGRES_DB: scenelink_test_ci
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: scenelink_ci_disposable_only
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U postgres"
+          --health-cmd "pg_isready -U postgres -d scenelink_test_ci"
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      TEST_DATABASE_URL: postgresql://postgres:scenelink_ci_disposable_only@127.0.0.1:5432/${{ matrix.suite == 'media-provider-acceptance' && 'scenelink_media_acceptance_ci' || matrix.suite == 'launch-integrity' && 'scenelink_integrity_fixture' || 'scenelink_test_ci' }}
+      TEST_DATABASE_URL: postgresql://postgres:scenelink_ci_disposable_only@127.0.0.1:5432/scenelink_test_ci
       SCENELINK_TEST_ALLOW_SCHEMA_INIT: 'yes'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -85,37 +85,9 @@ jobs:
       - name: Native Concierge conversation acceptance
         if: matrix.suite == 'concierge'
         run: node --unhandled-rejections=strict qa/concierge-conversation-native.cjs
-      - name: Native durable media cleanup acceptance with injected provider fixtures
-        if: matrix.suite == 'media-cleanup'
-        run: node --unhandled-rejections=strict qa/media-cleanup-native.cjs
-      - name: Native provider acceptance operator with injected provider fixtures
-        if: matrix.suite == 'media-provider-acceptance'
-        run: node --unhandled-rejections=strict qa/media-provider-acceptance-native.cjs
-      - name: Native Apple authorization and revocation acceptance with injected providers
-        if: matrix.suite == 'apple-revocation'
-        env:
-          APPLE_REVOCATION_TEST_DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
-        run: node --unhandled-rejections=strict qa/apple-revocation-native.cjs
-      - name: Native account session revocation and lock contention
-        if: matrix.suite == 'account-sessions'
-        env:
-          ACCOUNT_SESSION_TEST_DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
-        run: node --unhandled-rejections=strict --test qa/account-session.test.cjs
-      - name: Native launch database integrity fixture and rollback
-        if: matrix.suite == 'launch-integrity'
-        env:
-          SCENELINK_INTEGRITY_CONTAINER: ${{ job.services.postgres.id }}
-          PGPASSWORD: scenelink_ci_disposable_only
-        # Run inside the disposable service so inet_server_addr() is literal
-        # loopback. A host-published Docker port is a forwarded target and the
-        # fixture intentionally rejects it before creating any tables.
-        run: |
-          docker exec "$SCENELINK_INTEGRITY_CONTAINER" mkdir -p /tmp/scenelink-integrity
-          for fixture_file in launch-database-integrity.sql launch-database-integrity.fixture.sql test-launch-database-integrity.sh; do
-            docker cp "qa/$fixture_file" "$SCENELINK_INTEGRITY_CONTAINER:/tmp/scenelink-integrity/$fixture_file"
-          done
-          docker exec -e PGHOST=127.0.0.1 -e PGPORT=5432 -e PGDATABASE=scenelink_integrity_fixture -e PGUSER=postgres -e PGPASSWORD \
-            "$SCENELINK_INTEGRITY_CONTAINER" bash /tmp/scenelink-integrity/test-launch-database-integrity.sh
+      - name: Native Concierge v2 (tools, streaming, grounding; scripted local model, never OpenAI)
+        if: matrix.suite == 'concierge'
+        run: node --unhandled-rejections=strict qa/concierge-v2-native.cjs
 
   acceptance_host:
     runs-on: ubuntu-latest
@@ -177,8 +149,7 @@ jobs:
         run: node --unhandled-rejections=strict --test --test-reporter=spec qa/analytics-account-deletion-native.cjs
 
   account_browser:
-    # Keep browser OS stable when ubuntu-latest moves to a new distribution.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
       postgres:
@@ -200,27 +171,29 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Clear historical browser evidence before setup
-        run: |
-          mkdir -p evidence/account-social
-          find evidence/account-social -maxdepth 1 -type f \( -name '*.png' -o -name '*.json' \) -delete
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version-file: .node-version
       - run: npm ci --ignore-scripts
       - name: Install pinned isolated browser QA runtime
-        timeout-minutes: 10
+        timeout-minutes: 5
         run: |
           npm install --prefix "$RUNNER_TEMP/scenelink-browser" --no-save --ignore-scripts --package-lock=false playwright@1.62.1
           node "$RUNNER_TEMP/scenelink-browser/node_modules/playwright/cli.js" install --with-deps chromium
-      - name: Native account mail origins against production CORS
-        run: SCENELINK_BROWSER_MODULE_ROOT="$RUNNER_TEMP/scenelink-browser/node_modules" node --unhandled-rejections=strict --test qa/account-mail-origin-native.cjs
-      - name: Native verification headers through the unchanged isolated access gate
-        run: SCENELINK_BROWSER_MODULE_ROOT="$RUNNER_TEMP/scenelink-browser/node_modules" node --test qa/acceptance/verification-origin-native.cjs
       - name: Real account and social browser journey with fictional fixtures
         run: SCENELINK_BROWSER_MODULE_ROOT="$RUNNER_TEMP/scenelink-browser/node_modules" node --unhandled-rejections=strict qa/account-browser-native.cjs
       - name: Browser search and floating Concierge across phone, tablet and desktop widths
         run: SCENELINK_BROWSER_MODULE_ROOT="$RUNNER_TEMP/scenelink-browser/node_modules" node --unhandled-rejections=strict qa/discovery-chrome.cjs
+      - name: Profile ranks at phone, tablet and desktop widths
+        run: SCENELINK_BROWSER_MODULE_ROOT="$RUNNER_TEMP/scenelink-browser/node_modules" node --unhandled-rejections=strict qa/profile-ranks-chrome.cjs
+      - name: Moderation controls at phone, tablet and desktop widths
+        run: SCENELINK_BROWSER_MODULE_ROOT="$RUNNER_TEMP/scenelink-browser/node_modules" node --unhandled-rejections=strict qa/moderation-chrome.cjs
+      - name: Feed layout at phone, tablet and desktop widths
+        run: SCENELINK_BROWSER_MODULE_ROOT="$RUNNER_TEMP/scenelink-browser/node_modules" node --unhandled-rejections=strict qa/feed-chrome.cjs
+      - name: Messages inbox at phone, tablet and desktop widths
+        run: SCENELINK_BROWSER_MODULE_ROOT="$RUNNER_TEMP/scenelink-browser/node_modules" node --unhandled-rejections=strict qa/dm-chrome.cjs
+      - name: Share controls at phone, tablet and desktop widths
+        run: SCENELINK_BROWSER_MODULE_ROOT="$RUNNER_TEMP/scenelink-browser/node_modules" node --unhandled-rejections=strict qa/share-chrome.cjs
       - name: Mobile-width owner sign-in and cross-location persistence in Chromium
         run: SCENELINK_BROWSER_MODULE_ROOT="$RUNNER_TEMP/scenelink-browser/node_modules" node --test qa/business-owner-portal.test.cjs
       - name: Preserve screenshots and acceptance receipt

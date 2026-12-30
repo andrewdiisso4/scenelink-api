@@ -15,6 +15,8 @@ const env = {
   tracesSampleRate: parseFloat(process.env.VITE_SENTRY_TRACES_SAMPLE_RATE || '0.1'),
   release: process.env.COMMIT_REF || process.env.VITE_RELEASE || 'dev',
   buildTime: new Date().toISOString(),
+  // Public, domain-restricted basemap key (e.g. CARTO Basemaps). Empty = key-less OpenStreetMap tiles.
+  mapTilesKey: (process.env.SL_MAP_TILES_KEY || '').trim(),
 };
 
 const out = `/* Auto-generated at build time. Do not edit. */

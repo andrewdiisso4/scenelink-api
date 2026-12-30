@@ -8,6 +8,7 @@ const frontend = path.join(__dirname, '../frontend');
 const html = fs.readFileSync(path.join(frontend, 'admin.html'), 'utf8');
 const authSource = fs.readFileSync(path.join(frontend, 'js/sl-auth-core.js'), 'utf8');
 const portalSource = fs.readFileSync(process.env.SCENELINK_ADMIN_TEST_SOURCE || path.join(frontend, 'js/sl-admin-portal.js'), 'utf8');
+const upgradeSource = fs.readFileSync(path.join(frontend, 'js/sl-admin-upgrade.js'), 'utf8');
 const wait = () => new Promise(resolve => setTimeout(resolve, 25));
 const admin = {id:'admin-fixture',role:'admin',username:'Admin Fixture',email:'admin@example.invalid'};
 const member = {id:'member-fixture',role:'member',username:'Member Fixture'};
@@ -44,6 +45,7 @@ async function setup(t, options={}) {
   };
   w.eval(authSource);
   w.eval(portalSource);
+  if (options.upgrade) w.eval(upgradeSource);
   await wait();
   return {w,$,calls,click:selector=>$(selector).click(),setUser:value=>{currentUser=value;}};
 }
@@ -181,26 +183,23 @@ test('secret fallback is verified by the API and logout removes it',async t=>{
   assert.equal(h.w.localStorage.getItem('sl_admin_secret'),null);
 });
 
-test('a delayed save from the prior session cannot unlock a new pending venue save',async t=>{
-  const saves=[];
+test('signing out closes the venue editor and a late editor response from the prior session is dropped',async t=>{
+  let release;
   const entry={id:'venue-fixture',name:'Fixture Cafe',is_active:false,is_featured:false,is_trending:false};
-  const h=await setup(t,{token:'admin-token',fetch:c=>{
+  const payload={venue:{id:entry.id,slug:'fixture-cafe',name:'Fixture Cafe',is_active:false,featured:false,trending:false,updated_at:'2026-12-15T12:00:00.000Z',field_provenance:{},duplicate_review:{}},current_photo:{url:null},photo_candidates:[],neighborhoods:[],audit:[]};
+  const h=await setup(t,{token:'admin-token',upgrade:true,fetch:c=>{
     if(c.path==='/api/admin/venues/list')return response({venues:[entry],total:1,limit:25,offset:0});
-    if(c.method==='PATCH')return new Promise(resolve=>{saves.push({resolve,body:c.body});});
+    if(c.path==='/api/admin/venues/venue-fixture/editor')return new Promise(resolve=>{release=()=>resolve(response(payload));});
   }});
-  async function beginSave(){
-    h.click('[data-section=venues]');await wait();
-    h.click('[data-edit-index]');h.$('[data-venue-flag=featured]').checked=true;h.click('#venueModalSave');await wait();
-  }
-  await beginSave();assert.equal(saves.length,1);
-  h.click('#sbLogout');await wait();await login(h);await beginSave();
-  assert.equal(saves.length,2);assert.equal(h.$('#venueModalSave').disabled,true);
-  saves[0].resolve(response({venue:{id:entry.id,featured:true}}));await wait();
-  assert.equal(h.$('#venueModalSave').disabled,true,'old completion must leave the new save locked');
-  h.click('#venueModalSave');await wait();assert.equal(saves.length,2);
-  saves[1].resolve(response({venue:{id:entry.id,featured:true}}));await wait();
-  assert.equal(h.$('#venueModalSave').disabled,false);
-  assert.match(h.$('#toastStack .success').textContent,/Venue flags updated/);
+  h.click('[data-section=venues]');await wait();
+  h.click('[data-edit-index]');await wait();
+  assert.equal(h.$('#venueEditor').hidden,false);
+  h.click('#sbLogout');await wait();
+  assert.equal(h.$('#venueEditor').hidden,true,'sign-out closes the editor');
+  release();await wait();
+  assert.equal(h.$('#venueEditor').hidden,true);
+  assert.doesNotMatch(h.$('#venueEditor').textContent,/Fixture Cafe/,'late editor data from the old session is not shown');
+  assert.equal(h.calls.some(c=>c.method==='POST'&&c.path.startsWith('/api/admin/venues/')),false);
 });
 
 test('an invalid admin secret cannot open the portal and is removed',async t=>{

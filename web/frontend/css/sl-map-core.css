@@ -1,0 +1,85 @@
+/* SceneLink shared map style (pairs with js/sl-map-core.js). Clean light and dark map styling, branded pins, location dot. */
+.slmc-map{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif;background:#e8e4dc;outline:none}
+.slmc-map.slmc-dark{background:#14171c}
+.slmc-map .leaflet-tile{transition:opacity .25s ease}
+.slmc-map .leaflet-control-attribution{font-size:10px;background:rgba(255,255,255,.78);color:#4b5563;border-radius:8px 0 0 0;padding:1px 6px}
+.slmc-map.slmc-dark .leaflet-control-attribution{background:rgba(20,23,28,.78);color:#9aa3af}
+.slmc-map .leaflet-control-attribution a{color:inherit}
+.slmc-map:focus-visible{outline:3px solid #f0d37a;outline-offset:-3px}
+/* Leaflet zoom + our control stack */
+.slmc-map .leaflet-bar,.slmc-map .slmc-ctrl{border:0;border-radius:14px;overflow:hidden;box-shadow:0 6px 22px rgba(10,12,16,.28)}
+.slmc-map .leaflet-bar a,.slmc-btn{display:flex;align-items:center;justify-content:center;width:44px;height:44px;line-height:44px;border:0;border-radius:0;background:#fff;color:#1f2937;cursor:pointer;font-size:20px;text-decoration:none}
+.slmc-map .leaflet-bar a+a,.slmc-btn+.slmc-btn{border-top:1px solid rgba(15,23,42,.08)}
+.slmc-map.slmc-dark .leaflet-bar a,.slmc-map.slmc-dark .slmc-btn{background:#1b2027;color:#e5e7eb}
+.slmc-map.slmc-dark .leaflet-bar a+a,.slmc-map.slmc-dark .slmc-btn+.slmc-btn{border-top-color:rgba(255,255,255,.08)}
+.slmc-map .leaflet-bar a:hover,.slmc-btn:hover{background:#f6efd5;color:#17130a}
+.slmc-map.slmc-dark .leaflet-bar a:hover,.slmc-map.slmc-dark .slmc-btn:hover{background:#2a2f38;color:#f0d37a}
+.slmc-btn.is-active{color:#1a73e8}
+.slmc-map.slmc-dark .slmc-btn.is-active{color:#6aa9ff}
+.slmc-btn.is-busy svg{animation:slmc-spin 1s linear infinite}
+.slmc-btn:focus-visible,.slmc-map .leaflet-bar a:focus-visible{outline:3px solid #f0d37a;outline-offset:-3px}
+@keyframes slmc-spin{to{transform:rotate(360deg)}}
+/* pins */
+.slmc-icon{background:none!important;border:0!important}
+.slmc-pin{position:relative;display:block;width:34px;height:42px;filter:drop-shadow(0 4px 5px rgba(0,0,0,.35));transform-origin:50% 100%;transition:transform .18s cubic-bezier(.2,.8,.2,1),filter .18s}
+.slmc-pin svg{display:block}
+.slmc-drop{fill:var(--pin,#d4af37);stroke:#fff;stroke-width:2}
+.slmc-icon:hover .slmc-pin,.leaflet-marker-icon:focus .slmc-pin{transform:scale(1.14)}
+.slmc-pin--on{transform:scale(1.22)}
+.slmc-pin--picked{filter:drop-shadow(0 0 0 #fff) drop-shadow(0 0 9px rgba(240,211,122,.95))}
+.slmc-badge{position:absolute;top:-6px;right:-8px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:#17130a;color:#f0d37a;font:700 11px/18px system-ui,sans-serif;text-align:center;border:1.5px solid #fff}
+.leaflet-marker-icon:focus-visible{outline:none}
+.leaflet-marker-icon:focus-visible .slmc-pin{filter:drop-shadow(0 0 0 #fff) drop-shadow(0 0 0 #f0d37a) drop-shadow(0 0 6px #f0d37a)}
+.slmc-cluster{display:grid;place-items:center;border-radius:50%;background:radial-gradient(circle at 30% 25%,#f4dc8f,#d4af37 60%,#b8921f);color:#17130a;font:700 14px/1 system-ui,sans-serif;border:3px solid rgba(255,255,255,.92);box-shadow:0 0 0 6px rgba(212,175,55,.28),0 6px 14px rgba(0,0,0,.35);transition:transform .2s cubic-bezier(.2,.8,.2,1)}
+.slmc-cluster--events{background:radial-gradient(circle at 30% 25%,#a99fff,#7c6cff 60%,#5b4bd6);color:#fff;box-shadow:0 0 0 6px rgba(124,108,255,.3),0 6px 14px rgba(0,0,0,.35)}
+.slmc-icon:hover .slmc-cluster{transform:scale(1.1)}
+/* current location */
+.slmc-me{position:relative;display:block;width:22px;height:22px}
+.slmc-me i{position:absolute;inset:3px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 1px 6px rgba(0,0,0,.45)}
+.slmc-me::before{content:"";position:absolute;inset:-6px;border-radius:50%;background:rgba(26,115,232,.28);animation:slmc-pulse 2s ease-out infinite}
+@keyframes slmc-pulse{0%{transform:scale(.45);opacity:.9}100%{transform:scale(1.5);opacity:0}}
+.slmc-accuracy{pointer-events:none}
+/* status */
+.slmc-status{position:absolute;z-index:1200;left:50%;bottom:calc(14px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:flex;align-items:center;gap:10px;max-width:min(92%,520px);padding:10px 12px 10px 16px;border-radius:14px;background:#17130a;color:#fff;font-size:14px;line-height:1.35;box-shadow:0 8px 28px rgba(0,0,0,.4)}
+.slmc-status[hidden]{display:none}
+.slmc-status[data-tone=error]{background:#4a1612;border:1px solid #ff8a7a}
+.slmc-status[data-tone=ok]{background:#0f2a1a;border:1px solid #4cc38a}
+.slmc-status-x{flex:none;width:28px;height:28px;border:0;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;font-size:18px;line-height:1;cursor:pointer}
+.slmc-status-x:focus-visible{outline:2px solid #f0d37a}
+/* popups + preview cards */
+.slmc-map .leaflet-popup-content-wrapper{border-radius:16px;padding:0;overflow:hidden;box-shadow:0 14px 38px rgba(10,12,16,.38);background:#fff;color:#1f2937}
+.slmc-map.slmc-dark .leaflet-popup-content-wrapper,.slmc-map.slmc-dark .leaflet-popup-tip{background:#1b2027;color:#e5e7eb}
+.slmc-map .leaflet-popup-content{margin:0;min-width:210px;max-width:260px;line-height:1.4}
+.slmc-map .leaflet-popup-close-button{width:32px;height:32px;font-size:22px;line-height:32px;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.6)}
+.slmc-card img{display:block;width:100%;height:112px;object-fit:cover;background:#2a2f38}
+.slmc-card-body{padding:12px 14px 14px}
+.slmc-kicker{margin:0 0 2px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#8a6d10;font-weight:700}
+.slmc-map.slmc-dark .slmc-kicker{color:#f0d37a}
+.slmc-card h3{margin:0 0 4px;font-size:16px;line-height:1.25}
+.slmc-meta{margin:0 0 10px;font-size:13px;color:#667085}
+.slmc-map.slmc-dark .slmc-meta{color:#a9b0bb}
+.slmc-rate{color:#b45309;font-weight:700}
+.slmc-map.slmc-dark .slmc-rate{color:#f5b942}
+.slmc-cta{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:0 16px;border-radius:10px;background:#17130a;color:#f0d37a!important;font-weight:700;font-size:14px;text-decoration:none}
+.slmc-cta:hover{background:#2a2310}
+.slmc-map.slmc-dark .slmc-cta{background:#d4af37;color:#17130a!important}
+.slmc-plan-line{pointer-events:none}
+@media (max-width:719px){
+  .slmc-map .leaflet-bar a,.slmc-btn{width:46px;height:46px;line-height:46px}
+  .slmc-status{font-size:13px;bottom:calc(76px + env(safe-area-inset-bottom,0px))}
+  .slmc-map .leaflet-popup-content{min-width:200px}
+}
+@media (prefers-reduced-motion:reduce){.slmc-me::before{animation:none;opacity:.5}.slmc-pin,.slmc-cluster,.slmc-map .leaflet-tile{transition:none}.slmc-btn.is-busy svg{animation-duration:3s}}
+.leaflet-container.slmc-map .leaflet-touch .leaflet-bar{border:0}
+
+/* Default OSM tiles are restyled to a calm, low-saturation basemap. Not applied to a configured provider. */
+.slmc-filtered.slmc-light .leaflet-tile-pane{filter:saturate(.38) brightness(1.07) contrast(.9)}
+.slmc-filtered.slmc-dark .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.82) contrast(.92) saturate(.45)}
+.slmc-map.leaflet-container{background:#e9ecef}.slmc-map.slmc-dark.leaflet-container{background:#14161a}
+
+/* Explore/Nightlife "Search this area" bar: a compact floating card instead of a full-width block on phones. */
+.sl-area-search{border-radius:14px;margin:8px;background:rgba(21,21,26,.86)!important;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+@media (max-width:720px){
+  .sl-area-search{padding:6px 8px!important;gap:6px!important;margin:6px 8px}
+  .sl-area-search [data-area-status]{flex:1 1 100%;font-size:11px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:#cfcfd6}
+}

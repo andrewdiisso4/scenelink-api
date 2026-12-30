@@ -31,11 +31,8 @@ async function req(method, path, token, body) {
 }
 
 async function signup(tag) {
-  // Historical runs used qa9a_[ab]_<13 digits>@scenelink.test. Those persisted
-  // fixtures are excluded from consumer social surfaces; new loopback-only QA
-  // uses example.invalid so it exercises the ordinary participation policy.
   const r = await req('POST', '/auth/signup', null, {
-    email: `qa9a_${tag}_${TS}@example.invalid`,
+    email: `qa9a_${tag}_${TS}@scenelink.test`,
     password: 'TestPass123!',
     display_name: `QA ${tag.toUpperCase()} ${TS}`,
     username: `qa9a_${tag}_${TS}`,

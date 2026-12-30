@@ -25,7 +25,7 @@ function validateEnvironment(env, root) {
   try { origin = new URL(env.ACCEPTANCE_PUBLIC_ORIGIN || env.RENDER_EXTERNAL_URL); } catch { refuse('explicit QA public origin required'); }
   if (origin.username || origin.password || origin.search || origin.hash || origin.pathname !== '/'
       || (!local && origin.protocol !== 'https:')
-      || (local && (origin.protocol !== 'http:' || !['127.0.0.1', '[::1]'].includes(origin.hostname) || !origin.port))
+      || (local && (!['http:', 'https:'].includes(origin.protocol) || !['127.0.0.1', '[::1]'].includes(origin.hostname) || !origin.port))
       || /(^|\.)scenelink\.app$/i.test(origin.hostname)
       || /(?:^|[.-])prod(?:uction)?(?:[.-]|$)/i.test(origin.hostname)) refuse('isolated public origin required');
   if (!local && (!/^[0-9a-f]{40}$/i.test(env.RENDER_GIT_COMMIT || '')

@@ -9,7 +9,7 @@
   var TOKEN_KEY = 'sl_jwt_token';
 
   function getToken(){ try { return localStorage.getItem(TOKEN_KEY) || ''; } catch(e){ return ''; } }
-  function setToken(t){ try { localStorage.setItem(TOKEN_KEY, t); } catch(e){} }
+  function setToken(t){ try { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); } catch(e){} }
   function clearToken(){ try { localStorage.removeItem(TOKEN_KEY); } catch(e){} }
 
   function qs(params){
@@ -26,32 +26,17 @@
     opts = opts || {};
     var headers = Object.assign({'Content-Type':'application/json'}, opts.headers || {});
     var tok = getToken();
-    var epoch = window.SLAuth && typeof window.SLAuth.sessionEpoch === 'function' ? window.SLAuth.sessionEpoch() : undefined;
-    var method = opts.method || 'GET';
-    function ownsSession(){ return tok === getToken() && (epoch === undefined || window.SLAuth && epoch === window.SLAuth.sessionEpoch()); }
-    function invalidSession(data){
-      return tok && ownsSession() && window.SLAuth && typeof window.SLAuth.isSessionRejection === 'function' &&
-        window.SLAuth.isSessionRejection(path, method, res.status, data);
-    }
-    function rejectSession(){
-      window.SLAuth.invalidateSession(tok, epoch);
-      var err = new Error('Your session expired or was signed out. Sign in again to continue.');
-      err.status = 401; err.code = 'AUTH_REQUIRED'; throw err;
-    }
     if (tok) headers['Authorization'] = 'Bearer ' + tok;
     var body = opts.body;
     if (body && typeof body !== 'string') body = JSON.stringify(body);
     var res = await fetch(BASE + path, {
-      method: method,
+      method: opts.method || 'GET',
       headers: headers,
       body: body,
       credentials: 'omit', signal: opts.signal, keepalive: !!opts.keepalive
     });
-    var txt;
-    try { txt = await res.text(); }
-    catch (error) { if (invalidSession(null)) rejectSession(); throw error; }
+    var txt = await res.text();
     var data; try { data = txt ? JSON.parse(txt) : null; } catch(e){ data = { raw: txt }; }
-    if (invalidSession(data)) rejectSession();
     if (!res.ok) {
       var err = new Error((data && data.error) || ('HTTP ' + res.status));
       err.status = res.status; err.data = data;
@@ -84,6 +69,17 @@
       try { window.dispatchEvent(new CustomEvent('sl-auth-changed',{detail:{user:null,authed:false}})); } catch(_){}
       var timeout=new Promise(function(resolve){ timer=setTimeout(function(){if(controller)controller.abort();resolve({ok:true,revoked:false,error:'Session revocation timed out'});},8000); });
       var outcome=request.then(function(d){return{ok:true,revoked:hadToken && !!(d && d.revoked)};},function(err){return{ok:true,revoked:false,error:err.message};});
+      return Promise.race([outcome,timeout]).then(function(result){clearTimeout(timer);return result;});
+    },
+    logoutAll: function(){
+      if(window.SLAuth && window.SLAuth.logoutAll) return window.SLAuth.logoutAll({reload:false});
+      var hadToken=!!getToken(), timer, controller=typeof AbortController !== 'undefined' ? new AbortController() : null;
+      var request=hadToken ? req('/auth/logout-all',{method:'POST',body:{},signal:controller && controller.signal,keepalive:true}) : Promise.resolve({revoked_all:false});
+      clearToken();
+      try { localStorage.removeItem('sl_user_cache'); localStorage.removeItem('sl_user'); } catch(_){}
+      try { window.dispatchEvent(new CustomEvent('sl-auth-changed',{detail:{user:null,authed:false}})); } catch(_){}
+      var timeout=new Promise(function(resolve){ timer=setTimeout(function(){if(controller)controller.abort();resolve({ok:true,revoked_all:false,error:'Session revocation timed out'});},8000); });
+      var outcome=request.then(function(d){return{ok:true,revoked_all:hadToken && !!(d && d.revoked_all)};},function(err){return{ok:true,revoked_all:false,error:err.message};});
       return Promise.race([outcome,timeout]).then(function(result){clearTimeout(timer);return result;});
     },
     forgotPassword: function(email){ return req('/auth/forgot-password', { method:'POST', body:{ email: email }}); },
@@ -271,6 +267,9 @@
       return req('/reviews', { method:'POST', body:{ venue_id: venueId, rating: rating, content: content || '' }});
     },
 
+    editReview: function(id, body){return req('/reviews/'+encodeURIComponent(id),{method:'PATCH',body:body});},
+    deleteReview: function(id, revision){return req('/reviews/'+encodeURIComponent(id),{method:'DELETE',body:{review_revision:revision}});},
+
     // ---- checkins
     checkin: function(body){
       // body: { venue_id, note?, visibility? }
@@ -341,7 +340,21 @@
     },
   };
 
-  // SLAuth owns startup validation and the legacy sl-auth-ready announcement.
-  // A second unowned probe here could erase a newer login or treat a transient
-  // account-read failure as an invalid session.
+  // Fire once-on-load auth check
+  if (getToken()) {
+    window.SLApi.me().then(function(d){
+      if (d && d.user) {
+        window.SL_USER = d.user;
+        window.dispatchEvent(new CustomEvent('sl-auth-ready', { detail:{ user: d.user }}));
+      }
+    }).catch(function(err){
+      // Only a rejected token ends the session. Aborted requests (tapping a link while this loads),
+      // timeouts, offline and 5xx keep the user signed in.
+      if (err && err.status === 401) {
+        clearToken();
+        try { localStorage.removeItem('sl_user_cache'); localStorage.removeItem('sl_user'); } catch (_) {}
+        try { window.dispatchEvent(new CustomEvent('sl-auth-changed', { detail: { user: null, authed: false } })); } catch (_) {}
+      }
+    });
+  }
 })();

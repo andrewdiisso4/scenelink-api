@@ -33,7 +33,7 @@
     async function businessFetch(url, options) {
         const token = getToken();
         if (!token) throw Error('Business sign-in required.');
-        if (operator.venue_id && /\/(?:photos|promos|reviews)(?:\/|$)/.test(url) && !url.includes('?')) {
+        if (operator.venue_id && /\/(?:photos|promos|reviews|events)(?:\/|$)/.test(url) && !url.includes('?')) {
             url += '?venue_id=' + encodeURIComponent(operator.venue_id);
         }
         const response = await window.fetch(url, {...options,cache:'no-store'});
@@ -93,7 +93,17 @@
         const price = Number(v.price_level);
         $('bdEditPrice').value = Number.isInteger(price) && price >= 1 && price <= 4 ? '$'.repeat(price) : '';
         originalFields = collectFormPayload();
-        // Update the visible venue card
+        // Update the visible venue card with the photo consumers see (none is invented).
+        var ic = document.querySelector('#bizDashboard .bd-venue-ic');
+        var ph = v.display_photo && typeof v.display_photo.url === 'string' && /^(https:\/\/|\/)/.test(v.display_photo.url) ? v.display_photo : null;
+        if (ic) {
+            ic.replaceChildren();
+            if (ph) { var im = document.createElement('img'); im.src = ph.url; im.alt = ''; im.loading = 'lazy'; im.referrerPolicy = 'no-referrer'; ic.appendChild(im); }
+            else { var fi = document.createElement('i'); fi.className = 'fas fa-store'; fi.setAttribute('aria-hidden','true'); ic.appendChild(fi); }
+        }
+        var cr = document.getElementById('bdVCredit');
+        if (!cr && $('bdVTier')) { cr = document.createElement('small'); cr.id = 'bdVCredit'; cr.className = 'bd-venue-credit'; $('bdVTier').insertAdjacentElement('afterend', cr); }
+        if (cr) { cr.textContent = ph && ph.credit ? ph.credit : ''; cr.hidden = !(ph && ph.credit); }
         setText('bdVName', v.name || 'Your Venue');
         var meta = [v.type, v.neighborhood].filter(Boolean).join(' · ');
         if (meta) setText('bdVMeta', meta);
@@ -111,7 +121,9 @@
     }
 
     function showAccount(user) {
-        operator = {email:user.email, venueName:user.venue_name, venue_id:user.venue_id, tier:user.tier};
+        operator = {email:user.email, venueName:user.venue_name, venue_id:user.venue_id, tier:user.tier,
+            entitlements:user.entitlements || null};
+        _activeVenueId = user.venue_id;
         switchInFlight = false;
         switchNeedsReload = false;
         listingSaveInFlight = false;
@@ -127,7 +139,12 @@
         $('bdSaveListing').disabled = !user.venue;
         const view = $('bdViewListing');
         view.hidden = !user.venue_id || user.venue?.is_active !== true;
-        if (!view.hidden) view.href = '/explore?venue=' + encodeURIComponent(user.venue_id);
+        if (!view.hidden) {
+            var slug = user.venue && user.venue.slug;
+            view.href = slug
+                ? '/venues/' + encodeURIComponent(slug)
+                : '/explore?venue=' + encodeURIComponent(user.venue_id);
+        }
         loadReport(30, true);
         loadReviews();
         loadPhotos();
@@ -370,13 +387,57 @@
                         '<div class="bd-review-t">' + timeAgo(r.created_at) + '</div>' +
                         '</div>' +
                         '<div class="bd-review-txt">' + esc(r.content || r.text || '') + '</div>' +
-                        '</div>';
+                        ownerReplyMarkup(r) + '</div>';
+
                 }).join('');
+                c.querySelectorAll('[data-owner-reply]').forEach(form=>{
+                    const review=reviews.find(r=>r.id===form.dataset.ownerReply);
+                    const status=form.querySelector('[role="status"]'),textarea=form.querySelector('textarea');
+                    const buttons=Array.from(form.querySelectorAll('button'));
+                    let busy=false,confirmRemoval=false;
+                    async function save(removing){
+                        if(busy||token!==getToken()||venueId!==operator.venue_id)return;
+                        const q=review.owner_reply;
+                        if(!removing&&!textarea?.value.trim()){status.textContent='Enter a response first.';return;}
+                        if(removing&&!confirmRemoval){confirmRemoval=true;status.textContent='Confirm removal. This response cannot be republished.';form.querySelector('[data-remove-reply]').textContent='Confirm removal';return;}
+                        busy=true;buttons.forEach(b=>b.disabled=true);if(textarea)textarea.disabled=true;
+                        status.textContent=removing?'Removing response…':'Saving response…';
+                        const body={expected_active_venue_id:venueId,venue_id:venueId};
+                        if(q)body.revision=q.revision;
+                        if(!removing)body.content=textarea.value.trim();
+                        try {
+                            const res=await businessFetch(API+'/reviews/'+encodeURIComponent(review.id)+'/reply?venue_id='+encodeURIComponent(venueId),
+                                {method:removing?'DELETE':q?'PATCH':'POST',headers:authHeaders(),body:JSON.stringify(body)});
+                            const data=await res.json();
+                            if(token!==getToken()||venueId!==operator.venue_id||!form.isConnected)return;
+                            if(!res.ok)throw Error(data.error||'Response change could not be saved.');
+                            if(removing?data.deleted!==true:!data.reply?.id)throw Error('Response change could not be confirmed.');
+                            loadReviews();
+                        }catch(err){
+                            if(token===getToken()&&venueId===operator.venue_id&&form.isConnected){status.textContent=err.message;buttons.forEach(b=>b.disabled=false);if(textarea)textarea.disabled=false;busy=false;confirmRemoval=false;if(q)form.querySelector('[data-remove-reply]').textContent='Remove response';}
+                        }
+                    }
+                    form.addEventListener('submit',e=>{e.preventDefault();save(false);});
+                    form.querySelector('[data-remove-reply]')?.addEventListener('click',()=>save(true));
+                });
             })
             .catch(function () {
                 if (token === getToken() && venueId === operator.venue_id)
                     setText('bdReviewsList','Reviews unavailable. Reopen Reviews to retry.');
             });
+    }
+
+    function ownerReplyMarkup(r) {
+        if(!Object.hasOwn(r,'owner_reply'))return '';
+        const q=r.owner_reply;
+        if(q?.deleted_at || (q?.moderated && !q.own))return '<p class="bd-review-txt">Owner response unavailable.</p>';
+        if(q && !q.own)return '<p class="bd-review-txt"><strong>Response from another authorized operator:</strong> '+esc(q.content)+'</p>';
+        const blocked=q?.moderated===true;
+        return '<form data-owner-reply="'+esc(r.id)+'" style="margin-top:12px"><label><strong>'+ (q?'Your venue response':'Reply as venue management') +'</strong>'+
+            (blocked?'</label><p>Moderated response: removal only.</p>':'<textarea maxlength="2000" rows="3" style="width:100%;margin-top:6px" aria-label="Venue management response">'+esc(q?.content||'')+'</textarea></label>')+
+            (!blocked?'<button type="submit" class="bd-btn">'+(q?'Save response':'Publish response')+'</button>':'')+
+            (q?'<button type="button" class="bd-btn" data-remove-reply>Remove response</button>':'')+
+            '<p role="status"></p></form>';
     }
 
     function timeAgo(ts) {
@@ -391,40 +452,33 @@
     // ═══════════════════════════════════════════════════════════════
     // PHOTOS — real DB via /api/business/photos
     // ═══════════════════════════════════════════════════════════════
-    function assetScope() {
-        const token = getToken(), venueId = operator.venue_id;
-        return {venueId, token, current: () => token === getToken() && venueId === operator.venue_id};
-    }
-    async function assetWrite(path, method, body, item, scope) {
-        if (!scope.token || !scope.venueId || !scope.current() || switchInFlight || switchNeedsReload)
-            throw Error('Reload the active location before editing.');
-        const response = await businessFetch(API + path + '?venue_id=' + encodeURIComponent(scope.venueId),
-            {method, headers:authHeaders(), body:JSON.stringify({...body, expected_active_venue_id:scope.venueId})});
-        const data = await response.json();
-        if (!scope.current()) throw Error('The business account or location changed.');
-        if (!response.ok || !data.ok) throw Error(data.error || 'The change could not be confirmed.');
-        if (item && data[item]?.venue_id !== scope.venueId) throw Error('The location for this change could not be confirmed.');
-        return data;
-    }
+    var _activeVenueId = null;  // primary/active venue_id
+
     function loadPhotos() {
-        const scope = assetScope();
-        if (!scope.token || !scope.venueId) {
-            setText('bdPhotosGrid','Link a listing to manage photos.');
-            return;
+        var token = getToken();
+        if (!token) return;
+        var qs = _activeVenueId ? '?venue_id=' + encodeURIComponent(_activeVenueId) : '';
+        businessFetch(API + '/photos' + qs, { headers: authHeaders() })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (d) {
+                if (!Array.isArray(d?.photos)) throw Error();
+                renderPhotosFromBackend(d.photos);
+            })
+            .catch(function () { setText('bdPhotosGrid','Gallery unavailable. Reopen Photos to retry.'); });
+    }
+
+    function planCaps(tier) {
+        if (operator.entitlements && Number.isInteger(operator.entitlements.venues) && Number.isInteger(operator.entitlements.photos)) {
+            return operator.entitlements;
         }
-        businessFetch(API + '/photos?venue_id=' + encodeURIComponent(scope.venueId), {headers:authHeaders()})
-            .then(r => r.ok ? r.json() : null)
-            .then(data => {
-                if (!scope.current()) return;
-                if (!Array.isArray(data?.photos) || data.venue_id !== scope.venueId) throw Error();
-                renderPhotosFromBackend(data.photos);
-            }).catch(() => { if (scope.current()) setText('bdPhotosGrid','Gallery unavailable. Reopen Photos to retry.'); });
+        if (window.SLEntitlements) return window.SLEntitlements.describe(tier);
+        return {id:'free', label:'Free', venues:1, photos:10, paid:false};
     }
 
     function renderPhotosFromBackend(photos) {
         var c = $('bdPhotosGrid'); if (!c) return;
         var u = getLocalUser() || {};
-        var max = u.tier === 'starter' ? 10 : 99;
+        var max = planCaps(u.tier).photos;
         var countEl = $('bdPhotoCount');
         if (countEl) countEl.textContent = '(' + photos.length + '/' + max + ')';
 
@@ -445,16 +499,15 @@
             btn.addEventListener('click', function (e) {
                 e.stopPropagation();
                 if (!confirm('Delete this photo? This cannot be undone.')) return;
-                const id = btn.dataset.id, scope = assetScope();
-                if (btn.disabled) return;
-                btn.disabled = true;
-                assetWrite('/photos/' + encodeURIComponent(id), 'DELETE', {}, null, scope)
-                    .then(data => {
-                        if (!scope.current()) return;
-                        if (data.deleted !== id) throw Error('Photo removal was not confirmed.');
-                        toast('Photo deleted'); loadPhotos();
-                    }).catch(error => { if (scope.current()) toast(error.message,true); })
-                    .finally(() => { btn.disabled = false; });
+                var id = btn.dataset.id;
+                businessFetch(API + '/photos/' + encodeURIComponent(id), {
+                    method: 'DELETE', headers: authHeaders()
+                }).then(function (r) { return r.ok ? r.json() : null; })
+                  .then(function (d) {
+                      if (d && d.ok) { toast('Photo deleted'); loadPhotos(); }
+                      else toast('Delete failed', true);
+                  })
+                  .catch(function () { toast('Network error', true); });
             });
         });
 
@@ -478,23 +531,24 @@
         const form = event.currentTarget;
         const button = form.querySelector('[type=submit]');
         if (button.disabled || !form.reportValidity()) return;
-        const scope = assetScope(), url = $('bdPhotoURL').value.trim();
-        let parsed;
-        try { parsed = new URL(url); } catch (_) {}
-        if (parsed?.protocol !== 'https:') {
+        const url = $('bdPhotoURL').value.trim();
+        if (new URL(url).protocol !== 'https:') {
             setText('bdPhotoStatus','Enter an HTTPS photo URL.');
             return;
         }
         button.disabled = true;
         $('bdPhotoCancel').disabled = true;
         try {
-            const result = await assetWrite('/photos','POST',{url,caption:$('bdPhotoCaption').value.trim() || null},'photo',scope);
-            if (!scope.current()) return;
-            if (!result.photo?.id || result.photo.url !== url) throw Error('The new photo could not be confirmed.');
+            const response = await businessFetch(API+'/photos', {method:'POST',headers:authHeaders(),
+                body:JSON.stringify({url,caption:$('bdPhotoCaption').value.trim() || null})});
+            const result = await response.json();
+            if (!response.ok || !result.ok || !result.photo?.id || result.photo.url !== url) {
+                throw Error(result.error || 'The new photo could not be confirmed.');
+            }
             closePhotoForm();
             toast('Photo saved.');
             loadPhotos();
-        } catch (error) { if (scope.current()) setText('bdPhotoStatus', error.message || 'Photo could not be confirmed.'); }
+        } catch (error) { setText('bdPhotoStatus', error.message || 'Photo could not be confirmed.'); }
         finally { button.disabled = false; $('bdPhotoCancel').disabled = false; }
     }
 
@@ -503,18 +557,14 @@
     // ═══════════════════════════════════════════════════════════════
 
     function loadPromos() {
-        const scope = assetScope();
-        if (!scope.token || !scope.venueId) {
-            setText('bdPromoList','Link a listing to manage promotions.');
-            return;
-        }
-        businessFetch(API + '/promos?venue_id=' + encodeURIComponent(scope.venueId), {headers:authHeaders()})
-            .then(r => r.ok ? r.json() : null)
-            .then(data => {
-                if (!scope.current()) return;
-                if (!Array.isArray(data?.promos) || data.venue_id !== scope.venueId) throw Error();
-                renderPromosFromBackend(data.promos);
-            }).catch(() => { if (scope.current()) setText('bdPromoList','Promotions unavailable. Reopen Promotions to retry.'); });
+        var token = getToken();
+        if (!token) return;
+        businessFetch(API + '/promos', { headers: authHeaders() })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (d) {
+                if (!Array.isArray(d?.promos)) throw Error();
+                renderPromosFromBackend(d.promos);
+            }).catch(function () { setText('bdPromoList','Promotions unavailable. Reopen Promotions to retry.'); });
     }
 
     function promoStatus(p) {
@@ -540,7 +590,7 @@
         if (!promos.length) {
             c.innerHTML = '<div style="padding:30px 20px;text-align:center;color:var(--dim);background:rgba(212,175,55,0.04);border:1px dashed rgba(212,175,55,0.2);border-radius:12px;">' +
                 '<i class="fas fa-bullhorn" style="font-size:28px;color:var(--gold);margin-bottom:8px;display:block;"></i>' +
-                'No promotions yet. Use New Promotion to save one to your dashboard.</div>';
+                'No promotions yet. Create your first promotion above to feature it on your SceneLink listing.</div>';
             return;
         }
         c.innerHTML = promos.map(function (p) {
@@ -566,15 +616,17 @@
         c.querySelectorAll('.sl-promo-state').forEach(button => button.addEventListener('click', async () => {
             if (button.disabled) return;
             button.disabled = true;
-            const active = button.dataset.active !== 'true', scope = assetScope();
+            const active = button.dataset.active !== 'true';
             try {
-                const data = await assetWrite('/promos/'+encodeURIComponent(button.dataset.id),'PATCH',{is_active:active},'promo',scope);
-                if (!scope.current()) return;
-                if (data.promo?.id !== button.dataset.id || data.promo.is_active !== active)
+                const response = await businessFetch(API+'/promos/'+encodeURIComponent(button.dataset.id), {
+                    method:'PATCH', headers:authHeaders(), body:JSON.stringify({is_active:active})
+                });
+                const data = await response.json();
+                if (!response.ok || !data.ok || data.promo?.id !== button.dataset.id || data.promo.is_active !== active)
                     throw Error('Promotion status was not confirmed.');
                 toast(active ? 'Promotion resumed.' : 'Promotion paused.');
                 loadPromos();
-            } catch (error) { if (scope.current()) toast(error.message,true); }
+            } catch (error) { toast(error.message,true); }
             finally { button.disabled = false; }
         }));
 
@@ -582,16 +634,14 @@
             btn.addEventListener('click', function (e) {
                 e.stopPropagation();
                 if (!confirm('Delete this promotion?')) return;
-                const id = btn.dataset.id, scope = assetScope();
-                if (btn.disabled) return;
-                btn.disabled = true;
-                assetWrite('/promos/' + encodeURIComponent(id), 'DELETE', {}, null, scope)
-                    .then(data => {
-                        if (!scope.current()) return;
-                        if (data.deleted !== id) throw Error('Promotion removal was not confirmed.');
-                        toast('Promotion deleted'); loadPromos();
-                    }).catch(error => { if (scope.current()) toast(error.message,true); })
-                    .finally(() => { btn.disabled = false; });
+                var id = btn.dataset.id;
+                businessFetch(API + '/promos/' + encodeURIComponent(id), {
+                    method: 'DELETE', headers: authHeaders()
+                }).then(function (r) { return r.ok ? r.json() : null; })
+                  .then(function (d) {
+                      if (d && d.ok) { toast('Promotion deleted'); loadPromos(); }
+                      else toast('Delete failed', true);
+                  });
             });
         });
     }
@@ -603,8 +653,8 @@
         var newBtn = saveBtn.cloneNode(true);
         saveBtn.parentNode.replaceChild(newBtn, saveBtn);
         newBtn.addEventListener('click', function () {
-            const scope = assetScope();
-            if (!scope.token) { toast('Please sign in', true); return; }
+            var token = getToken();
+            if (!token) { toast('Please sign in', true); return; }
             var title = ($('bdPromoTitle') || {}).value || '';
             var start = ($('bdPromoStart') || {}).value || '';
             var end = ($('bdPromoEnd') || {}).value || '';
@@ -616,19 +666,33 @@
             newBtn.disabled = true;
             var orig = newBtn.innerHTML;
             newBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Creating…';
-            assetWrite('/promos','POST',{
-                title: title.trim(), description: desc.trim() || null,
-                starts_at: start ? (start + ' 00:00:00 America/New_York') : null,
-                ends_at: end ? (end + ' 23:59:59.999999 America/New_York') : null, is_active: true
-            },'promo',scope).then(data => {
-                if (!scope.current()) return;
-                if (!data.promo?.id) throw Error('The new promotion could not be confirmed.');
-                toast('Promotion created.');
-                ['bdPromoTitle','bdPromoStart','bdPromoEnd','bdPromoDesc'].forEach(id => { if ($(id)) $(id).value = ''; });
-                if ($('bdPromoForm')) $('bdPromoForm').style.display = 'none';
-                loadPromos();
-            }).catch(error => { if (scope.current()) toast(error.message,true); })
-              .finally(() => { newBtn.disabled = false; newBtn.innerHTML = orig; });
+            businessFetch(API + '/promos', {
+                method: 'POST', headers: authHeaders(),
+                body: JSON.stringify({
+                    title: title.trim(),
+                    description: desc.trim() || null,
+                    starts_at: start ? (start + ' 00:00:00 America/New_York') : null,
+                    ends_at: end ? (end + ' 23:59:59.999999 America/New_York') : null,
+                    is_active: true
+                })
+            }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+              .then(function (res) {
+                  newBtn.disabled = false; newBtn.innerHTML = orig;
+                  if (res.ok && res.data.ok && res.data.promo?.id) {
+                      toast('Promotion created.');
+                      // Reset form + close
+                      ['bdPromoTitle', 'bdPromoStart', 'bdPromoEnd', 'bdPromoDesc'].forEach(function (id) {
+                          var el = $(id); if (el) el.value = '';
+                      });
+                      var form = $('bdPromoForm'); if (form) form.style.display = 'none';
+                      loadPromos();
+                  } else {
+                      toast(res.data.error || 'Failed to create promotion', true);
+                  }
+              }).catch(function () {
+                  newBtn.disabled = false; newBtn.innerHTML = orig;
+                  toast('Network error', true);
+              });
         });
     }
 
@@ -647,13 +711,13 @@
                 if (!relevant()) return;
                 if (!Array.isArray(data?.venues)) throw Error('Unable to load locations.');
                 const venues = data.venues;
-                const shouldShow = venues.length > 1 || operator.tier === 'enterprise' || operator.tier === 'pro';
+                const shouldShow = venues.length > 1 || planCaps(operator.tier).id === 'group';
                 $('bdVenueSwitcher').hidden = !shouldShow;
                 populateVenueSwitcher(venues);
                 injectAddVenueButton(operator, venues.length);
             })
             .catch(function () {
-                if (!relevant() || !['enterprise','pro'].includes(operator.tier)) return;
+                if (!relevant() || planCaps(operator.tier).id !== 'group') return;
                 $('bdVenueSwitcher').hidden = false;
                 $('bdVenueSelect').replaceChildren(new Option('Locations unavailable', ''));
                 setText('bdSwitchStatus', 'Could not load locations. Reload the dashboard to retry.');
@@ -744,10 +808,10 @@
         btn.innerHTML = '<i class="fas fa-plus"></i> Add Venue';
         switcher.appendChild(btn);
         btn.addEventListener('click', function () {
-            var tier = (u && u.tier) || 'starter';
-            var maxAllowed = tier === 'enterprise' ? 99 : (tier === 'pro' ? 3 : 1);
+            var plan = planCaps((u && u.tier) || 'starter');
+            var maxAllowed = plan.venues;
             if (existingCount >= maxAllowed) {
-                toast('Your ' + tier + ' plan allows ' + maxAllowed + ' venue(s). Upgrade to add more.', true);
+                toast('Your ' + plan.label + ' plan allows ' + maxAllowed + ' venue(s). Upgrade to add more.', true);
                 return;
             }
             var name = prompt('Venue name:');
@@ -779,10 +843,139 @@
     }
 
     // Only validated business accounts can initialize the dashboard.
-    window.SLBizApp = {showAccount, loadPhotos, loadPromos, loadReviews, loadVenueList};
+        // ═══════════════════════════════════════════════════════════════
+    // OWNER EVENTS — real DB via /api/business/events
+    // ═══════════════════════════════════════════════════════════════
+
+    function formatEventDateBadge(isoDate) {
+        const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(isoDate || ''));
+        if (!m) return { mon: 'TBD', day: '—' };
+        const months = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
+        return { mon: months[Number(m[2]) - 1] || m[2], day: String(Number(m[3])) };
+    }
+
+    function formatEventTime(t) {
+        const m = /^(\d{1,2}):(\d{2})/.exec(String(t || ''));
+        if (!m) return String(t || '');
+        const h = Number(m[1]), min = m[2];
+        const suffix = h < 12 ? 'AM' : 'PM';
+        const h12 = h % 12 === 0 ? 12 : h % 12;
+        return h12 + (min === '00' ? '' : ':' + min) + ' ' + suffix;
+    }
+
+    function loadEvents() {
+        var token = getToken();
+        if (!token) return;
+        var list = $('bdEventsList');
+        if (list && !list.children.length) list.textContent = 'Loading events…';
+        businessFetch(API + '/events', { headers: authHeaders() })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (d) {
+                if (!Array.isArray(d?.events)) throw Error();
+                renderEventsFromBackend(d.events);
+            })
+            .catch(function () { setText('bdEventsList', 'Events unavailable. Reopen Events to retry.'); });
+    }
+
+    function renderEventsFromBackend(events) {
+        var c = $('bdEventsList'); if (!c) return;
+        if (!events.length) {
+            c.innerHTML = '<div style="padding:32px 20px;text-align:center;color:var(--dim);background:rgba(212,175,55,0.04);border:1px dashed rgba(212,175,55,0.22);border-radius:14px;">' +
+                '<i class="fas fa-calendar-alt" style="font-size:28px;color:var(--gold);margin-bottom:8px;display:block;"></i>' +
+                'No upcoming venue events yet. Click <strong>Create Event</strong> above to publish an event with an automatic map pin.</div>';
+            return;
+        }
+        c.innerHTML = events.map(function (ev) {
+            var badge = formatEventDateBadge(ev.date);
+            var timeRange = [formatEventTime(ev.start_time), formatEventTime(ev.end_time)].filter(Boolean).join(' – ');
+            var hasPin = Number.isFinite(Number(ev.lat)) && Number.isFinite(Number(ev.lng));
+            return '<article class="bd-event-card" data-event-id="' + esc(ev.id) + '">' +
+                '<div class="bd-event-date"><span class="bd-event-date-m">' + esc(badge.mon) + '</span><span class="bd-event-date-d">' + esc(badge.day) + '</span></div>' +
+                '<div class="bd-event-body">' +
+                    '<h4>' + esc(ev.title) + '</h4>' +
+                    '<p class="bd-event-meta">' +
+                        (timeRange ? '<span><i class="fas fa-clock" style="color:var(--gold)"></i> ' + esc(timeRange) + '</span>' : '') +
+                        (ev.price ? '<span><i class="fas fa-ticket-alt" style="color:var(--gold)"></i> ' + esc(ev.price) + '</span>' : '') +
+                    '</p>' +
+                    (ev.description ? '<p class="bd-event-desc">' + esc(ev.description) + '</p>' : '') +
+                    '<div class="bd-event-badges">' +
+                        (ev.category ? '<span class="bd-event-pill">' + esc(ev.category) + '</span>' : '') +
+                        (hasPin ? '<span class="bd-event-pin"><i class="fas fa-map-marker-alt"></i> Map pin active</span>' : '') +
+                        (ev.event_url ? '<a href="' + esc(ev.event_url) + '" target="_blank" rel="noopener noreferrer" style="font-size:11.5px;color:var(--gold);text-decoration:none">Tickets / RSVP ↗</a>' : '') +
+                    '</div>' +
+                '</div>' +
+                '<div class="bd-event-actions">' +
+                    '<button type="button" class="bd-b bd-b-o bd-event-del" data-event-id="' + esc(ev.id) + '" style="padding:6px 12px;font-size:12px;color:#ff7675;border-color:rgba(255,118,117,0.35)"><i class="fas fa-trash-alt"></i> Cancel</button>' +
+                '</div>' +
+            '</article>';
+        }).join('');
+        c.querySelectorAll('.bd-event-del').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var id = btn.dataset.eventId;
+                if (!id) return;
+                if (typeof window.confirm === 'function' && !window.confirm('Cancel and remove this event from SceneLink?')) return;
+                btn.disabled = true;
+                businessFetch(API + '/events/' + encodeURIComponent(id), { method: 'DELETE', headers: authHeaders() })
+                    .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+                    .then(function (res) {
+                        if (!res.ok || !res.data.ok) throw Error(res.data.error || 'Could not cancel event.');
+                        toast('Event removed.');
+                        loadEvents();
+                    })
+                    .catch(function (err) { btn.disabled = false; toast(err.message || 'Could not cancel event.', true); });
+            });
+        });
+    }
+
+    async function saveEvent(event) {
+        event.preventDefault();
+        var form = event.currentTarget;
+        var btn = $('bdEventSave');
+        if (btn.disabled || !form.reportValidity()) return;
+        setText('bdEventStatus', '');
+        btn.disabled = true;
+        try {
+            var payload = {
+                title: $('bdEventTitle').value.trim(),
+                date: $('bdEventDate').value.trim(),
+                start_time: $('bdEventStart').value.trim() || null,
+                end_time: $('bdEventEnd').value.trim() || null,
+                category: $('bdEventCategory').value || 'Nightlife',
+                price: $('bdEventPrice').value.trim() || null,
+                event_url: $('bdEventUrl').value.trim() || null,
+                description: $('bdEventDesc').value.trim() || null,
+            };
+            var response = await businessFetch(API + '/events', {
+                method: 'POST', headers: authHeaders(), body: JSON.stringify(payload)
+            });
+            var result = await response.json().catch(function () { return {}; });
+            if (!response.ok || !result.ok || !result.event?.id) {
+                throw Error(result.error || 'Could not publish event.');
+            }
+            form.reset();
+            form.style.display = 'none';
+            toast('Event published with your venue’s map pin!');
+            loadEvents();
+        } catch (err) {
+            setText('bdEventStatus', err.message || 'Could not publish event.');
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    window.SLBizApp = {showAccount, loadPhotos, loadPromos, loadEvents, loadReviews, loadVenueList};
     function boot() {
         $('bdPhotoForm').addEventListener('submit',savePhoto);
         $('bdPhotoCancel').addEventListener('click',closePhotoForm);
+        if ($('bdNewEvent')) $('bdNewEvent').addEventListener('click', function () {
+            var f = $('bdEventForm'); if (f) { f.style.display = 'block'; $('bdEventTitle')?.focus(); }
+        });
+        if ($('bdEventCancel')) $('bdEventCancel').addEventListener('click', function () {
+            var f = $('bdEventForm'); if (f) { f.reset(); f.style.display = 'none'; setText('bdEventStatus', ''); }
+        });
+        if ($('bdEventForm')) $('bdEventForm').addEventListener('submit', saveEvent);
+        var eventsTab = document.querySelector('.bd-tab[data-panel="events"]');
+        if (eventsTab) eventsTab.addEventListener('click', function () { if (getToken()) loadEvents(); });
         $('bdLogout').addEventListener('click', access.logout);
         $('bdVenueSelect').addEventListener('change', () => {
             $('bdSwitchConfirmation').hidden = true;

@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const { Pool } = require('pg');
 const { persistBatch, freshness } = require('../src/services/event-ingestion-store');
 const { runIngestion } = require('../src/services/event-ingestion-job');
+const { ticketmasterKey } = require('../src/services/ticketmaster-key');
 async function main() {
   const [fixturePath, runId] = process.argv.slice(2);
   if (!fixturePath || !runId || process.env.QA_ISOLATED_DATABASE !== 'true') throw new Error('Usage: QA_ISOLATED_DATABASE=true DATABASE_URL=<local test DB> node qa/run-event-ingestion.cjs <fixture.json> <stable-run-uuid>');
@@ -16,7 +17,7 @@ async function main() {
   const batch = providerMode ? {
     scopeKey: JSON.stringify(['ticketmaster','US','MA',process.env.EVENT_CITY || 'Boston',process.env.EVENT_START,process.env.EVENT_END]),
     observedAt: new Date().toISOString(),
-    providerOptions: { apiKey: process.env.TICKETMASTER_API_KEY, city: process.env.EVENT_CITY || 'Boston',
+    providerOptions: { apiKey: ticketmasterKey()?.key, city: process.env.EVENT_CITY || 'Boston',
       startDateTime: process.env.EVENT_START, endDateTime: process.env.EVENT_END },
   } : JSON.parse(await fs.readFile(fixturePath, 'utf8'));
   if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(runId)) throw new Error('Explicit run UUID required');

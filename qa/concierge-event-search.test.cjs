@@ -11,13 +11,14 @@ async function fixture(t) {
   const db = new PGlite();
   t.after(() => db.close());
   await db.exec(`
-    CREATE TABLE venues (id uuid PRIMARY KEY, name text, slug text, neighborhood text, city text,
+    CREATE TABLE venues (id uuid PRIMARY KEY, name text, slug text, neighborhood text, neighborhood_slug text, city text,
       lat numeric, lng numeric, is_active boolean, business_status text);
     CREATE TABLE events (id uuid PRIMARY KEY, title text, description text, category text,
-      venue_id uuid, venue_name text, venue_slug text, venue_neighborhood text, image_url text,
+      venue_id uuid, venue_name text, venue_slug text, venue_neighborhood text, neighborhood_slug text, image_url text,
       date date, start_time text, end_time text, price text, is_featured boolean DEFAULT false,
       is_active boolean DEFAULT true, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(),
-      event_url text, source text, external_id text, source_url text, source_review_status text, source_reviewed_at timestamptz);
+      event_url text, source text, external_id text, source_url text, source_review_status text, source_reviewed_at timestamptz,
+      lat numeric, lng numeric, attraction_key text, event_class text);
     CREATE TABLE users (id uuid PRIMARY KEY, is_active boolean, is_suspended boolean, is_private boolean);
     CREATE TABLE event_rsvps (event_id uuid, user_id uuid, status text, audience text);
   `);
@@ -62,6 +63,42 @@ test('event parser emits small date/type constraints without inferring a date fr
     eventWindow: null, eventKinds: [], clarification: null,
   });
   assert.equal(parseEventRequest('concerts on 2028-02-29').clarification, null);
+});
+
+test('this week returns every matching game, and same-day showtimes stay one card', async t => {
+  const { collapseSameDayShowtimes } = require('../src/services/event-grouping');
+  assert.equal(parseEventRequest('Are the Celtics playing this week?').eventWindow.kind, 'week');
+  assert.equal(parseEventRequest('Are the Celtics playing this week?').clarification, null);
+  const { db, event } = await fixture(t);
+  const venue = 'TD Garden';
+  await event({ title: 'Boston Celtics vs Orlando', date: '2030-01-04', start_time: '19:30', venue_name: venue, category: 'basketball' });
+  await event({ title: 'Boston Celtics vs Miami', date: '2030-01-06', start_time: '19:30', venue_name: venue, category: 'basketball' });
+  await event({ title: 'Boston Celtics vs Chicago', date: '2030-01-08', start_time: '19:30', venue_name: venue, category: 'basketball' });
+  await event({ title: 'Holiday Pops', date: '2030-01-05', start_time: '14:00', venue_name: 'Symphony Hall', category: 'concert' });
+  await event({ title: 'Holiday Pops', date: '2030-01-05', start_time: '19:30', venue_name: 'Symphony Hall', category: 'concert' });
+  const games = await queryConciergeEvents(db, { eventWindow: { kind: 'week' } }, 20, { today: '2030-01-04' });
+  const celtics = games.filter(row => /celtics/i.test(row.title));
+  assert.deepEqual(celtics.map(row => String(row.date).slice(0, 10)).sort(), ['2030-01-04', '2030-01-06', '2030-01-08']);
+  const pops = collapseSameDayShowtimes(games).filter(row => row.title === 'Holiday Pops');
+  assert.equal(pops.length, 1);
+  assert.equal(pops[0].slot_count, 2);
+});
+
+test('December 15 2026 week lists every Celtics game, not only the first day', async t => {
+  const { createConciergeTools } = require('../src/services/concierge-tools');
+  const { db, event } = await fixture(t);
+  await event({ title: 'Boston Celtics vs. Utah Jazz', date: '2026-12-16', start_time: '19:30', venue_name: 'TD Garden', category: 'basketball' });
+  await event({ title: 'Boston Celtics vs. Detroit Pistons', date: '2026-12-18', start_time: '19:30', venue_name: 'TD Garden', category: 'basketball' });
+  await event({ title: 'Boston Celtics vs. Indiana Pacers', date: '2026-12-20', start_time: '19:00', venue_name: 'TD Garden', category: 'basketball' });
+  for (let n = 0; n < 55; n++) await event({ title: 'Other Boston show ' + n, date: '2026-12-16', start_time: '12:00', venue_name: 'A hall', category: 'concert' });
+  const clipped = await queryConciergeEvents(db, { eventWindow: { kind: 'week' } }, 50, { today: '2026-12-15' });
+  assert.equal(clipped.some(row => String(row.date).slice(0, 10) === '2026-12-20'), false);
+  const tools = createConciergeTools({ pool: db, now: () => new Date('2026-12-15T17:00:00Z') });
+  const found = await tools.searchEvents({ window: 'today', query_text: 'celtics', user_message: 'Are the Celtics playing this week?' });
+  const dates = found.events.map(row => String(row.date).slice(0, 10)).sort();
+  assert.deepEqual(dates, ['2026-12-16', '2026-12-18', '2026-12-20']);
+  const typedAsConcert = await tools.searchEvents({ window: 'today', kinds: ['concert'], query_text: 'celtics', user_message: 'Are the Celtics playing this week?' });
+  assert.deepEqual(typedAsConcert.events.map(row => String(row.date).slice(0, 10)).sort(), ['2026-12-16', '2026-12-18', '2026-12-20']);
 });
 
 test('unsupported, impossible, conflicting and clock-time requests ask before returning unrelated events', async () => {

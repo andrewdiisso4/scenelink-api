@@ -20,3 +20,9 @@ for(const anchor of ['sl-phase8-actions','sl-explore-header'])test('canonical ac
 test('refresh respects reduced motion and provider badge clearance',()=>{
  const css=read('css/sl-design-system.css'),refresh=css.split('/* November visual refresh:')[1];assert(refresh);assert.match(refresh,/body\.sl-phase8-home \{ padding-top: 0 !important/);assert.match(refresh,/prefers-reduced-motion: no-preference/);assert.match(css,/prefers-reduced-motion: reduce/);assert.match(refresh,/sl-phase8-venue-card::before \{ animation: none !important/);assert.match(refresh,/svg\.sl-line-icon[^}]+fill: none/);assert(!/nl-badge|netlify|iframe/.test(refresh));assert.match(read('css/sl-phase8f-polish.css'),/nl-badge|netlify|badge/i);
 });
+
+test('business and admin gold primary CTAs stay dark-on-gold under sl-design-system', () => {
+  const dsCss = fs.readFileSync(path.resolve(__dirname, '../frontend', 'css', 'sl-design-system.css'), 'utf8');
+  assert.match(dsCss, /\.bz-btn-gold\b/, 'business gold CTA must use dark-on-gold design system rule');
+  assert.match(dsCss, /\.gate-btn:not\(\.secondary\)/, 'admin gate primary CTA must use dark-on-gold design system rule');
+});

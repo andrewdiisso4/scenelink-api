@@ -72,3 +72,11 @@ test('visible comment authors link to the canonical member profile without chang
  assert.equal(links.length,1);assert.equal(links[0].getAttribute('href'),'/profile?u='+person);
  assert.equal(links[0].textContent,'Visible person');assert.equal(m.calls.length,0);
 });
+
+test('another member comment offers block, mute, and report', async t => {
+  const person = '10000000-0000-4000-8000-000000000001';
+  const m = await make(t, { comments: () => ({ ok: true, data: { comments: [{ id: 'comment-1', user_id: person, display_name: 'Visible person', body: 'A local comment' }] } }) });
+  assert.equal(m.w.document.querySelectorAll('.sf-comment-block').length, 1);
+  assert.equal(m.w.document.querySelectorAll('.sf-comment-mute').length, 1);
+  assert.equal(m.w.document.querySelector('.sf-comment-report').getAttribute('data-id'), 'comment-1');
+});
