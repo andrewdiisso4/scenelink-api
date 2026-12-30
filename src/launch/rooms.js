@@ -95,7 +95,7 @@ function parseStopReservation(body) {
 // "(Reserved · OpenTable · 19:30 · Party of 4 · Conf #ABC123)" for stops marked reserved.
 function reservationIcsNote(o) {
   if (!o || o.reservation_status !== 'reserved') return '';
-  const bits = ['Reserved'];
+  const bits = ['Reserved (self-reported)'];
   if (o.reservation_booked_provider) bits.push(String(o.reservation_booked_provider));
   if (o.reservation_time && /^\d{2}:\d{2}/.test(String(o.reservation_time))) bits.push(String(o.reservation_time).slice(0, 5));
   if (o.reservation_party_size) bits.push('Party of ' + Number(o.reservation_party_size));
@@ -135,37 +135,6 @@ function addDaysYmd(ymd, days) {
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
-function formatIcsTime(ymd, hhmm) {
-  return ymd.replace(/-/g, '') + 'T' + hhmm.replace(':', '') + '00';
-}
-function addMinutesClock(ymd, hhmm, minutes) {
-  const [h, m] = hhmm.split(':').map(Number);
-  const total = h * 60 + m + minutes;
-  const dayShift = Math.floor(total / 1440);
-  const rem = ((total % 1440) + 1440) % 1440;
-  const nh = String(Math.floor(rem / 60)).padStart(2, '0');
-  const nm = String(rem % 60).padStart(2, '0');
-  return { ymd: dayShift ? addDaysYmd(ymd, dayShift) : ymd, hhmm: nh + ':' + nm };
-}
-// Walk the timed stops in itinerary order and roll the date forward by one day
-// whenever a stop's clock time is earlier than the previous timed stop's clock
-// time (i.e. the itinerary crossed midnight). A single timed stop ends 3 hours
-// after it starts; multiple timed stops end 2 hours after the last stop.
-function planEndAfterStops(ymd, startClock, timedStops) {
-  if (timedStops.length < 2) return addMinutesClock(ymd, startClock, 180);
-  const minutes = hhmm => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
-  let dayOffset = 0;
-  let prev = minutes(startClock);
-  let lastClock = startClock;
-  for (let i = 1; i < timedStops.length; i++) {
-    const clock = timedStops[i].start_time.slice(0, 5);
-    const cur = minutes(clock);
-    if (cur < prev) dayOffset += 1;
-    prev = cur;
-    lastClock = clock;
-  }
-  return addMinutesClock(dayOffset ? addDaysYmd(ymd, dayOffset) : ymd, lastClock, 120);
-}
 // Shared calendar rules, mirrored by the API and browser exporters.
 const CALENDAR_DATE_REQUIRED = 'A confirmed plan date is required before exporting to calendar. Choose and save a date for this plan first.';
 function calendarDay(value) {
@@ -182,30 +151,61 @@ function calendarDay(value) {
   const d = new Date(day + 'T12:00:00Z');
   return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === day ? day : null;
 }
+function calendarTimeError(message) { return new H.HttpError(400,message,'PLAN_TIME_AMBIGUOUS'); }
+const calendarBostonFormatter = new Intl.DateTimeFormat('en-US', {timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+function calendarMakeTime(d, h, m, s, absolute = false, epoch = null) {
+  if (!d || ![h,m,s].every(Number.isInteger) || h < 0 || h > 23 || m < 0 || m > 59 || s < 0 || s > 59) return null;
+  const pad = n => String(n).padStart(2,'0');
+  const hhmm = pad(h) + ':' + pad(m), ss = pad(s);
+  return {ymd:d, hhmm, ss, absolute, epoch, key:d + 'T' + hhmm + ':' + ss};
+}
+function calendarBostonTime(epoch) {
+  const p = {};
+  for (const part of calendarBostonFormatter.formatToParts(new Date(epoch))) p[part.type] = part.value;
+  return calendarMakeTime(p.year + '-' + p.month + '-' + p.day, +p.hour % 24, +p.minute, +p.second, true, epoch);
+}
+// Resolve a local wall clock against offsets on the nearby days (which bracket
+// a DST transition). Round-trip validation detects both repeated and skipped hours.
+function calendarLocalCandidates(t) {
+  const nominal = Date.parse(t.key + 'Z');
+  if (!Number.isFinite(nominal)) return [];
+  const candidates = new Set();
+  for (const day of [-1,0,1]) {
+    const sample = nominal + day*86400000;
+    const offset = Date.parse(calendarBostonTime(sample).key + 'Z') - sample;
+    const candidate = nominal - offset;
+    if (calendarBostonTime(candidate).key === t.key) candidates.add(candidate);
+  }
+  return [...candidates].sort((a,b)=>a-b);
+}
+function calendarEpoch(t) {
+  if (Number.isFinite(t.epoch)) return t.epoch;
+  const candidates = calendarLocalCandidates(t);
+  if (candidates.length !== 1) {
+    const issue = candidates.length === 0 ? 'does not exist because the clocks change' : 'occurs twice because the clocks change';
+    throw calendarTimeError(t.ymd + ' ' + t.hhmm + ' in Boston ' + issue + '. Choose an unambiguous itinerary time or use a linked event with an exact offset.');
+  }
+  return candidates[0];
+}
 function calendarEventTime(value, day) {
   if (typeof value !== 'string' || !value.trim()) return null;
-  const v = value.trim(), pad = n => String(n).padStart(2, '0');
-  const make = (d, h, m, s, absolute = false) => {
-    if (!d || h > 23 || m > 59 || s > 59) return null;
-    const hhmm = pad(h) + ':' + pad(m), ss = pad(s);
-    return {ymd:d, hhmm, ss, absolute, key:d + 'T' + hhmm + ':' + ss};
-  };
+  const v = value.trim();
   let m = /^(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$/.exec(v);
-  if (m) return make(day, +m[1], +m[2], +(m[3] || 0));
+  if (m) return calendarMakeTime(day, +m[1], +m[2], +(m[3] || 0));
   m = /^(\d{1,2})(?::(\d{2})(?::(\d{2}))?)?\s*([AP])\.?M\.?$/i.exec(v);
   if (m) {
     const h = +m[1];
     if (h < 1 || h > 12) return null;
-    return make(day, h % 12 + (m[4].toUpperCase() === 'P' ? 12 : 0), +(m[2] || 0), +(m[3] || 0));
+    return calendarMakeTime(day, h % 12 + (m[4].toUpperCase() === 'P' ? 12 : 0), +(m[2] || 0), +(m[3] || 0));
   }
   m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/i.exec(v);
   if (m && calendarDay(m[1])) {
-    if (!m[5]) return make(m[1], +m[2], +m[3], +(m[4] || 0), true);
-    const d = new Date(v);
-    if (!Number.isFinite(d.getTime())) return null;
-    const p = {};
-    for (const part of new Intl.DateTimeFormat('en-US', {timeZone:'America/New_York', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'}).formatToParts(d)) p[part.type] = part.value;
-    return make(p.year + '-' + p.month + '-' + p.day, +p.hour % 24, +p.minute, +p.second, true);
+    const dated = calendarMakeTime(m[1], +m[2], +m[3], +(m[4] || 0), true);
+    if (!dated) return null;
+    if (!m[5]) return dated;
+    const instant = Date.parse(v);
+    if (!Number.isFinite(instant)) return null;
+    return calendarBostonTime(Math.floor(instant/1000)*1000);
   }
   return null;
 }
@@ -213,46 +213,71 @@ function calendarLinkedEvent(o, planDay) {
   if (!o || !o.event_id) return null;
   const start = calendarEventTime(o.event_start_time, calendarDay(o.event_date) || planDay);
   if (!start) return null;
+  start.epoch = calendarEpoch(start);
   let end = calendarEventTime(o.event_end_time, start.ymd);
-  if (end && end.key <= start.key) {
-    if (!end.absolute) {
-      const next = addDaysYmd(start.ymd, 1);
-      end = {...end, ymd:next, key:next + 'T' + end.hhmm + ':' + end.ss};
-    } else end = null;
+  if (end && !end.absolute && end.key <= start.key) {
+    const next = addDaysYmd(start.ymd, 1);
+    end = {...end, ymd:next, key:next + 'T' + end.hhmm + ':' + end.ss};
+  }
+  if (end) {
+    end.epoch = calendarEpoch(end);
+    if (end.epoch <= start.epoch) end = null;
   }
   return {start, end};
 }
-function calendarIcsTime(t) {
-  return t.ymd.replace(/-/g, '') + 'T' + t.hhmm.replace(':', '') + t.ss;
+// Keep ordinary local times readable. A known instant in the repeated fall-back
+// hour must use UTC to preserve which of the two identical wall clocks it means.
+function calendarIcsProperty(name, t) {
+  const epoch = calendarEpoch(t);
+  if (calendarLocalCandidates(t).length !== 1) {
+    return name + ':' + new Date(epoch).toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z');
+  }
+  return name + ';TZID=America/New_York:' + t.ymd.replace(/-/g,'') + 'T' + t.hhmm.replace(':','') + t.ss;
 }
 function calendarDefaultEnd(start, minutes) {
-  const e = addMinutesClock(start.ymd, start.hhmm, minutes);
-  return {ymd:e.ymd, hhmm:e.hhmm, ss:start.ss, key:e.ymd + 'T' + e.hhmm + ':' + start.ss};
+  return calendarBostonTime(calendarEpoch(start) + minutes*60000);
+}
+function calendarManualSchedule(options, ymd) {
+  const timeline = [];
+  let day = ymd, prev = null;
+  for (const o of options) {
+    if (typeof o.start_time !== 'string' || !/^\d{2}:\d{2}/.test(o.start_time)) continue;
+    const hhmm = o.start_time.slice(0,5);
+    if (prev !== null && hhmm < prev) day = addDaysYmd(day,1);
+    prev = hhmm;
+    const start = calendarEventTime(hhmm,day);
+    if (!start) throw calendarTimeError('Choose a valid itinerary time before exporting to calendar.');
+    start.epoch = calendarEpoch(start);
+    timeline.push(start);
+  }
+  if (!timeline.length) return null;
+  return {start:timeline[0],end:calendarDefaultEnd(timeline[timeline.length-1],timeline.length<2?180:120)};
 }
 function calendarLinkedSchedule(options, ymd) {
   const linked = options.map(o => calendarLinkedEvent(o, ymd));
   if (!linked.some(Boolean)) return null;
   const timeline = [];
   let day = ymd, prev = null;
-  options.forEach((o, i) => {
+  options.forEach((o,i)=>{
     if (linked[i]) {
       const start = linked[i].start;
       day = start.ymd; prev = start.hhmm;
-      timeline.push({start, linked:linked[i]});
+      timeline.push({start,linked:linked[i]});
     } else if (typeof o.start_time === 'string' && /^\d{2}:\d{2}/.test(o.start_time)) {
-      const hhmm = o.start_time.slice(0, 5);
-      if (prev !== null && hhmm < prev) day = addDaysYmd(day, 1);
+      const hhmm = o.start_time.slice(0,5);
+      if (prev !== null && hhmm < prev) day = addDaysYmd(day,1);
       prev = hhmm;
-      timeline.push({start:{ymd:day, hhmm, ss:'00', key:day + 'T' + hhmm + ':00'}, linked:null});
+      const start = calendarEventTime(hhmm,day);
+      if (!start) throw calendarTimeError('Choose a valid itinerary time before exporting to calendar.');
+      start.epoch = calendarEpoch(start);
+      timeline.push({start,linked:null});
     }
   });
-  timeline.sort((a, b) => a.start.key < b.start.key ? -1 : a.start.key > b.start.key ? 1 : 0);
-  const first = timeline[0], last = timeline[timeline.length - 1];
-  let end = last.linked && last.linked.end ? last.linked.end : calendarDefaultEnd(last.start, timeline.length < 2 ? 180 : 120);
-  for (const t of timeline) {
-    if (t.linked && t.linked.end && t.linked.end.key > end.key) end = t.linked.end;
-  }
-  return {start:calendarIcsTime(first.start), end:calendarIcsTime(end), linked, count:timeline.length};
+  timeline.sort((a,b)=>a.start.epoch-b.start.epoch);
+  const first = timeline[0], last = timeline[timeline.length-1];
+  let end = last.linked && last.linked.end ? last.linked.end : calendarDefaultEnd(last.start,timeline.length<2?180:120);
+  for (const t of timeline) if (t.linked && t.linked.end && t.linked.end.epoch > end.epoch) end = t.linked.end;
+  return {start:first.start,end,linked,count:timeline.length};
 }
 // Additional entries keep every linked event's exact showtime, including middle stops.
 function calendarLinkedEntries(roomId, options, schedule, stamp, planUrl) {
@@ -265,8 +290,8 @@ function calendarLinkedEntries(roomId, options, schedule, stamp, planUrl) {
     const location = [o.name, o.address, o.city || (o.neighborhood ? o.neighborhood + ', Boston, MA' : 'Boston, MA')].filter(Boolean).join(', ');
     const uid = String(roomId) + '-event-' + String(o.event_id) + '-' + (i + 1);
     lines.push('BEGIN:VEVENT', 'UID:scenelink-plan-' + uid.replace(/[\r\n]/g, '') + '@scenelink.app', 'DTSTAMP:' + stamp,
-      'DTSTART;TZID=America/New_York:' + calendarIcsTime(ev.start),
-      'DTEND;TZID=America/New_York:' + calendarIcsTime(ev.end || calendarDefaultEnd(ev.start, 180)),
+      calendarIcsProperty('DTSTART',ev.start),
+      calendarIcsProperty('DTEND',ev.end || calendarDefaultEnd(ev.start,180)),
       'SUMMARY:' + icsEscape(o.event_title || o.name || 'SceneLink Event'),
       'LOCATION:' + icsEscape(location),
       'DESCRIPTION:' + icsEscape('Linked event in your SceneLink plan.\nPlan link: ' + planUrl),
@@ -288,13 +313,12 @@ function buildPlanIcs(roomData, origin = 'https://scenelink.app') {
   const linkedSchedule = calendarLinkedSchedule(options, ymd);
   let dtStartLine, dtEndLine;
   if (linkedSchedule) {
-    dtStartLine = 'DTSTART;TZID=America/New_York:' + linkedSchedule.start;
-    dtEndLine = 'DTEND;TZID=America/New_York:' + linkedSchedule.end;
+    dtStartLine = calendarIcsProperty('DTSTART',linkedSchedule.start);
+    dtEndLine = calendarIcsProperty('DTEND',linkedSchedule.end);
   } else if (firstTime && /^\d{2}:\d{2}/.test(firstTime)) {
-    const startClock = firstTime.slice(0, 5);
-    const end = planEndAfterStops(ymd, startClock, timedStops);
-    dtStartLine = 'DTSTART;TZID=America/New_York:' + formatIcsTime(ymd, startClock);
-    dtEndLine = 'DTEND;TZID=America/New_York:' + formatIcsTime(end.ymd, end.hhmm);
+    const schedule = calendarManualSchedule(timedStops.length ? timedStops : [{start_time:firstTime}],ymd);
+    dtStartLine = calendarIcsProperty('DTSTART',schedule.start);
+    dtEndLine = calendarIcsProperty('DTEND',schedule.end);
   } else {
     const nextDay = addDaysYmd(ymd, 1);
     dtStartLine = 'DTSTART;VALUE=DATE:' + ymd.replace(/-/g, '');

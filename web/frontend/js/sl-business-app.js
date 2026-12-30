@@ -387,13 +387,57 @@
                         '<div class="bd-review-t">' + timeAgo(r.created_at) + '</div>' +
                         '</div>' +
                         '<div class="bd-review-txt">' + esc(r.content || r.text || '') + '</div>' +
-                        '</div>';
+                        ownerReplyMarkup(r) + '</div>';
+
                 }).join('');
+                c.querySelectorAll('[data-owner-reply]').forEach(form=>{
+                    const review=reviews.find(r=>r.id===form.dataset.ownerReply);
+                    const status=form.querySelector('[role="status"]'),textarea=form.querySelector('textarea');
+                    const buttons=Array.from(form.querySelectorAll('button'));
+                    let busy=false,confirmRemoval=false;
+                    async function save(removing){
+                        if(busy||token!==getToken()||venueId!==operator.venue_id)return;
+                        const q=review.owner_reply;
+                        if(!removing&&!textarea?.value.trim()){status.textContent='Enter a response first.';return;}
+                        if(removing&&!confirmRemoval){confirmRemoval=true;status.textContent='Confirm removal. This response cannot be republished.';form.querySelector('[data-remove-reply]').textContent='Confirm removal';return;}
+                        busy=true;buttons.forEach(b=>b.disabled=true);if(textarea)textarea.disabled=true;
+                        status.textContent=removing?'Removing response…':'Saving response…';
+                        const body={expected_active_venue_id:venueId,venue_id:venueId};
+                        if(q)body.revision=q.revision;
+                        if(!removing)body.content=textarea.value.trim();
+                        try {
+                            const res=await businessFetch(API+'/reviews/'+encodeURIComponent(review.id)+'/reply?venue_id='+encodeURIComponent(venueId),
+                                {method:removing?'DELETE':q?'PATCH':'POST',headers:authHeaders(),body:JSON.stringify(body)});
+                            const data=await res.json();
+                            if(token!==getToken()||venueId!==operator.venue_id||!form.isConnected)return;
+                            if(!res.ok)throw Error(data.error||'Response change could not be saved.');
+                            if(removing?data.deleted!==true:!data.reply?.id)throw Error('Response change could not be confirmed.');
+                            loadReviews();
+                        }catch(err){
+                            if(token===getToken()&&venueId===operator.venue_id&&form.isConnected){status.textContent=err.message;buttons.forEach(b=>b.disabled=false);if(textarea)textarea.disabled=false;busy=false;confirmRemoval=false;if(q)form.querySelector('[data-remove-reply]').textContent='Remove response';}
+                        }
+                    }
+                    form.addEventListener('submit',e=>{e.preventDefault();save(false);});
+                    form.querySelector('[data-remove-reply]')?.addEventListener('click',()=>save(true));
+                });
             })
             .catch(function () {
                 if (token === getToken() && venueId === operator.venue_id)
                     setText('bdReviewsList','Reviews unavailable. Reopen Reviews to retry.');
             });
+    }
+
+    function ownerReplyMarkup(r) {
+        if(!Object.hasOwn(r,'owner_reply'))return '';
+        const q=r.owner_reply;
+        if(q?.deleted_at || (q?.moderated && !q.own))return '<p class="bd-review-txt">Owner response unavailable.</p>';
+        if(q && !q.own)return '<p class="bd-review-txt"><strong>Response from another authorized operator:</strong> '+esc(q.content)+'</p>';
+        const blocked=q?.moderated===true;
+        return '<form data-owner-reply="'+esc(r.id)+'" style="margin-top:12px"><label><strong>'+ (q?'Your venue response':'Reply as venue management') +'</strong>'+
+            (blocked?'</label><p>Moderated response: removal only.</p>':'<textarea maxlength="2000" rows="3" style="width:100%;margin-top:6px" aria-label="Venue management response">'+esc(q?.content||'')+'</textarea></label>')+
+            (!blocked?'<button type="submit" class="bd-btn">'+(q?'Save response':'Publish response')+'</button>':'')+
+            (q?'<button type="button" class="bd-btn" data-remove-reply>Remove response</button>':'')+
+            '<p role="status"></p></form>';
     }
 
     function timeAgo(ts) {

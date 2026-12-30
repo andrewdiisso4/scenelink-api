@@ -55,7 +55,7 @@ function makeRoom(over = {}) {
   };
 }
 
-async function setup(t, { room = makeRoom(), myEventRsvps = [], failRsvp = false, nativeShare = false } = {}) {
+async function setup(t, { room = makeRoom(), myEventRsvps = [], failRsvp = false, nativeShare = false, holdRsvp = null } = {}) {
   const d = new JSDOM('<!doctype html><main id="slConnectedPlans"></main>', {
     url: 'https://scenelink.test/plan-with-friends?room_id=' + rid,
     runScripts: 'outside-only',
@@ -86,6 +86,7 @@ async function setup(t, { room = makeRoom(), myEventRsvps = [], failRsvp = false
     if (p.startsWith('/events/rsvps/mine')) return { rsvps: structuredClone(state.rsvps), has_more: false };
     if (p === '/rooms/' + rid && method === 'GET') return { room: structuredClone(state.room) };
     if (p === '/rooms/' + rid + '/rsvp' && method === 'PUT') {
+      if (holdRsvp) await holdRsvp;
       if (failRsvp) throw Object.assign(new Error('RSVP failed'), { status: 500 });
       state.room.owner_rsvp_status = body.status;
       state.room.my_rsvp = body.status;
@@ -197,4 +198,18 @@ test('selected venue banner and stops render high-contrast outbound Reserve butt
   stopBtns[0].addEventListener('click', (e) => e.preventDefault());
   stopBtns[0].click();
   assert.deepEqual(JSON.parse(JSON.stringify(h.tracked)), [{ ev: 'website_click', props: { venue_id: V1 } }]);
+});
+
+test('rapid plan RSVP taps cannot send an out-of-order second request', async t => {
+  let finish;
+  const holdRsvp=new Promise(resolve=>{finish=resolve;});
+  const h=await setup(t,{holdRsvp});
+  h.el('[data-act="plan-rsvp"][data-status="maybe"]').click();
+  const next=h.el('[data-act="plan-rsvp"][data-status="declined"]');
+  assert.equal(next.disabled,true);
+  next.click();
+  assert.equal(h.calls.filter(c=>c.method==='PUT'&&c.path==='/rooms/'+rid+'/rsvp').length,1);
+  finish(); await tick(); await tick();
+  assert.equal(h.el('[data-act="plan-rsvp"][data-status="maybe"]').getAttribute('aria-pressed'),'true');
+  assert.equal(h.el('[data-act="plan-rsvp"][data-status="declined"]').disabled,false);
 });

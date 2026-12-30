@@ -57,6 +57,7 @@ function makeAuth({jwt,pool,secret,adminSecret}) {
     if(!business && !['GET','HEAD','OPTIONS'].includes(req.method) && !require('./verification').verified(user)) {
       const path=(req.originalUrl||req.url||'').split('?')[0].replace(/\/+$/,'').toLowerCase();
       const withdrawingOwnRsvp=req.method==='DELETE'&&/^\/api\/events\/[0-9a-f-]{36}\/rsvp$/.test(path);
+      const deletingOwnReview=req.method==='DELETE'&&/^\/api\/reviews\/[0-9a-f-]{36}$/.test(path);
       const deletingOwnMessage=req.method==='DELETE'&&/^\/api\/conversations\/[0-9a-f-]{36}\/messages\/[0-9a-f-]{36}$/.test(path);
       const withdrawingListMembership=req.method==='DELETE'&&/^\/api\/lists\/[0-9a-f-]{36}\/members\/[0-9a-f-]{36}$/.test(path);
       const decliningList=req.method==='PUT'&&/^\/api\/lists\/[0-9a-f-]{36}\/invitation$/.test(path)&&req.body?.response==='declined';
@@ -73,7 +74,7 @@ function makeAuth({jwt,pool,secret,adminSecret}) {
           privateSave=own.rows.length>0;
         }catch(_){privateSave=false;}
       }
-      if(!privateSave && !withdrawingListMembership && !decliningList && !deletingOwnMessage && !withdrawingOwnRsvp && !['/api/auth/verification/request','/api/auth/verification/change-email','/api/auth/logout','/api/auth/logout-all','/api/auth/account','/api/users/me/settings','/api/reports','/api/analytics/event','/api/events/track','/api/concierge/chat'].includes(path) && !/^\/api\/users\/[0-9a-f-]{36}\/block$/i.test(path))return res.status(403).json({error:'Verify your email before participating on SceneLink.',code:'EMAIL_VERIFICATION_REQUIRED'});
+      if(!privateSave && !withdrawingListMembership && !decliningList && !deletingOwnReview && !deletingOwnMessage && !withdrawingOwnRsvp && !['/api/auth/verification/request','/api/auth/verification/change-email','/api/auth/logout','/api/auth/logout-all','/api/auth/account','/api/users/me/settings','/api/reports','/api/analytics/event','/api/events/track','/api/concierge/chat'].includes(path) && !/^\/api\/users\/[0-9a-f-]{36}\/block$/i.test(path))return res.status(403).json({error:'Verify your email before participating on SceneLink.',code:'EMAIL_VERIFICATION_REQUIRED'});
     }
     req.user=user;req.authTokenHash=tokenHash;req.authExpires=decoded.exp;
     req.authSession={issuedAt:decoded.iat,providerProof:decoded.provider_auth};

@@ -273,3 +273,15 @@ test('a logged visit uses the ranking audience and does not offer a conflicting 
  assert.equal(h.writes.length,1);assert.equal(h.writes[0].audience,'public');
  assert.match(h.$('[data-visit-pane]').textContent,/shared with everyone, matching your ranking/);
 });
+test('owner response is distinct escaped content with independent report target',async()=>{
+ const d=dom(async url=>reply(url.includes('reviews')?{reviews:[{id:'member-review',rating:4,content:'Member text',owner_reply:{id:'owner-reply',venue_name:'Venue <b>Name</b>',content:'<img src=x onerror=alert(1)>'}}],my_review:null}:fixture('safe'))),w=d.window;
+ try{
+   w.localStorage.setItem('sl_jwt_token','fixture');
+   await w.SLVenueDetail.open('safe');await tick();
+   const host=w.document.querySelector('[data-venue-reviews]');
+   assert.match(host.textContent,/Member text/);assert.match(host.textContent,/Response from Venue <b>Name<\/b>/);
+   assert(!host.querySelector('[onerror]'));
+   assert.equal(host.querySelector('[data-target-type="review"]').dataset.targetId,'member-review');
+   assert.equal(host.querySelector('[data-target-type="review_reply"]').dataset.targetId,'owner-reply');
+ }finally{w.close();}
+});

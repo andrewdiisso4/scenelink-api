@@ -310,13 +310,13 @@
         var kind = it.kind === 'photo' ? 'Photo post' : it.kind === 'post' ? 'Post' : it.kind === 'review' ? 'Review' : 'Comment';
         var state = !it.exists ? '<span class="chip">Already removed</span>' : it.is_hidden ? '<span class="chip warn">Hidden</span>' : '<span class="chip good">Visible</span>';
         return '<article class="ae-mod" data-i="' + i + '">' + (it.image_url ? '<img src="' + esc(it.image_url) + '" alt="Reported photo" loading="lazy" referrerpolicy="no-referrer">' : '<div></div>') + '<div><div class="ae-chips"><span class="chip gold">' + kind + '</span>' + state + '<span class="chip ' + (it.reporter_count >= r.threshold ? 'bad' : '') + '">' + fmtNum(it.reporter_count) + ' reporter' + (it.reporter_count === 1 ? '' : 's') + '</span>' + (it.has_open ? '' : '<span class="chip">Resolved</span>') + '</div><div class="ae-excerpt">' + esc(it.excerpt || '(no text)') + '</div><div class="text-muted">By ' + esc(it.author_display_name || it.author_username || 'unknown') + ' · reasons: ' + esc((it.reasons || []).filter(Boolean).join(', ') || '—') + ' · last report ' + when(it.last_reported_at) + '</div></div><div class="ae-actions">' + (it.exists && it.is_hidden ? '<button type="button" class="btn btn-secondary btn-sm" data-act="restore">Restore</button>' : '') + (it.exists ? '<button type="button" class="btn btn-danger btn-sm" data-act="remove">Remove</button>' : '') + (it.has_open ? '<button type="button" class="btn btn-ghost btn-sm" data-act="dismiss">Dismiss</button>' : '') + '</div></article>';
-      }).join('') : empty(status === 'open' ? 'Nothing waiting. Reported posts, photos, reviews and comments appear here.' : 'No reports in this view.');
+      }).join('') : empty(status === 'open' ? 'Nothing waiting. Reported posts, photos, reviews, owner replies and comments appear here.' : 'No reports in this view.');
       $$('.ae-mod', body).forEach(function (el) {
         var it = items[Number(el.dataset.i)];
         $$('[data-act]', el).forEach(function (b) {
           b.addEventListener('click', function () {
             var a = b.dataset.act;
-            var ask = a === 'remove' ? 'Remove this ' + it.target_type + '? Posts and comments are deleted; reviews are hidden.' : a === 'restore' ? 'Restore this ' + it.target_type + ' and dismiss its reports?' : 'Dismiss these reports and keep the content visible?';
+            var ask = a === 'remove' ? 'Remove this ' + it.target_type + '? Posts and comments are deleted; reviews and owner replies are hidden.' : a === 'restore' ? 'Restore this ' + it.target_type + ' and dismiss its reports?' : 'Dismiss these reports and keep the content visible?';
             if (!window.confirm(ask)) return;
             api('/admin/moderation/' + it.target_type + '/' + it.target_id, { method: 'POST', body: { action: a } }).then(function () { toast('Done', 'success'); loadModeration(); }).catch(function (e) { fail(e); });
           });

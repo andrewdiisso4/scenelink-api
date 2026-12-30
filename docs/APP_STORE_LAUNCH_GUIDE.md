@@ -1,8 +1,9 @@
 # SceneLink — App Store launch guide (iOS, Capacitor)
 
 This guide takes SceneLink from the repository to TestFlight and App Store review.
-Everything that can be done on Linux is already done in `mobile/`. The remaining
-steps need a Mac with Xcode and an Apple Developer account.
+The project includes a native shell; it is **not yet App Store submission-ready**.
+The remaining provider, signing, and physical-device gates are mandatory. A
+successful Linux web test is not evidence of a signed iOS build.
 
 ## What is already in the repo
 
@@ -67,8 +68,10 @@ only after the bridge changes are published on Netlify (with Andrew's approval).
 
 ## 3. Turn on Sign in with Apple
 
-Apple requires Sign in with Apple (or an equivalent privacy login) when an app
-offers Google Sign-In (guideline 4.8).
+Apple requires an equivalent privacy-preserving login when an app uses a
+third-party/social login for its primary account (guideline 4.8); the planned
+solution is Sign in with Apple. **Keep Apple disabled until the provider and
+secure token lifecycle have passed end-to-end validation.**
 
 1. Identifiers → **+** → **Services IDs**. Description `SceneLink Web`, identifier
    for example `app.scenelink.web` (a Services ID, different from the bundle ID).
@@ -76,40 +79,76 @@ offers Google Sign-In (guideline 4.8).
    - Primary App ID: `app.scenelink.www`
    - Domains: `scenelink.app`
    - Return URLs: `https://scenelink.app/`
-3. The website's Apple button uses `APPLE_CLIENT_ID` in
-   `web/frontend/js/config.js` (currently `app.scenelink.www`). It must equal the
-   client ID Apple sees for the web flow, which is the **Services ID**. If the
-   Services ID is `app.scenelink.web`, change `APPLE_CLIENT_ID` there and in the
-   bundled copy inside `js/sl-bundle-7d.js`.
-4. Render → `scenelink-api-prod` → Environment: set `APPLE_CLIENT_ID` to the same
-   Services ID. Redeploy the API (only with Andrew's approval).
-5. Set `APPLE_ENABLED: true` in `web/frontend/js/config.js` and the bundle copy,
-   test on a local copy, then publish (with approval).
-6. Check: the sign-in sheet shows **Continue with Apple**, and signing in works on
-   iPhone Safari and inside the app.
+3. Use the actual verified Services ID for the website and the explicit native
+   App ID for native authentication, group both under the same primary App ID,
+   and allow only those exact audiences in the server verifier. The current
+   website config uses the bundle-ID placeholder, and Apple is turned off.
+4. P0 provider lifecycle: the current website only forwards the identity token,
+   not the authorization code. Add authenticated state/nonce checks, code
+   exchange with Apple's `/auth/token` endpoint, and verify the returned token
+   subject and audience against the original verified identity before use.
+   Keep revocable tokens encrypted server-side with narrow access and never log
+   them. Revoke the associated grant with Apple's `/auth/revoke` on deletion;
+   use a durable, bounded retry path if Apple's endpoint is unavailable. Do
+   not block deletion if no revocable Apple token exists, or claim revocation
+   succeeded when it did not. Keep the current explicit manual fallback for
+   such legacy cases. Validate Apple provider-side credential changes too.
+5. Add and test the native AuthenticationServices or a supported system
+   authentication integration (including the actual signed Sign in with Apple
+   capability). Google currently uses a web popup too; embedded webview sign-in
+   can be blocked. Returning from a system auth flow must establish the app's
+   own session safely, not require the person to copy or paste a token.
+6. After those code and provider checks, configure the actual Services ID,
+   native App ID, associated key, and allowed return URL through the secure
+   provider/server setup. Never put the Apple private key in the repository or
+   frontend, or paste it in chat. Publish only after the guarded release passes
+   real first/return sign-in, private relay email, cancellation, session
+   persistence, account deletion/revocation, and physical-device tests. Apple
+   stays off otherwise; do not represent Google or Apple as validated native
+   login before that gate.
+
+Apple references: [Sign in with Apple REST API](https://developer.apple.com/documentation/signinwithapplerestapi/),
+[TN3194: account deletion and token revocation](https://developer.apple.com/documentation/technotes/tn3194-handling-account-deletions-and-revoking-tokens-for-sign-in-with-apple),
+and [App Review guidelines](https://developer.apple.com/app-store/review/guidelines/).
 
 ## 4. Swap the Team ID for Universal Links
 
-1. In `web/frontend/well-known-public/apple-app-site-association`, replace all
-   three `TEAMID` placeholders with the real Team ID, for example
-   `ABCDE12345.app.scenelink.www`.
-2. Publish on Netlify (with approval).
-3. Check: `curl -sI https://scenelink.app/.well-known/apple-app-site-association`
-   returns `200` and `content-type: application/json`, and the body shows the Team ID.
-4. The app already has the Associated Domains entitlement
-   (`applinks:scenelink.app`, `applinks:www.scenelink.app`,
-   `webcredentials:scenelink.app`) in `mobile/ios/App/App/App.entitlements`.
+1. Use a signed development build or archive and read its exact
+   `application-identifier` from the entitlements with
+   `codesign -d --entitlements :- /path/to/App.app`. It should have the verified
+   App ID prefix followed by `.app.scenelink.www`. The prefix is usually the
+   Team ID but must not be guessed from one. From the repository root, run
+   `node mobile/scripts/prepare-universal-links.cjs --preview <signed-application-identifier>`
+   to print the proposed AASA; nothing is written or deployed by this command.
+2. Review the output, replace the source file through the guarded release on
+   the exact verified identifier, and run the same command with `--check` to
+   validate all three AASA service identifiers. Do not publish the placeholder
+   or overwrite an association for a different signing team.
+3. After approved publication, check both entitled applinks hosts with no
+   HTTP redirects: `https://scenelink.app/.well-known/apple-app-site-association`
+   and `https://www.scenelink.app/.well-known/apple-app-site-association`.
+   Each must respond 200/application/json with the exact signed identifier.
+   If the www host is an intentional redirect, remove that entitlement and use
+   the canonical host, rather than assuming an HTTP redirect is a valid AASA.
+4. In the signed archive, inspect `com.apple.developer.associated-domains`
+   and `application-identifier`. Test a shared venue, event, list and plan link
+   from Messages/Notes on an actual device, including cold start and sign-in.
+   See [Supporting associated domains](https://developer.apple.com/documentation/xcode/supporting-associated-domains).
 
 ## 5. Build on a Mac
 
-Requirements: macOS with Xcode 16 or newer, Node 24, and CocoaPods is **not**
-needed (the project uses Swift Package Manager).
+Requirements as of December 2026: a Mac or authorized macOS build host with
+**Xcode 26 or newer and the iOS 26 or later SDK**, Node 24, and Swift Package
+Manager (CocoaPods not required). The older Xcode 15.2 machine cannot upload
+this App Store build. Apple's [current SDK requirement](https://developer.apple.com/support/upcoming-requirements/requirement-20260428a/)
+applies to uploads since April 28, 2026; iOS 27 SDK or later [is required starting April 2027](https://developer.apple.com/news/?id=k1mtkt1k).
+This toolchain minimum is distinct from the iOS 16+ deployment target.
 
 ```bash
 git clone <repo> && cd <repo>
-git checkout feat/ios-capacitor-appstore
+git checkout <verified-release-commit>
 cd mobile
-npm install
+npm ci
 npx cap sync ios
 npx cap open ios
 ```
@@ -126,9 +165,12 @@ In Xcode:
 1. Select the **App** project → target **App** → **Signing & Capabilities**.
 2. Check **Automatically manage signing** and pick the SceneLink team.
 3. Confirm the bundle identifier is `app.scenelink.www`.
-4. Confirm the capabilities **Associated Domains** and **Push Notifications**
-   appear (they come from `App.entitlements`; if Xcode shows a warning, click
-   **+ Capability** and add them).
+4. Confirm the capabilities **Associated Domains**, **Push Notifications** and,
+   after implementing it, **Sign in with Apple**. The existing source's
+   `aps-environment` says `development`; Xcode derives the signed value from
+   the provisioning profile. Inspect the actual signed distribution archive
+   for `aps-environment=production` before production push acceptance (do not
+   assume a source plist proves what was signed).
 5. Pick an iPhone simulator and press Run. Check: dark splash with the gold logo,
    the site loads, the status bar text is light, save/favorite taps give a light
    haptic (haptics only on a real device), and Share opens the iOS share sheet.
@@ -163,9 +205,9 @@ In Xcode:
   iPad screenshots are needed because the target supports iPad
   (`TARGETED_DEVICE_FAMILY = 1,2`); alternatively set it to iPhone only in Xcode.
 - **App icon**: 1024×1024, no alpha (already in the asset catalog).
-- **Age rating**: answer the questionnaire. User-generated content (posts,
-  reviews, messages) and nightlife/alcohol references usually lead to 17+ /
-  18+. Moderation tools exist: report content and block users.
+- **Age rating**: complete the current questionnaire accurately for
+  user-generated content, messaging, nightlife and alcohol references. Let App
+  Store Connect compute the rating; do not preselect an unsupported rating.
 - **App Privacy (Nutrition Labels)**: declare what the app collects, linked to
   the user: contact info (name, email), user content (posts, reviews, messages,
   lists, plans), identifiers (account ID), usage data (analytics), and precise or
@@ -178,8 +220,9 @@ In Xcode:
 - **In-app account deletion** (guideline 5.1.1(v)): already built. Path: Profile →
   Settings → **Delete my account**, type DELETE to confirm. Mention this path in
   the review notes.
-- **Sign in with Apple**: must be live before submission if Google sign-in is
-  shown (section 3).
+- **Sign in with Apple**: complete the equivalent privacy login gate if Google
+  sign-in is shown (section 3). The current production frontend explicitly
+  disables Apple. Do not submit a native build with broken third-party login.
 - **Guideline 4.2 (minimum functionality)**: the app adds native haptics, the
   native share sheet, native location permission, push notifications, offline
   handling, Universal Links and a native splash/status bar. In review notes, list
@@ -196,8 +239,9 @@ In Xcode:
 
 - Cold start shows the dark splash, then Home.
 - Sign up, verify email, sign in, stay signed in after opening a venue.
-- Google sign-in inside the app (Google sometimes blocks sign-in in embedded
-  browsers; if it fails, note it and plan a native sign-in plugin).
+- Google and Apple sign-in inside the app, including first/return sign-in,
+  Apple private relay email, cancel/error/retry, session continuity after
+  system auth, and Apple access revocation on account deletion.
 - Save / favorite / RSVP give haptic feedback.
 - Share opens the iOS share sheet.
 - Map / Explore "Use my location" asks for location permission once.
@@ -206,7 +250,15 @@ In Xcode:
 - Open `https://scenelink.app/venues/<slug>` from Notes or Messages; it opens in
   the app after the Team ID swap.
 - Keyboard shows the accessory bar; inputs are not hidden behind the keyboard.
-- Delete account works (use a test account created for this, not Andrew's).
+- Delete account works (use approved isolated/reviewer test data, not Andrew's
+  personal account): sessions and user data are removed; provider revocation
+  is verified, and previously missing tokens have honest manual fallback.
+- Report and block abusive UGC; verify moderation response, support contact,
+  no reappearance after refresh, and all friend interactions with two users.
+- Check usage reasons and SDK privacy manifests in the signed archive; App
+  Privacy labels must match the actual current app and third-party practices.
+  Verify native-only features in the real binary, not only an iPhone Safari
+  session. A live website wrapper alone may not meet guideline 4.2.
 
 ## Android (later)
 

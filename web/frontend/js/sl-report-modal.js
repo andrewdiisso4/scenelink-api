@@ -152,6 +152,7 @@
 
       window.SLApi.reportContent(targetType, targetId, chosen, details).then(function (r) {
         close();
+        window.dispatchEvent(new CustomEvent('sl-content-reported',{detail:{target_type:targetType,target_id:targetId}}));
         if (r && r.already_reported) {
           toast('Already reported — thanks for letting us know.', 'success');
         } else {

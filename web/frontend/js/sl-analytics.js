@@ -1,116 +1,107 @@
 /**
  * SceneLink First-Party Analytics
  *
- * Lightweight event tracker. Stores events in localStorage (queue),
+ * Lightweight event tracker. Keeps pending events in memory, isolated by auth session,
  * best-effort POSTs to /api/analytics/event, non-blocking.
  * Respects Do Not Track header.
  */
 (function(){
     'use strict';
 
+    // Legacy queues were persisted across account changes. Never replay them.
+    try { localStorage.removeItem('sl_analytics_queue'); } catch(_) {}
+    try { sessionStorage.removeItem('sl_analytics_session'); } catch(_) {}
+
     if (navigator.doNotTrack === '1' || window.doNotTrack === '1') {
         window.SLAnalytics = { track: function(){}, flush: function(){}, disabled: true };
         return;
     }
 
-    var SESSION_KEY = 'sl_analytics_session';
-    var QUEUE_KEY = 'sl_analytics_queue';
     var MAX_QUEUE = 50;
-    var FLUSH_DELAY_MS = 5000; // debounce
-    var FLUSH_ENDPOINT = '/api/analytics/event'; // best-effort, non-blocking
+    var FLUSH_DELAY_MS = 5000;
+    var FLUSH_ENDPOINT = '/api/analytics/event';
+    var scope, flushTimer;
 
-    // Session management: new session every 30min of inactivity
+    function syncScope(){
+        var token;
+        try { token = localStorage.getItem('sl_jwt_token') || ''; } catch(_) { token = null; }
+        if (!scope || scope.token !== token) {
+            clearTimeout(flushTimer);
+            scope = { token: token, queue: [], session: null, inflight: false };
+        }
+        return scope;
+    }
+
     function getSession(){
-        var s;
-        try { s = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null'); } catch(_){}
+        var current = syncScope();
+        var s = current.session;
         if (!s || (Date.now() - s.last) > 30 * 60 * 1000) {
             s = {
                 id: 'sess_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8),
                 start: Date.now(),
                 last: Date.now()
             };
+            current.session = s;
         }
         s.last = Date.now();
-        try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch(_){}
         return s;
     }
 
-    function getUserId(){
-        // Prefer real auth user, fall back to anonymous ID
-        try {
-            var uc = JSON.parse(localStorage.getItem('sl_user_cache') || 'null');
-            if (uc && uc.id) return { user_id: uc.id, anon: false };
-        } catch(_){}
-        var aid = localStorage.getItem('sl_anon_id');
-        if (!aid) {
-            aid = 'anon_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
-            try { localStorage.setItem('sl_anon_id', aid); } catch(_){}
-        }
-        return { user_id: aid, anon: true };
-    }
+    function getQueue(){ return syncScope().queue.slice(); }
 
-    function getQueue(){
-        try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); } catch(_){ return []; }
-    }
-    function setQueue(q){
-        try { localStorage.setItem(QUEUE_KEY, JSON.stringify(q.slice(-MAX_QUEUE))); } catch(_){}
-    }
-
-    var flushTimer;
     function scheduleFlush(){
         clearTimeout(flushTimer);
         flushTimer = setTimeout(flush, FLUSH_DELAY_MS);
     }
 
     function flush(){
-        var q = getQueue();
-        if (!q.length) return;
-        // Best-effort POST; keep in queue on failure
-        var toSend = q.slice();
+        var current = syncScope();
+        if (current.token === null || !current.queue.length || current.inflight) return;
+        var toSend = current.queue.slice();
+        current.inflight = true;
+        var succeeded = false;
         try {
             var body = JSON.stringify({ events: toSend });
             var headers = { 'Content-Type': 'application/json' };
-            var token = localStorage.getItem('sl_jwt_token');
-            if (token) headers['Authorization'] = 'Bearer ' + token;
+            if (current.token) headers['Authorization'] = 'Bearer ' + current.token;
 
-            // Use sendBeacon for reliability on page unload
-            if (navigator.sendBeacon && document.visibilityState === 'hidden') {
-                var blob = new Blob([body], { type: 'application/json' });
-                navigator.sendBeacon(FLUSH_ENDPOINT, blob);
-                setQueue([]);
-                return;
-            }
+            // Beacon cannot attach Authorization. Use the captured session's
+            // bearer even on pagehide. Late responses must not touch a new scope.
             fetch(FLUSH_ENDPOINT, {
                 method: 'POST',
                 headers: headers,
                 body: body,
                 keepalive: true
             }).then(function(r){
-                if (r.ok) setQueue([]);
-                // On non-ok, leave queue for retry
-            }).catch(function(){
-                // Network error — keep queue
+                if (r.ok) {
+                    succeeded = true;
+                    current.queue = current.queue.filter(function(e){ return !toSend.includes(e); });
+                }
+            }).catch(function(){}).finally(function(){
+                current.inflight = false;
+                if (syncScope() === current && current.queue.length &&
+                    (succeeded || current.queue.some(function(e){ return !toSend.includes(e); }))) {
+                    scheduleFlush();
+                }
             });
-        } catch(_){}
+        } catch(_) { current.inflight = false; }
     }
 
     function track(event, properties){
         try {
+            var current = syncScope();
+            if (current.token === null) return;
             var sess = getSession();
-            var who = getUserId();
             var evt = {
                 event: event,
                 ts: Date.now(),
                 session_id: sess.id,
-                user_id: who.user_id,
-                anon: who.anon,
                 url: location.pathname + location.search,
                 referrer: document.referrer || null,
                 ...(properties || {})
             };
-            var q = getQueue();
-            q.push(evt);
-            setQueue(q);
+            current.queue.push(evt);
+            current.queue = current.queue.slice(-MAX_QUEUE);
             scheduleFlush();
             // Also console-log in dev for debugging (detect non-production by hostname)
             if (/localhost|127\.0\.0\.1/.test(location.hostname)) {
@@ -140,6 +131,9 @@
         window.addEventListener('sl:booking-click',function(e){ track('booking_click', { venue_id: e.detail && e.detail.venue_id, provider: e.detail && e.detail.provider }); });
         window.addEventListener('sl:auth-login',   function(e){ track('auth_login',    { method: e.detail && e.detail.method }); });
         window.addEventListener('sl:auth-signup',  function(e){ track('auth_signup',   { method: e.detail && e.detail.method }); });
+
+        window.addEventListener('sl-auth-changed', syncScope);
+        window.addEventListener('storage', function(e){ if (e.key === null || e.key === 'sl_jwt_token') syncScope(); });
 
         // Flush on visibility change (page leave)
         document.addEventListener('visibilitychange', function(){

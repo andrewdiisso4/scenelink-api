@@ -787,6 +787,10 @@ async function applyReportAction(client, report) {
         const hidden = await client.query("UPDATE reviews SET is_hidden = true, moderation_status = 'hidden' WHERE id = $1 RETURNING id", [target]);
         return hidden.rows.length ? 'review_hidden' : 'review_already_gone';
     }
+    if(report.target_type==='review_reply'){
+        const hidden=await client.query("UPDATE review_owner_replies SET moderation_status='hidden' WHERE id=$1 AND deleted_at IS NULL RETURNING id",[target]);
+        return hidden.rows.length?'review_reply_hidden':'review_reply_already_gone';
+    }
     if (report.target_type === 'message') {
         const hidden = await client.query("UPDATE messages SET body = '', deleted_at = COALESCE(deleted_at, NOW()) WHERE id = $1 RETURNING id", [target]);
         return hidden.rows.length ? 'message_removed' : 'message_already_gone';

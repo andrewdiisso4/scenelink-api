@@ -313,3 +313,31 @@ test('owner reviews send the displayed venue and reject results for a different 
     assert.match(h.el('bdReviewsList').textContent,/Reviews unavailable/);
     assert.doesNotMatch(h.el('bdReviewsList').textContent,/Another location review/);
 });
+test('real review response form posts, edits, confirms removal, and scopes every write to selected venue',async t=>{
+    let ownerReply=null;
+    const h=await mount(t,{storage:{sl_biz_token:'owner-token'},handle:c=>{
+        if(c.path.includes('/reviews/review-fixture/reply')){
+            if(c.method==='DELETE'){ownerReply={id:'reply',own:true,deleted_at:'2026-12-30'};return reply({deleted:true});}
+            ownerReply={id:'reply',own:true,revision:c.method==='POST'?0:1,content:c.body.content};
+            return reply({reply:ownerReply},c.method==='POST'?201:200);
+        }
+        if(c.path.includes('/reviews'))return reply({venue_id:owner.venue_id,reviews:[{id:'review-fixture',rating:4,content:'Member text',owner_reply:ownerReply}]});
+    }});
+    await tick();
+    h.w.SLBizApp.loadReviews();await tick();
+    const current=()=>h.el('bdReviewsList').querySelector('[data-owner-reply]');
+    current().querySelector('textarea').value='Thanks <b>literally</b>';
+    current().requestSubmit();await tick();await tick();
+    assert.equal(current().querySelector('textarea').value,'Thanks <b>literally</b>');
+    assert.equal(current().querySelector('b'),null);
+    current().querySelector('textarea').value='Edited';
+    current().requestSubmit();await tick();await tick();
+    const remove=current().querySelector('[data-remove-reply]');remove.click();
+    assert.equal(h.calls.filter(c=>c.method==='DELETE').length,0);
+    remove.click();await tick();await tick();
+    const writes=h.calls.filter(c=>c.path.includes('/reviews/review-fixture/reply'));
+    assert.deepEqual(writes.map(c=>c.method),['POST','PATCH','DELETE']);
+    assert(writes.every(c=>c.body.venue_id===owner.venue_id&&c.body.expected_active_venue_id===owner.venue_id));
+    assert.equal(writes[1].body.revision,0);assert.equal(writes[2].body.revision,1);
+    assert.match(h.el('bdReviewsList').textContent,/Owner response unavailable/);
+});

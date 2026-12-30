@@ -58,6 +58,7 @@ test('review privacy, venue rating integrity, and Discover use real rows only', 
     CREATE TABLE notifications (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, actor_id uuid, type text, ref_type text, ref_id uuid, data jsonb, read_at timestamptz, created_at timestamptz DEFAULT now());
   `);
   await db.exec(fs.readFileSync(path.join(__dirname, '../migrations/032_discover_badges_reviews.sql'), 'utf8'));
+  await db.exec(fs.readFileSync(path.join(__dirname, '../migrations/059_member_review_lifecycle.sql'), 'utf8'));
   const query = (text, values) => db.query(text, values);
   const pool = { query, connect: async () => ({ query, release() {} }) };
   const auth = makeAuth({ jwt, pool, secret: randomBytes(48).toString('hex') });
@@ -152,10 +153,12 @@ test('review privacy, venue rating integrity, and Discover use real rows only', 
   assert.deepEqual(await venueReviews(fixture), [visible].sort());
   assert.equal((await venueReviews(privateAuthor)).includes(secret), true);
 
-  const posted = await api(author, 'POST', '/reviews', {
+  const secondAuthor = await member('second_author');
+  const payload = {
     venue_id: venue, rating: 5, content: 'A second real note', discover_opt_in: true, is_comped: true,
     photo_urls: ['https://images.example.test/second.jpg'], visit_date: '2026-12-10'
-  }, 201);
+  };
+  const posted = await api(secondAuthor, 'POST', '/reviews', payload, 201);
   assert.equal(posted.review.discover_opt_in, true);
   const after = (await db.query('SELECT rating, review_count FROM venues WHERE id=$1', [venue])).rows[0];
   assert.equal(Number(after.rating), 4.2);
@@ -215,6 +218,64 @@ test('review privacy, venue rating integrity, and Discover use real rows only', 
   assert.equal(again.already_applied, true);
   await api(fixture, 'POST', '/badge-applications', { badge: 'influencer', statement: 'Fixture accounts must not receive a badge.' }, 403);
   await api(privateAuthor, 'POST', '/reviews', { venue_id: venue, rating: 4, content: 'Should not opt in', discover_opt_in: true }, 400);
+
+  // True, viewer-filtered review summary and author-only lifecycle.
+  const guestReviews = await api(null, 'GET', '/reviews?venue_id=' + venue);
+  assert.equal(guestReviews.summary.count, 2);
+  assert.equal(guestReviews.summary.average, 5);
+  assert.equal(guestReviews.summary.source, 'visible_member_reviews');
+  assert.equal((await api(friend,'GET','/reviews?venue_id='+venue)).summary.count,3);
+  const replay=await api(secondAuthor,'POST','/reviews',payload);
+  assert.equal(replay.replayed,true);
+  assert.equal(replay.review.id,posted.review.id);
+  await api(secondAuthor,'POST','/reviews',{...payload,rating:3},409);
+  const my=await api(secondAuthor,'GET','/reviews?venue_id='+venue);
+  assert.equal(my.my_review.id,posted.review.id);
+  assert.equal(guestReviews.my_review,null);
+  const route='/reviews/'+posted.review.id;
+  await api(viewer,'PATCH',route,{rating:1,review_revision:0},404);
+  await api(viewer,'DELETE',route,{review_revision:0},404);
+  const edit=await api(secondAuthor,'PATCH',route,{rating:3,content:'Updated after second visit',review_revision:0});
+  assert.equal(Number(edit.review.rating),3);
+  assert.equal(edit.review.review_revision,1);
+  assert.deepEqual(edit.review.photo_urls,payload.photo_urls);
+  assert.equal((await api(null,'GET','/reviews?venue_id='+venue)).summary.average,4);
+  await api(secondAuthor,'PATCH',route,{rating:2,review_revision:0},409);
+  await api(secondAuthor,'DELETE',route,{review_revision:0},409);
+  assert.equal((await api(secondAuthor,'DELETE',route,{review_revision:1})).deleted,true);
+  assert.equal((await api(secondAuthor,'DELETE',route,{review_revision:1})).replayed,true);
+  assert.equal((await api(null,'GET','/reviews?venue_id='+venue)).summary.count,1);
+  const dead=(await db.query('SELECT content, photo_urls, author_deleted_at FROM reviews WHERE id=$1',[posted.review.id])).rows[0];
+  assert.equal(dead.content,'');assert.deepEqual(dead.photo_urls,[]);assert.ok(dead.author_deleted_at);
+  assert.equal((await api(secondAuthor,'GET','/reviews?venue_id='+venue)).my_review,null);
+  await api(secondAuthor,'POST','/reviews',payload,409);
+  await db.query("UPDATE reviews SET author_deleted_at=now()-interval '25 hours' WHERE id=$1",[posted.review.id]);
+  const restored=await api(secondAuthor,'POST','/reviews',payload,201);
+  assert.equal(restored.review.id,posted.review.id);
+  assert.equal((await api(null,'GET','/reviews?venue_id='+venue)).summary.count,2);
+  await api(hiddenAuthor,'PATCH','/reviews/'+concealed,{rating:5,review_revision:0},409);
+  assert.equal((await api(hiddenAuthor,'DELETE','/reviews/'+concealed,{review_revision:0})).deleted,true);
+  // Exercise actual public GET + report routes on the independent reply record.
+  await db.exec(`CREATE TABLE business_users(id uuid PRIMARY KEY,status text,venue_id uuid);
+    CREATE TABLE business_venues(business_user_id uuid,venue_id uuid);
+    ALTER TABLE venues ADD COLUMN is_claimed bool DEFAULT true;
+    ALTER TABLE content_reports ADD COLUMN details text;
+    ALTER TABLE content_reports ADD COLUMN created_at timestamptz DEFAULT NOW();`);
+  await db.exec(fs.readFileSync(path.join(__dirname,'../migrations/060_review_owner_replies.sql'),'utf8'));
+  const operator=randomUUID();
+  await db.query("INSERT INTO business_users VALUES($1,'active',$2)",[operator,venue]);
+  const ownerReply=await require('../src/services/review-owner-replies').mutate(db,{business:operator,venue,review:posted.review.id,content:'Thank you for the feedback',action:'create'});
+  const replyId=ownerReply.reply.id;
+  const publicReview=(await api(null,'GET','/reviews?venue_id='+venue)).reviews.find(r=>r.id===posted.review.id);
+  assert.equal(publicReview.owner_reply.id,replyId);
+  await api(viewer,'POST','/reports',{target_type:'review_reply',target_id:replyId,reason:'harassment'},201);
+  const reportedReplyReview=(await api(viewer,'GET','/reviews?venue_id='+venue)).reviews.find(r=>r.id===posted.review.id);
+  assert.equal(reportedReplyReview.owner_reply,null);assert.ok(reportedReplyReview.content);
+  const guestAgain=(await api(null,'GET','/reviews?venue_id='+venue)).reviews.find(r=>r.id===posted.review.id);
+  assert.equal(guestAgain.owner_reply.id,replyId);
+  await db.query('UPDATE users SET is_private=true WHERE id=$1',[secondAuthor.id]);
+  await api(viewer,'POST','/reports',{target_type:'review_reply',target_id:replyId,reason:'spam'},404);
+
 
   const source = fs.readFileSync(path.join(__dirname, '../src/server.js'), 'utf8');
   assert.match(source, /032_/);

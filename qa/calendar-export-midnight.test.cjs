@@ -80,8 +80,7 @@ test('all-day plan (no start_time) stays a DATE event ending the next day', () =
 
 test('date math is stable across US DST transitions', () => {
   // US DST ends 2026-11-01 and starts 2027-03-14.
-  const fall = times({ event_date: '2026-10-31', options: [stop(1, '22:00'), stop(2, '01:30')] });
-  assert.equal(fall.end, ';TZID=America/New_York:20261101T033000');
+  assert.throws(() => times({ event_date: '2026-10-31', options: [stop(1, '22:00'), stop(2, '01:30')] }), /occurs twice/);
   const spring = times({ event_date: '2027-03-13', options: [stop(1, '22:00'), stop(2, '01:30')] });
-  assert.equal(spring.end, ';TZID=America/New_York:20270314T033000');
+  assert.equal(spring.end, ';TZID=America/New_York:20270314T043000');
 });

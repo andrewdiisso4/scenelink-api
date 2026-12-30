@@ -131,3 +131,17 @@ test('browser and API calendar exports preserve linked showtimes across New Year
   ]);
   assert.deepEqual(schedule(client), schedule(api));
 });
+
+test('browser refuses a missing DST clock and keeps exact repeated-hour events distinct', async t => {
+  const bad=await openCalendarRoom(t,makeRoom('2027-03-14','v1',[stop(1,'02:30')]));
+  bad.button().click(); await tick();
+  assert.equal(bad.downloads.length,0);
+  assert.match(bad.w.document.body.textContent,/does not exist/);
+  const room=makeRoom('2027-11-07','v1',[{...stop(1,null),event_id:'e1',event_title:'Fictional Show',event_date:'2027-11-07',event_start_time:'2027-11-07T05:30:00Z',event_end_time:'2027-11-07T06:30:00Z'}]);
+  const good=await openCalendarRoom(t,room);good.button().click();await tick();
+  assert.equal(good.downloads.length,1);
+  const schedule=ics=>ics.match(/^DT(?:START|END)[^\r\n]*/gm);
+  const client=await good.downloads[0].text();
+  assert.deepEqual(schedule(client),['DTSTART:20271107T053000Z','DTEND:20271107T063000Z']);
+  assert.deepEqual(schedule(client),schedule(Rooms.buildPlanIcs(room,'https://scenelink.test')));
+});

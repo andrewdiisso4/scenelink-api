@@ -52,7 +52,8 @@ function reviewAudienceSQL(alias = 'u', viewer = '$1') {
     AND (${alias}.id = ${viewer}::uuid OR COALESCE(${alias}.is_private, false) = false OR ${friendSQL(alias + '.id', viewer)}))`;
 }
 function reviewModerationSQL(alias = 'r') {
-  return `(COALESCE((to_jsonb(${alias})->>'is_hidden')::boolean, false) IS NOT TRUE
+  return `((to_jsonb(${alias})->>'author_deleted_at') IS NULL
+    AND COALESCE((to_jsonb(${alias})->>'is_hidden')::boolean, false) IS NOT TRUE
     AND COALESCE(NULLIF(to_jsonb(${alias})->>'moderation_status', ''), 'visible') = 'visible')`;
 }
 function reviewReportSQL(alias = 'r') {
