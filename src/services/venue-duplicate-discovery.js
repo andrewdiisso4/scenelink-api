@@ -95,4 +95,15 @@ async function discoverySchema(db) {
   };
 }
 
-module.exports={visibleDiscoveryVenueSQL, visibleDiscoveryColumnSQL, visibleDiscoveryHotSQL, discoverySchema};
+/**
+ * Direct venue pages and saved-link lookups. Hidden rows stay unreachable, but a
+ * reviewed duplicate alias remains readable so old IDs, slugs, favorites and
+ * plans keep working. Discovery lists still use visibleDiscoveryHotSQL.
+ */
+function directReadableVenueSQL(alias = 'v', schema = null) {
+  assertDiscoveryAlias(alias);
+  if (!schema) return `((to_jsonb(${alias})->>'hidden_at') IS NULL)`;
+  return schema.hidden_at ? `${alias}.hidden_at IS NULL` : 'TRUE';
+}
+
+module.exports={visibleDiscoveryVenueSQL, visibleDiscoveryColumnSQL, visibleDiscoveryHotSQL, discoverySchema, directReadableVenueSQL};

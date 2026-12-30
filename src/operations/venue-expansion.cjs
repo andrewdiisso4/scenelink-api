@@ -160,7 +160,7 @@ function buildPlan(raw, existingVenues, opts = {}) {
   const existingIndex = new X.GeoIndex();
   for (const e of existingVenues) {
     const lat = Number(e.lat), lng = Number(e.lng);
-    if (Number.isFinite(lat) && Number.isFinite(lng)) existingIndex.add({...e, lat, lng, links: new Set(e.links || [])});
+    existingIndex.add({...e, lat, lng, links: new Set(e.links || [])});
   }
   const items = [], newByType = {}, newByCity = {}, newByNeighborhood = {}, newBySlug = {}, reviewByType = {}, existingClosedSignals = [];
   const matchedExisting = new Set();
@@ -186,7 +186,8 @@ function buildPlan(raw, existingVenues, opts = {}) {
 
 // ------------------------------------------------------------- execution
 async function existingFromDb(db) {
-  const r = await db.query(`SELECT v.id, v.name, v.lat, v.lng, v.phone, v.website, v.address, v.zip_code, v.hours_display, v.cuisine, v.google_place_id,
+  const r = await db.query(`SELECT v.id, v.slug, v.name, v.lat, v.lng, v.phone, v.website, v.address, v.zip_code, v.hours_display, v.cuisine, v.google_place_id,
+      v.source, v.source_id, v.place_id,
       COALESCE((SELECT array_agg(l.source || ':' || l.source_id) FROM venue_source_links l WHERE l.venue_id = v.id), ARRAY[]::text[]) AS links
     FROM venues v`);
   return r.rows;

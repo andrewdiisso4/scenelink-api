@@ -6,7 +6,7 @@
 // the user clicks a confirm button in the client, through the normal APIs.
 
 const { publicVenue, availableVenueSQL, venueHasDisplayablePhoto, photoCreditSQL } = require('./venue-helpers');
-const { visibleDiscoveryHotSQL, discoverySchema } = require('./venue-duplicate-discovery');
+const { visibleDiscoveryHotSQL, discoverySchema, directReadableVenueSQL } = require('./venue-duplicate-discovery');
 const { reviewedPriceColumnSQL } = require('./venue-facts');
 const { aliasedTypeSQL, venueTypeFamilySQL } = require('./concierge-query-constraints');
 const { isOpenAt, bostonWallTime } = require('./opening-hours');
@@ -670,7 +670,7 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
     async function getVenueDetails(raw = {}) {
         const id = typeof raw.venue_id === 'string' && UUID.test(raw.venue_id) ? raw.venue_id : null;
         if (!id) return { found: false, cards: [] };
-        const rows = await runVenueQuery([availableVenueSQL('v'), visibleDiscoveryHotSQL('v', await venueSchema()), 'v.id = $1'], [id], () => 'v.id', 1, 'NULL::numeric');
+        const rows = await runVenueQuery([availableVenueSQL('v'), directReadableVenueSQL('v', await venueSchema()), 'v.id = $1'], [id], () => 'v.id', 1, 'NULL::numeric');
         if (!rows.length) return { found: false, cards: [] };
         const card = venueCard(rows[0], { now: now(), origin });
         let events = [];
