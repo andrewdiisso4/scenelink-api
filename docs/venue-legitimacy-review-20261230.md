@@ -9,13 +9,22 @@ Health on 30 Dec 2026: `venue_count` 7073. Public discovery list: 6408 venues. D
 | Scope | Count | Method |
 | --- | --- | --- |
 | Public discovery catalog screened automatically | 6408 | Read-only `GET /api/venues` pages |
-| Review-packet pairs re-checked live | 48 pairs / 96 listings | Detail GET, search GET, HTML page GET |
-| Operator or official pages opened for identity | 28 | Venue websites, Marriott dining, BU article, Boston.com, Lexington Observer |
-| City of Boston active food licenses downloaded | 3369 | Analyze Boston datastore, no key |
-| Priority Boston names queried against those licenses | 20+ | Name search, not a full join of all 3259 Boston discovery rows |
-| Listings individually judged for close/replace | 4 | ArcLight, Via Lago, Gennaro/Ciao Roma, The Broadway |
+| Boston discovery rows joined to City licenses | 3259 | Address number + street + fuzzy name |
+| Boston rows matched to an active food license | 1075 | Not proof the listing is current; a match only lowers closure priority |
+| Boston rows matched only to an inactive license | 552 | Priority list, not closure proof. Inactive history includes renewals and name changes |
+| Boston rows with no license match | 1562 | Includes bars, cafes without a food license, and name mismatches |
+| Boston rows with no street address | 70 | 17 high-confidence license fills prepared; 53 still unresolved |
+| Visible venues collected from Home, Explore, Nightlife, Tonight, 52 neighborhood pages, and top searches | 1780 | Read-only public GETs |
+| Visible-venue websites fetched | 399 | Polite GET. 403, timeout, and SSL failure are not closure evidence |
+| Listings individually judged for close, replace, pin, or address | 40+ | Closures, far-pin pairs, and address fills below |
+| City of Boston active food licenses | 3369 | Analyze Boston datastore |
+| Distinct inactive license name/address rows from inspections | 6967 | `licstatus = Inactive`; no separate inactive dataset exists |
 
-Automatic screening is not the same as visiting each venue. Most of the 6408 rows were only screened for duplicate keys, missing coordinates, missing addresses, placeholder-like names, and out-of-area pins.
+Automatic screening is not the same as visiting each venue. The 6408 rows were screened for duplicate keys, missing coordinates, missing addresses, placeholder-like names, and out-of-area pins. The 1780 visible venues were collected and website-checked where a URL was stored. They were not each visited in person.
+
+### Website handling
+
+A dead, parked, or hijacked website is not treated as a closed venue. Safe handling: keep the listing if the business is otherwise legitimate, and stop publishing the outbound website only after two checks show the page is spam, parked, or hijacked. A 403 or timeout is left alone. This pass found no confirmed hijacked domain among the 399 visible websites that returned a page. Blu’s stored site previously showed gambling spam mixed with restaurant text; that stays on the review list and was not auto-cleared. Cafe Angelinos’ stored domain now shows a Namecheap expiry page; that is a review item, not a closure.
 
 ## Confirmed duplicates prepared for suppression (20)
 
@@ -98,7 +107,35 @@ This review could not open production PostgreSQL. Foreign-key counts from the 29
 
 Do not apply on production without a verified backup.
 
-After backend deploy, migrations 059 and 060 run at startup if identity still matches.
+## Additional confirmed hides (migration 061)
+
+- Sweet Cheeks Q and Fool’s Errand — Boston.com and NBC Boston
+- The Pearl, both South Bay rows at 20b District Ave — Boston.com and Boston Globe. The Pearl Boston Landing stays listed
+- The Butcher Shop, Drink, Sportello — operator page marks them permanently closed; Axios reported the 2024 closures
+- Boston Chops South End — Eater Boston January 2026 and the earlier Boston 25 report that both locations closed
+
+B&G Oysters stays visible. Universal Hub reported the 2024 flood closure, but the operator overview page still presents B&G as a current restaurant.
+
+## Additional duplicate suppression (migration 062)
+
+- Viko’s Pizza & Grill — keep `vikos-pizza-and-grill-boston-140273` (Census pin within 23 m of 855 River St). Alias `vikos-pizza-and-grill-boston-6cdef4` is 2.2 km away. Operator site confirms 855 River St.
+- Irie Jamaican Style Restaurant — keep `irie-jamaican-style-restaurant-boston-f0087d` (Census pin within 7 m of 1450 Dorchester Ave). Alias pin is 891 m away.
+
+Still held: Cafe Angelinos (domain expired; one pin matches Census), Little Pecan (two different Boston streets numbered 296 Washington), Legal Sea Foods (names differ; downtown pin matches the official 558 Washington St location).
+
+## Address fills (migration 063)
+
+17 Boston rows with an empty address received the street from one active food license within 80 m: 89 Charles, Annie’s Bakery and Cafe, Applebee’s, Charles Playhouse, Gong Cha, Honeygrow, International House of Pancakes, Joey Bats Cafe, Kung Fu Tea, Melting Sun, Squeeze Juice Co, Sweet BoBa, Tbaar, Tea-Do, The Daily Catch, Urban Wild, Vivi Bubble Tea. The other 53 no-address rows stay unchanged, including a false Finch / Bulfinch match that was rejected.
+
+## Saved references on an alias
+
+A favorite stays on the alias venue id. `GET /api/favorites` now also returns `canonical_id` and `canonical_slug` for a reviewed alias. The canonical page treats that favorite as saved, and unsaving from the canonical page deletes the alias favorite. The stored favorite row is not rewritten.
+
+## Migration number risk
+
+Other agents may add migrations numbered 059 or 060. This branch already uses 059 and 060. Later files on this branch are 061, 062, and 063. If another branch lands a different 059 or 060 first, startup will skip or conflict on the filename and this branch must be renumbered before deploy.
+
+After backend deploy, migrations 059 through 063 run at startup if identity still matches.
 
 Rollback duplicates:
 

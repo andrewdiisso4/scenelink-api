@@ -31,6 +31,25 @@ test('duplicate suppression migration is reversible, identity-guarded, and never
   assert.match(dup, /Rollback/);
 });
 
+test('later cleanup migrations stay reversible, identity-guarded, and skip claimed rows', () => {
+  const hide2 = fs.readFileSync(path.join(__dirname, '../migrations/061_hide_confirmed_closed_20261230.sql'), 'utf8');
+  const dups = fs.readFileSync(path.join(__dirname, '../migrations/062_reviewed_pin_duplicates_20261230.sql'), 'utf8');
+  const addr = fs.readFileSync(path.join(__dirname, '../migrations/063_fill_boston_license_addresses_20261230.sql'), 'utf8');
+  for (const sql of [hide2, dups, addr]) {
+    assert.match(sql, /REQUIRES a verified backup/);
+    assert.match(sql, /is_claimed IS NOT TRUE/);
+    assert.doesNotMatch(sql, /\b(DELETE|DROP|TRUNCATE)\b/i);
+  }
+  assert.match(hide2, /Sweet Cheeks Q/);
+  assert.match(hide2, /The Pearl/);
+  assert.doesNotMatch(hide2, /B&G Oysters|The Broadway|Gennaro|The Well/);
+  assert.match(dups, /Viko/);
+  assert.match(dups, /Irie Jamaican/);
+  assert.doesNotMatch(dups, /Little Pecan|Legal Sea|Cafe Angelinos/);
+  assert.match(addr, /active-food-establishment-licenses|NULLIF\(btrim/);
+  assert.equal((addr.match(/'[0-9a-f-]{36}'/g) || []).length, 17);
+});
+
 test('closed-venue hide migration is sticky, identity-guarded, and never deletes', () => {
   assert.match(hide, /REQUIRES a verified backup/);
   assert.match(hide, /v\.hidden_at IS NULL/);

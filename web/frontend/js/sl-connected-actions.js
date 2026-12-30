@@ -55,12 +55,14 @@
    const text=b.querySelector('.sl-btn-label,.btn-label'),label=saved?'Saved':'Save';if(text){if(text.textContent!==label)text.textContent=label;}
    else{const node=[...b.childNodes].find(n=>n.nodeType===3&&/^\s*Saved?\s*$/.test(n.textContent));if(node&&node.textContent.trim()!==label)node.textContent=node.textContent.replace(/Saved?/,label);}});
  }
- function savedSet(data){if(!Array.isArray(data.favorites))throw new Error('Saved venues could not be checked. Please retry.');return new Set(data.favorites.map(v=>v.venue_id||v.id));}
- function updateState(data){favorites=savedSet(data);cached=null;window._slSavedVenues=Object.fromEntries(data.favorites.map(v=>[v.venue_id||v.id,v]));writeCache();syncButtons();}
+ let aliasForCanonical={};
+ function savedSet(data){if(!Array.isArray(data.favorites))throw new Error('Saved venues could not be checked. Please retry.');const ids=new Set();aliasForCanonical={};for(const v of data.favorites){const id=v.venue_id||v.id;if(!id)continue;ids.add(id);if(v.canonical_id){ids.add(v.canonical_id);aliasForCanonical[v.canonical_id]=id;}}return ids;}
+ function storedFavoriteId(id){return aliasForCanonical[id]||id;}
+ function updateState(data){favorites=savedSet(data);cached=null;window._slSavedVenues=Object.fromEntries(data.favorites.flatMap(v=>{const id=v.venue_id||v.id;const rows=[[id,v]];if(v.canonical_id)rows.push([v.canonical_id,v]);return rows;}));writeCache();syncButtons();}
  // A background refresh never overwrites a heart that is mid-write; commit() asks for a forced read.
  async function refresh(force){const s=C.token(),e=epoch,serial=++loadSerial;lastRefresh=Date.now();if(!s){favorites=new Set();cached=null;window._slSavedVenues={};syncButtons();return;}
   try{const d=await C.request('/favorites');if(current(s,e)&&serial===loadSerial&&(force===true||!inflight.size))updateState(d);}catch(_){/* Unknown save state must not be replaced with invented saved records. */}}
- function apply(id,saved){if(!favorites)favorites=new Set(cached||[]);cached=null;if(saved)favorites.add(id);else favorites.delete(id);syncButtons();}
+ function apply(id,saved){if(!favorites)favorites=new Set(cached||[]);cached=null;if(saved)favorites.add(id);else{favorites.delete(id);const alias=aliasForCanonical[id];if(alias)favorites.delete(alias);const canon=Object.keys(aliasForCanonical).find(key=>aliasForCanonical[key]===id);if(canon)favorites.delete(canon);}syncButtons();}
  function broadcast(detail){window.dispatchEvent(new CustomEvent('sl-lists-changed',{detail}));try{if(channel)channel.postMessage({t:hash(C.token()),detail});}catch(_){}}
  function commit(id,desired){
   const s=C.token(),e=epoch;if(!s)return Promise.reject(C.error('Sign in to save this venue.',401,'AUTH_REQUIRED'));
@@ -72,7 +74,8 @@
    const was=favorites.has(id);if(typeof entry.desired!=='boolean')entry.desired=!was;const want=entry.desired;
    apply(id,want);
    try{
-    const d=await C.request('/favorites/'+enc(id),{method:want?'POST':'DELETE'});
+    const writeId=storedFavoriteId(id);
+    const d=await C.request('/favorites/'+enc(writeId),{method:want?'POST':'DELETE'});
     if(!current(s,e))throw accountChanged();
     if(d.favorited!==want)throw new Error('The change was not confirmed. Please retry.');
     writeCache();broadcast({venue_id:id,favorited:want,confirmed:true});
