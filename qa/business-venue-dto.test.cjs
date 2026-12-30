@@ -47,7 +47,7 @@ test('every business venue response sanitizes a sentinel driver row, including c
  mock('../src/config/database',fixturePool);
  mock('../src/middleware/auth',{generateBusinessToken:()=> 'local-fixture-token',requireBusinessAuth:(req,res,next)=>{req.user={id:ownerId,role:'business'};next();}});
  mock('bcryptjs',{hash:async()=> 'local-test-hash',compare:async()=>true});
- mock('../src/middleware/rateLimits',{authLimiter:(req,res,next)=>next(),passwordResetLimiter:(req,res,next)=>next(),contactLimiter:(req,res,next)=>next(),businessSearchLimiter:(req,res,next)=>next()});
+ mock('../src/middleware/rateLimits',{authLimiter:(req,res,next)=>next(),passwordResetLimiter:(req,res,next)=>next(),contactLimiter:(req,res,next)=>next(),businessSearchLimiter:(req,res,next)=>next(),writeLimiter:(req,res,next)=>next()});
  mock('../src/services/mailer',{});
  const routePath=require.resolve('../src/routes/business'),previousRoute=require.cache[routePath];delete require.cache[routePath];
  let server;

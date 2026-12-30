@@ -12,7 +12,4 @@ CREATE TABLE IF NOT EXISTS review_owner_replies (
   moderation_status text NOT NULL DEFAULT 'visible' CHECK (moderation_status IN ('visible','auto_hidden','hidden')),
   UNIQUE(review_id, review_created_at)
 );
-ALTER TABLE content_reports DROP CONSTRAINT IF EXISTS content_reports_target_type_check;
-ALTER TABLE content_reports ADD CONSTRAINT content_reports_target_type_check
-  CHECK (target_type IN ('post','review','user','comment','message','review_reply'));
 CREATE INDEX IF NOT EXISTS review_owner_replies_business_idx ON review_owner_replies(business_user_id);

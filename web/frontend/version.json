@@ -18,5 +18,6 @@
   "admin_controller_cache_key": "connected-20261230-launch-v11",
   "business_controller_cache_key": "connected-20261230-launch-v11",
   "review_lifecycle_migration": "059_member_review_lifecycle.sql",
-  "owner_reply_migration": "060_review_owner_replies.sql"
+  "owner_reply_migration": "060_review_owner_replies.sql",
+  "owner_reply_reports_migration": "061_review_owner_reply_reports.sql"
 }

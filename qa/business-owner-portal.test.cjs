@@ -83,6 +83,7 @@ test('owner claim, session, reporting, listing edit and emailed recovery use the
     await db.query("UPDATE reviews SET author_deleted_at=now() WHERE content='Deleted note'");
     await db.query("INSERT INTO content_reports SELECT 'review',id,'actioned' FROM reviews WHERE content='Reported note'");
     await db.exec(require('node:fs').readFileSync(path.join(__dirname,'../migrations/060_review_owner_replies.sql'),'utf8'));
+    await db.exec(require('node:fs').readFileSync(path.join(__dirname,'../src/migrations/061_review_owner_reply_reports.sql'),'utf8'));
     await db.query('UPDATE venues SET is_active=true,is_claimed=true WHERE id=$1',[venueId]);
     const ownReview=(await db.query("SELECT id FROM reviews WHERE content='Review for dining'")).rows[0].id;
     const privateReview=(await db.query("SELECT id FROM reviews WHERE content='Private note'")).rows[0].id;

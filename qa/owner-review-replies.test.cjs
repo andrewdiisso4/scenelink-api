@@ -19,6 +19,7 @@ test('owner reply visibility, current ownership, generation, separate moderation
     CREATE TABLE post_comments(id uuid PRIMARY KEY,user_id uuid,body text);
   `);
   await db.exec(fs.readFileSync(path.join(__dirname,'../migrations/060_review_owner_replies.sql'),'utf8'));
+  await db.exec(fs.readFileSync(path.join(__dirname,'../src/migrations/061_review_owner_reply_reports.sql'),'utf8'));
   const [owner,other,review,venue,author,viewer,viewer2,viewer3]=Array.from({length:8},randomUUID);
   await db.query("INSERT INTO users(id,email) VALUES($1,'reviewer@example.test'),($2,'viewer@example.test'),($3,'second@example.test'),($4,'third@example.test')",[author,viewer,viewer2,viewer3]);
   await db.query("INSERT INTO venues(id,name) VALUES($1,'Test venue')",[venue]);

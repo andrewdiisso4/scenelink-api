@@ -262,6 +262,7 @@ test('review privacy, venue rating integrity, and Discover use real rows only', 
     ALTER TABLE content_reports ADD COLUMN details text;
     ALTER TABLE content_reports ADD COLUMN created_at timestamptz DEFAULT NOW();`);
   await db.exec(fs.readFileSync(path.join(__dirname,'../migrations/060_review_owner_replies.sql'),'utf8'));
+  await db.exec(fs.readFileSync(path.join(__dirname,'../src/migrations/061_review_owner_reply_reports.sql'),'utf8'));
   const operator=randomUUID();
   await db.query("INSERT INTO business_users VALUES($1,'active',$2)",[operator,venue]);
   const ownerReply=await require('../src/services/review-owner-replies').mutate(db,{business:operator,venue,review:posted.review.id,content:'Thank you for the feedback',action:'create'});
