@@ -1,4 +1,4 @@
-/* Event page actions: RSVP (private by default), share. Server-rendered markup lives in src/services/event-html.js. */
+/* Event page actions: RSVP (private by default), share, nearby places, friends going. */
 (function () {
   'use strict';
   var root = document.querySelector('[data-sl-event-id]');
@@ -14,13 +14,45 @@
     Array.prototype.forEach.call(root.querySelectorAll('[data-sle-rsvp]'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-sle-rsvp') === mine)); });
   }
   function signedIn() { var C = window.SLConnected; try { return !!(C && C.token && C.token()); } catch (e) { return false; } }
-  // Refresh my RSVP once the API client is ready (the server page is cached and never personal).
+  function esc(value) {
+    var C = window.SLConnected;
+    if (C && C.esc) return C.esc(value);
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
+  }
+  function paintFriends(list) {
+    var box = document.getElementById('sleFriendsGoing');
+    if (!box) return;
+    if (!list || !list.length) { box.hidden = true; box.innerHTML = ''; return; }
+    box.hidden = false;
+    box.innerHTML = '<p class="sle-friends"><strong>Friends going</strong> ' + list.map(function (f) {
+      var name = f.display_name || f.username || 'Friend';
+      var href = f.username ? '/profile?u=' + encodeURIComponent(f.username) : '';
+      return href ? '<a href="' + esc(href) + '">' + esc(name) + '</a>' : esc(name);
+    }).join(', ') + '</p>';
+  }
+  function paintNearby(venues) {
+    var section = document.getElementById('sleNearby'), list = document.getElementById('sleNearbyList');
+    if (!section || !list) return;
+    if (!venues || !venues.length) { section.hidden = true; list.innerHTML = ''; return; }
+    section.hidden = false;
+    list.innerHTML = venues.map(function (v) {
+      var href = v.url || (v.slug ? '/venues/' + encodeURIComponent(v.slug) : '');
+      var label = esc(v.name || 'Listed place') + (v.neighborhood ? ' · ' + esc(v.neighborhood) : '');
+      return '<li>' + (href ? '<a href="' + esc(href) + '">' + label + '</a>' : label) + '</li>';
+    }).join('');
+  }
   function hydrate() {
     var C = window.SLConnected;
-    if (!C || !signedIn()) return;
+    if (!C || !C.request) return;
     C.request('/events/' + encodeURIComponent(id)).then(function (d) {
-      if (d && d.event) { mine = d.event.my_rsvp || ''; revision = d.event.my_rsvp_revision || 0; paint(); }
+      if (d && d.event) {
+        mine = d.event.my_rsvp || ''; revision = d.event.my_rsvp_revision || 0; paint();
+        paintFriends(d.event.friends_going);
+      }
     }).catch(function () {});
+    C.request('/events/' + encodeURIComponent(id) + '/nearby').then(function (d) {
+      paintNearby(d && d.venues);
+    }).catch(function () { paintNearby([]); });
   }
   root.addEventListener('click', function (e) {
     var b = e.target.closest('[data-sle-rsvp]');

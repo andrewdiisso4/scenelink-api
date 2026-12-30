@@ -16,7 +16,7 @@
   const eventHash=()=>{const m=/^#event=([0-9a-f-]{36})$/i.exec(window.location.hash||'');return m?m[1].toLowerCase():'';};
   const initialParams=new URLSearchParams(window.location.search);
   const DATE_RE=/^\d{4}-\d{2}-\d{2}$/;
-  const WHENS=['weekend'];
+  const WHENS=['weekend','week'];
   const CATS=[['music','Music'],['sports','Sports'],['theater','Theater & dance'],['comedy','Comedy'],['other','More']];
   let single=eventHash(),events=[],generation=0,hasMore=false,
     query=(initialParams.get('q')||'').trim().slice(0,160),
@@ -57,6 +57,7 @@
   function visible(){
     let rows=events.slice();
     if(when==='weekend'){const [a,b]=weekend();rows=rows.filter(e=>e.date&&e.date>=a&&e.date<=b);}
+    if(when==='week'){const t=todayET();rows=rows.filter(e=>e.date&&e.date>=t&&e.date<=plusDays(t,6));}
     if(cat)rows=rows.filter(e=>catOf(e)===cat);
     return rows;
   }
@@ -120,10 +121,11 @@
   }
   function chipsHtml(){
     const t=todayET(),tm=plusDays(t,1);
+    const nyeYear=t.slice(5)<='12-31'&&t.slice(0,4);const nye=(t<=nyeYear+'-12-31'?nyeYear:String(+nyeYear+1))+'-12-31';
     const dateChip=(label,on,attrs)=>'<button type="button" class="sle-chip" aria-pressed="'+on+'" '+attrs+'>'+label+'</button>';
     const counts={};events.forEach(e=>{const k=catOf(e);counts[k]=(counts[k]||0)+1;});
     return '<div class="sle-chips" role="group" aria-label="Dates">'+
-      dateChip('All dates',!date&&!when,'data-when=""')+dateChip('Tonight',date===t,'data-date="'+t+'"')+dateChip('Tomorrow',date===tm,'data-date="'+tm+'"')+dateChip('This weekend',when==='weekend','data-when="weekend"')+
+      dateChip('All dates',!date&&!when,'data-when=""')+dateChip('Tonight',date===t,'data-date="'+t+'"')+dateChip('Tomorrow',date===tm,'data-date="'+tm+'"')+dateChip('This week',when==='week','data-when="week"')+dateChip('This weekend',when==='weekend','data-when="weekend"')+(nye>=t?dateChip('New Year’s Eve',date===nye,'data-date="'+nye+'"'):'')+
       '<label class="sle-chip sle-chip--date'+(date&&date!==t&&date!==tm?' is-on':'')+'"><i class="fas fa-calendar" aria-hidden="true"></i><span class="sl-sr-only">Pick a date</span><input type="date" id="slEventDate" aria-label="Pick a date" value="'+E(date)+'" min="'+t+'"></label></div>'+
       '<div class="sle-chips" role="group" aria-label="Categories">'+'<button type="button" class="sle-chip" aria-pressed="'+(!cat)+'" data-cat="">All</button>'+
       CATS.filter(c=>counts[c[0]]||cat===c[0]).map(c=>'<button type="button" class="sle-chip" aria-pressed="'+(cat===c[0])+'" data-cat="'+c[0]+'">'+E(c[1])+(counts[c[0]]?' <span class="sle-n">'+counts[c[0]]+'</span>':'')+'</button>').join('')+'</div>';

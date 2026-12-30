@@ -9,6 +9,8 @@ const {safePublicHttps,availableVenueSQL}=require('../services/venue-helpers');
 const {applyReviewedEventCoords}=require('../services/event-venue-coords');
 const {eventVenuePhoto,publicEventPhoto,eventTileKind}=require('../services/event-photo');
 const {hiddenListingSQL}=require('../services/event-listing-filter');
+const {buildEventIcs,nearbyBox}=require('../services/event-actions');
+const {visibleDiscoveryHotSQL,discoverySchema}=require('../services/venue-duplicate-discovery');
 const SOURCES=new Set(['official_venue','organizer','ticketmaster','eventbrite']);
 const STATUSES=new Set(['going','interested','not_going']);
 function PUBLIC_EVENT(e='e',v='v') {
@@ -132,6 +134,37 @@ function install({router,pool,auth,write}) {
       WHERE er.user_id=$1 ORDER BY er.updated_at DESC,er.event_id LIMIT $2 OFFSET $3`,[req.user.id,limit+1,offset]);
     res.json({rsvps:r.rows.slice(0,limit).map(row=>({...row,rsvp_is_reservation:false,booking_status:'not_booked'})),has_more:r.rows.length>limit,offset});
   }));
+  router.get('/events/:eventId/calendar.ics',auth.optionalAuth,H.wrap(async(req,res)=>{
+    const eventId=H.id(req.params.eventId,'event');
+    const r=await pool.query(`SELECT ${EVENT_COLUMNS} FROM events e LEFT JOIN venues v ON v.id=e.venue_id
+      WHERE e.id=$1 AND ${PUBLIC_EVENT()} AND e.date>=${EVENT_TODAY_SQL}`,[eventId]);
+    if(!r.rows.length)throw new H.HttpError(404,'Event unavailable');
+    const ics=buildEventIcs(publicEvent(r.rows[0]));
+    if(!ics)throw new H.HttpError(404,'Event unavailable');
+    res.setHeader('Content-Type','text/calendar; charset=utf-8');
+    res.setHeader('Content-Disposition','attachment; filename="scenelink-event.ics"');
+    res.send(ics);
+  }));
+  router.get('/events/:eventId/nearby',auth.optionalAuth,H.noStore,H.wrap(async(req,res)=>{
+    const eventId=H.id(req.params.eventId,'event');
+    const r=await pool.query(`SELECT ${EVENT_COLUMNS} FROM events e LEFT JOIN venues v ON v.id=e.venue_id
+      WHERE e.id=$1 AND ${PUBLIC_EVENT()} AND e.date>=${EVENT_TODAY_SQL}`,[eventId]);
+    if(!r.rows.length)throw new H.HttpError(404,'Event unavailable');
+    const event=publicEvent(r.rows[0]);
+    const box=nearbyBox(event);
+    if(!box)return res.json({venues:[],event_id:eventId,located:false});
+    const schema=await discoverySchema(pool).catch(()=>null);
+    const venues=await pool.query(`SELECT v.id,v.slug,v.name,v.type,v.neighborhood,v.lat,v.lng
+      FROM venues v WHERE ${availableVenueSQL('v')} AND ${visibleDiscoveryHotSQL('v', schema)}
+        AND v.lat BETWEEN $1 AND $3 AND v.lng BETWEEN $2 AND $4
+        AND lower(COALESCE(NULLIF(v.type,''), v.category, '')) = ANY($5::text[])
+      ORDER BY ((v.lat-$6)*(v.lat-$6) + (v.lng-$7)*(v.lng-$7)), v.name, v.id LIMIT 8`,
+      [box[0],box[1],box[2],box[3],['restaurant','dining','bar','pub','cafe','coffee','lounge','cocktail_bar'], Number(event.lat), Number(event.lng)]);
+    res.json({event_id:eventId,located:true,venues:venues.rows.map(row=>({
+      id:row.id,slug:row.slug,name:row.name,type:row.type||null,neighborhood:row.neighborhood||null,
+      url:row.slug?'/venues/'+encodeURIComponent(row.slug):null
+    }))});
+  }));
   router.get('/events/:eventId',auth.optionalAuth,H.noStore,H.wrap(async(req,res)=>{
     const eventId=H.id(req.params.eventId,'event');
     const r=await pool.query(`SELECT ${EVENT_COLUMNS},${personal} FROM events e LEFT JOIN venues v ON v.id=e.venue_id
@@ -140,6 +173,15 @@ function install({router,pool,auth,write}) {
     const one=publicEvent(r.rows[0]);
     const today=(await pool.query(`SELECT to_char(${EVENT_TODAY_SQL},'YYYY-MM-DD') AS day`)).rows[0].day;
     one.ended=String(one.date||'')<today;
+    one.friends_going=[];
+    if(req.user?.id){
+      const friends=await pool.query(`SELECT u.id,u.username,u.display_name,u.avatar_url
+        FROM event_rsvps er JOIN users u ON u.id=er.user_id
+        WHERE er.event_id=$2 AND er.status='going' AND er.audience='public'
+          AND u.id<>$1 AND ${H.actorSQL('u','$1')} AND ${H.friendSQL('u.id','$1')}
+        ORDER BY lower(u.display_name),u.id LIMIT 12`,[req.user.id,eventId]);
+      one.friends_going=friends.rows;
+    }
     if(req.query.with_slots!=='1')return res.json({event:one});
     // Sibling time slots of the same listing on the same day (same grouping rule as the list).
     const sib=await pool.query(`SELECT ${EVENT_COLUMNS},${personal} FROM events e LEFT JOIN venues v ON v.id=e.venue_id
