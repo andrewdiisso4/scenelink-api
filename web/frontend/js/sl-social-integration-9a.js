@@ -243,6 +243,7 @@
       case 'room_invitation': case 'plan_invite': return actor+' invited you to a private plan';
       case 'room_accepted': case 'plan_accept': return actor+' joined your plan';
       case 'room_declined': return actor+' declined your plan invitation';
+      case 'room_rsvp': return actor+' updated their plan RSVP';
       case 'room_confirmed': return 'Your group selected a venue. This is not a reservation.';
       case 'check_in': case 'checkin': return actor+' checked in';
       default: return n.message || (n.data && n.data.message) || actor+' interacted with you';
@@ -257,7 +258,7 @@
       case 'comment_reply': return 'fas fa-reply';
       case 'message': case 'new_message': return 'fas fa-paper-plane';
       case 'list_invitation': return 'fas fa-list';
-      case 'room_invitation': case 'room_accepted': case 'room_declined': case 'room_confirmed': case 'plan_invite': case 'plan_accept': return 'fas fa-calendar';
+      case 'room_invitation': case 'room_accepted': case 'room_declined': case 'room_confirmed': case 'room_rsvp': case 'plan_invite': case 'plan_accept': return 'fas fa-calendar';
       default: return 'fas fa-bell';
     }
   }
@@ -270,7 +271,7 @@
       var actor=n.actor_username || (validId(n.actor_id)?n.actor_id:null) || d.username;
       return actor?'/profile?u='+encodeURIComponent(actor):'/profile#friends';
     }
-    if(/^room_(invitation|accepted|declined|confirmed)$/.test(n.type)) return '/plan-with-friends'+(n.ref_type==='room' && validId(n.ref_id)?'?room_id='+encodeURIComponent(n.ref_id):'');
+    if(/^room_(invitation|accepted|declined|confirmed|rsvp)$/.test(n.type)) return '/plan-with-friends'+(n.ref_type==='room' && validId(n.ref_id)?'?room_id='+encodeURIComponent(n.ref_id):'');
     if(n.type==='plan_invite' || n.type==='plan_accept') return '/plan-with-friends';
     if(/^(post_like|post_comment|mention|comment_reply)$/.test(n.type)){
       var pid=(n.ref_type==='post'&&validId(n.ref_id))?n.ref_id:(validId(d.post_id)?d.post_id:null);

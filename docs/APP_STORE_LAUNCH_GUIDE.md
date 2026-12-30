@@ -205,6 +205,19 @@ In Xcode:
   "Back online".
 - Open `https://scenelink.app/venues/<slug>` from Notes or Messages; it opens in
   the app after the Team ID swap.
+
+## Remaining owner and device gates
+
+These cannot be finished from this repository alone:
+
+- Replace the `TEAMID` placeholder in `apple-app-site-association` with the real Apple Team ID.
+- Change `aps-environment` from `development` to `production` for App Store / TestFlight production push.
+- Xcode signing, archive, and TestFlight upload on a Mac.
+- Universal Links and push permission on a physical iPhone.
+- App Store privacy labels and age rating in App Store Connect.
+- APNs key and Render env vars listed above.
+
+Do not treat a Linux Capacitor checkout as App Store ready.
 - Keyboard shows the accessory bar; inputs are not hidden behind the keyboard.
 - Delete account works (use a test account created for this, not Andrew's).
 
