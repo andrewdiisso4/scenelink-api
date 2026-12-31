@@ -30,6 +30,20 @@
       return href ? '<a href="' + esc(href) + '">' + esc(name) + '</a>' : esc(name);
     }).join(', ') + '</p>';
   }
+  function paintRetain(event) {
+    if (!event) return;
+    Array.prototype.forEach.call(root.querySelectorAll('[data-sle-follow]'), function (b) {
+      var kind = b.getAttribute('data-sle-follow');
+      var on = kind === 'venue' ? !!event.following_venue : !!event.following_attraction;
+      b.setAttribute('aria-pressed', String(on));
+      b.textContent = on ? (kind === 'venue' ? 'Following venue' : 'Following artist') : (kind === 'venue' ? 'Follow venue' : 'Follow artist');
+    });
+    var remind = root.querySelector('[data-sle-remind]');
+    if (remind) {
+      remind.setAttribute('aria-pressed', String(!!event.reminder_enabled));
+      remind.textContent = event.reminder_enabled ? 'Reminder on' : 'Remind me';
+    }
+  }
   function paintNearby(venues) {
     var section = document.getElementById('sleNearby'), list = document.getElementById('sleNearbyList');
     if (!section || !list) return;
@@ -48,6 +62,7 @@
       if (d && d.event) {
         mine = d.event.my_rsvp || ''; revision = d.event.my_rsvp_revision || 0; paint();
         paintFriends(d.event.friends_going);
+        paintRetain(d.event);
       }
     }).catch(function () {});
     C.request('/events/' + encodeURIComponent(id) + '/nearby').then(function (d) {
@@ -72,6 +87,36 @@
         mine = prev; paint();
         toast((err && err.message) || 'Couldn’t save your RSVP. Try again.');
       }).then(function () { busy = false; });
+      return;
+    }
+    var follow = e.target.closest('[data-sle-follow]');
+    if (follow) {
+      e.preventDefault();
+      var C2 = window.SLConnected;
+      if (!C2 || !signedIn()) { toast('Sign in to follow.', '/login?next=' + encodeURIComponent(location.pathname), 'Sign in'); return; }
+      var kind = follow.getAttribute('data-sle-follow'), key = follow.getAttribute('data-follow-key'), label = follow.getAttribute('data-follow-label') || '';
+      var on = follow.getAttribute('aria-pressed') === 'true';
+      var reqFollow = on
+        ? C2.request('/events/follows/' + encodeURIComponent(kind) + '/' + encodeURIComponent(key), { method: 'DELETE' })
+        : C2.request('/events/follows', { method: 'PUT', body: { kind: kind, target_key: key, label: label } });
+      reqFollow.then(function () {
+        follow.setAttribute('aria-pressed', on ? 'false' : 'true');
+        follow.textContent = on ? (kind === 'venue' ? 'Follow venue' : 'Follow artist') : (kind === 'venue' ? 'Following venue' : 'Following artist');
+        toast(on ? 'Unfollowed.' : 'Following. New listed events will show in notifications.');
+      }).catch(function (err) { toast((err && err.message) || 'Couldn’t update that follow.'); });
+      return;
+    }
+    var remind = e.target.closest('[data-sle-remind]');
+    if (remind) {
+      e.preventDefault();
+      var C3 = window.SLConnected;
+      if (!C3 || !signedIn()) { toast('Sign in to get a reminder.', '/login?next=' + encodeURIComponent(location.pathname), 'Sign in'); return; }
+      var reminded = remind.getAttribute('aria-pressed') === 'true';
+      C3.request('/events/' + encodeURIComponent(id) + '/reminder', { method: 'PUT', body: { enabled: !reminded } }).then(function () {
+        remind.setAttribute('aria-pressed', reminded ? 'false' : 'true');
+        remind.textContent = reminded ? 'Remind me' : 'Reminder on';
+        toast(reminded ? 'Reminder off.' : 'We’ll remind you in SceneLink before this event.');
+      }).catch(function (err) { toast((err && err.message) || 'Couldn’t save that reminder.'); });
       return;
     }
     var s = e.target.closest('[data-sle-share]');

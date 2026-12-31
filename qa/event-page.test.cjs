@@ -1,7 +1,7 @@
 'use strict';
 // Dedicated event page and the event image fallback order (Andrew, Dec 17 2026):
 // admin cover → licensed → credited venue photo → Mapillary street view → Google photo → branded tile.
-// Feed artwork (image_url) is never used. Fictional rows only.
+// Ticketmaster images are used only from allowed provider hosts. Other feed artwork is ignored. Fictional rows only.
 const test=require('node:test');const assert=require('node:assert/strict');
 process.env.MAPILLARY_CLIENT_TOKEN=process.env.MAPILLARY_CLIENT_TOKEN||'fictional-token-for-tests';
 const {eventVenuePhoto,publicEventPhoto,eventTileKind}=require('../src/services/event-photo');
@@ -29,9 +29,11 @@ test('credited photos carry their credit; Google is labelled',()=>{
   const c=publicEventPhoto(eventVenuePhoto({...base,...credited}));assert.equal(c.credit.kind,'venue_website');assert.ok(c.credit.text);
   const g=publicEventPhoto(eventVenuePhoto({...base,...google}));assert.equal(g.credit.text,'Photo via Google');
 });
-test('feed artwork is never used, and tiles get a category icon',()=>{
-  const row={id:'22222222-2222-4222-8222-222222222222',title:'Fictional Jazz Night',category:'Music',date:'2026-12-20',start_time:'20:00:00',image_url:'https://feed.example/artwork.jpg',venue_photo_row:null};
-  const ev=publicEvent(row);assert.equal(ev.image_url,null);assert.equal(ev.venue_photo,null);assert.equal(ev.tile_kind,'music');
+test('unrelated feed artwork is ignored, Ticketmaster images are kept, and tiles get a category icon',()=>{
+  const row={id:'22222222-2222-4222-8222-222222222222',title:'Fictional Jazz Night',category:'Music',date:'2026-12-20',start_time:'20:00:00',image_url:'https://feed.example/artwork.jpg',source:'ticketmaster',venue_photo_row:null};
+  const ev=publicEvent(row);assert.equal(ev.image_url,null);assert.equal(ev.venue_photo,null);assert.equal(ev.hero_photo,null);assert.equal(ev.tile_kind,'music');
+  const tm=publicEvent({...row,image_url:'https://s1.ticketm.net/dam/a/abc/fictional.jpg'});
+  assert.equal(tm.image_url,'https://s1.ticketm.net/dam/a/abc/fictional.jpg');assert.equal(tm.hero_photo.kind,'ticketmaster');
   assert.equal(eventTileKind({category:'Sports'}),'sports');assert.equal(eventTileKind({category:'Comedy'}),'comedy');assert.equal(eventTileKind({category:''}),'event');
 });
 test('event page: canonical, large share image, JSON-LD Event, hero, CTA, RSVP, share, more like this',()=>{
@@ -45,7 +47,8 @@ test('event page: canonical, large share image, JSON-LD Event, hero, CTA, RSVP, 
   assert.equal(ld['@type'],'Event');assert.equal(ld.name,'Fictional Hockey Night');assert.match(ld.startDate,/^2026-12-21T19:00/);assert.equal(ld.location.name,'Fictional Arena');assert.equal(ld.offers.url,'https://tickets.example/e/1');
   assert.match(html,/sle-hero--tile/);assert.match(html,/https:\/\/tickets\.example\/e\/1/);
   assert.match(html,/data-sle-rsvp="going"|data-rsvp="going"/);assert.match(html,/[Ss]hare/);
-  assert.match(html,/calendar\.ics/);assert.match(html,/Plan with friends/);
+  assert.match(html,/calendar\.ics/);assert.match(html,/Add to calendar/);assert.match(html,/Get there/);assert.match(html,/Plan with friends/);
+  assert.match(html,/sle-tile-label/);
   assert.match(html,/\/events\/44444444-4444-4444-8444-444444444444/);assert.match(html,/\/venues\/fictional-arena/);
   assert.doesNotMatch(html,/feed\.example|artwork/);
   const withPhoto=renderEventPage({...ev,venue_photo:{url:'https://fictional.example/hall.jpg',kind:'credited',credit:{kind:'venue_website',text:'Photo via venue website',source_url:'https://fictional.example/'}}});

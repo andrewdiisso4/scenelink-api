@@ -1,6 +1,7 @@
 'use strict';
 // Server-rendered, shareable event page: /events/<id>. Facts come only from the reviewed event row and
-// its linked venue. The hero is the venue's own photo (credited first) or a branded tile, never feed artwork.
+// its linked venue. The hero is a Ticketmaster image when the provider supplied one, otherwise the
+// venue's own photo, otherwise a branded category tile.
 const {esc, ASSET_TAG, ORIGIN, siteChrome} = require('./venue-html');
 const {eventTileKind} = require('./event-photo');
 const {googleCalendarUrl, outlookCalendarUrl, directionsLinks, rideshareLinks} = require('./event-actions');
@@ -69,21 +70,28 @@ const TILE_ICONS = {
 /** Branded fallback tile: category icon on the gold gradient (no lone letter). */
 function tile(kind, label, cls) {
   const k = TILE_ICONS[kind] ? kind : 'event';
-  return '<div class="' + (cls || 'sle-tile') + ' sle-tile--' + k + '" role="img" aria-label="' + esc(label || CAT[k]) + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + TILE_ICONS[k] + '</svg></div>';
+  return '<div class="' + (cls || 'sle-tile') + ' sle-tile--' + k + '" role="img" aria-label="' + esc(label || CAT[k]) + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + TILE_ICONS[k] + '</svg><span class="sle-tile-label">' + esc(CAT[k]) + '</span></div>';
+}
+function eventPhoto(event) {
+  if (event && event.hero_photo && event.hero_photo.url) return event.hero_photo;
+  if (event && event.provider_photo && event.provider_photo.url) return event.provider_photo;
+  if (event && event.venue_photo && event.venue_photo.url) return event.venue_photo;
+  return null;
 }
 function photoCredit(photo) {
   const c = photo && photo.credit;
   if (!c) return '';
+  if (c.kind === 'ticketmaster') return '<figcaption class="sl-photo-credit">Image via Ticketmaster</figcaption>';
   if (c.kind === 'google') return '<figcaption class="sl-photo-credit">Venue photo via Google</figcaption>';
   if (c.kind === 'venue_website') return '<figcaption class="sl-photo-credit">Venue photo via <a href="' + esc(c.source_url) + '" rel="noopener noreferrer">venue website</a></figcaption>';
   if (c.kind === 'mapillary') return '<figcaption class="sl-photo-credit">Street view near the venue © <a href="' + esc(c.source_url) + '" rel="noopener noreferrer">Mapillary contributors</a>, CC BY-SA 4.0</figcaption>';
   return '<figcaption class="sl-photo-credit">Venue photo: <a href="' + esc(c.source_url) + '" rel="noopener noreferrer">' + esc(c.title || 'source') + (c.author ? ' by ' + esc(c.author) : '') + '</a>' + (c.license ? ' · ' + (c.license_url ? '<a href="' + esc(c.license_url) + '" rel="noopener noreferrer">' + esc(c.license) + '</a>' : esc(c.license)) : '') + '</figcaption>';
 }
 function moreCard(e) {
-  const photo = e.venue_photo && e.venue_photo.url;
+  const photo = eventPhoto(e);
   const kind = e.tile_kind || eventTileKind(e);
   const media = photo
-    ? '<span class="sle-more-media sl-img-wrap"><img src="' + esc(photo) + '" alt="" loading="lazy" decoding="async" width="320" height="200"' + (e.venue_photo.street_view ? ' class="is-street"' : '') + '></span>'
+    ? '<span class="sle-more-media sl-img-wrap"><img src="' + esc(photo.url) + '" alt="" loading="lazy" decoding="async" width="320" height="200"' + (photo.street_view ? ' class="is-street"' : '') + '></span>'
     : '<span class="sle-more-media">' + tile(kind, CAT[kind], 'sle-tile sle-tile--sm') + '</span>';
   return '<li><a class="sle-more-card sl-press" href="/events/' + esc(e.id) + '">' + media + '<span class="sle-more-copy"><span class="sle-more-when">' + esc([shortDate(e.date), clock(e.start_time)].filter(Boolean).join(' · ')) + '</span><strong>' + esc(e.title) + '</strong><span class="sle-more-venue">' + esc(e.venue_name || '') + '</span></span></a></li>';
 }
@@ -96,7 +104,7 @@ function renderEventPage(event, {more = []} = {}) {
   const where = [event.venue_name, event.venue_neighborhood].filter(Boolean).join(', ');
   const title = event.title + (event.date ? ' · ' + shortDate(event.date) : '') + ' | SceneLink';
   const description = [event.title, when, where ? 'at ' + where : ''].filter(Boolean).join(' · ') + '. RSVP on SceneLink and get tickets from ' + ticketHost(event) + '.';
-  const photo = event.venue_photo && event.venue_photo.url ? event.venue_photo : null;
+  const photo = eventPhoto(event);
   const absPhoto = photo ? (photo.url.startsWith('/') ? ORIGIN + photo.url : photo.url) : '';
   const ticket = event.booking && event.booking.url ? event.booking.url : (event.event_url || '');
   const lat = Number(event.lat), lng = Number(event.lng);
@@ -116,7 +124,7 @@ function renderEventPage(event, {more = []} = {}) {
   const context = JSON.stringify({type: 'event', id: event.id, name: event.title, neighborhood: event.venue_neighborhood || null});
   const slots = Array.isArray(event.slots) && event.slots.length > 1 ? event.slots : [];
   const hero = photo
-    ? '<figure class="sle-hero sl-img-wrap"><img src="' + esc(photo.url) + '" alt="' + esc((event.venue_name || 'Venue') + ' — venue photo') + '" width="1200" height="675" fetchpriority="high" decoding="async"' + (photo.street_view ? ' class="is-street"' : '') + '>' + photoCredit(photo) + '</figure>'
+    ? '<figure class="sle-hero sl-img-wrap"><img src="' + esc(photo.url) + '" alt="' + esc(event.title + (photo.kind === 'ticketmaster' ? '' : ' — venue photo')) + '" width="1200" height="675" fetchpriority="high" decoding="async"' + (photo.street_view ? ' class="is-street"' : '') + '>' + photoCredit(photo) + '</figure>'
     : '<figure class="sle-hero sle-hero--tile">' + tile(kind, CAT[kind] + ' event', 'sle-tile sle-tile--hero') + '</figure>';
   const venueLink = event.venue_slug ? '/venues/' + encodeURIComponent(event.venue_slug) : '';
   const mapLink = '/map?focus=' + encodeURIComponent('event:' + event.id);
@@ -171,6 +179,7 @@ ${hero}
 ${when ? '<li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="14.5" rx="2.5"/><path d="M8 3.5v4M16 3.5v4M4 10h16"/></svg><span>' + esc(when) + '</span></li>' : ''}
 ${where ? '<li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg><span>' + (venueLink ? '<a href="' + esc(venueLink) + '">' + esc(where) + '</a>' : esc(where)) + '</span></li>' : ''}
 ${Number(event.attending_count) > 0 ? '<li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a5.5 5.5 0 0 1 3.5 6"/></svg><span>' + esc(event.attending_count) + ' going on SceneLink</span></li>' : ''}
+${event.price ? '<li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M16.5 7.5c0-1.7-2-3-4.5-3s-4.5 1.3-4.5 3 2 3 4.5 3 4.5 1.3 4.5 3-2 3-4.5 3-4.5-1.3-4.5-3"/></svg><span>' + esc(event.price) + ' listed by the provider</span></li>' : ''}
 </ul>
 <div class="sle-cta">
 ${ticket ? '<a class="sle-btn sle-btn--primary sl-press" href="' + esc(ticket) + '" target="_blank" rel="noopener noreferrer sponsored">Get tickets <span aria-hidden="true">↗</span></a>' : ''}
@@ -208,23 +217,34 @@ ${siteChrome.footer}
 `;
 }
 
+function menu(label, items) {
+  if (!items.length) return '';
+  return '<details class="sle-menu"><summary class="sle-btn sl-press">' + esc(label) + '</summary><div class="sle-menu-panel" role="group" aria-label="' + esc(label) + '">' + items.join('') + '</div></details>';
+}
 function actionLinks(event) {
   const google = googleCalendarUrl(event), outlook = outlookCalendarUrl(event);
   const dirs = directionsLinks(event), ride = rideshareLinks(event);
-  const bits = [];
-  if (event.id) bits.push('<a class="sle-btn sl-press" href="/api/events/' + esc(encodeURIComponent(event.id)) + '/calendar.ics">Apple / .ics calendar</a>');
-  if (google) bits.push('<a class="sle-btn sl-press" href="' + esc(google) + '" target="_blank" rel="noopener noreferrer">Google Calendar</a>');
-  if (outlook) bits.push('<a class="sle-btn sl-press" href="' + esc(outlook) + '" target="_blank" rel="noopener noreferrer">Outlook</a>');
+  const calendar = [];
+  if (event.id) calendar.push('<a class="sle-menu-link" href="/api/events/' + esc(encodeURIComponent(event.id)) + '/calendar.ics">Apple / .ics calendar</a>');
+  if (google) calendar.push('<a class="sle-menu-link" href="' + esc(google) + '" target="_blank" rel="noopener noreferrer">Google Calendar</a>');
+  if (outlook) calendar.push('<a class="sle-menu-link" href="' + esc(outlook) + '" target="_blank" rel="noopener noreferrer">Outlook</a>');
+  const there = [];
   if (dirs) {
-    bits.push('<a class="sle-btn sl-press" href="' + esc(dirs.google) + '" target="_blank" rel="noopener noreferrer">Google Maps</a>');
-    bits.push('<a class="sle-btn sl-press" href="' + esc(dirs.apple) + '" target="_blank" rel="noopener noreferrer">Apple Maps</a>');
+    there.push('<a class="sle-menu-link" href="' + esc(dirs.google) + '" target="_blank" rel="noopener noreferrer">Google Maps</a>');
+    there.push('<a class="sle-menu-link" href="' + esc(dirs.apple) + '" target="_blank" rel="noopener noreferrer">Apple Maps</a>');
   }
   if (ride) {
-    bits.push('<a class="sle-btn sl-press" href="' + esc(ride.uber) + '" target="_blank" rel="noopener noreferrer">Uber</a>');
-    bits.push('<a class="sle-btn sl-press" href="' + esc(ride.lyft) + '" target="_blank" rel="noopener noreferrer">Lyft</a>');
+    there.push('<a class="sle-menu-link" href="' + esc(ride.uber) + '" target="_blank" rel="noopener noreferrer">Uber</a>');
+    there.push('<a class="sle-menu-link" href="' + esc(ride.lyft) + '" target="_blank" rel="noopener noreferrer">Lyft</a>');
   }
-  bits.push('<a class="sle-btn sl-press" href="/plan-with-friends">Plan with friends</a>');
-  return bits.length ? '<div class="sle-actions-extra" aria-label="Calendar, directions, and planning">' + bits.join('') + '</div>' : '';
+  const follow = [];
+  if (event.venue_id) follow.push('<button type="button" class="sle-menu-link" data-sle-follow="venue" data-follow-key="' + esc(event.venue_id) + '" data-follow-label="' + esc(event.venue_name || 'Venue') + '">Follow venue</button>');
+  if (event.attraction_key) follow.push('<button type="button" class="sle-menu-link" data-sle-follow="attraction" data-follow-key="' + esc(event.attraction_key) + '" data-follow-label="' + esc(event.attraction_name || event.title) + '">Follow artist</button>');
+  follow.push('<button type="button" class="sle-menu-link" data-sle-remind>Remind me</button>');
+  return '<div class="sle-actions-extra" aria-label="Calendar, directions, and planning">' +
+    menu('Add to calendar', calendar) + menu('Get there', there) +
+    '<a class="sle-btn sl-press" href="/plan-with-friends">Plan with friends</a>' +
+    '</div><div class="sle-retain" aria-label="Reminders and follows">' + follow.join('') + '</div>';
 }
 
 function renderEventNotFound() {

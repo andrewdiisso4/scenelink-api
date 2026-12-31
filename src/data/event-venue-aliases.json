@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "notes": "Explicit Ticketmaster venue names mapped to SceneLink directory slugs. Each pair was checked against the public directory name, street address, and coordinates. Nearby businesses such as Track Zero Taproom or Hurricane's at the Garden are never aliases for TD Garden. Venues absent from the directory stay unlinked.",
+  "aliases": {
+    "brighton music hall presented by citizens": "brighton-music-hall-boston-b062c6",
+    "citizens house of blues boston": "house-of-blues-1712242953",
+    "house of blues boston": "house-of-blues-1712242953",
+    "royale boston": "bowery-boston-boston-3bff03",
+    "the grand boston": "the-grand-boston-yxlmi",
+    "scorpion bar boston": "scorpion-bar-boston-6s8nm",
+    "boch center wang theatre": "wang-theater-z6779",
+    "boch center wang theater": "wang-theater-z6779",
+    "wang theatre": "wang-theater-z6779",
+    "charles playhouse theater 2": "charles-playhouse-fm1be",
+    "charles playhouse theatre 2": "charles-playhouse-fm1be"
+  }
+}

@@ -110,7 +110,7 @@ test('import writes provider coordinates on insert and update', async () => {
   assert.deepEqual(insert.params.slice(10, 14), [42.3522, -71.1186, 'A1', null]);
   assert.equal(insert.params[14], 'allston');
   assert.match(update.text, /neighborhood_slug=\$15/);
-  assert.match(insert.text, /neighborhood_slug\) VALUES\(/);
+  assert.match(insert.text, /neighborhood_slug,image_url,attraction_name\) VALUES\(/);
 });
 
 // The route modules load launch/session.js, which refuses to start without a real-looking JWT secret.
