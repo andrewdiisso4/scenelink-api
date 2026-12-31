@@ -18,6 +18,7 @@ test('external event links never establish reservations and unsafe links disappe
 test('event public policy requires source review and counts only explicitly public real RSVPs',()=>{
   assert.match(E.PUBLIC_EVENT(),/source_review_status='reviewed'/);
   assert.match(E.PUBLIC_EVENT(),/source_reviewed_at IS NOT NULL/);
+  assert.match(E.PUBLIC_EVENT(),/eventflow/);
   assert.match(E.EVENT_COLUMNS,/er\.audience='public'/);
   assert.match(E.EVENT_COLUMNS,/attendee\.is_private,false\)=false/);
   assert.doesNotMatch(E.EVENT_COLUMNS,/e\.attending_count|e\.rating/);

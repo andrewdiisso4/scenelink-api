@@ -7,6 +7,7 @@
 const H = require('./shared');
 const Messages = require('./messages');
 const {availableVenueSQL,bookingLink,safePublicHttps}=require('../services/venue-helpers');
+const {EVENT_TODAY_SQL}=require('../services/event-calendar');
 const MAX_MEMBERS = 20, MAX_OPTIONS = 30;
 const AVAILABLE_VENUE=availableVenueSQL('');
 const ROOM_MEMBER = `(r.owner_id=$1 OR EXISTS(SELECT 1 FROM launch_room_members mine
@@ -637,7 +638,7 @@ function install({router,pool,auth,write}) {
       await serialize(db,rid);
       await lockRoomPairs(db,rid,me);const head=await room(db,me,rid,{lock:true});writable(head);
       const venue=await db.query(`SELECT id FROM venues WHERE id=$1 AND ${AVAILABLE_VENUE}`,[vid]);if(!venue.rows.length)throw new H.HttpError(404,'Venue unavailable');
-      if(eventId){const ev=await db.query('SELECT id FROM events WHERE id=$1 AND venue_id=$2 AND is_active IS NOT FALSE',[eventId,vid]);if(!ev.rows.length)throw new H.HttpError(404,'Event unavailable at this venue');}
+      if(eventId){const {PUBLIC_EVENT}=require('./events');const ev=await db.query(`SELECT e.id FROM events e LEFT JOIN venues v ON v.id=e.venue_id WHERE e.id=$1 AND e.venue_id=$2 AND ${PUBLIC_EVENT()} AND e.date>=${EVENT_TODAY_SQL}`,[eventId,vid]);if(!ev.rows.length)throw new H.HttpError(404,'Event unavailable at this venue');}
       const exists=await db.query('SELECT venue_id,event_id FROM launch_room_options WHERE room_id=$1 AND venue_id=$2',[rid,vid]);
       if(exists.rows.length){
         // Adding an event to a venue that is already a stop attaches the event; it never duplicates the stop.

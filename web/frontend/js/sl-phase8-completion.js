@@ -212,7 +212,7 @@
     var proof = document.querySelector('[data-sl-proof="events"]');
     if (!rail && !proof) return;
     try {
-      var data = await withRetry(function(){ return api('/events?limit=40'); });
+      var data = await withRetry(function(){ return api('/events?limit=40&group=slots'); });
       var list = (data && Array.isArray(data.events)) ? data.events : [];
       var cutoff = Date.now() - 2 * 3600000, titles = {}, items = [];
       list.forEach(function(ev){

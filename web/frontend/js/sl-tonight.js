@@ -258,7 +258,7 @@
     });
   }
   function loadEvents(now) {
-    return getJson('/api/events?date=' + now.date + '&limit=100').then(function (d) {
+    return getJson('/api/events?date=' + now.date + '&limit=100&group=slots').then(function (d) {
       return (Array.isArray(d && d.events) ? d.events : []).filter(function (e) {
         if (!e || !e.title || String(e.date || '').slice(0, 10) !== now.date) return false;
         var st = toMin(e.start_time);
