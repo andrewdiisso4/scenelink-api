@@ -8,7 +8,11 @@ const {groupEventSlots, collapseRecurring}=require('../services/event-grouping')
 const {safePublicHttps,availableVenueSQL}=require('../services/venue-helpers');
 const {applyReviewedEventCoords}=require('../services/event-venue-coords');
 const {eventVenuePhoto,publicEventPhoto,eventTileKind}=require('../services/event-photo');
+const {publicProviderPhoto}=require('../services/event-image');
+const Retention=require('../services/event-retention');
 const {hiddenListingSQL}=require('../services/event-listing-filter');
+const {buildEventIcs,nearbyBox}=require('../services/event-actions');
+const {visibleDiscoveryHotSQL,discoverySchema}=require('../services/venue-duplicate-discovery');
 const SOURCES=new Set(['official_venue','organizer','ticketmaster','eventbrite']);
 const STATUSES=new Set(['going','interested','not_going']);
 function PUBLIC_EVENT(e='e',v='v') {
@@ -27,7 +31,7 @@ const EVENT_COLUMNS=`e.id,e.title,e.description,e.category,e.venue_id,
   e.image_url,to_char(e.date,'YYYY-MM-DD') AS date,e.start_time,e.end_time,e.price,
   e.is_featured,false AS is_live,NULL::numeric AS rating,e.created_at,e.updated_at,e.event_url,
   e.source,e.external_id,e.source_url,e.source_review_status,e.source_reviewed_at,
-  v.lat AS venue_lat,v.lng AS venue_lng,e.attraction_key,e.event_class,
+  v.lat AS venue_lat,v.lng AS venue_lng,e.attraction_key,to_jsonb(e)->>'attraction_name' AS attraction_name,e.event_class,
   COALESCE(v.lat,e.lat) AS lat,COALESCE(v.lng,e.lng) AS lng,
   CASE WHEN v.lat IS NOT NULL THEN 'venue' WHEN e.lat IS NOT NULL THEN 'provider_venue' ELSE NULL END AS location_source,
   (SELECT count(*)::int FROM event_rsvps er JOIN users attendee ON attendee.id=er.user_id
@@ -42,8 +46,12 @@ function safeURL(value) {
 function publicEvent(input) {
   const {venue_photo_row:venueRow,...rest}=input||{};
   const row=applyReviewedEventCoords(rest);
-  // Feed artwork is never shown; the image is the linked venue's own photo (credited first) or the branded tile.
-  const event={...row,image_url:null,venue_photo:publicEventPhoto(eventVenuePhoto(venueRow)),tile_kind:eventTileKind(row),
+  // Prefer a Ticketmaster image when the provider supplied one on an allowed host.
+  // Otherwise use the linked venue photo, then the branded tile.
+  const providerPhoto=publicProviderPhoto(row.image_url,row.source);
+  const venuePhoto=publicEventPhoto(eventVenuePhoto(venueRow));
+  const event={...row,image_url:providerPhoto?providerPhoto.url:null,provider_photo:providerPhoto,venue_photo:venuePhoto,
+    hero_photo:providerPhoto||venuePhoto,tile_kind:eventTileKind(row),
     url:'/events/'+row.id,event_url:safeURL(row.event_url),source_url:safeURL(row.source_url),
     my_rsvp:row.my_rsvp??null,my_rsvp_audience:row.my_rsvp_audience??null,my_rsvp_revision:row.my_rsvp_revision??null,
     attending_count_source:'public_scenelink_rsvps',rsvp_is_reservation:false,booking_status:'not_booked',
@@ -132,6 +140,52 @@ function install({router,pool,auth,write}) {
       WHERE er.user_id=$1 ORDER BY er.updated_at DESC,er.event_id LIMIT $2 OFFSET $3`,[req.user.id,limit+1,offset]);
     res.json({rsvps:r.rows.slice(0,limit).map(row=>({...row,rsvp_is_reservation:false,booking_status:'not_booked'})),has_more:r.rows.length>limit,offset});
   }));
+  router.get('/events/follows/mine',...secured,H.wrap(async(req,res)=>{
+    res.json({follows:await Retention.listFollows(pool,req.user.id)});
+  }));
+  router.put('/events/follows',...secured,write,H.wrap(async(req,res)=>{
+    const b=req.body||{},kind=b.kind,target=H.text(b.target_key,'follow target',120,{required:true});
+    if(!['venue','attraction'].includes(kind))throw new H.HttpError(400,'Follow a venue or an artist');
+    if(kind==='venue')H.id(target,'venue');
+    const follow=await Retention.followTarget(pool,req.user.id,kind,target,H.text(b.label,'follow label',200));
+    res.json({follow,following:true});
+  }));
+  router.delete('/events/follows/:kind/:target',...secured,write,H.wrap(async(req,res)=>{
+    const kind=req.params.kind,target=H.text(req.params.target,'follow target',120,{required:true});
+    if(!['venue','attraction'].includes(kind))throw new H.HttpError(400,'Follow a venue or an artist');
+    res.json({removed:await Retention.unfollowTarget(pool,req.user.id,kind,target),following:false});
+  }));
+  router.get('/events/:eventId/calendar.ics',auth.optionalAuth,H.wrap(async(req,res)=>{
+    const eventId=H.id(req.params.eventId,'event');
+    const r=await pool.query(`SELECT ${EVENT_COLUMNS} FROM events e LEFT JOIN venues v ON v.id=e.venue_id
+      WHERE e.id=$1 AND ${PUBLIC_EVENT()} AND e.date>=${EVENT_TODAY_SQL}`,[eventId]);
+    if(!r.rows.length)throw new H.HttpError(404,'Event unavailable');
+    const ics=buildEventIcs(publicEvent(r.rows[0]));
+    if(!ics)throw new H.HttpError(404,'Event unavailable');
+    res.setHeader('Content-Type','text/calendar; charset=utf-8');
+    res.setHeader('Content-Disposition','attachment; filename="scenelink-event.ics"');
+    res.send(ics);
+  }));
+  router.get('/events/:eventId/nearby',auth.optionalAuth,H.noStore,H.wrap(async(req,res)=>{
+    const eventId=H.id(req.params.eventId,'event');
+    const r=await pool.query(`SELECT ${EVENT_COLUMNS} FROM events e LEFT JOIN venues v ON v.id=e.venue_id
+      WHERE e.id=$1 AND ${PUBLIC_EVENT()} AND e.date>=${EVENT_TODAY_SQL}`,[eventId]);
+    if(!r.rows.length)throw new H.HttpError(404,'Event unavailable');
+    const event=publicEvent(r.rows[0]);
+    const box=nearbyBox(event);
+    if(!box)return res.json({venues:[],event_id:eventId,located:false});
+    const schema=await discoverySchema(pool).catch(()=>null);
+    const venues=await pool.query(`SELECT v.id,v.slug,v.name,v.type,v.neighborhood,v.lat,v.lng
+      FROM venues v WHERE ${availableVenueSQL('v')} AND ${visibleDiscoveryHotSQL('v', schema)}
+        AND v.lat BETWEEN $1 AND $3 AND v.lng BETWEEN $2 AND $4
+        AND lower(COALESCE(NULLIF(v.type,''), v.category, '')) = ANY($5::text[])
+      ORDER BY ((v.lat-$6)*(v.lat-$6) + (v.lng-$7)*(v.lng-$7)), v.name, v.id LIMIT 8`,
+      [box[0],box[1],box[2],box[3],['restaurant','dining','bar','pub','cafe','coffee','lounge','cocktail_bar'], Number(event.lat), Number(event.lng)]);
+    res.json({event_id:eventId,located:true,venues:venues.rows.map(row=>({
+      id:row.id,slug:row.slug,name:row.name,type:row.type||null,neighborhood:row.neighborhood||null,
+      url:row.slug?'/venues/'+encodeURIComponent(row.slug):null
+    }))});
+  }));
   router.get('/events/:eventId',auth.optionalAuth,H.noStore,H.wrap(async(req,res)=>{
     const eventId=H.id(req.params.eventId,'event');
     const r=await pool.query(`SELECT ${EVENT_COLUMNS},${personal} FROM events e LEFT JOIN venues v ON v.id=e.venue_id
@@ -140,6 +194,16 @@ function install({router,pool,auth,write}) {
     const one=publicEvent(r.rows[0]);
     const today=(await pool.query(`SELECT to_char(${EVENT_TODAY_SQL},'YYYY-MM-DD') AS day`)).rows[0].day;
     one.ended=String(one.date||'')<today;
+    one.friends_going=[];
+    if(req.user?.id){
+      const friends=await pool.query(`SELECT u.id,u.username,u.display_name,u.avatar_url
+        FROM event_rsvps er JOIN users u ON u.id=er.user_id
+        WHERE er.event_id=$2 AND er.status='going' AND er.audience='public'
+          AND u.id<>$1 AND ${H.actorSQL('u','$1')} AND ${H.friendSQL('u.id','$1')}
+        ORDER BY lower(u.display_name),u.id LIMIT 12`,[req.user.id,eventId]);
+      one.friends_going=friends.rows;
+      Object.assign(one,await Retention.membership(pool,req.user.id,one).catch(()=>({following_venue:false,following_attraction:false,reminder_enabled:false})));
+    }
     if(req.query.with_slots!=='1')return res.json({event:one});
     // Sibling time slots of the same listing on the same day (same grouping rule as the list).
     const sib=await pool.query(`SELECT ${EVENT_COLUMNS},${personal} FROM events e LEFT JOIN venues v ON v.id=e.venue_id
@@ -166,8 +230,15 @@ function install({router,pool,auth,write}) {
         RETURNING event_id,status,audience,revision,created_at,updated_at`,[eventId,me,b.status,audience]);
       return {rsvp:r.rows[0],replayed:false};
     });
+    if(!result.replayed&&(result.rsvp.status==='going'||result.rsvp.status==='interested'))await Retention.enableReminder(pool,me,eventId).catch(()=>{});
     delete result.rsvp.user_id;
     res.json({...result,my_rsvp:result.rsvp.status,my_rsvp_audience:result.rsvp.audience,my_rsvp_revision:result.rsvp.revision,rsvp_is_reservation:false,booking_status:'not_booked'});
+  }));
+  router.put('/events/:eventId/reminder',...secured,write,H.wrap(async(req,res)=>{
+    const eventId=H.id(req.params.eventId,'event'),enabled=req.body?.enabled!==false;
+    await event(pool,eventId,{upcoming:true});
+    await Retention.setReminder(pool,req.user.id,eventId,enabled);
+    res.json({event_id:eventId,reminder_enabled:enabled});
   }));
   router.delete('/events/:eventId/rsvp',...secured,write,H.wrap(async(req,res)=>{
     const eventId=H.id(req.params.eventId,'event');

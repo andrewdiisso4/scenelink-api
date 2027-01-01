@@ -16,7 +16,7 @@
   const eventHash=()=>{const m=/^#event=([0-9a-f-]{36})$/i.exec(window.location.hash||'');return m?m[1].toLowerCase():'';};
   const initialParams=new URLSearchParams(window.location.search);
   const DATE_RE=/^\d{4}-\d{2}-\d{2}$/;
-  const WHENS=['weekend'];
+  const WHENS=['weekend','week'];
   const CATS=[['music','Music'],['sports','Sports'],['theater','Theater & dance'],['comedy','Comedy'],['other','More']];
   let single=eventHash(),events=[],generation=0,hasMore=false,
     query=(initialParams.get('q')||'').trim().slice(0,160),
@@ -57,6 +57,7 @@
   function visible(){
     let rows=events.slice();
     if(when==='weekend'){const [a,b]=weekend();rows=rows.filter(e=>e.date&&e.date>=a&&e.date<=b);}
+    if(when==='week'){const t=todayET();rows=rows.filter(e=>e.date&&e.date>=t&&e.date<=plusDays(t,6));}
     if(cat)rows=rows.filter(e=>catOf(e)===cat);
     return rows;
   }
@@ -71,11 +72,13 @@
     event:'<path d="M4 9a2 2 0 0 0 0 4v4h16v-4a2 2 0 0 0 0-4V5H4z"/><path d="M14 5v12" stroke-dasharray="2 2"/>'
   };
   function mediaHtml(ev,group,d){
-    const ph=ev.venue_photo&&C.safeUrl(ev.venue_photo.url,true);
+    const photo=(ev.hero_photo&&ev.hero_photo.url)||(ev.provider_photo&&ev.provider_photo.url)||(ev.venue_photo&&ev.venue_photo.url);
+    const ph=photo&&C.safeUrl(photo,true);
+    const street=!!((ev.hero_photo&&ev.hero_photo.street_view)||(ev.venue_photo&&ev.venue_photo.street_view));
     const kind=TILE_ICONS[ev.tile_kind]?ev.tile_kind:'event';
     const date=d?'<span class="sle-media-date"><span>'+E(d.toLocaleDateString('en-US',{month:'short'}))+'</span><b>'+d.getDate()+'</b></span>':'';
     const href='/events/'+enc(ev.id||group.id);
-    return '<a class="sle-media'+(ph?' has-photo':'')+'" href="'+E(href)+'" tabindex="-1" aria-hidden="true">'+(ph?'<img src="'+E(ph)+'" alt="" width="96" height="96" loading="lazy" decoding="async"'+(ev.venue_photo.street_view?' class="is-street"':'')+' onerror="this.remove()">':'')+'<span class="sle-tile sle-tile--'+E(kind)+'"><svg viewBox="0 0 24 24" aria-hidden="true">'+TILE_ICONS[kind]+'</svg></span>'+date+'</a>';
+    return '<a class="sle-media'+(ph?' has-photo':'')+'" href="'+E(href)+'" tabindex="-1" aria-hidden="true">'+(ph?'<img src="'+E(ph)+'" alt="" width="96" height="96" loading="lazy" decoding="async"'+(street?' class="is-street"':'')+' onerror="this.remove()">':'')+'<span class="sle-tile sle-tile--'+E(kind)+'"><svg viewBox="0 0 24 24" aria-hidden="true">'+TILE_ICONS[kind]+'</svg></span>'+date+'</a>';
   }
   function dayLabel(d){if(!d)return 'Date to be announced';const t=todayET();if(d===t)return 'Today';if(d===plusDays(t,1))return 'Tomorrow';return day(d);}
 
@@ -105,7 +108,7 @@
         '<p class="sle-when">'+E([d?day(group.date):'',time].filter(Boolean).join(' · '))+'</p>'+
         (single?'<h1 class="sle-title">'+E(group.title)+'</h1>':'<h3 class="sle-title"><a href="/events/'+enc(ev.id)+'">'+E(group.title)+'</a></h3>')+
         (venue?'<p class="sle-venue"><i class="fas fa-location-dot" aria-hidden="true"></i> '+E(venue)+'</p>':'')+
-        '<div class="sle-tags"><span class="sle-tag sle-tag--'+E(k)+'">'+E(catLabel(k))+'</span>'+(count>0?'<span class="sle-tag sle-tag--soft">'+count+' going on SceneLink</span>':'')+(ev.my_rsvp?'<span class="sle-tag sle-tag--mine">Your RSVP: '+E(statuses[ev.my_rsvp]||ev.my_rsvp)+(ev.my_rsvp_audience==='public'?' · public':'')+'</span>':'')+'</div>'+
+        '<div class="sle-tags"><span class="sle-tag sle-tag--'+E(k)+'">'+E(catLabel(k))+'</span>'+(ev.price?'<span class="sle-tag sle-tag--soft">'+E(ev.price)+'</span>':'')+(count>0?'<span class="sle-tag sle-tag--soft">'+count+' going on SceneLink</span>':'')+(ev.my_rsvp?'<span class="sle-tag sle-tag--mine">Your RSVP: '+E(statuses[ev.my_rsvp]||ev.my_rsvp)+(ev.my_rsvp_audience==='public'?' · public':'')+'</span>':'')+'</div>'+
         extra+
         '<div class="sle-actions">'+times+ticket+(single?rsvp:'<details class="sle-rsvp-fold"><summary'+(ev.my_rsvp?' class="is-set"':'')+'>'+(ev.my_rsvp?E(statuses[ev.my_rsvp]||'RSVP'):'RSVP')+'</summary>'+rsvp+'</details>')+'<button type="button" class="sle-share-btn" data-share-event="'+E(ev.id)+'" data-share-title="'+E(group.title)+'" aria-label="Share '+E(group.title)+'"><span aria-hidden="true">↗</span> Share</button>'+(single?'':'<a class="sle-more" href="/events/'+enc(ev.id)+'" aria-label="Details for '+E(group.title)+'">Details</a>')+'</div>'+
       '</div></article>';
@@ -120,10 +123,11 @@
   }
   function chipsHtml(){
     const t=todayET(),tm=plusDays(t,1);
+    const nyeYear=t.slice(5)<='12-31'&&t.slice(0,4);const nye=(t<=nyeYear+'-12-31'?nyeYear:String(+nyeYear+1))+'-12-31';
     const dateChip=(label,on,attrs)=>'<button type="button" class="sle-chip" aria-pressed="'+on+'" '+attrs+'>'+label+'</button>';
     const counts={};events.forEach(e=>{const k=catOf(e);counts[k]=(counts[k]||0)+1;});
     return '<div class="sle-chips" role="group" aria-label="Dates">'+
-      dateChip('All dates',!date&&!when,'data-when=""')+dateChip('Tonight',date===t,'data-date="'+t+'"')+dateChip('Tomorrow',date===tm,'data-date="'+tm+'"')+dateChip('This weekend',when==='weekend','data-when="weekend"')+
+      dateChip('All dates',!date&&!when,'data-when=""')+dateChip('Tonight',date===t,'data-date="'+t+'"')+dateChip('Tomorrow',date===tm,'data-date="'+tm+'"')+dateChip('This week',when==='week','data-when="week"')+dateChip('This weekend',when==='weekend','data-when="weekend"')+(nye>=t?dateChip('New Year’s Eve',date===nye,'data-date="'+nye+'"'):'')+
       '<label class="sle-chip sle-chip--date'+(date&&date!==t&&date!==tm?' is-on':'')+'"><i class="fas fa-calendar" aria-hidden="true"></i><span class="sl-sr-only">Pick a date</span><input type="date" id="slEventDate" aria-label="Pick a date" value="'+E(date)+'" min="'+t+'"></label></div>'+
       '<div class="sle-chips" role="group" aria-label="Categories">'+'<button type="button" class="sle-chip" aria-pressed="'+(!cat)+'" data-cat="">All</button>'+
       CATS.filter(c=>counts[c[0]]||cat===c[0]).map(c=>'<button type="button" class="sle-chip" aria-pressed="'+(cat===c[0])+'" data-cat="'+c[0]+'">'+E(c[1])+(counts[c[0]]?' <span class="sle-n">'+counts[c[0]]+'</span>':'')+'</button>').join('')+'</div>';
@@ -136,7 +140,7 @@
     host.classList.toggle('sle--single',!!single);
     if(single){grid.innerHTML=(events.length?events.map(cardHtml).join(''):'<div class="sle-empty"><h2>Event unavailable</h2><p>This listing is past, unpublished or awaiting source review.</p></div>')+'<p class="sle-back"><a href="/events" data-all-events>← All Boston events</a></p>';document.getElementById('slMoreEvents').hidden=true;renderChips();drawMap();return;}
     const all=visible(),rows=all.slice(0,shown);
-    if(!rows.length){grid.innerHTML=events.length?'<div class="sle-empty"><h2>No reviewed events match</h2><p>Nothing in these filters. Try another date or category.</p><button type="button" class="sle-chip" data-clear-filters>Clear filters</button></div>':'<div class="sle-empty"><h2>No reviewed events match</h2><p>There are no source-reviewed listings for these filters. We do not substitute demo events.</p><a href="/explore">Browse the venue directory</a></div>';}
+    if(!rows.length){grid.innerHTML=events.length?'<div class="sle-empty"><h2>Nothing on this list</h2><p>No reviewed events match these filters. Try another date or category.</p><button type="button" class="sle-chip" data-clear-filters>Clear filters</button></div>':'<div class="sle-empty"><h2>No upcoming events listed</h2><p>There are no source-reviewed listings for these filters. SceneLink does not fill the page with demo events.</p><a href="/explore">Browse the venue directory</a></div>';}
     else{let html='',last=null;rows.forEach(g=>{const d=g.date||'';if(d!==last){if(last!==null)html+='</div></section>';html+='<section class="sle-day" aria-label="'+E(dayLabel(d))+'"><h2 class="sle-day-h"><span>'+E(dayLabel(d))+'</span>'+(d&&dayLabel(d)!==day(d)?'<small>'+E(day(d))+'</small>':'')+'</h2><div class="sle-day-list">';last=d;}html+=cardHtml(g);});html+='</div></section>';grid.innerHTML=html;}
     const more=document.getElementById('slMoreEvents');more.hidden=!(all.length>shown||(hasMore&&!loadingMore));more.disabled=false;more.textContent=all.length>shown?'Show more events ('+(all.length-shown)+' more)':'Load more events';
     const count=document.getElementById('slEventCount');if(count)count.textContent=rows.length?rows.length+(rows.length===1?' event':' events')+(hasMore?'+':''):'';

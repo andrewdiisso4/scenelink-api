@@ -21,7 +21,7 @@ body.sl-event-page{margin:0;background:#0b0d10;color:#f5f6f7;font:16px/1.5 Inter
 .sle-facts a{color:#f5f6f7;text-decoration:underline;text-decoration-color:rgba(227,188,84,.6);text-underline-offset:3px}
 .sle-cta{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px;align-items:center}
 .sle-rsvp{display:flex;gap:8px}
-.sle-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:10px 16px;border-radius:999px;border:1px solid #39424c;background:#151a1f;color:#f5f6f7;font:inherit;font-size:15px;font-weight:700;text-decoration:none;cursor:pointer;transition:background-color .15s,border-color .15s,color .15s}
+.sle-btn{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:10px 16px;border-radius:999px;border:1px solid #39424c;background:#151a1f;color:#f5f6f7;font:inherit;font-size:15px;font-weight:700;text-decoration:none;cursor:pointer;transition:background-color .15s,border-color .15s,color .15s}
 .sle-btn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .sle-btn:hover{border-color:#e3bc54}
 .sle-btn--primary{background:#e3bc54;border-color:#e3bc54;color:#18150d;padding:10px 22px}
@@ -30,7 +30,27 @@ body.sl-event-page{margin:0;background:#0b0d10;color:#f5f6f7;font:16px/1.5 Inter
 .sle-btn[aria-pressed=true] svg{fill:rgba(227,188,84,.35)}
 .sle-btn:focus-visible,.sle-more-card:focus-visible,.sle-back:focus-visible{outline:3px solid #f4d88e;outline-offset:2px}
 .sle-fineprint{margin:12px 0 0;color:#9aa4ae;font-size:12.5px}
+.sle-actions-extra{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;align-items:flex-start}
+.sle-actions-extra .sle-btn,.sle-menu>summary{min-height:42px;padding:8px 14px;font-size:14px}
+.sle-menu{position:relative;max-width:100%}
+.sle-menu>summary{list-style:none;cursor:pointer}
+.sle-menu>summary::-webkit-details-marker{display:none}
+.sle-menu[open]>summary{border-color:#e3bc54;color:#f6d985}
+.sle-menu:not([open]) .sle-menu-panel{display:none}
+.sle-menu-panel{position:absolute;z-index:5;top:calc(100% + 6px);left:0;min-width:min(220px,100%);max-width:calc(100vw - 32px);padding:6px;border-radius:14px;border:1px solid #2b333c;background:#12171c;box-shadow:0 16px 40px rgb(0 0 0 / 45%);display:grid;gap:2px;box-sizing:border-box}
+.sle-menu-link{display:flex;align-items:center;min-height:42px;padding:8px 12px;border:0;border-radius:10px;background:transparent;color:#f5f6f7;font:inherit;font-size:14px;font-weight:650;text-align:left;text-decoration:none;cursor:pointer}
+.sle-menu-link:hover,.sle-menu-link[aria-pressed=true]{background:rgba(227,188,84,.12);color:#f6d985}
+.sle-retain{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.sle-retain .sle-menu-link{border:1px solid #39424c;border-radius:999px;background:#151a1f;min-height:40px}
+.sle-tile-label{position:absolute;z-index:1;left:12px;bottom:12px;padding:4px 10px;border-radius:999px;background:rgb(11 13 16 / 55%);color:#f1d27c;font-size:12px;font-weight:700;letter-spacing:.02em}
+.sle-tile--sm .sle-tile-label,.sle-tile--hero .sle-tile-label{display:inline-flex}
+.sle-friends{margin:12px 0 0;color:#d6dbe0;font-size:14px}
+.sle-friends a{color:#e3bc54;font-weight:650;text-decoration:none}
+.sle-nearby{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:8px}
+.sle-nearby a{color:#f5f6f7;text-decoration:none;font-weight:650}
+.sle-nearby-note{margin:0;color:#9aa4ae;font-size:13px}
 .sle-section{margin-top:32px;padding-top:24px;border-top:1px solid #1f262d}
+.sle-section[hidden],.sle-social[hidden]{display:none !important}
 .sle-section h2{margin:0 0 12px;font-size:20px;letter-spacing:-.01em}
 .sle-section p{margin:0;color:#cfd5db}
 .sle-section-head{display:flex;justify-content:space-between;align-items:baseline}
@@ -61,11 +81,22 @@ body.sl-event-page{margin:0;background:#0b0d10;color:#f5f6f7;font:16px/1.5 Inter
   .sle-venue-copy{align-content:center;padding:20px}
   .sle-more{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
-@media (max-width:420px){.sle-cta .sle-btn--primary{flex:1 1 100%}.sle-rsvp{flex:1}.sle-rsvp .sle-btn{flex:1}}
+@media (max-width:759px){
+  .sle-page{display:block}
+  .sle-section,.sle-head,.sle-venue,.sle-cta,.sle-actions-extra{display:block;width:100%;max-width:100%}
+  .sle-cta,.sle-actions-extra,.sle-rsvp{display:flex}
+  .sle-venue-card{grid-template-columns:1fr}
+  .sle-actions-extra .sle-btn,.sle-menu{flex:1 1 calc(50% - 8px);min-width:0}
+  .sle-menu>summary{width:100%;box-sizing:border-box}
+  .sle-menu-panel{position:static;margin-top:6px;box-shadow:none;min-width:0;max-width:100%;width:100%}
+  .sle-more{grid-template-columns:1fr 1fr}
+}
+@media (max-width:420px){.sle-cta .sle-btn--primary{flex:1 1 100%}.sle-cta{flex-wrap:wrap}.sle-rsvp{flex:1 1 auto;min-width:0}.sle-rsvp .sle-btn{flex:1 1 auto}.sle-cta .sle-btn--icon{flex:0 0 46px;width:46px;padding:0}.sle-cta .sle-btn--icon span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.sle-more{grid-template-columns:1fr}}
 
 /* Branded fallback tile: gold category icon on a deep gradient with a soft gold glow (matches list cards). */
 .sle-tile{position:relative;display:grid;place-items:center;width:100%;height:100%;color:#e3bc54;background:radial-gradient(90% 70% at 18% 0%,rgb(244 216 142 / 30%),transparent 60%),radial-gradient(70% 60% at 100% 100%,rgb(227 188 84 / 14%),transparent 60%),linear-gradient(150deg,#2a2210,#120f08 72%);overflow:hidden}
 .sle-tile::after{content:"";position:absolute;inset:0;background-image:radial-gradient(rgb(227 188 84 / 10%) 1px,transparent 1.2px);background-size:14px 14px;mask-image:linear-gradient(160deg,#000,transparent 70%);-webkit-mask-image:linear-gradient(160deg,#000,transparent 70%)}
 .sle-tile svg{position:relative;z-index:1;width:26%;max-width:110px;height:auto;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 6px 18px rgb(227 188 84 / 25%))}
+.sle-hero--tile .sle-tile{align-content:center;gap:10px}
 @media (min-width:900px){.sle-hero--tile{aspect-ratio:auto!important;height:280px}}
 .sle-hero--tile{aspect-ratio:2/1}

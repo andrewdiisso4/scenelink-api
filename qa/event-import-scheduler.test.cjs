@@ -36,7 +36,7 @@ test('import is a no-op without TICKETMASTER_API_KEY', async () => {
 
 test('provider records map to public rows; past, undated, cancelled and non-https records are never published', () => {
   const row = toEventRow(rec('a'), '2026-12-09');
-  assert.deepEqual(row, { external_id: 'a', title: 'Provider title a', date: '2026-12-20', start_time: '19:30:00', category: 'music', venue_name: 'Provider Venue', venue_city: 'Boston', price: '$25–$90', source_url: 'https://www.ticketmaster.com/event/a', lat: null, lng: null, attraction_key: null, event_class: 'music' });
+  assert.deepEqual(row, { external_id: 'a', title: 'Provider title a', date: '2026-12-20', start_time: '19:30:00', category: 'music', venue_name: 'Provider Venue', venue_city: 'Boston', price: '$25–$90', source_url: 'https://www.ticketmaster.com/event/a', venue_address: null, lat: null, lng: null, attraction_key: null, attraction_name: null, event_class: 'music', image_url: null });
   assert.equal(toEventRow(rec('b', { local_date: '2026-12-01' }), '2026-12-09'), null);
   assert.equal(toEventRow(rec('c', { local_date: null }), '2026-12-09'), null);
   assert.equal(toEventRow(rec('d', { cancelled: true }), '2026-12-09'), null);
@@ -54,7 +54,7 @@ test('import dedupes by provider id: updates known events, inserts new ones, wit
     assert.equal(opts.startDateTime, '2026-12-09T12:00:00Z'); assert.equal(opts.endDateTime, '2027-01-08T12:00:00Z');
     return { records: [rec('known'), rec('new'), rec('gone', { cancelled: true, provider_status: 'cancelled' }), rec('old', { local_date: '2026-11-01' })], complete: true };
   } });
-  assert.deepEqual(r, { status: 'ok', fetched: 4, inserted: 1, updated: 1, deactivated: 1, skipped: 2 });
+  assert.equal(r.status, 'ok'); assert.equal(r.fetched, 4); assert.equal(r.inserted, 1); assert.equal(r.updated, 1); assert.equal(r.deactivated, 1); assert.equal(r.skipped, 2);
   const inserts = sql.filter(q => q.text.startsWith('INSERT INTO events'));
   assert.equal(inserts.length, 1);
   assert.equal(inserts[0].params[9], 'new');

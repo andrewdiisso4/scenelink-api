@@ -3606,6 +3606,11 @@ if (typeof module !== 'undefined' && module.exports) {
         text = '<b>' + esc(actor) + '</b> joined your plan';
         href = '/plan-with-friends.html';
         break;
+      case 'event_reminder':
+      case 'followed_event':
+        text = esc((n.data && n.data.message) || (n.type === 'event_reminder' ? 'An event you saved is coming up' : 'A followed venue or artist has a new event'));
+        href = n.ref_type === 'event' && n.ref_id ? '/events/' + encodeURIComponent(n.ref_id) : '/events';
+        break;
       default:
         text = '<b>' + esc(actor) + '</b> — ' + esc(n.type);
     }

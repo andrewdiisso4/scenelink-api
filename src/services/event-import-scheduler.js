@@ -8,6 +8,9 @@ const { confirmedTimedEntry } = require('./event-grouping');
 const { ticketmasterKey, TICKETMASTER_KEY_NAMES } = require('./ticketmaster-key');
 const { assignNeighborhood } = require('./neighborhoods');
 const { isHiddenListing } = require('./event-listing-filter');
+const { pickTicketmasterImage } = require('./event-image');
+const { loadDirectory, matchVenue, relinkUnmatchedEvents } = require('./event-venue-match');
+const { notifyFollowersOfNewEvents } = require('./event-retention');
 
 const LOCK_KEY = 728341901; // pg advisory lock: one import at a time across instances
 const SEGMENTS = { music: 'music', sports: 'sports', 'arts & theatre': 'arts', film: 'film', miscellaneous: 'other' };
@@ -45,7 +48,10 @@ function toEventRow(rec, today) {
     start_time: /^\d{2}:\d{2}(:\d{2})?$/.test(rec.local_time || '') ? rec.local_time : null,
     category: SEGMENTS[segment] || clip(segment, 100), venue_name: clip(venue.name, 255),
     venue_city: clip(venue.city?.name, 100), price: price(raw), source_url,
-    ...coordinates(venue.location), attraction_key: clip(raw._embedded?.attractions?.[0]?.id, 120), event_class: classification(raw),
+    venue_address: clip(venue.address?.line1, 200),
+    ...coordinates(venue.location), attraction_key: clip(raw._embedded?.attractions?.[0]?.id, 120),
+    attraction_name: clip(raw._embedded?.attractions?.[0]?.name, 200), event_class: classification(raw),
+    image_url: pickTicketmasterImage(raw.images),
   };
 }
 // Provider classification names, lower case, joined with '|'. Used only as a positive
@@ -86,8 +92,10 @@ async function importOnce(pool, { env = process.env, collect = stageTicketmaster
         throw err;
       }
       const today = todayInBoston(start);
-      const stats = { status: 'ok', fetched: batch.records.length, inserted: 0, updated: 0, deactivated: 0, skipped: 0 };
+      const stats = { status: 'ok', fetched: batch.records.length, inserted: 0, updated: 0, deactivated: 0, skipped: 0, linked: 0 };
       const seen = new Map();
+      const directory = await loadDirectory(client);
+      const insertedIds = [];
       for (const rec of batch.records) {
         const row = toEventRow(rec, today);
         if (!row) {
@@ -100,20 +108,25 @@ async function importOnce(pool, { env = process.env, collect = stageTicketmaster
           stats.skipped++; continue;
         }
         { const k = [row.title, row.venue_name, row.date, row.attraction_key].join('|'); (seen.get(k) || seen.set(k, []).get(k)).push(row); }
-        const match = row.venue_name ? await client.query(`SELECT id FROM venues WHERE lower(name)=lower($1) AND is_active IS TRUE LIMIT 2`, [row.venue_name]) : { rows: [] };
-        const venueId = match.rows.length === 1 ? match.rows[0].id : null;
+        const matched = matchVenue(directory, { venue_name: row.venue_name, lat: row.lat, lng: row.lng, address: row.venue_address });
+        const venueId = matched ? matched.id : null;
+        if (venueId) stats.linked++;
         const assigned = row.lat != null && row.lng != null ? assignNeighborhood(row.lat, row.lng) : null;
-        const values = [row.title, row.category, venueId, row.venue_name, assigned ? assigned.name : row.venue_city, row.date, row.start_time, row.price, row.source_url, row.external_id, row.lat ?? null, row.lng ?? null, row.attraction_key ?? null, row.event_class ?? null, assigned ? assigned.slug : null];
+        const values = [row.title, row.category, venueId, row.venue_name, assigned ? assigned.name : row.venue_city, row.date, row.start_time, row.price, row.source_url, row.external_id, row.lat ?? null, row.lng ?? null, row.attraction_key ?? null, row.event_class ?? null, assigned ? assigned.slug : null, row.image_url ?? null, row.attraction_name ?? null];
         const up = await client.query(`UPDATE events SET title=$1,category=$2,venue_id=$3,venue_name=$4,venue_neighborhood=$5,date=$6,start_time=$7,price=$8,
-            source_url=$9,event_url=$9,lat=$11,lng=$12,attraction_key=$13,event_class=$14,neighborhood_slug=$15,is_active=true,updated_at=NOW() WHERE source='ticketmaster' AND external_id=$10`, values);
+            source_url=$9,event_url=$9,lat=$11,lng=$12,attraction_key=$13,event_class=$14,neighborhood_slug=$15,image_url=$16,attraction_name=$17,is_active=true,updated_at=NOW() WHERE source='ticketmaster' AND external_id=$10`, values);
         if (up.rowCount) { stats.updated++; continue; }
-        await client.query(`INSERT INTO events(title,category,venue_id,venue_name,venue_neighborhood,date,start_time,price,source_url,event_url,external_id,source,
-            is_active,source_review_status,source_reviewed_at,updated_at,lat,lng,attraction_key,event_class,neighborhood_slug) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,'ticketmaster',true,'reviewed',NOW(),NOW(),$11,$12,$13,$14,$15)`, values);
+        const inserted = await client.query(`INSERT INTO events(title,category,venue_id,venue_name,venue_neighborhood,date,start_time,price,source_url,event_url,external_id,source,
+            is_active,source_review_status,source_reviewed_at,updated_at,lat,lng,attraction_key,event_class,neighborhood_slug,image_url,attraction_name) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,'ticketmaster',true,'reviewed',NOW(),NOW(),$11,$12,$13,$14,$15,$16,$17) RETURNING id`, values);
         stats.inserted++;
+        if (inserted.rows[0]?.id) insertedIds.push(inserted.rows[0].id);
       }
+      const relink = await relinkUnmatchedEvents(client, directory);
+      stats.linked += relink.linked;
+      if (insertedIds.length) await notifyFollowersOfNewEvents(client, insertedIds).catch(err => log.error('[events] follow notices failed:', String(err && err.message || err).slice(0, 160)));
       // Diagnostic for staging: how many same-day start-time series the provider data confirms as timed entry.
       const timedEntryGroups = [...seen.values()].filter(rows => rows.length > 1 && confirmedTimedEntry(rows)).length;
-      log.log(`[events] import ${stats.status} fetched=${stats.fetched} inserted=${stats.inserted} updated=${stats.updated} deactivated=${stats.deactivated} skipped=${stats.skipped} timed_entry_groups=${timedEntryGroups} complete=${batch.complete === true}`);
+      log.log(`[events] import ${stats.status} fetched=${stats.fetched} inserted=${stats.inserted} updated=${stats.updated} deactivated=${stats.deactivated} skipped=${stats.skipped} linked=${stats.linked} timed_entry_groups=${timedEntryGroups} complete=${batch.complete === true}`);
       return stats;
     } finally { await client.query('SELECT pg_advisory_unlock($1)', [LOCK_KEY]).catch(() => {}); }
   } finally { client.release(); }
@@ -125,6 +138,8 @@ function start(pool, { env = process.env, log = console } = {}) {
   if (!enabled(env)) { log.log(cred ? '[events] scheduled import disabled: EVENT_IMPORT_ENABLED=false or NODE_ENV=test' : noKeyMessage); return null; }
   const hours = Math.min(24, Math.max(1, Number(env.EVENT_IMPORT_INTERVAL_HOURS) || 6));
   const run = () => importOnce(pool, { env, log }).catch(err => log.error('[events] import failed:', String(err && err.message || err).replace(/apikey=[^&\s]+/gi, 'apikey=[redacted]').slice(0, 200)));
+  const relink = () => loadDirectory(pool).then(directory => relinkUnmatchedEvents(pool, directory)).catch(err => log.error('[events] venue relink failed:', String(err && err.message || err).slice(0, 160)));
+  const firstRelink = setTimeout(relink, 15000); firstRelink.unref?.();
   const first = setTimeout(run, 120000); first.unref?.();
   timer = setInterval(run, hours * 3600000); timer.unref?.();
   log.log(`[events] scheduled Ticketmaster import every ${hours}h (first run in 2 min), key from ${cred.name}`);
