@@ -6,7 +6,8 @@
  */
 const H = require('./shared');
 const Messages = require('./messages');
-const {availableVenueSQL,bookingLink,safePublicHttps}=require('../services/venue-helpers');
+const crypto=require('node:crypto');
+const {availableVenueSQL,bookingLink,safePublicHttps,prefillBookingUrl}=require('../services/venue-helpers');
 const {EVENT_TODAY_SQL}=require('../services/event-calendar');
 const MAX_MEMBERS = 20, MAX_OPTIONS = 30;
 const AVAILABLE_VENUE=availableVenueSQL('');
@@ -50,13 +51,36 @@ function rsvpSummary(head, roster) {
   }
   return { ...counts, total: counts.going + counts.maybe + counts.cant_go + counts.pending };
 }
-function stopBooking(row) {
-  if (!row || !row.is_active) return { reservation_url: null, reservation_provider: null, website: null };
+function publicPhone(value) {
+  if (typeof value !== 'string') return null;
+  const digits = value.replace(/[^\d+]/g, '');
+  return digits.length >= 7 && digits.length <= 16 ? digits : null;
+}
+function stopBooking(row, context = {}) {
+  if (!row || !row.is_active) return { reservation_url: null, reservation_provider: null, website: null, reservation_phone: null };
   const website = safePublicHttps(row.website);
+  const phone = publicPhone(row.phone);
   const b = bookingLink(row);
-  if (b.url) return { reservation_url: b.url, reservation_provider: b.provider, website };
-  if (website) return { reservation_url: website, reservation_provider: 'Website', website };
-  return { reservation_url: null, reservation_provider: null, website: null };
+  const prefill = { party: context.party, date: context.date, time: context.time };
+  if (b.url) return { reservation_url: prefillBookingUrl(b.url, prefill), reservation_provider: b.provider, website, reservation_phone: phone };
+  if (website) return { reservation_url: prefillBookingUrl(website, prefill), reservation_provider: 'Website', website, reservation_phone: phone };
+  return { reservation_url: null, reservation_provider: null, website: null, reservation_phone: phone };
+}
+async function emailVerified(db, userId, subject, text) {
+  try {
+    const mailer = require('../services/mailer');
+    if (!mailer.isReady || !mailer.isReady()) return false;
+    const user = await db.query(`SELECT email,
+      COALESCE((to_jsonb(users)->>'email_verified')::boolean, (to_jsonb(users)->>'email_verified_at') IS NOT NULL, false) AS verified
+      FROM users WHERE id=$1 AND is_active IS TRUE`, [userId]);
+    if (!user.rows[0] || user.rows[0].verified !== true || !user.rows[0].email) return false;
+    const result = await mailer.sendMail({ to: user.rows[0].email, subject, text, privateLog: true });
+    return !!(result && result.ok);
+  } catch (_) { return false; }
+}
+async function journeyAvailable(db) {
+  const r = await db.query("SELECT to_regclass('launch_room_comments') IS NOT NULL AS available");
+  return r.rows[0]?.available === true;
 }
 // Self-reported reservation tracking on stops (migration 058). This records what
 // a member says they booked; it never calls a provider booking API.
@@ -385,7 +409,7 @@ async function full(db,me,rid) {
     FROM launch_room_members m JOIN users u ON u.id=m.user_id WHERE m.room_id=$2
     AND (m.status='accepted' OR $1=$3) AND ${H.actorSQL('u')} ORDER BY m.created_at,m.user_id`,[me,rid,head.owner_id]);
   const options=await db.query(`SELECT o.venue_id,o.position,o.event_id,to_char(o.start_time,'HH24:MI') AS start_time,o.note,v.name,v.slug,v.neighborhood,v.address,v.city,v.type,v.price_label,
-    v.website,v.reservation_url,v.opentable_url,v.resy_url,
+    v.website,v.phone,v.reservation_url,v.opentable_url,v.resy_url,
     v.lat::float AS lat,v.lng::float AS lng,(${availableVenueSQL('v')}) AS is_active,
     ev.title AS event_title,to_char(ev.date,'YYYY-MM-DD') AS event_date,ev.start_time AS event_start_time,ev.end_time AS event_end_time,
     er.status AS my_event_rsvp,er.audience AS my_event_rsvp_audience,er.revision AS my_event_rsvp_revision${trackCols},
@@ -399,13 +423,22 @@ async function full(db,me,rid) {
     LEFT JOIN launch_room_votes vote ON vote.room_id=o.room_id AND vote.venue_id=o.venue_id
       AND (vote.user_id=$3 OR EXISTS(SELECT 1 FROM launch_room_members m WHERE m.room_id=o.room_id AND m.user_id=vote.user_id AND m.status='accepted'))
       AND EXISTS(SELECT 1 FROM users actor WHERE actor.id=vote.user_id AND ${H.actorSQL('actor')})
-    WHERE o.room_id=$2 GROUP BY o.room_id,o.venue_id,o.position,o.event_id,o.start_time,o.note,o.created_at,v.id,v.name,v.slug,v.neighborhood,v.address,v.city,v.type,v.price_label,v.website,v.reservation_url,v.opentable_url,v.resy_url,v.is_active,ev.id,ev.title,ev.date,ev.start_time,ev.end_time,er.status,er.audience,er.revision${trackGroup}
+    WHERE o.room_id=$2 GROUP BY o.room_id,o.venue_id,o.position,o.event_id,o.start_time,o.note,o.created_at,v.id,v.name,v.slug,v.neighborhood,v.address,v.city,v.type,v.price_label,v.website,v.phone,v.reservation_url,v.opentable_url,v.resy_url,v.is_active,ev.id,ev.title,ev.date,ev.start_time,ev.end_time,er.status,er.audience,er.revision${trackGroup}
     ORDER BY o.position,o.created_at,lower(v.name),v.id`,[me,rid,head.owner_id]);
   const ownerRsvp = head.owner_rsvp_status || 'going';
   const myMember = roster.rows.find(m => m.id === me);
   const myRsvp = head.is_owner ? ownerRsvp : (myMember ? myMember.rsvp_status || null : null);
+  const goingCount = rsvpSummary(head, roster.rows).going;
+  const planDate = (() => {
+    const raw = head.event_date;
+    if (!raw) return null;
+    if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
+    const d = raw instanceof Date ? raw : new Date(raw);
+    if (!Number.isFinite(d.getTime())) return null;
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  })();
   const enrichedOptions = options.rows.map(o => {
-    const b = stopBooking(o);
+    const b = stopBooking(o, { party: goingCount || null, date: planDate, time: o.start_time || null });
     const copy = { ...o };
     delete copy.opentable_url;
     delete copy.resy_url;
@@ -427,6 +460,8 @@ async function full(db,me,rid) {
       website: b.website,
       reservation_url: b.reservation_url,
       reservation_provider: b.reservation_provider,
+      reservation_phone: b.reservation_phone,
+      directions_url: o.lat != null && o.lng != null ? 'https://www.openstreetmap.org/directions?to=' + o.lat + '%2C' + o.lng : (o.address ? 'https://www.openstreetmap.org/search?query=' + encodeURIComponent([o.name, o.address, o.city || 'Boston'].filter(Boolean).join(', ')) : null),
       my_event_rsvp: o.my_event_rsvp || null,
       my_event_rsvp_audience: o.my_event_rsvp_audience || null,
       my_event_rsvp_revision: o.my_event_rsvp_revision ?? null,
@@ -440,6 +475,10 @@ async function full(db,me,rid) {
     members: roster.rows,
     options: enrichedOptions,
     confirmed_is_reservation: false,
+    going_count: goingCount,
+    review_prompt: head.state === 'confirmed' && planDate && planDate < new Date().toISOString().slice(0, 10)
+      ? { venue_id: head.selected_venue_id, message: 'How was the night? Leave a review if you went.' }
+      : null,
   };
 }
 function install({router,pool,auth,write}) {
@@ -455,6 +494,44 @@ function install({router,pool,auth,write}) {
       r.owner_id=$1 AS is_owner,NOT ${ROOM_VISIBLE} AS access_restricted FROM launch_rooms r WHERE r.owner_id=$1 OR (${ROOM_MEMBER} AND ${ROOM_VISIBLE})
       ORDER BY r.updated_at DESC,r.id DESC LIMIT $2 OFFSET $3`,[req.user.id,limit+1,offset]);
     res.json({rooms:r.rows.slice(0,limit),has_more:r.rows.length>limit,offset});
+  }));
+  router.get('/rooms/invite/:token',auth.optionalAuth,H.noStore,H.wrap(async(req,res)=>{
+    const token=H.text(req.params.token,'invite',80,{required:true});
+    if(!await journeyAvailable(pool))throw new H.HttpError(503,'Plan invite links are not available yet');
+    const found=await pool.query(`SELECT r.id,r.name,r.event_date,r.state,u.display_name AS owner_name
+      FROM launch_rooms r JOIN users u ON u.id=r.owner_id
+      WHERE r.invite_token=$1 AND r.state<>'cancelled' AND u.is_active IS TRUE`,[token]);
+    if(!found.rows.length)throw new H.HttpError(404,'Invite unavailable');
+    const roomRow=found.rows[0];
+    const me=req.user?.id||null;
+    let membership=null,blocked=false;
+    if(me){
+      const rel=await H.relation(pool,me, (await pool.query('SELECT owner_id FROM launch_rooms WHERE id=$1',[roomRow.id])).rows[0].owner_id).catch(()=>null);
+      blocked=!rel;
+      membership=(await pool.query('SELECT status FROM launch_room_members WHERE room_id=$1 AND user_id=$2',[roomRow.id,me])).rows[0]||null;
+    }
+    res.json({
+      invite:{name:roomRow.name,event_date:roomRow.event_date,state:roomRow.state,owner_name:roomRow.owner_name,membership:membership&&membership.status||null,can_request:!!me&&!blocked&&(!membership||membership.status==='left'||membership.status==='declined'),signed_in:!!me},
+      joins_automatically:false
+    });
+  }));
+  router.post('/rooms/invite/:token/request',...secured,write,H.wrap(async(req,res)=>{
+    const me=req.user.id,token=H.text(req.params.token,'invite',80,{required:true});
+    if(!await journeyAvailable(pool))throw new H.HttpError(503,'Plan invite links are not available yet');
+    const result=await H.transaction(pool,async db=>{
+      const found=await db.query(`SELECT id,owner_id,name,state FROM launch_rooms WHERE invite_token=$1 FOR UPDATE`,[token]);
+      if(!found.rows.length||found.rows[0].state==='cancelled')throw new H.HttpError(404,'Invite unavailable');
+      const head=found.rows[0];
+      if(head.owner_id===me)throw new H.HttpError(400,'You already own this plan');
+      await H.relation(db,me,head.owner_id,{lock:true});
+      const existing=(await db.query('SELECT status FROM launch_room_members WHERE room_id=$1 AND user_id=$2',[head.id,me])).rows[0];
+      if(existing&&['accepted','pending'].includes(existing.status))return {ok:true,status:existing.status,replayed:true};
+      await db.query(`INSERT INTO launch_room_join_requests(room_id,user_id,status) VALUES($1,$2,'pending')
+        ON CONFLICT(room_id,user_id) DO UPDATE SET status='pending',created_at=clock_timestamp(),responded_at=NULL`,[head.id,me]);
+      await H.notify(db,head.owner_id,me,'room_join_request','room',head.id,{message:'Someone asked to join your plan from a share link.'});
+      return {ok:true,status:'pending',replayed:false};
+    });
+    res.status(result.replayed?200:201).json(result);
   }));
   router.get('/rooms/invitations',...secured,H.wrap(async(req,res)=>{
     const r=await pool.query(`SELECT r.id,r.name,r.event_date,r.owner_id,u.username AS owner_username,u.display_name AS owner_name,m.created_at+INTERVAL '7 days' AS expires_at
@@ -579,6 +656,7 @@ function install({router,pool,auth,write}) {
       // membership row is pending again. Replace only this room/recipient notice.
       await db.query("DELETE FROM notifications WHERE user_id=$1 AND actor_id=$2 AND type='room_invitation' AND ref_type='room' AND ref_id=$3",[target,me,rid]);
       const rev=await touch(db,rid);await H.notify(db,target,me,'room_invitation','room',rid,{message:'You have a private plan invitation.'});
+      await emailVerified(db,target,'SceneLink plan invitation','You have a private plan invitation: '+head.name+'\nhttps://scenelink.app/plan-with-friends?room_id='+rid+'\nOpening the link does not join the plan.');
       return {ok:true,revision:rev};
     });res.json(result);
   }));
@@ -670,6 +748,17 @@ function install({router,pool,auth,write}) {
         await db.query('UPDATE launch_room_options SET reservation_status=NULL,reservation_code=NULL,reservation_time=NULL,reservation_party_size=NULL,reservation_provider=NULL,reservation_confirmed_by=NULL,reservation_confirmed_at=NULL WHERE room_id=$1 AND venue_id=$2',[rid,vid]);
       }
       const rev=await touch(db,rid);
+      if(input.reserved){
+        const actorRow=(await db.query('SELECT display_name,username FROM users WHERE id=$1',[me])).rows[0];
+        const actorName=actorRow?.display_name||actorRow?.username||'Someone';
+        const msg=actorName+' marked a stop as booked. SceneLink did not make this reservation.';
+        const recipients=new Set([head.owner_id,...await members(db,rid)]);
+        recipients.delete(me);
+        for(const uid of recipients){
+          await H.notify(db,uid,me,'room_booked','room',rid,{message:msg});
+          await emailVerified(db,uid,'SceneLink plan update',msg+'\nhttps://scenelink.app/plan-with-friends?room_id='+rid);
+        }
+      }
       const fresh=await full(db,me,rid);
       return {ok:true,revision:rev,reserved:input.reserved,stop:fresh.options.find(o=>o.venue_id===vid)||null};
     });res.json(result);
@@ -727,7 +816,11 @@ function install({router,pool,auth,write}) {
       await lockRoomPairs(db,rid,me);const head=await room(db,me,rid,{lock:true,ownerOnly:true});writable(head);requireRevision(head,req.body?.revision);
       const v=await db.query(`SELECT v.id FROM launch_room_options o JOIN venues v ON v.id=o.venue_id WHERE o.room_id=$1 AND o.venue_id=$2 AND ${AVAILABLE_VENUE}`,[rid,vid]);if(!v.rows.length)throw new H.HttpError(404,'Choose an active shortlisted venue');
       await db.query("UPDATE launch_rooms SET state='confirmed',selected_venue_id=$2 WHERE id=$1",[rid,vid]);const rev=await touch(db,rid);
-      for(const user of await members(db,rid))await H.notify(db,user,me,'room_confirmed','room',rid,{message:'Your group has selected a venue. This is not a reservation.'});
+      for(const user of await members(db,rid)){
+        await H.notify(db,user,me,'room_vote_closed','room',rid,{message:'Voting is closed. Your group selected a venue. This is not a reservation.'});
+        await H.notify(db,user,me,'room_confirmed','room',rid,{message:'Your group has selected a venue. This is not a reservation.'});
+        await emailVerified(db,user,'SceneLink plan locked','Your group selected a venue. This is not a reservation.\nhttps://scenelink.app/plan-with-friends?room_id='+rid);
+      }
       return {ok:true,revision:rev,confirmed_is_reservation:false};
     });res.json(result);
   }));
@@ -752,6 +845,105 @@ function install({router,pool,auth,write}) {
       if(!changed.rows.length)throw new H.HttpError(404,'Membership unavailable');
       await db.query('DELETE FROM launch_room_votes WHERE room_id=$1 AND user_id=$2',[rid,target]);await touch(db,rid);
     });res.json({ok:true});
+  }));
+  router.post('/rooms/:roomId/invite-link',...secured,write,H.wrap(async(req,res)=>{
+    const me=req.user.id,rid=H.id(req.params.roomId,'plan');
+    if(!await journeyAvailable(pool))throw new H.HttpError(503,'Plan invite links are not available yet');
+    const result=await H.transaction(pool,async db=>{
+      await serialize(db,rid);
+      const head=await room(db,me,rid,{lock:true,ownerOnly:true});
+      if(head.state==='cancelled')throw new H.HttpError(409,'This plan has been cancelled');
+      const token=head.invite_token||crypto.randomBytes(24).toString('base64url');
+      if(!head.invite_token)await db.query('UPDATE launch_rooms SET invite_token=$2,invite_token_created_at=clock_timestamp() WHERE id=$1',[rid,token]);
+      return {ok:true,token,link:'/plan-with-friends?invite='+token,joins_automatically:false};
+    });
+    res.json(result);
+  }));
+  router.get('/rooms/:roomId/join-requests',...secured,H.wrap(async(req,res)=>{
+    const me=req.user.id,rid=H.id(req.params.roomId,'plan');
+    await room(pool,me,rid,{ownerOnly:true,management:true});
+    if(!await journeyAvailable(pool))return res.json({requests:[]});
+    const r=await pool.query(`SELECT q.user_id AS id,q.status,q.created_at,u.username,u.display_name,u.avatar_url
+      FROM launch_room_join_requests q JOIN users u ON u.id=q.user_id
+      WHERE q.room_id=$1 AND q.status='pending' AND ${H.actorSQL('u')}
+      ORDER BY q.created_at,q.user_id`,[rid]);
+    res.json({requests:r.rows});
+  }));
+  router.put('/rooms/:roomId/join-requests/:userId',...secured,write,H.wrap(async(req,res)=>{
+    const me=req.user.id,rid=H.id(req.params.roomId,'plan'),target=H.id(req.params.userId,'user'),answer=req.body?.response;
+    if(!['accepted','declined'].includes(answer))throw new H.HttpError(400,'Accept or decline the join request');
+    const result=await H.transaction(pool,async db=>{
+      await serialize(db,rid);
+      await lockRoomPairs(db,rid,me);
+      const head=await room(db,me,rid,{lock:true,ownerOnly:true});
+      if(head.state==='cancelled')throw new H.HttpError(409,'This plan has been cancelled');
+      await H.relation(db,me,target,{lock:true});
+      const reqRow=(await db.query("SELECT status FROM launch_room_join_requests WHERE room_id=$1 AND user_id=$2 FOR UPDATE",[rid,target])).rows[0];
+      if(!reqRow||reqRow.status!=='pending')throw new H.HttpError(404,'Join request unavailable');
+      await db.query('UPDATE launch_room_join_requests SET status=$3,responded_at=clock_timestamp() WHERE room_id=$1 AND user_id=$2',[rid,target,answer]);
+      if(answer==='accepted'){
+        const count=await db.query(`SELECT count(*)::int AS n FROM launch_room_members WHERE room_id=$1 AND (status='accepted' OR status='pending' AND created_at>NOW()-INTERVAL '7 days')`,[rid]);
+        if(count.rows[0].n>=MAX_MEMBERS-1)throw new H.HttpError(409,'This plan has reached its 20-person limit');
+        await db.query(`INSERT INTO launch_room_members(room_id,user_id,status,invited_by,rsvp_status,rsvp_updated_at) VALUES($1,$2,'pending',$3,NULL,NULL)
+          ON CONFLICT(room_id,user_id) DO UPDATE SET status='pending',invited_by=EXCLUDED.invited_by,created_at=clock_timestamp(),responded_at=NULL,rsvp_status=NULL,rsvp_updated_at=NULL`,[rid,target,me]);
+        await H.notify(db,target,me,'room_invitation','room',rid,{message:'You have a private plan invitation.'});
+      }
+      await touch(db,rid);
+      return {ok:true,status:answer};
+    });
+    res.json(result);
+  }));
+  router.get('/rooms/:roomId/comments',...secured,H.wrap(async(req,res)=>{
+    const me=req.user.id,rid=H.id(req.params.roomId,'plan');
+    await room(pool,me,rid);
+    if(!await journeyAvailable(pool))return res.json({comments:[],typing:[],seen:[]});
+    const comments=await pool.query(`SELECT c.id,c.user_id,c.body,c.created_at,u.username,u.display_name,u.avatar_url
+      FROM launch_room_comments c JOIN users u ON u.id=c.user_id
+      WHERE c.room_id=$1 AND c.deleted_at IS NULL AND ${H.actorSQL('u')}
+      ORDER BY c.created_at DESC,c.id DESC LIMIT 80`,[rid]);
+    const typing=await pool.query(`SELECT t.user_id AS id,u.display_name,u.username
+      FROM launch_room_typing t JOIN users u ON u.id=t.user_id
+      WHERE t.room_id=$1 AND t.user_id<>$2 AND t.updated_at>NOW()-INTERVAL '8 seconds' AND ${H.actorSQL('u')}`,[rid,me]);
+    const seen=await pool.query(`SELECT r.user_id AS id,r.last_read_at,u.display_name,u.username
+      FROM launch_room_comment_reads r JOIN users u ON u.id=r.user_id
+      WHERE r.room_id=$1 AND ${H.actorSQL('u')}`,[rid]);
+    res.json({comments:comments.rows.reverse(),typing:typing.rows,seen:seen.rows});
+  }));
+  router.post('/rooms/:roomId/comments',...secured,write,H.wrap(async(req,res)=>{
+    const me=req.user.id,rid=H.id(req.params.roomId,'plan'),body=H.text(req.body?.body,'comment',1000,{required:true});
+    if(!await journeyAvailable(pool))throw new H.HttpError(503,'Plan discussion is not available yet');
+    const result=await H.transaction(pool,async db=>{
+      await serialize(db,rid);
+      await lockRoomPairs(db,rid,me);
+      const head=await room(db,me,rid,{lock:true});
+      if(head.state==='cancelled')throw new H.HttpError(409,'This plan has been cancelled');
+      const inserted=await db.query(`INSERT INTO launch_room_comments(room_id,user_id,body) VALUES($1,$2,$3)
+        RETURNING id,user_id,body,created_at`,[rid,me,body]);
+      await db.query(`INSERT INTO launch_room_comment_reads(room_id,user_id,last_read_at) VALUES($1,$2,clock_timestamp())
+        ON CONFLICT(room_id,user_id) DO UPDATE SET last_read_at=clock_timestamp()`,[rid,me]);
+      await db.query('DELETE FROM launch_room_typing WHERE room_id=$1 AND user_id=$2',[rid,me]);
+      const recipients=new Set([head.owner_id,...await members(db,rid)]);
+      recipients.delete(me);
+      for(const uid of recipients)await H.notify(db,uid,me,'room_comment','room',rid,{message:'New comment on your plan.'});
+      return {comment:inserted.rows[0]};
+    });
+    res.status(201).json(result);
+  }));
+  router.post('/rooms/:roomId/typing',...secured,write,H.wrap(async(req,res)=>{
+    const me=req.user.id,rid=H.id(req.params.roomId,'plan');
+    await room(pool,me,rid);
+    if(!await journeyAvailable(pool))return res.json({ok:true});
+    await pool.query(`INSERT INTO launch_room_typing(room_id,user_id,updated_at) VALUES($1,$2,clock_timestamp())
+      ON CONFLICT(room_id,user_id) DO UPDATE SET updated_at=clock_timestamp()`,[rid,me]);
+    res.json({ok:true});
+  }));
+  router.post('/rooms/:roomId/comments/seen',...secured,write,H.wrap(async(req,res)=>{
+    const me=req.user.id,rid=H.id(req.params.roomId,'plan');
+    await room(pool,me,rid);
+    if(!await journeyAvailable(pool))return res.json({ok:true});
+    await pool.query(`INSERT INTO launch_room_comment_reads(room_id,user_id,last_read_at) VALUES($1,$2,clock_timestamp())
+      ON CONFLICT(room_id,user_id) DO UPDATE SET last_read_at=clock_timestamp()`,[rid,me]);
+    res.json({ok:true});
   }));
   router.delete('/rooms/:roomId',...secured,write,H.wrap(async(req,res)=>{
     const rid=H.id(req.params.roomId,'plan');await H.transaction(pool,async db=>{

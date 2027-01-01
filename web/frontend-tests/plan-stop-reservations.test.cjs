@@ -80,12 +80,12 @@ async function setup(t, { room = makeRoom(), failSave = false } = {}) {
 
 const stopSel = (v) => '.slp-stop[data-stop="' + v + '"]';
 
-test('stops show Mark reserved and a Reserved badge with details, Edit and Clear; external Reserve link is labeled external', async (t) => {
+test('stops show Mark booked and a Booked badge with details, Edit and Clear; external Reserve link is labeled external', async (t) => {
   const h = await setup(t);
-  assert(h.el(stopSel(V1) + ' [data-act="mark-reserved"]'), 'unreserved stop offers Mark reserved');
+  assert(h.el(stopSel(V1) + ' [data-act="mark-reserved"]'), 'unreserved stop offers Mark booked');
   assert.equal(h.el(stopSel(V1) + ' .slp-resv-badge'), null);
   const done = h.el(stopSel(V2));
-  assert.match(done.querySelector('.slp-resv-badge').textContent, /Reserved ✓/);
+  assert.match(done.querySelector('.slp-resv-badge').textContent, /Booked ✓/);
   assert.equal(done.querySelector('.slp-resv-details').textContent, 'OpenTable · 9:15 PM · Party of 4 · Conf #ABC123');
   assert.match(done.querySelector('.slp-resv-by').textContent, /Marked by Sam Friend/);
   assert(done.querySelector('[data-act="edit-reservation"]'));
@@ -96,7 +96,7 @@ test('stops show Mark reserved and a Reserved badge with details, Edit and Clear
   assert.equal(link.getAttribute('target'), '_blank');
   assert.match(link.getAttribute('aria-label'), /external link/);
   assert.match(link.getAttribute('aria-label'), /Resy/);
-  assert.match(link.textContent, /Reserve · Resy/);
+  assert.match(link.textContent, /Book on Resy/);
   assert.equal(link.querySelector('.slp-ext-tag').textContent, 'external');
 });
 
@@ -107,7 +107,7 @@ test('Mark reserved opens an inline form prefilled from the stop time; saving PU
   assert(form, 'inline form opens');
   assert.equal(form.elements.reservation_time.value, '19:00');
   assert.equal(form.elements.provider.value, 'Resy');
-  assert.match(form.textContent, /Self-reported/);
+  assert.match(form.textContent, /Only mark booked after you finish/);
   assert.match(form.textContent, /does not make or confirm the booking/);
   form.elements.confirmation_code.value = 'R-778';
   form.elements.party_size.value = '3';
@@ -116,7 +116,7 @@ test('Mark reserved opens an inline form prefilled from the stop time; saving PU
   assert.equal(put.path, '/rooms/' + rid + '/options/' + V1 + '/reservation');
   assert.deepEqual(put.body, { reserved: true, confirmation_code: 'R-778', reservation_time: '19:00', party_size: 3, provider: 'Resy', revision: 3 });
   assert.equal(h.el(stopSel(V1) + ' form.slp-resv-form'), null, 'form closes after save');
-  assert.match(h.el(stopSel(V1) + ' .slp-resv-badge').textContent, /Reserved ✓/);
+  assert.match(h.el(stopSel(V1) + ' .slp-resv-badge').textContent, /Booked ✓/);
   assert.equal(h.el(stopSel(V1) + ' .slp-resv-details').textContent, 'Resy · 7:00 PM · Party of 3 · Conf #R-778');
 });
 

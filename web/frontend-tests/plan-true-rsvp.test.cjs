@@ -186,12 +186,12 @@ test('selected venue banner and stops render high-contrast outbound Reserve butt
   assert.equal(bannerBtn.getAttribute('href'), 'https://resy.com/cities/bos/fictional-oyster');
   assert.equal(bannerBtn.getAttribute('target'), '_blank');
   assert.equal(bannerBtn.getAttribute('rel'), 'noopener noreferrer');
-  assert.match(bannerBtn.textContent, /Reserve · Resy/);
+  assert.match(bannerBtn.textContent, /Book on Resy/);
 
   const stopBtns = h.all('.slp-stop a.slp-reserve-btn');
   assert.equal(stopBtns.length, 2);
   assert.equal(stopBtns[1].getAttribute('href'), 'https://www.opentable.com/r/fictional-jazz');
-  assert.match(stopBtns[1].textContent, /Reserve · OpenTable/);
+  assert.match(stopBtns[1].textContent, /Book on OpenTable/);
 
   // Clicking fires booking_click analytics
   stopBtns[0].addEventListener('click', (e) => e.preventDefault());

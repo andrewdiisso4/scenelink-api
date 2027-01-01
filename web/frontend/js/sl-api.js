@@ -46,6 +46,7 @@
   }
 
   window.SLApi = {
+    req: req,
     // ---- token management
     getToken: getToken, setToken: setToken, clearToken: clearToken,
     isLoggedIn: function(){ return !!getToken(); },

@@ -9,9 +9,8 @@ html.sl-home-member .hv2-member-grid { display: grid !important; }
 html[data-sl-design] body .hv2-hero .sl-phase8-hero-grid { align-items: center; padding-bottom: 56px; }
 html[data-sl-design] body .hv2-hero .sl-phase8-subhead { max-width: 560px; margin-bottom: 22px; }
 html[data-sl-design] body .hv2-hero .hv2-search { margin: 0 0 18px; padding: 12px; max-width: 620px; border-radius: 18px; }
-html[data-sl-design] body .hv2-hero .hv2-search .sl-phase8-chip-row { margin-top: 10px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; min-height: 36px; }
-html[data-sl-design] body .hv2-hero .hv2-search .sl-phase8-chip-row::-webkit-scrollbar { display: none; }
-html[data-sl-design] body .hv2-hero .hv2-search .sl-phase8-chip { flex: 0 0 auto; white-space: nowrap; }
+html[data-sl-design] body .hv2-hero .hv2-search .sl-phase8-chip-row { margin-top: 10px; flex-wrap: wrap; overflow: visible; min-height: 36px; gap: 8px; }
+html[data-sl-design] body .hv2-hero .hv2-search .sl-phase8-chip { flex: 0 0 auto; white-space: nowrap; max-width: 100%; }
 html[data-sl-design] body .hv2-hero .sl-phase8-cta-row { margin-bottom: 22px; }
 html[data-sl-design] body .hv2-hero .sl-phase8-proof { margin-top: 8px; max-width: 620px; }
 html[data-sl-design] body .hv2-hero a.sl-phase8-proof-item { color: inherit; text-decoration: none; }
@@ -204,4 +203,7 @@ body .sl-phase8-neighborhood-card--photo:focus-visible { outline: 2px solid #e3b
 @media (max-width: 420px) {
   html[data-sl-design] body .hv2-hero .hv2-search input::placeholder { font-size: 13px; }
 }
-html[data-sl-design] body .hv2-hero .hv2-search .sl-phase8-chip-row { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent); }
+@media (max-width: 420px) {
+  html[data-sl-design] body .hv2-hero .hv2-search .sl-phase8-chip-row { flex-wrap: wrap; overflow: visible; }
+  html[data-sl-design] body .hv2-hero .hv2-search .sl-phase8-chip { white-space: normal; }
+}

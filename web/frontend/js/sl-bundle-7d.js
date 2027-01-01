@@ -126,6 +126,7 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   window.SLApi = {
+    req: req,
     // ---- token management
     getToken: getToken, setToken: setToken, clearToken: clearToken,
     isLoggedIn: function(){ return !!getToken(); },
@@ -3606,6 +3607,20 @@ if (typeof module !== 'undefined' && module.exports) {
         text = '<b>' + esc(actor) + '</b> joined your plan';
         href = '/plan-with-friends.html';
         break;
+      case 'room_invitation':
+      case 'room_accepted':
+      case 'room_declined':
+      case 'room_rsvp':
+      case 'room_confirmed':
+      case 'room_booked':
+      case 'room_vote_closed':
+      case 'room_reminder':
+      case 'room_review_prompt':
+      case 'room_comment':
+      case 'room_join_request':
+        text = esc((n.data && n.data.message) || 'A plan update');
+        href = n.ref_id ? '/plan-with-friends?room_id=' + encodeURIComponent(n.ref_id) : '/plan-with-friends';
+        break;
       case 'event_reminder':
       case 'followed_event':
         text = esc((n.data && n.data.message) || (n.type === 'event_reminder' ? 'An event you saved is coming up' : 'A followed venue or artist has a new event'));
@@ -3765,11 +3780,11 @@ if (typeof module !== 'undefined' && module.exports) {
       if (!venueId || rating < 1) return;
       btn.disabled = true;
       btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Posting…';
-      window.SLApi.postReview({
-        venue_id: venueId,
-        rating: rating,
-        content: content
-      }).then(function () {
+      var mine = m._mine;
+      var save = mine && mine.id
+        ? window.SLApi.req('/reviews/' + encodeURIComponent(mine.id), { method: 'PATCH', body: { rating: rating, content: content, review_revision: mine.review_revision || 0 } })
+        : window.SLApi.postReview({ venue_id: venueId, rating: rating, content: content });
+      save.then(function () {
         if (window.SLToast) window.SLToast('Review posted 🎉', 2800, 'success');
         close();
         // Notify other scripts (venue detail page) to refresh
@@ -3784,6 +3799,7 @@ if (typeof module !== 'undefined' && module.exports) {
     // Expose close helper
     m._reset = function (venueId, venueName) {
       m.dataset.venueId = venueId || '';
+      m._mine = null;
       document.getElementById('slReviewVenueLabel').textContent =
         venueName ? 'Reviewing ' + venueName : '';
       rating = 0;
@@ -3791,6 +3807,18 @@ if (typeof module !== 'undefined' && module.exports) {
       document.getElementById('slRatingLabel').textContent = 'Tap to rate';
       document.getElementById('slReviewText').value = '';
       document.getElementById('slReviewCount').textContent = '0';
+      if (venueId && window.SLApi && window.SLApi.reviewsForVenue) {
+        window.SLApi.reviewsForVenue(venueId).then(function (data) {
+          if (!data || !data.my_review || m.dataset.venueId !== venueId) return;
+          m._mine = data.my_review;
+          rating = Number(data.my_review.rating) || 0;
+          paintStars(rating);
+          document.getElementById('slReviewText').value = data.my_review.content || '';
+          document.getElementById('slReviewCount').textContent = String((data.my_review.content || '').length);
+          document.getElementById('slReviewSubmit').disabled = rating < 1;
+          document.getElementById('slReviewSubmit').innerHTML = '<i class="fas fa-check"></i> Save Review';
+        }).catch(function () {});
+      }
       document.getElementById('slReviewSubmit').disabled = true;
       document.getElementById('slReviewSubmit').innerHTML = '<i class="fas fa-check"></i> Post Review';
     };
@@ -5879,8 +5907,14 @@ if (typeof module !== 'undefined' && module.exports) {
       const data = await C().request('/reviews?venue_id=' + encodeURIComponent(id)); if (seq !== generation) return;
       const reviews = data.reviews || data.items; if (!Array.isArray(reviews)) throw new Error('Reviews unavailable');
       const host = overlay.querySelector('[data-venue-reviews]');
-      host.innerHTML = reviews.length ? reviews.map(r => '<article class="sl-item"><strong>' + E(r.display_name || r.username || 'SceneLink member') + '</strong>' +
-        (Number(r.rating)>=1 && Number(r.rating)<=5 ? '<span> · ' + E(r.rating) + '/5</span>' : '') + '<p>' + E(r.content || r.body || '') + '</p></article>').join('') : '<p>No community reviews have been submitted.</p>';
+      const summary = data.summary && data.summary.count ? '<p class="sl-muted">' + E(String(data.summary.count)) + ' member review' + (data.summary.count===1?'':'s') + (data.summary.average!=null?' · ' + E(String(data.summary.average)) + '/5':'') + '</p>' : '';
+      host.innerHTML = summary + (reviews.length ? reviews.map(r => {
+        const photos = Array.isArray(r.photo_urls) ? r.photo_urls.filter(u => typeof u === 'string' && (/^https:\/\//.test(u) || u.startsWith('/'))) : [];
+        const reply = r.owner_reply && r.owner_reply.content ? '<p class="sl-muted"><strong>Owner reply:</strong> ' + E(r.owner_reply.content) + '</p>' : '';
+        return '<article class="sl-item"><strong>' + E(r.display_name || r.username || 'SceneLink member') + '</strong>' +
+          (Number(r.rating)>=1 && Number(r.rating)<=5 ? '<span> · ' + E(r.rating) + '/5</span>' : '') + '<p>' + E(r.content || r.body || '') + '</p>' +
+          (photos.length ? '<p>' + photos.map(u => '<img src="' + E(u) + '" alt="" width="72" height="72" loading="lazy">').join(' ') + '</p>' : '') + reply + '</article>';
+      }).join('') : '<p>No community reviews have been submitted.</p>');
     } catch (_) { if(seq===generation){const host=overlay.querySelector('[data-venue-reviews]');if(host)host.textContent='Community reviews are unavailable. No substitute reviews are shown.';} }
   }
   function fromLocation() {

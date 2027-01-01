@@ -179,3 +179,15 @@ html body main#slConnectedLists{min-height:calc(100vh - 72px)!important}
 .slp-resv-grid input{width:100%;box-sizing:border-box}
 .slp-resv-caption{margin:0;font-size:.78rem;color:#b7c0ca}
 @media (max-width:520px){.slp-resv-grid{grid-template-columns:1fr}}
+@media (max-width:720px){
+  .sl-connected .sl-columns{grid-template-columns:minmax(0,1fr)!important;gap:14px}
+  .sl-connected .sl-panel{padding:14px}
+  .slp-stop-cta,.slp-header-actions,.slp-resv-actions{width:100%}
+  .slp-reserve-btn,.slp-dir{max-width:100%}
+}
+.slp-chat{margin:1rem 0;padding:.8rem;border:1px solid rgba(255,255,255,.12);border-radius:14px}
+.slp-chat-log{display:grid;gap:.55rem;max-height:280px;overflow:auto;margin:.4rem 0}
+.slp-chat-item{padding:.45rem .6rem;border-radius:10px;background:rgba(255,255,255,.04)}
+.slp-chat-item p{margin:.2rem 0 0}
+.slp-review-prompt{margin:1rem 0;padding:.8rem;border:1px solid rgba(227,188,84,.35);border-radius:14px}
+.slp-stop-cta{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
