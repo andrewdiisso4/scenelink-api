@@ -42,6 +42,7 @@ test('a returning user can reopen a saved Concierge itinerary and read the revis
   ];
   const h = await harness(t, { intercept: call => call.path === '/plans' ? {plans} : undefined });
   const before = h.calls.length;
+  await h.click('[data-act=back-to-plans]');
   await h.click('[data-act=legacy]');
   const entries = h.w.document.querySelectorAll('#slLegacyPlans details');
   assert.equal(entries.length, 2);
@@ -61,6 +62,7 @@ test('a pending owner itinerary load cannot populate the new account after an au
   const h = await harness(t, { intercept: call => {
     if (call.path === '/plans') return call.session === 'FICTIONAL_A' ? pending.promise : {plans: []};
   } });
+  await h.click('[data-act=back-to-plans]');
   await h.click('[data-act=legacy]');
   const oldTarget = h.el('#slLegacyPlans');
   await h.change('FICTIONAL_B');
@@ -76,7 +78,7 @@ test('a pending owner itinerary load cannot populate the new account after an au
 test('owner can edit existing plan details and server readback survives refresh',async t=>{
  const h=await harness(t);await h.click('[data-act=edit-room]');h.input('name','  Friday with friends  ');h.input('description','Dinner and catch up');h.input('event_date','2026-11-15');h.submit();await tick();
  const writes=h.calls.filter(x=>x.path.endsWith('/details'));assert.equal(writes.length,1);assert.equal(writes[0].method,'PUT');assert.deepEqual(writes[0].body,{name:'Friday with friends',description:'Dinner and catch up',event_date:'2026-11-15',revision:3});
- assert(!h.el('#slEditRoom'));assert.match(h.el('#slPlanStatus').textContent,/saved and read back/);assert.match(h.el('#slRoomDetail').textContent,/Friday with friends/);assert.match(h.el('#slRoomDetail').textContent,/2026-11-15/);assert.equal(h.w.document.activeElement.dataset.act,'edit-room');
+ assert(!h.el('#slEditRoom'));assert.match(h.el('#slPlanStatus').textContent,/saved and read back/);assert.match(h.el('#slRoomDetail').textContent,/Friday with friends/);assert.match(h.el('#slRoomDetail').textContent,/Nov 15/);assert.equal(h.w.document.activeElement.dataset.act,'edit-room');
  await h.click('[data-act=refresh-room]');assert.match(h.el('#slRoomDetail').textContent,/Dinner and catch up/);
 });
 test('optional date can be cleared without creating another plan',async t=>{const h=await harness(t);await h.click('[data-act=edit-room]');h.input('event_date','');h.submit();await tick();assert.equal(h.state.rooms[0].event_date,null);assert.equal(h.calls.filter(x=>x.method==='POST'&&x.path==='/rooms').length,0);assert.match(h.el('#slRoomDetail').textContent,/Date not chosen/);});
@@ -124,7 +126,7 @@ test('non-owner and failed owner-management requests never show recovery control
  const a=await harness(t,{state:{restricted:true},intercept:c=>{if(c.path.endsWith('/manage-members'))throw error('Outage',503);}});assert.match(a.el('#slRoomDetail').textContent,/Plan unavailable/);assert(!a.el('[data-act=cancel-managed-room]'));
 });
 test('late management responses cannot replace another selected room or another account',async t=>{
- const pending=defer();const h=await harness(t,{state:{restricted:true},intercept:(c,s)=>{if(c.path.endsWith('/manage-members'))return pending.promise;if(c.path==='/rooms/'+other)return{room:{...s.rooms[1]}};}});await h.click('[data-act=open-room][data-room="'+other+'"]');pending.resolve({members:[{id:member,display_name:'OLD_PRIVATE_MEMBER',status:'accepted',restricted:false}],revision:3});await tick();assert.match(h.el('#slRoomDetail').textContent,/Saturday music/);assert(!h.w.document.body.textContent.includes('OLD_PRIVATE_MEMBER'));
+ const pending=defer();const h=await harness(t,{state:{restricted:true},intercept:(c,s)=>{if(c.path.endsWith('/manage-members'))return pending.promise;if(c.path==='/rooms/'+other)return{room:{...s.rooms[1]}};}});await h.click('[data-act=back-to-plans]');await h.click('[data-act=open-room][data-room="'+other+'"]');pending.resolve({members:[{id:member,display_name:'OLD_PRIVATE_MEMBER',status:'accepted',restricted:false}],revision:3});await tick();assert.match(h.el('#slRoomDetail').textContent,/Saturday music/);assert(!h.w.document.body.textContent.includes('OLD_PRIVATE_MEMBER'));
  const second=defer();const a=await harness(t,{state:{restricted:true},intercept:c=>c.path.endsWith('/manage-members')?second.promise:undefined});a.state.restricted=false;await a.change('FICTIONAL_B');second.resolve({members:[{id:member,display_name:'OLD_PRIVATE_MEMBER',status:'accepted',restricted:false}],revision:3});await tick();assert(!a.w.document.body.textContent.includes('OLD_PRIVATE_MEMBER'));
 });
 test('plan editor and management labels escape stored text rather than executing it',async t=>{const h=await harness(t,{state:{rooms:[room(rid,'<img src=x onerror=alert(1)>')]}});await h.click('[data-act=edit-room]');assert.equal(h.el('#slEditName').value,'<img src=x onerror=alert(1)>');assert(!h.el('#slRoomDetail img'));const a=await harness(t,{state:{restricted:true,manageMembers:[{id:member,display_name:'<script>alert(1)</script>',status:'accepted',restricted:false}]}});assert(!a.el('#slRoomDetail script'));assert.match(a.el('#slRoomDetail').textContent,/<script>alert\(1\)<\/script>/);});

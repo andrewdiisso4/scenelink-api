@@ -181,7 +181,7 @@ test('event stop chip links to /events/:id, one-tap Event RSVP writes to /events
 
 test('selected venue banner and stops render high-contrast outbound Reserve buttons and track booking clicks', async (t) => {
   const h = await setup(t);
-  const bannerBtn = h.el('.slp-selected-banner a.slp-reserve-btn');
+  const bannerBtn = h.el('.slp-hero-action a.slp-reserve-btn');
   assert(bannerBtn, 'Selected venue banner should show Reserve button');
   assert.equal(bannerBtn.getAttribute('href'), 'https://resy.com/cities/bos/fictional-oyster');
   assert.equal(bannerBtn.getAttribute('target'), '_blank');

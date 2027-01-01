@@ -243,9 +243,9 @@
       case 'room_invitation': case 'plan_invite': return actor+' invited you to a private plan';
       case 'room_accepted': case 'plan_accept': return actor+' joined your plan';
       case 'room_declined': return actor+' declined your plan invitation';
-      case 'room_confirmed': return 'Your group selected a venue. This is not a reservation.';
+      case 'room_confirmed': return 'Your group locked the plan.';
       case 'room_rsvp': return (n.data && n.data.message) || actor+' updated their RSVP';
-      case 'room_booked': return (n.data && n.data.message) || actor+' marked a stop as booked';
+      case 'room_booked': return (n.data && n.data.message) || actor+' marked the plan booked';
       case 'room_vote_closed': return (n.data && n.data.message) || 'Voting is closed on your plan';
       case 'room_reminder': return (n.data && n.data.message) || 'Your plan is coming up';
       case 'room_review_prompt': return (n.data && n.data.message) || 'How was the night? Leave a review if you went.';

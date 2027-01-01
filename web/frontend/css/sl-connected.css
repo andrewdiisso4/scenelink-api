@@ -112,7 +112,7 @@ html body main#slConnectedLists{min-height:calc(100vh - 72px)!important}
 .slp-member{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:12px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08)}
 .slp-avatar{width:30px;height:30px;border-radius:50%;object-fit:cover;flex:0 0 30px;border:1px solid rgba(255,255,255,.16)}
 .slp-avatar--init{display:inline-flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#2a313c,#1a2028);color:#e8c963;font-size:.76rem;font-weight:800}
-.slp-member-name{flex:1;min-width:0;font-weight:600;color:#f1f4f8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.slp-member-name{flex:1;min-width:0;font-weight:600;color:#f1f4f8;overflow-wrap:anywhere;white-space:normal}
 .slp-host-tag{display:inline-block;margin-left:5px;padding:1px 7px;border-radius:999px;font-size:.7rem;font-weight:700;background:rgba(212,175,55,.16);color:#e8c963;vertical-align:middle}
 .slp-badge{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:.75rem;font-weight:700;flex:0 0 auto;white-space:nowrap}
 .slp-badge--going{background:rgba(34,197,94,.16);color:#6ee7b7;border:1px solid rgba(34,197,94,.36)}
@@ -179,6 +179,30 @@ html body main#slConnectedLists{min-height:calc(100vh - 72px)!important}
 .slp-resv-grid input{width:100%;box-sizing:border-box}
 .slp-resv-caption{margin:0;font-size:.78rem;color:#b7c0ca}
 @media (max-width:520px){.slp-resv-grid{grid-template-columns:1fr}}
+.sl-connected{margin-top:12px}
+.slp-hero{padding:4px 0 8px}
+.slp-hero h2{margin:0 0 4px;font-size:1.7rem;line-height:1.15}
+.slp-hero-kicker{margin:0;color:#e3bc54;font-weight:700;letter-spacing:.02em}
+.slp-hero-when,.slp-hero-venue{margin:2px 0;color:#d5dbe3}
+.slp-going{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:10px 0}
+.slp-going span{color:#d5dbe3}
+.slp-hero-action{margin:12px 0 6px}
+.slp-hero-action .slp-reserve-btn,.slp-hero-action button{width:100%;justify-content:center;min-height:46px}
+.slp-book-note{margin:8px 0;color:#d5dbe3}
+.slp-detail-tabs{display:flex;gap:6px;margin:12px 0}
+.slp-detail-tabs .slp-tab{flex:1}
+.slp-tab-panel[hidden]{display:none!important}
+.slp-chat-panel{display:flex;flex-direction:column;min-height:52vh}
+.slp-chat{display:flex;flex-direction:column;flex:1;min-height:48vh;margin:0;padding:0;border:0}
+.slp-chat-log{flex:1;max-height:none}
+.slp-chat-item{max-width:86%;border-radius:16px 16px 16px 4px;background:#1c2430}
+.slp-chat-composer{display:flex;gap:8px;position:sticky;bottom:0;padding:8px 0;background:#0b0d10}
+.slp-chat-composer input{flex:1}
+.slp-more{position:relative}
+.slp-more summary{cursor:pointer;color:#e5d38f}
+.slp-more a,.slp-more button{display:block;margin-top:6px}
+.slp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.slp-back{margin:0 0 8px}
 @media (max-width:720px){
   .sl-connected .sl-columns{grid-template-columns:minmax(0,1fr)!important;gap:14px}
   .sl-connected .sl-panel{padding:14px}

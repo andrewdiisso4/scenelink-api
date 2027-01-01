@@ -475,7 +475,12 @@ async function full(db,me,rid) {
     members: roster.rows,
     options: enrichedOptions,
     confirmed_is_reservation: false,
+    event_date: planDate,
     going_count: goingCount,
+    plan_status: head.state === 'cancelled' ? 'cancelled'
+      : head.state === 'confirmed' && enrichedOptions.some(o => o.venue_id === head.selected_venue_id && o.reservation_status === 'reserved') ? 'booked'
+      : head.state === 'confirmed' ? 'locked'
+      : enrichedOptions.length ? 'voting' : 'planning',
     review_prompt: head.state === 'confirmed' && planDate && planDate < new Date().toISOString().slice(0, 10)
       ? { venue_id: head.selected_venue_id, message: 'How was the night? Leave a review if you went.' }
       : null,
@@ -485,8 +490,15 @@ function install({router,pool,auth,write}) {
   const secured=[auth.requireAuth,H.noStore];
   router.get('/rooms',...secured,H.wrap(async(req,res)=>{
     const limit=H.integer(req.query.limit,30,1,100),offset=H.integer(req.query.offset,0,0,10000,'offset');
-    const r=await pool.query(`SELECT r.id,r.owner_id,r.name,r.event_date,r.state,r.selected_venue_id,r.revision,r.updated_at,
+    const r=await pool.query(`SELECT r.id,r.owner_id,r.name,to_char(r.event_date,'YYYY-MM-DD') AS event_date,r.state,r.selected_venue_id,r.revision,r.updated_at,
       r.owner_rsvp_status,
+      CASE
+        WHEN r.state='cancelled' THEN 'cancelled'
+        WHEN r.state='confirmed' AND EXISTS(SELECT 1 FROM launch_room_options o WHERE o.room_id=r.id AND o.venue_id=r.selected_venue_id AND to_jsonb(o)->>'reservation_status'='reserved') THEN 'booked'
+        WHEN r.state='confirmed' THEN 'locked'
+        WHEN EXISTS(SELECT 1 FROM launch_room_options o WHERE o.room_id=r.id) THEN 'voting'
+        ELSE 'planning'
+      END AS plan_status,
       CASE WHEN r.owner_id=$1 THEN r.owner_rsvp_status
         ELSE (SELECT m.rsvp_status FROM launch_room_members m WHERE m.room_id=r.id AND m.user_id=$1 AND m.status='accepted') END AS my_rsvp,
       ((CASE WHEN r.owner_rsvp_status='going' THEN 1 ELSE 0 END) +
@@ -755,7 +767,7 @@ function install({router,pool,auth,write}) {
         const recipients=new Set([head.owner_id,...await members(db,rid)]);
         recipients.delete(me);
         for(const uid of recipients){
-          await H.notify(db,uid,me,'room_booked','room',rid,{message:msg});
+          await H.notify(db,uid,me,'room_booked','room',rid,{message:actorName+' marked the plan booked.'});
           await emailVerified(db,uid,'SceneLink plan update',msg+'\nhttps://scenelink.app/plan-with-friends?room_id='+rid);
         }
       }
@@ -817,9 +829,9 @@ function install({router,pool,auth,write}) {
       const v=await db.query(`SELECT v.id FROM launch_room_options o JOIN venues v ON v.id=o.venue_id WHERE o.room_id=$1 AND o.venue_id=$2 AND ${AVAILABLE_VENUE}`,[rid,vid]);if(!v.rows.length)throw new H.HttpError(404,'Choose an active shortlisted venue');
       await db.query("UPDATE launch_rooms SET state='confirmed',selected_venue_id=$2 WHERE id=$1",[rid,vid]);const rev=await touch(db,rid);
       for(const user of await members(db,rid)){
-        await H.notify(db,user,me,'room_vote_closed','room',rid,{message:'Voting is closed. Your group selected a venue. This is not a reservation.'});
-        await H.notify(db,user,me,'room_confirmed','room',rid,{message:'Your group has selected a venue. This is not a reservation.'});
-        await emailVerified(db,user,'SceneLink plan locked','Your group selected a venue. This is not a reservation.\nhttps://scenelink.app/plan-with-friends?room_id='+rid);
+        await H.notify(db,user,me,'room_vote_closed','room',rid,{message:'Voting is closed. The plan is locked.'});
+        await H.notify(db,user,me,'room_confirmed','room',rid,{message:'Your group locked the plan.'});
+        await emailVerified(db,user,'SceneLink plan locked','Your group locked the plan.\nhttps://scenelink.app/plan-with-friends?room_id='+rid);
       }
       return {ok:true,revision:rev,confirmed_is_reservation:false};
     });res.json(result);
