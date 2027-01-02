@@ -172,11 +172,12 @@
     host.innerHTML='<p class="sg-muted sg-small" role="status">Loading tonight…</p>';
     api('/statuses').then(function(d){
       var me=state.me||{},mine=d.mine,others=d.statuses.filter(function(x){return !x.is_mine;});
+      if(!others.length){host.hidden=true;host.innerHTML='';host.classList.remove('sg-stories');return;}
       host.hidden=false;host.classList.add('sg-stories');
       host.innerHTML='<div class="sg-stories-row" role="list" aria-label="Out tonight">'+
         '<button type="button" class="sg-story'+(mine?' has-status':' is-add')+'" role="listitem" data-story="'+(mine?E(mine.id):'add')+'"><span class="sg-ring">'+avatar(me,58)+(mine?'':'<span class="sg-plus" aria-hidden="true">+</span>')+'</span><span class="sg-story-name">'+(mine?'Your night':'Out tonight?')+'</span></button>'+
         others.map(function(x){return '<button type="button" class="sg-story has-status" role="listitem" data-story="'+E(x.id)+'"><span class="sg-ring">'+avatar(x,58)+'</span><span class="sg-story-name">'+E((x.display_name||x.username||'').split(' ')[0])+'</span>'+(x.venue_name?'<span class="sg-story-venue">'+E(x.venue_name)+'</span>':'')+'</button>';}).join('')+
-        (others.length?'':'<p class="sg-stories-hint">Friends heading out tonight show up here.</p>')+'</div>';
+        '</div>';
       host.onclick=function(e){var b=e.target.closest('[data-story]');if(!b)return;if(b.dataset.story==='add')openStatusComposer();else{var x=d.statuses.find(function(s){return s.id===b.dataset.story;});if(x)openStatusViewer(x);}};
     }).catch(function(e){
       host.hidden=false;host.classList.add('sg-stories');

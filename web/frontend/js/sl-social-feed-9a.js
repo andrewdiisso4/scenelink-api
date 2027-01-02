@@ -184,7 +184,7 @@
     var input=$('sfCreateInput');
     if(input && STATE.me){
       var fn=(STATE.me.display_name||'').split(' ')[0]||'';
-      input.placeholder = fn ? ("What's the move tonight, "+fn+'?') : "Share what you're up to tonight...";
+      input.placeholder = "What's the move tonight?";
     }
   }
 
@@ -289,7 +289,7 @@
         if(pendingVenue && pendingVenue.id===payload.venue_id)pendingVenue=null;
         if(STATE.pendingImage===payload.image_url)STATE.pendingImage=null;
         if(!pendingVenue&&!STATE.pendingImage)clearComposerExtras();
-        setText('sfPostStatus','Post saved.');setTimeout(forSession(function(){var ps=$('sfPostStatus');if(ps&&ps.textContent==='Post saved.')ps.textContent='';}),3000);var cr=document.querySelector('.sf-create');if(cr&&!input.value.trim()){cr.classList.remove('is-open');input.style.height='';input.blur();}loadFeed(true);loadSidebar();
+        setText('sfPostStatus','');toast('Post saved.');var cr=document.querySelector('.sf-create');if(cr&&!input.value.trim()){cr.classList.remove('is-open');input.style.height='';input.blur();}loadFeed(true);loadSidebar();
       } else if(r.loggedOut){ showLanding(); }
       else {setText('sfPostStatus',(r.error||'Posting was not confirmed.')+' Try again without changing the post to avoid duplicates.');}
     }));

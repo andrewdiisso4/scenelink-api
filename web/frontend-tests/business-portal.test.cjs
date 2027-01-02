@@ -160,7 +160,7 @@ test('current collector metrics supply their own labels and a legacy response ca
         reply({ok:true,venue_id:owner.venue_id,window_days:30,total:0,
             metrics:older?undefined:['save','checkin','review_post','booking_click'],
             counts:{save:0,checkin:0,review_post:0,booking_click:0}}):undefined});
-    assert.equal(h.el('bdStatViews').previousElementSibling.textContent,'Save events');
+    assert.equal(h.el('bdStatViews').previousElementSibling.textContent,'Saves');
     assert.equal(h.el('bdStatClicks').previousElementSibling.textContent,'Booking-link clicks');
     assert.equal(h.el('bdStatViews').textContent,'0');older=true;h.el('bdStatsRetry').click();await tick();
     assert.equal(h.el('bdStatViews').textContent,'—');assert.match(h.el('bdStatsStatus').textContent,/unavailable/);

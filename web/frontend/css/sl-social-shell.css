@@ -82,8 +82,8 @@ body nav.sl-community-nav + main#slSocialProfile { min-height: calc(100vh - var(
 html body nav.sl-community-nav a, html body nav.sl-community-nav a[aria-current="page"] { box-shadow: none !important; outline: 0; }
 html body nav.sl-community-nav a:focus-visible { outline: 2px solid var(--sls-gold) !important; }
 /* Feed: reserve the "Out tonight" row so the composer and posts do not jump when it loads (signed-in feed only). */
-#socialFeed #sfStories { min-height: 115px; box-sizing: border-box; }
-#socialFeed #sfStories[hidden] { display: block !important; visibility: hidden; }
+#socialFeed #sfStories { min-height: 0; box-sizing: border-box; }
+#socialFeed #sfStories[hidden] { display: none !important; }
 /* Settings: hold the Account group's usual height only while it loads. */
 #slSocialProfile #pfAccount:has(> .slsp-status:only-child) { min-height: 293px; }
 @media (max-width: 720px) { #slSocialProfile #pfAccount:has(> .slsp-status:only-child) { min-height: 430px; } }

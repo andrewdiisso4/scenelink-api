@@ -53,7 +53,7 @@
    const busy=inflight.has(id);if(b.classList.contains('is-busy')!==busy)b.classList.toggle('is-busy',busy);
    const icon=b.querySelector('i');if(icon&&/heart|bookmark/.test(icon.className)){icon.classList.toggle('fas',saved);icon.classList.toggle('far',!saved);}
    const text=b.querySelector('.sl-btn-label,.btn-label'),label=saved?'Saved':'Save';if(text){if(text.textContent!==label)text.textContent=label;}
-   if(b.classList.contains('sl-place-icon')){const next=(saved?'Saved: ':'Save ')+(b.dataset.slVenueName||'');if(b.getAttribute('aria-label')!==next)b.setAttribute('aria-label',next);const mark=saved?'♥':'♡';if(b.textContent!==mark)b.textContent=mark;}
+   if(b.classList.contains('sl-place-icon')){const next=(saved?'Saved: ':'Save ')+(b.dataset.slVenueName||'');if(b.getAttribute('aria-label')!==next)b.setAttribute('aria-label',next);const want=saved?'saved':'save';if(b.dataset.slIcon!==want){b.dataset.slIcon=want;b.innerHTML=iconSvg(want);}}
    else{const node=[...b.childNodes].find(n=>n.nodeType===3&&/^\s*Saved?\s*$/.test(n.textContent));if(node&&node.textContent.trim()!==label)node.textContent=node.textContent.replace(/Saved?/,label);}});
  }
  let aliasForCanonical={};
@@ -110,6 +110,17 @@
  function bookHref(url){if(typeof url!=='string'||!/^https:\/\//.test(url))return '';try{const u=new URL(url);if(/opentable\.com$/i.test(u.hostname)&&/^\/s\/?$/.test(u.pathname))return '';if(/resy\.com$/i.test(u.hostname)&&/\/search/.test(u.pathname))return '';return u.href;}catch(_){return '';}}
  function bookLabel(url){try{const host=new URL(url).hostname.replace(/^www\./,'');if(/resy\.com$/i.test(host))return 'Book on Resy';if(/opentable\.com$/i.test(host))return 'Book on OpenTable';if(/(^|\.)exploretock\.com$/i.test(host)||/(^|\.)tock\.com$/i.test(host))return 'Book on Tock';if(/sevenrooms\.com$/i.test(host))return 'Book on SevenRooms';return 'Book';}catch(_){return 'Book';}}
  function phoneHref(phone){const digits=String(phone||'').replace(/[^\d+]/g,'');return digits.replace(/\D/g,'').length>=7?'tel:'+digits:'';}
+ function iconSvg(kind){
+  const paths={
+   save:'<path d="M12 20s-7-4.35-7-9.15C5 8.1 6.7 6.5 8.85 6.5c1.35 0 2.45.7 3.15 1.75.7-1.05 1.8-1.75 3.15-1.75C17.3 6.5 19 8.1 19 10.85 19 15.65 12 20 12 20z"/>',
+   saved:'<path d="M12 20s-7-4.35-7-9.15C5 8.1 6.7 6.5 8.85 6.5c1.35 0 2.45.7 3.15 1.75.7-1.05 1.8-1.75 3.15-1.75C17.3 6.5 19 8.1 19 10.85 19 15.65 12 20 12 20z" fill="currentColor"/>',
+   share:'<path d="M12 4v10"/><path d="m8 8 4-4 4 4"/><path d="M5 13v6h14v-6"/>',
+   directions:'<path d="M12 21s6-5.1 6-10a6 6 0 1 0-12 0c0 5 6 10 6 10z"/><circle cx="12" cy="11" r="2"/>',
+   call:'<path d="M7.2 3.8h2.6l1.3 3.4-1.7 1.2a11.2 11.2 0 0 0 5.2 5.2l1.2-1.7 3.4 1.3v2.6a1.8 1.8 0 0 1-1.9 1.8A14.6 14.6 0 0 1 5.4 5.7a1.8 1.8 0 0 1 1.8-1.9z"/>',
+   more:'<circle cx="6.5" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="17.5" cy="12" r="1.3" fill="currentColor" stroke="none"/>'
+  };
+  return '<svg class="sl-place-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'+(paths[kind]||'')+'</svg>';
+ }
  function bar(item,opts){
   const v=item||{},id=v.id||v.venue_id;if(!id)return '';
   const name=v.name||v.venue_name||'';
@@ -122,11 +133,11 @@
    '<a class="sl-place-primary" data-sl-action="plan" data-sl-venue-id="'+E(id)+'"'+(v.event_id?' data-sl-event-id="'+E(v.event_id)+'"':'')+' href="'+E(planHref(id,v.event_id))+'">Plan with friends</a>'+
    (tickets?'<a class="sl-place-book" href="'+E(tickets)+'" target="_blank" rel="noopener noreferrer sponsored">Tickets ↗</a>':book?'<a class="sl-place-book" href="'+E(book)+'" target="_blank" rel="noopener noreferrer">'+E(bookLabel(book))+' ↗</a>':'')+
    '<div class="sl-place-icons">'+
-    '<button type="button" class="sl-place-icon" data-sl-action="save" data-sl-venue-id="'+E(id)+'" data-sl-venue-name="'+E(name)+'"'+(v.slug?' data-sl-venue-slug="'+E(v.slug)+'"':'')+' aria-pressed="false" aria-label="Save '+E(name)+'">♥</button>'+
-    '<button type="button" class="sl-place-icon" data-sl-action="share" data-sl-venue-id="'+E(id)+'" data-sl-venue-name="'+E(name)+'"'+(v.slug?' data-sl-venue-slug="'+E(v.slug)+'"':'')+' aria-label="Share '+E(name)+'">↗</button>'+
-    (dirs?'<a class="sl-place-icon" href="'+E(dirs)+'" target="_blank" rel="noopener noreferrer" aria-label="Directions to '+E(name)+'">➤</a>':'')+
-    (call?'<a class="sl-place-icon" href="'+E(call)+'" aria-label="Call '+E(name)+'">☎</a>':'')+
-    (more?'<button type="button" class="sl-place-icon" data-sl-more aria-expanded="false" aria-label="More actions">⋯</button>':'')+
+    '<button type="button" class="sl-place-icon" data-sl-action="save" data-sl-venue-id="'+E(id)+'" data-sl-venue-name="'+E(name)+'"'+(v.slug?' data-sl-venue-slug="'+E(v.slug)+'"':'')+' aria-pressed="false" aria-label="Save '+E(name)+'">'+iconSvg('save')+'</button>'+
+    '<button type="button" class="sl-place-icon" data-sl-action="share" data-sl-venue-id="'+E(id)+'" data-sl-venue-name="'+E(name)+'"'+(v.slug?' data-sl-venue-slug="'+E(v.slug)+'"':'')+' aria-label="Share '+E(name)+'">'+iconSvg('share')+'</button>'+
+    (dirs?'<a class="sl-place-icon" href="'+E(dirs)+'" target="_blank" rel="noopener noreferrer" aria-label="Directions to '+E(name)+'">'+iconSvg('directions')+'</a>':'')+
+    (call?'<a class="sl-place-icon" href="'+E(call)+'" aria-label="Call '+E(name)+'">'+iconSvg('call')+'</a>':'')+
+    (more?'<button type="button" class="sl-place-icon" data-sl-more aria-expanded="false" aria-label="More actions">'+iconSvg('more')+'</button>':'')+
    '</div>'+
    (more?'<div class="sl-place-menu" hidden>'+more+'</div>':'')+
    '</div>';
@@ -255,7 +266,7 @@
  }
  // ---------- wiring ----------
  function authChanged(){const next=C.token();if(next===session)return;session=next;epoch++;loadSerial++;favorites=null;cached=next?readCache():null;inflight.clear();closeSheet(true);hideToast();window._slSavedVenues={};const st=document.getElementById('slVenueActionStatus');if(st)st.textContent='';if(!next)writeCache();syncButtons();refresh().then(()=>{if(C.token()===next)resumePending();});}
- window.SLVenueActions={save,setFavorite:commit,addToList,share,refresh:()=>refresh(),syncButtons,isSaved:id=>favorites?favorites.has(id):undefined,toast,bar,planHref,directionsHref,bookHref,bookLabel};
+ window.SLVenueActions={save,setFavorite:commit,addToList,share,refresh:()=>refresh(),syncButtons,isSaved:id=>favorites?favorites.has(id):undefined,toast,bar,icon:iconSvg,planHref,directionsHref,bookHref,bookLabel};
  document.addEventListener('click',e=>{
   const more=e.target.closest('[data-sl-more]');
   if(more){const host=more.closest('.sl-place-actions');const menu=host&&host.querySelector('.sl-place-menu');if(menu){const open=menu.hidden;document.querySelectorAll('.sl-place-menu').forEach(m=>{m.hidden=true;});menu.hidden=!open;more.setAttribute('aria-expanded',String(open));}return;}

@@ -9,8 +9,10 @@
 .sl-vd-content [hidden],.sl-venue-page [hidden]{display:none!important}
 .sl-place-book{border:1px solid rgb(227 188 84 / 45%);color:#f3f1ea;background:#17181b}
 .sl-place-icons{display:flex;gap:8px;align-items:center}
-.sl-place-icon{display:inline-grid;place-items:center;width:44px;height:44px;border-radius:50%;border:1px solid rgb(255 255 255 / 14%);background:#17181b;color:#f5f6f7;font-size:16px;text-decoration:none;cursor:pointer}
+.sl-place-icon,html[data-sl-design] body button.sl-place-icon,html[data-sl-design] body a.sl-place-icon{display:inline-grid;place-items:center;width:44px;height:44px;min-width:44px;border-radius:50%!important;border:1px solid rgb(255 255 255 / 14%);background:#17181b;color:#f5f6f7;font-size:16px;line-height:1;text-decoration:none;cursor:pointer;padding:0}
+.sl-place-icon svg,.sl-place-glyph{width:18px;height:18px;display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .sl-place-icon[aria-pressed="true"]{color:#e3bc54;border-color:rgb(227 188 84 / 55%)}
+.sl-place-icon[aria-pressed="true"] svg{fill:currentColor}
 .sl-place-menu{display:grid;gap:6px;padding:8px;border-radius:14px;border:1px solid rgb(255 255 255 / 10%);background:#14171c}
 .sl-place-menu[hidden]{display:none}
 .sl-place-menu button,.sl-place-menu a{display:flex;align-items:center;min-height:40px;padding:0 12px;border:0;border-radius:10px;background:transparent;color:#f5f6f7;font:600 14px/1.2 inherit;text-align:left;text-decoration:none;cursor:pointer}

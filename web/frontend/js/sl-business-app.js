@@ -167,8 +167,8 @@
             const response = await businessFetch(API+'/listings/'+encodeURIComponent(venueId)+'/analytics?days='+days, {headers:authHeaders()});
             const data = await response.json();
             if (!current()) return;
-            const labels = {view:'Listing views', save:'Save events', plan_add:'Plan adds', website_click:'Website clicks',
-                checkin:'Check-in events', review_post:'Review posts', booking_click:'Booking-link clicks'};
+            const labels = {view:'Listing views', save:'Saves', plan_add:'Plan adds', website_click:'Website clicks',
+                checkin:'Check-ins', review_post:'Review posts', booking_click:'Booking-link clicks'};
             const keys = data.metrics;
             if (!response.ok || !data.ok || data.venue_id !== venueId || data.window_days !== days ||
                 !Array.isArray(keys) || keys.length !== ids.length || !keys.every(key => Object.hasOwn(labels,key)) ||
