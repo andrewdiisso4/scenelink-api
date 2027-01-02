@@ -10,38 +10,75 @@
   let eventRsvps=[], lastInv=[], lastRequests={incoming:[],outgoing:[]}, toastTimer=null;
   let activeTab=new URL(location.href).searchParams.get('tab')==='rsvps'?'rsvps':'plans';
   let detailTab='itinerary';
-  const params=new URL(location.href).searchParams, initialVenue=params.get('venue_id');
-  // "Plan a night at [venue]" hand-off (saved lists, venue pages, map/explore cards, Concierge).
-  // The venue stays selected until a plan is created with it or the person removes it.
+  const params=new URL(location.href).searchParams;
+  // Entry contract for discovery surfaces:
+  //   /plan-with-friends?venue_id=<uuid>           start a plan with that venue as Stop 1
+  //   /plan-with-friends?venue=<uuid-or-slug>      same hand-off; slug is resolved
+  //   /plan-with-friends?event_id=<uuid>           start a plan with that event and its venue
+  //   /plan-with-friends?room_id=<uuid>            open a plan the person already belongs to, or accept a pending invite
+  //   /plan-with-friends?invite=<token>            share-link landing; sign up, then ask to join
+  // Signed-out visits keep the query string. Sign in / Sign up on this page returns here with the venue, event, or invite kept.
   const VENUE_UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  let carriedVenue=VENUE_UUID.test(initialVenue||'')?{id:initialVenue.toLowerCase(),name:'',neighborhood:'',loading:true,missing:false}:null, carriedLoaded=false;
-  function dropCarriedFromUrl(){try{const u=new URL(location.href);if(!u.searchParams.has('venue_id'))return;u.searchParams.delete('venue_id');history.replaceState(null,'',u.pathname+u.search+u.hash);}catch(_){}}
+  const HANDOFF_KEY='sl_plan_handoff';
+  function readHandoff(){try{return JSON.parse(sessionStorage.getItem(HANDOFF_KEY)||'null');}catch(_){return null;}}
+  function writeHandoff(next){try{if(next)sessionStorage.setItem(HANDOFF_KEY,JSON.stringify(next));else sessionStorage.removeItem(HANDOFF_KEY);}catch(_){}}
+  const savedHandoff=readHandoff()||{};
+  const initialVenue=params.get('venue_id')||params.get('venue')||savedHandoff.venue||'';
+  const initialEvent=params.get('event_id')||savedHandoff.event_id||'';
+  let carriedVenue=initialVenue?{id:VENUE_UUID.test(initialVenue)?initialVenue.toLowerCase():'',lookup:initialVenue,name:'',neighborhood:'',loading:true,missing:false}:null, carriedLoaded=false;
+  let carriedEvent=VENUE_UUID.test(initialEvent||'')?{id:initialEvent.toLowerCase(),title:'',date:'',venue_id:'',loading:true,missing:false}:null, carriedEventLoaded=false;
+  function rememberHandoff(){writeHandoff({venue:carriedVenue&&(carriedVenue.id||carriedVenue.lookup)||'',event_id:carriedEvent&&carriedEvent.id||'',invite:requestedInvite||'',room_id:requestedRoom||''});}
+  function dropCarriedFromUrl(){try{const u=new URL(location.href);['venue_id','venue','event_id'].forEach(k=>u.searchParams.delete(k));history.replaceState(null,'',u.pathname+u.search+u.hash);}catch(_){}writeHandoff(null);}
   function carriedMarkup(){
-    if(!carriedVenue)return '';
+    if(!carriedVenue&&!carriedEvent)return '';
     const v=carriedVenue;
-    if(v.missing)return '<div class="sl-notice slp-carried" id="slCarriedVenue" role="status"><p>The venue you started from is no longer available in the directory. You can still create the plan and add stops.</p></div>';
-    const label=v.name||(v.loading?'Loading the venue you picked…':'Selected venue');
-    return '<div class="sl-item slp-carried" id="slCarriedVenue" data-venue="'+E(v.id)+'"><p class="sl-muted" style="margin:0">Starting with this venue as Stop 1</p><p style="margin:4px 0"><strong>'+E(label)+'</strong>'+(v.neighborhood?' <span class="sl-muted">· '+E(v.neighborhood)+'</span>':'')+'</p><button type="button" class="sl-secondary" data-act="drop-carried-venue">Remove this venue</button></div>';
+    if(v&&v.missing&&!(carriedEvent&&!carriedEvent.missing))return '<div class="sl-notice slp-carried" id="slCarriedVenue" role="status"><p>The venue you started from is no longer available in the directory. You can still create the plan and add stops.</p></div>';
+    const label=(carriedEvent&&carriedEvent.title)||(v&&(v.name||(v.loading?'Loading the place you picked…':'Selected venue')))||'Selected event';
+    const meta=[carriedEvent&&carriedEvent.date,v&&v.name&&carriedEvent?v.name:'',v&&v.neighborhood].filter(Boolean).join(' · ');
+    return '<div class="sl-item slp-carried" id="slCarriedVenue" data-venue="'+E(v&&v.id||'')+'"><p class="sl-muted" style="margin:0">Starting with this '+(carriedEvent?'event':'venue')+' as Stop 1</p><p style="margin:4px 0"><strong>'+E(label)+'</strong>'+(meta?' <span class="sl-muted">· '+E(meta)+'</span>':'')+'</p><button type="button" class="sl-secondary" data-act="drop-carried-venue">Remove this '+(carriedEvent?'event':'venue')+'</button></div>';
   }
   async function loadCarriedVenue(){
-    if(!carriedVenue||carriedLoaded)return;carriedLoaded=true;
+    if(carriedEvent&&!carriedEventLoaded){
+      carriedEventLoaded=true;
+      try{
+        const d=await C.request('/events/'+enc(carriedEvent.id),{anonymous:true});
+        const event=d&&d.event;
+        if(!event||!event.title)carriedEvent.missing=true;
+        else{
+          carriedEvent.title=String(event.title);carriedEvent.date=String(event.date||'').slice(0,10);carriedEvent.venue_id=event.venue_id?String(event.venue_id).toLowerCase():'';
+          if(carriedEvent.venue_id&&!carriedVenue)carriedVenue={id:carriedEvent.venue_id,lookup:carriedEvent.venue_id,name:String(event.venue_name||''),neighborhood:String(event.venue_neighborhood||''),loading:true,missing:false};
+          if(!createDraft.date&&carriedEvent.date)createDraft.date=carriedEvent.date;
+          if(!createDraft.name)createDraft.name=('Night at '+carriedEvent.title).slice(0,100);
+        }
+      }catch(e){if(e&&e.status===404)carriedEvent.missing=true;}
+      carriedEvent.loading=false;
+    }
+    if(!carriedVenue||carriedLoaded){
+      const box=document.getElementById('slCarriedVenue');
+      if(box){const tmp=document.createElement('div');tmp.innerHTML=carriedMarkup();if(tmp.firstChild)box.replaceWith(tmp.firstChild);}
+      return;
+    }
+    carriedLoaded=true;
     const v=carriedVenue;
     try{
-      const d=window.SLVenueData&&window.SLVenueData.detail?await window.SLVenueData.detail(v.id):await C.request('/venues/'+enc(v.id));
+      const key=v.id||v.lookup;
+      const d=VENUE_UUID.test(key)&&window.SLVenueData&&window.SLVenueData.detail?await window.SLVenueData.detail(key):await C.request('/venues/'+enc(key),{anonymous:true});
       const venue=d&&(d.venue||d);
       if(carriedVenue!==v)return;
       if(!venue||!venue.name){v.missing=true;}
-      else{v.name=String(venue.name);v.neighborhood=String(venue.neighborhood||'');}
+      else{if(venue.id)v.id=String(venue.id).toLowerCase();v.name=String(venue.name);v.neighborhood=String(venue.neighborhood||'');}
     }catch(e){if(carriedVenue===v&&e&&e.status===404)v.missing=true;}
     if(carriedVenue!==v)return;v.loading=false;
     const box=document.getElementById('slCarriedVenue');
     if(box){const tmp=document.createElement('div');tmp.innerHTML=carriedMarkup();if(tmp.firstChild)box.replaceWith(tmp.firstChild);}
     const name=document.getElementById('slRoomName');
-    if(name&&!name.value&&!createDraft.name&&v.name){name.value=('Night at '+v.name).slice(0,100);createDraft.name=name.value;}
+    const date=document.getElementById('slRoomDate');
+    if(name&&!name.value&&!createDraft.name){name.value=(carriedEvent&&carriedEvent.title?'Night at '+carriedEvent.title:'Night at '+v.name).slice(0,100);createDraft.name=name.value;}
+    if(date&&!date.value&&carriedEvent&&carriedEvent.date){date.value=carriedEvent.date;createDraft.date=carriedEvent.date;}
   }
-  let requestedRoom=params.get('room_id');
+  let requestedRoom=params.get('room_id')||savedHandoff.room_id||'';
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedRoom||''))requestedRoom=null;else requestedRoom=requestedRoom.toLowerCase();
-  const requestedInvite=params.get('invite');
+  const requestedInvite=params.get('invite')||savedHandoff.invite||null;
   function auth() { if(C.token())return true; if(window.SLAuthUI)window.SLAuthUI.open('login'); return false; }
   const button=(act,text,attrs,secondary)=>'<button type="button" data-act="'+act+'" '+(attrs||'')+' class="'+(secondary?'sl-secondary':'')+'">'+E(text)+'</button>';
   function savedItineraryMarkup(plan) {
@@ -641,14 +678,32 @@
       const when=dateValue(x)?fmtDay(dateValue(x)):'No date';
       return '<article class="sl-item slp-plan-card"><div class="slp-plan-card-top"><strong>'+E(x.name)+'</strong>'+goingBadge+'</div><p class="sl-muted">'+E(when)+' · '+E(phaseLabel(x.plan_status|| (x.state==='confirmed'?'locked':x.state==='cancelled'?'cancelled':'planning')))+'</p><div class="sl-row slp-plan-card-foot">'+button('open-room','Open','data-room="'+E(x.id)+'"')+myBadge+'</div></article>';
     }).join('');
-    content.innerHTML=tabs+'<div id="slRoomDetail" hidden></div><section class="sl-panel"><h2>Your plans</h2>'+listMarkup+(!rooms.length?'<p>No private plans yet.</p>':'')+(loadMore?button('more-rooms','Load more plans','',true):'')+'</section><section class="sl-panel"><h2>Create a plan</h2><form id="slCreateRoom"><label for="slRoomName">Plan name</label><input id="slRoomName" required maxlength="100" placeholder="Friday dinner"><label for="slRoomDate">Date (optional)</label><input id="slRoomDate" type="date"><label for="slRoomDescription">Notes (optional)</label><textarea id="slRoomDescription" maxlength="1000"></textarea>'+(carriedVenue?carriedMarkup():'')+'<p><button type="submit">Create plan</button></p></form></section><section class="sl-panel"><h2>Invitations</h2>'+(lastInv.length?lastInv.map(x=>'<article class="sl-item"><strong>'+E(x.name)+'</strong><p>From '+E(x.owner_name)+'</p><div class="sl-row">'+button('accept-invite','Accept','data-room="'+E(x.id)+'"')+button('decline-invite','Decline','data-room="'+E(x.id)+'"',true)+'</div></article>').join(''):'<p>No pending invitations.</p>')+'</section><section class="sl-panel"><h2>Friends</h2><form id="slFriendSearchForm"><label for="slFriendSearch">Find a person by name or username</label><input type="search" id="slFriendSearch" minlength="2" maxlength="80" required autocomplete="off"><p><button type="submit">Find people</button></p></form><div id="slFriendResults" aria-live="polite"></div><h3>Friend requests</h3>'+renderRequests(lastRequests)+'<h3>Accepted friends</h3>'+(friends.length?'<ul id="slAcceptedFriends">'+friends.map(x=>'<li><a href="/profile?user='+enc(x.username||x.id)+'">'+E(x.display_name||x.username)+'</a> (@'+E(x.username)+')</li>').join('')+'</ul>':'<ul id="slAcceptedFriends"></ul><p>No accepted friends yet. Search above and choose the person before sending a request.</p>')+(friendsMore?button('more-friends','Load more friends','',true):'')+'</section><section class="sl-panel"><h2>Saved itineraries</h2><p>Open a saved itinerary to see its stops.</p>'+button('legacy','Load saved itineraries','',true)+'<div id="slLegacyPlans"></div></section>';
+    content.innerHTML=tabs+'<div id="slRoomDetail" hidden></div><section class="sl-panel"><h2>Your plans</h2>'+listMarkup+(!rooms.length?'<p>No private plans yet.</p>':'')+(loadMore?button('more-rooms','Load more plans','',true):'')+'</section><section class="sl-panel"><h2>Create a plan</h2><form id="slCreateRoom"><label for="slRoomName">Plan name</label><input id="slRoomName" required maxlength="100" placeholder="Friday dinner"><label for="slRoomDate">Date (optional)</label><input id="slRoomDate" type="date"><label for="slRoomDescription">Notes (optional)</label><textarea id="slRoomDescription" maxlength="1000"></textarea>'+((carriedVenue||carriedEvent)?carriedMarkup():'')+'<p><button type="submit">Create plan</button></p></form></section><section class="sl-panel"><h2>Invitations</h2>'+(lastInv.length?lastInv.map(x=>'<article class="sl-item"><strong>'+E(x.name)+'</strong><p>From '+E(x.owner_name)+'</p><div class="sl-row">'+button('accept-invite','Accept','data-room="'+E(x.id)+'"')+button('decline-invite','Decline','data-room="'+E(x.id)+'"',true)+'</div></article>').join(''):'<p>No pending invitations.</p>')+'</section><section class="sl-panel"><h2>Friends</h2><form id="slFriendSearchForm"><label for="slFriendSearch">Find a person by name or username</label><input type="search" id="slFriendSearch" minlength="2" maxlength="80" required autocomplete="off"><p><button type="submit">Find people</button></p></form><div id="slFriendResults" aria-live="polite"></div><h3>Friend requests</h3>'+renderRequests(lastRequests)+'<h3>Accepted friends</h3>'+(friends.length?'<ul id="slAcceptedFriends">'+friends.map(x=>'<li><a href="/profile?user='+enc(x.username||x.id)+'">'+E(x.display_name||x.username)+'</a> (@'+E(x.username)+')</li>').join('')+'</ul>':'<ul id="slAcceptedFriends"></ul><p>No accepted friends yet. Search above and choose the person before sending a request.</p>')+(friendsMore?button('more-friends','Load more friends','',true):'')+'</section><section class="sl-panel"><h2>Saved itineraries</h2><p>Open a saved itinerary to see its stops.</p>'+button('legacy','Load saved itineraries','',true)+'<div id="slLegacyPlans"></div></section>';
     const create=document.getElementById('slCreateRoom');if(create){create.querySelector('#slRoomName').value=createDraft.name;create.querySelector('#slRoomDescription').value=createDraft.description;create.querySelector('#slRoomDate').value=createDraft.date;}
-    if(carriedVenue){loadCarriedVenue();const name=document.getElementById('slRoomName');if(name&&!name.value&&!createDraft.name&&carriedVenue.name){name.value=('Night at '+carriedVenue.name).slice(0,100);createDraft.name=name.value;}}
+    if(carriedVenue||carriedEvent){loadCarriedVenue();const name=document.getElementById('slRoomName');if(name&&!name.value&&!createDraft.name&&carriedVenue&&carriedVenue.name){name.value=('Night at '+carriedVenue.name).slice(0,100);createDraft.name=name.value;}}
   }
   async function load(append) {
     const create=document.getElementById('slCreateRoom');if(create&&accountSession===C.token())createDraft={name:create.querySelector('#slRoomName').value,description:create.querySelector('#slRoomDescription').value,date:create.querySelector('#slRoomDate').value};
     const seq=++generation; detail=null;managed=null;host.classList.remove('slp-has-room');
-    if(!C.token()){rooms=[];friends=[];eventRsvps=[];selected=null;skeleton();document.getElementById('slPlanContent').innerHTML='<section class="sl-panel"><h2>Make plans together</h2><p>Sign in to create a plan, find friends and respond to invitations. You can keep browsing without signing in.</p>'+(carriedVenue&&!carriedVenue.missing?carriedMarkup()+'<p class="sl-muted">Sign in to create the plan. This venue will be Stop 1.</p>':'')+button('login','Sign in / Sign up')+' <a href="/explore">Browse venues</a></section>';if(carriedVenue)loadCarriedVenue();return;}
+    if(!C.token()){
+      rooms=[];friends=[];eventRsvps=[];selected=null;skeleton();rememberHandoff();
+      if(requestedInvite){
+        document.getElementById('slPlanContent').innerHTML='<section class="sl-panel" id="slInviteLanding"><h2>You’re invited</h2><p>Loading this plan invite…</p></section>';
+        try{
+          const preview=await C.request('/rooms/invite/'+enc(requestedInvite),{anonymous:true});
+          const box=document.getElementById('slInviteLanding');
+          if(box&&preview.invite)box.innerHTML='<h2>You’re invited</h2><p><strong>'+E(preview.invite.name)+'</strong></p><p>From '+E(preview.invite.owner_name||'the organizer')+'</p><p>Sign up to join this plan. Opening the link does not add you automatically.</p>'+button('login','Sign up to join')+' <a href="/explore">Browse venues</a>';
+        }catch(err){const box=document.getElementById('slInviteLanding');if(box)box.innerHTML='<h2>Invite unavailable</h2><p>'+E(err.message||'This invite link is no longer available.')+'</p>'+button('login','Sign in / Sign up');}
+        return;
+      }
+      if(requestedRoom){
+        document.getElementById('slPlanContent').innerHTML='<section class="sl-panel"><h2>Open this plan</h2><p>Sign in to open the plan or accept an invitation. This link stays here after you sign up.</p>'+button('login','Sign in / Sign up')+' <a href="/explore">Browse venues</a></section>';
+        return;
+      }
+      document.getElementById('slPlanContent').innerHTML='<section class="sl-panel"><h2>Make plans together</h2><p>Sign in to create a plan, find friends and respond to invitations. You can keep browsing without signing in.</p>'+((carriedVenue&&!carriedVenue.missing)||(carriedEvent&&!carriedEvent.missing)?carriedMarkup()+'<p class="sl-muted">Sign in to create the plan. This '+(carriedEvent?'event':'venue')+' will be Stop 1.</p>':'')+button('login','Sign in / Sign up')+' <a href="/explore">Browse venues</a></section>';
+      if(carriedVenue||carriedEvent)loadCarriedVenue();
+      return;
+    }
     if(requestedRoom){selected=requestedRoom;requestedRoom=null;}
     if(!append){rooms=[];skeleton();document.getElementById('slPlanStatus').textContent='Loading your account plans…';}
     try {
@@ -667,7 +722,12 @@
           const box=document.getElementById('slRoomDetail');
           if(box)box.hidden=false;
           if(box&&preview.invite){
-            box.innerHTML='<section class="sl-panel"><h2>Plan invite</h2><p><strong>'+E(preview.invite.name)+'</strong></p><p>From '+E(preview.invite.owner_name||'the organizer')+'</p><p>Opening this link does not join the plan. Ask to join and the organizer can invite you.</p>'+(C.token()?button('request-join','Ask to join','data-invite="'+E(requestedInvite)+'"'):'<p>Sign in to ask to join.</p>')+'</section>';
+            if(preview.invite.membership==='accepted'){selected=null;status('You are already in this plan.');}
+            else if(preview.invite.membership==='pending'){
+              box.innerHTML='<section class="sl-panel"><h2>Plan invite</h2><p><strong>'+E(preview.invite.name)+'</strong></p><p>From '+E(preview.invite.owner_name||'the organizer')+'</p><p>Accept to join this plan.</p>'+button('accept-invite','Join this plan','data-room="'+E(preview.invite.room_id||'')+'"')+'</section>';
+            }else{
+              box.innerHTML='<section class="sl-panel"><h2>Plan invite</h2><p><strong>'+E(preview.invite.name)+'</strong></p><p>From '+E(preview.invite.owner_name||'the organizer')+'</p><p>Opening this link does not join the plan. Ask to join and the organizer can invite you.</p>'+button('request-join','Ask to join','data-invite="'+E(requestedInvite)+'"')+'</section>';
+            }
           }
         }catch(err){status(err.message||'Invite unavailable');}
       }
@@ -829,7 +889,7 @@
       }catch(err){if(currentAccount(session))status(err.message);}finally{if(b.isConnected)b.disabled=false;}
       return;
     }
-    if(act==='drop-carried-venue'){carriedVenue=null;dropCarriedFromUrl();const box=document.getElementById('slCarriedVenue');if(box)box.remove();status('Venue removed. The new plan will start with no stops.');return;}
+    if(act==='drop-carried-venue'){carriedVenue=null;carriedEvent=null;dropCarriedFromUrl();const box=document.getElementById('slCarriedVenue');if(box)box.remove();status('Removed. The new plan will start with no stops.');return;}
     if(act==='login'){auth();return;} if(act==='reload'){await load();return;}if(act==='more-rooms'){await load(true);return;}
     if(act==='more-friends'){if(friendsBusy)return;friendsBusy=true;const session=C.token();b.disabled=true;try{const data=await C.request('/friends?limit=100&offset='+friendsOffset);if(!currentAccount(session))return;if(!Array.isArray(data.friends))throw new Error('Friends response incomplete.');friends=[...new Map([...friends,...data.friends].map(f=>[f.id,f])).values()];friendsOffset+=data.friends.length;friendsMore=data.has_more===true;const select=document.getElementById('slRoomFriend');if(select&&detail){const old=select.value;select.innerHTML='<option value="">Choose a friend</option>'+friends.filter(f=>!(detail.members||[]).some(m=>m.id===f.id&&['accepted','pending'].includes(m.status))).map(f=>'<option value="'+E(f.id)+'">'+E(f.display_name||f.username)+' (@'+E(f.username)+')</option>').join('');select.value=old;}const list=document.getElementById('slAcceptedFriends');if(list)list.innerHTML=friends.map(f=>'<li><a href="/profile?user='+enc(f.username||f.id)+'">'+E(f.display_name||f.username)+'</a> (@'+E(f.username)+')</li>').join('');if(!friendsMore)host.querySelectorAll('[data-act="more-friends"]').forEach(el=>el.remove());status('Additional friends loaded for invitations.');}catch(error){if(currentAccount(session))status(error.message);}finally{if(currentAccount(session)){friendsBusy=false;if(b.isConnected)b.disabled=false;}}return;}if(act==='open-room'||act==='refresh-room'){await openRoom(rid);return;}
     if(act==='refresh-management'){
@@ -916,9 +976,9 @@
     if(form.id==='slEditRoom'){await saveDraft(form);return;}
     if(form.id==='slCreateRoom'){
       const view=generation;const carried=carriedVenue&&!carriedVenue.missing?carriedVenue:null;const body={name:form.querySelector('#slRoomName').value.trim(),description:form.querySelector('#slRoomDescription').value.trim(),event_date:form.querySelector('#slRoomDate').value||null};
-      if(carried)body.venue_id=carried.id;
+      if(carried&&carried.id)body.venue_id=carried.id;
       const signature=JSON.stringify(body);if(signature!==pendingBody){pendingId=crypto.randomUUID();pendingBody=signature;}body.client_id=pendingId;
-      await perform(b,async()=>{const d=await C.request('/rooms',{method:'POST',body});if(!currentAccount(session))return;if(!d.room||!d.room.id)throw new Error('Plan creation was not confirmed');if(carried){const stops=Array.isArray(d.room.options)?d.room.options:[];if(!stops.some(o=>String(o.venue_id).toLowerCase()===carried.id)){if(view===generation)selected=d.room.id;try{const added=await C.request('/rooms/'+enc(d.room.id)+'/options/'+enc(carried.id),{method:'PUT',body:{}});if(!added||added.ok!==true)throw new Error('not confirmed');}catch(_){throw new Error('Your plan was created, but '+(carried.name||'the venue')+' could not be added as Stop 1. Open the plan and add it from search.');}}if(carriedVenue===carried){carriedVenue=null;dropCarriedFromUrl();}}const newer=document.getElementById('slRoomName');const kept=newer&&(newer.value.trim()!==body.name||(document.getElementById('slRoomDescription')&&document.getElementById('slRoomDescription').value.trim()!==body.description));if(view===generation&&!kept)selected=d.room.id;pendingId=null;pendingBody=null;if(!kept&&form.isConnected&&form.querySelector('#slRoomName').value.trim()===body.name&&form.querySelector('#slRoomDescription').value.trim()===body.description&&(form.querySelector('#slRoomDate').value||null)===body.event_date){form.reset();createDraft={name:'',description:'',date:''};}},carried?'Private plan saved with '+(carried.name||'your venue')+' as Stop 1. Invite friends when you are ready.':'Private plan saved. Invite friends when you are ready.');return;
+      await perform(b,async()=>{const d=await C.request('/rooms',{method:'POST',body});if(!currentAccount(session))return;if(!d.room||!d.room.id)throw new Error('Plan creation was not confirmed');if(carried){const stops=Array.isArray(d.room.options)?d.room.options:[];if(!stops.some(o=>String(o.venue_id).toLowerCase()===carried.id)){if(view===generation)selected=d.room.id;try{const added=await C.request('/rooms/'+enc(d.room.id)+'/options/'+enc(carried.id),{method:'PUT',body:carriedEvent&&!carriedEvent.missing?{event_id:carriedEvent.id}:{}});if(!added||added.ok!==true)throw new Error('not confirmed');}catch(_){throw new Error('Your plan was created, but '+(carried.name||'the venue')+' could not be added as Stop 1. Open the plan and add it from search.');}}else if(carriedEvent&&!carriedEvent.missing){try{await C.request('/rooms/'+enc(d.room.id)+'/options/'+enc(carried.id),{method:'PUT',body:{event_id:carriedEvent.id}});}catch(_){}}if(carriedVenue===carried){carriedVenue=null;carriedEvent=null;dropCarriedFromUrl();}}const newer=document.getElementById('slRoomName');const kept=newer&&(newer.value.trim()!==body.name||(document.getElementById('slRoomDescription')&&document.getElementById('slRoomDescription').value.trim()!==body.description));if(view===generation&&!kept)selected=d.room.id;pendingId=null;pendingBody=null;if(!kept&&form.isConnected&&form.querySelector('#slRoomName').value.trim()===body.name&&form.querySelector('#slRoomDescription').value.trim()===body.description&&(form.querySelector('#slRoomDate').value||null)===body.event_date){form.reset();createDraft={name:'',description:'',date:''};}},carried?'Private plan saved with '+(carried.name||'your venue')+' as Stop 1. Invite friends when you are ready.':'Private plan saved. Invite friends when you are ready.');return;
     }
     if(form.classList.contains('slp-resv-form')){
       const vid=form.dataset.venue,rid=selected;if(!detail||detail.id!==rid)return;

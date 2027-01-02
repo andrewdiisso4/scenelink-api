@@ -523,7 +523,7 @@ function install({router,pool,auth,write}) {
       membership=(await pool.query('SELECT status FROM launch_room_members WHERE room_id=$1 AND user_id=$2',[roomRow.id,me])).rows[0]||null;
     }
     res.json({
-      invite:{name:roomRow.name,event_date:roomRow.event_date,state:roomRow.state,owner_name:roomRow.owner_name,membership:membership&&membership.status||null,can_request:!!me&&!blocked&&(!membership||membership.status==='left'||membership.status==='declined'),signed_in:!!me},
+      invite:{room_id:roomRow.id,name:roomRow.name,event_date:roomRow.event_date,state:roomRow.state,owner_name:roomRow.owner_name,membership:membership&&membership.status||null,can_request:!!me&&!blocked&&(!membership||membership.status==='left'||membership.status==='declined'),signed_in:!!me},
       joins_automatically:false
     });
   }));

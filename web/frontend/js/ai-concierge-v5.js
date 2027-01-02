@@ -1426,7 +1426,8 @@
             w.querySelector('[data-action="save-plan"]').addEventListener('click', function () { return handleSavePlanWithPicker(resp); });
             w.querySelector('[data-action="invite-friends"]').addEventListener('click', function () {
                 if (!resp.isLoggedIn) return showLoginPromptMsg('invite friends and build your night');
-                window.location.href = 'plan-with-friends.html';
+                var first = planSaveStops(resp)[0];
+                window.location.href = first && first.id ? '/plan-with-friends?venue_id=' + encodeURIComponent(first.id) : '/plan-with-friends';
             });
             w.querySelector('[data-action="share-plan"]').addEventListener('click', function () { return handleSharePlan(resp); });
         }

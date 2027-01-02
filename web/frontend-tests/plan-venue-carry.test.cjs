@@ -18,6 +18,8 @@ async function open(t, { url = '/plan-with-friends?venue_id=' + CARM, signedIn =
     const method = opts.method || 'GET', body = opts.body ? JSON.parse(JSON.stringify(opts.body)) : undefined;
     calls.push({ path: p, method, body });
     if (p.startsWith('/venues/')) { if (venueMissing) throw Object.assign(new Error('Venue not found'), { status: 404 }); return { id: CARM, name: "Carmelina's", neighborhood: 'North End' }; }
+    if (p.startsWith('/events/') && !p.includes('/rsvp')) return { event: { id: p.slice(8), title: 'Late Night Quartet', date: '2027-01-03', venue_id: CARM, venue_name: "Carmelina's", venue_neighborhood: 'North End' } };
+    if (p.startsWith('/rooms/invite/')) return { invite: { room_id: RID, name: 'Row 34 night', owner_name: 'Journey Host', membership: null }, joins_automatically: false };
     if (p.startsWith('/rooms?')) return { rooms: room ? [{ id: room.id, name: room.name, state: 'planning', revision: 1, is_owner: true }] : [], has_more: false };
     if (p === '/rooms/invitations') return { invitations: [] };
     if (p.startsWith('/friends?')) return { friends: [] };
@@ -30,7 +32,7 @@ async function open(t, { url = '/plan-with-friends?venue_id=' + CARM, signedIn =
     }
     if (p === '/rooms/' + RID && method === 'GET') return { room: structuredClone(room) };
     const add = new RegExp('^/rooms/' + RID + '/options/([^/]+)$').exec(p);
-    if (add && method === 'PUT') { room.options.push({ venue_id: add[1], name: "Carmelina's", position: 1, yes_count: 0, maybe_count: 0, no_count: 0 }); return { ok: true, revision: 2 }; }
+    if (add && method === 'PUT') { const existing = room.options.find((o) => o.venue_id === add[1]); if (existing) { if (body && body.event_id) existing.event_id = body.event_id; } else room.options.push({ venue_id: add[1], name: "Carmelina's", position: 1, yes_count: 0, maybe_count: 0, no_count: 0, event_id: body && body.event_id || null }); return { ok: true, revision: 2 }; }
     if (p.startsWith('/rooms/' + RID + '/manage-members')) return { members: [] };
     throw Object.assign(new Error('Unexpected ' + method + ' ' + p), { status: 500 });
   };
@@ -96,7 +98,33 @@ test('removing the carried venue creates a plan without it; a plain Plans visit 
 });
 
 test('every "Plan a night" entry point links with venue_id', () => {
-  for (const f of ['js/sl-connected-lists.js', 'js/sl-venue-detail.js', 'js/sl-connected-actions.js', 'js/explore-premium.js', 'js/nightlife-explore-match.js', 'js/tonight-v2.js', 'js/ai-concierge-v5.js']) {
+  for (const f of ['js/sl-connected-lists.js', 'js/sl-venue-detail.js', 'js/sl-connected-actions.js', 'js/explore-premium.js', 'js/nightlife-explore-match.js', 'js/tonight-v2.js', 'js/ai-concierge-v5.js', 'js/sl-map-explorer.js']) {
     assert.match(read(f), /plan-with-friends\?venue_id=/, f);
   }
+  assert.match(read('js/sl-map-explorer.js'), /plan-with-friends\?event_id=/);
+  assert.match(fs.readFileSync(path.resolve(__dirname, '../../src/services/event-html.js'), 'utf8'), /plan-with-friends\?event_id=/);
+});
+
+test('map slug hand-off and event hand-off both prefill Stop 1', async (t) => {
+  const slug = await open(t, { url: '/plan-with-friends?venue=camelinas' });
+  assert.match(slug.el('#slCarriedVenue').textContent, /Carmelina's/);
+  await createPlan(slug);
+  assert.equal(slug.calls.find((c) => c.path === '/rooms' && c.method === 'POST').body.venue_id, CARM);
+
+  const eventId = 'e0000000-abcd-4000-8000-000000000011';
+  const ev = await open(t, { url: '/plan-with-friends?event_id=' + eventId });
+  assert.match(ev.el('#slCarriedVenue').textContent, /Late Night Quartet/);
+  await createPlan(ev);
+  assert.equal(ev.calls.find((c) => c.path === '/rooms' && c.method === 'POST').body.venue_id, CARM);
+  assert(ev.calls.some((c) => c.method === 'PUT' && c.body && c.body.event_id === eventId), 'created plan attaches the event');
+});
+
+test('signed-out invite landing shows the plan and keeps the invite through sign-in', async (t) => {
+  const h = await open(t, { url: '/plan-with-friends?invite=share-token', signedIn: false });
+  assert.match(h.el('#slPlanContent').textContent, /You’re invited|You're invited/);
+  assert.match(h.el('#slPlanContent').textContent, /Row 34 night/);
+  assert.match(h.el('#slPlanContent').textContent, /Sign up to join/);
+  await h.signIn();
+  assert.match(h.el('#slRoomDetail').textContent, /Row 34 night/);
+  assert.match(h.el('#slRoomDetail').textContent, /Ask to join/);
 });
