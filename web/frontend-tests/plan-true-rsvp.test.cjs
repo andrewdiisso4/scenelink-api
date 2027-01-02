@@ -171,6 +171,7 @@ test('event stop chip links to /events/:id, one-tap Event RSVP writes to /events
   assert.equal(h.el('[data-act="event-rsvp"][data-event="' + EV + '"][data-status="going"]').getAttribute('aria-pressed'), 'true');
 
   // Switch to Event RSVPs tab and confirm synced event appears and can be removed
+  await h.click('[data-act="back-to-plans"]');
   await h.click('[data-act="switch-tab"][data-tab="rsvps"]');
   assert.match(h.el('#slPlanContent').textContent, /Late Night Quartet/);
   assert.equal(h.el('.slp-ev-title').getAttribute('href'), '/events/' + EV);

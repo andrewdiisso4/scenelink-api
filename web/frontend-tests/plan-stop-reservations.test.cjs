@@ -85,9 +85,9 @@ test('stops show Mark booked and a Booked badge with details, Edit and Clear; ex
   assert(h.el(stopSel(V1) + ' [data-act="mark-reserved"]'), 'unreserved stop offers Mark booked');
   assert.equal(h.el(stopSel(V1) + ' .slp-resv-badge'), null);
   const done = h.el(stopSel(V2));
-  assert.match(done.querySelector('.slp-resv-badge').textContent, /Booked/);
+  assert.equal(done.querySelector('.slp-resv-badge'), null);
   assert.equal(done.querySelector('.slp-resv-details').textContent, 'OpenTable · 9:15 PM · Party of 4 · Conf #ABC123');
-  assert.match(done.querySelector('.slp-resv-by').textContent, /Booked by Sam Friend/);
+  assert.match(done.querySelector('a.slp-reserve-btn').textContent, /View on OpenTable/);
   assert(done.querySelector('[data-act="edit-reservation"]'));
   assert(done.querySelector('[data-act="clear-reservation"]'));
   assert.equal(done.querySelector('[data-act="mark-reserved"]'), null);
@@ -97,7 +97,7 @@ test('stops show Mark booked and a Booked badge with details, Edit and Clear; ex
   assert.match(link.getAttribute('aria-label'), /external link/);
   assert.match(link.getAttribute('aria-label'), /Resy/);
   assert.match(link.textContent, /Book on Resy/);
-  assert.equal(link.querySelector('.slp-ext-tag').textContent, 'external');
+  assert.equal(link.querySelector('.slp-ext-tag'), null);
 });
 
 test('Mark reserved opens an inline form prefilled from the stop time; saving PUTs details and shows the badge', async (t) => {
@@ -115,7 +115,8 @@ test('Mark reserved opens an inline form prefilled from the stop time; saving PU
   assert.equal(put.path, '/rooms/' + rid + '/options/' + V1 + '/reservation');
   assert.deepEqual(put.body, { reserved: true, confirmation_code: 'R-778', reservation_time: '19:00', party_size: 3, provider: 'Resy', revision: 3 });
   assert.equal(h.el(stopSel(V1) + ' form.slp-resv-form'), null, 'form closes after save');
-  assert.match(h.el(stopSel(V1) + ' .slp-resv-badge').textContent, /Booked/);
+  assert.equal(h.el(stopSel(V1) + ' .slp-resv-badge'), null);
+  assert.match(h.el('#slPlanToast').textContent, /Marked booked/);
   assert.equal(h.el(stopSel(V1) + ' .slp-resv-details').textContent, 'Resy · 7:00 PM · Party of 3 · Conf #R-778');
 });
 
