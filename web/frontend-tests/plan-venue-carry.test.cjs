@@ -98,7 +98,7 @@ test('removing the carried venue creates a plan without it; a plain Plans visit 
 });
 
 test('every "Plan a night" entry point links with venue_id', () => {
-  for (const f of ['js/sl-connected-lists.js', 'js/sl-venue-detail.js', 'js/sl-connected-actions.js', 'js/explore-premium.js', 'js/nightlife-explore-match.js', 'js/tonight-v2.js', 'js/ai-concierge-v5.js', 'js/sl-map-explorer.js']) {
+  for (const f of ['js/sl-connected-lists.js', 'js/sl-venue-detail.js', 'js/sl-connected-actions.js', 'js/explore-premium.js', 'js/nightlife-explore-match.js', 'js/tonight-v2.js', 'js/ai-concierge-v5.js', 'js/sl-map-explorer.js', 'js/sl-map-popup-premium.js', 'js/sl-right-panel.js', 'js/sl-events.js']) {
     assert.match(read(f), /plan-with-friends\?venue_id=/, f);
   }
   assert.match(read('js/sl-map-explorer.js'), /plan-with-friends\?event_id=/);

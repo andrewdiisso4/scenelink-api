@@ -89,7 +89,7 @@ test('cold neighborhood directory is single-flight, serves stale data, and keeps
       );
       CREATE TABLE events (
         id uuid PRIMARY KEY, title text, category text, venue_id uuid, venue_name text,
-        venue_neighborhood text, neighborhood_slug text, date date, start_time text,
+        venue_neighborhood text, neighborhood_slug text, date date, start_time text, end_time text,
         is_active boolean, source text, source_url text, source_review_status text,
         source_reviewed_at timestamptz, attraction_key text, event_class text
       );
@@ -250,7 +250,7 @@ test('production-sized neighborhood directory builds from narrow queries', async
       );
       CREATE TABLE events (
         id uuid PRIMARY KEY, title text, category text, venue_id uuid, venue_name text,
-        venue_neighborhood text, neighborhood_slug text, date date, start_time text,
+        venue_neighborhood text, neighborhood_slug text, date date, start_time text, end_time text,
         is_active boolean, source text, source_url text, source_review_status text,
         source_reviewed_at timestamptz, attraction_key text, event_class text
       );

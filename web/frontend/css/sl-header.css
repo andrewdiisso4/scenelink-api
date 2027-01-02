@@ -63,10 +63,10 @@
 
 /* ---------- logo (never cropped: intrinsic aspect ratio, no object-fit tricks) ---------- */
 #slHeader .slh-logo,#slhDrawer .slh-logo{display:inline-flex;flex-direction:column;justify-content:center;gap:4px;flex:0 0 auto;padding:6px 4px;margin:0 6px 0 -4px;border-radius:10px;line-height:1;overflow:visible}
-#slHeader .slh-wordmark,#slhDrawer .slh-wordmark{display:block;height:24px !important;width:auto !important;min-width:0 !important;max-width:none !important;max-height:none !important;position:static !important;opacity:1 !important;aspect-ratio:4968/796;object-fit:contain;margin:0;padding:0;border:0;filter:none;clip-path:none;transform:none;transition:transform .3s var(--slh-ease),filter .3s}
+#slHeader .slh-wordmark,#slhDrawer .slh-wordmark{display:block;height:28px !important;width:auto !important;min-width:0 !important;max-width:none !important;max-height:none !important;position:static !important;opacity:1 !important;aspect-ratio:4968/796;object-fit:contain;margin:0;padding:0;border:0;filter:none;clip-path:none;transform:none;transition:transform .3s var(--slh-ease),filter .3s}
 #slHeader .slh-logo:hover .slh-wordmark{transform:translateY(-1px);filter:drop-shadow(0 4px 14px rgb(227 188 84 / 30%))}
 #slHeader .slh-tagline{display:none;font-size:10.5px;font-weight:500;letter-spacing:.14em;text-transform:uppercase;color:var(--slh-muted);white-space:nowrap}
-@media (min-width:1600px){#slHeader .slh-tagline{display:block}}
+@media (min-width:768px){#slHeader .slh-tagline{display:block}}
 
 /* ---------- primary nav ---------- */
 #slHeader .slh-nav{display:flex;align-items:center;min-width:0;margin:0;padding:0;background:none;border:0;position:static;height:auto;width:auto;box-shadow:none;transform:none}
@@ -220,7 +220,7 @@
 @media (max-width:899px){
   #slHeader .slh-bar{gap:6px}
   #slHeader .slh-nav,#slHeader .slh-ai{display:none}
-  #slHeader .slh-wordmark{height:22px !important}
+  #slHeader .slh-wordmark{height:26px !important}
   #slHeader .slh-search{display:none}
   #slHeader .slh-search-btn{display:inline-grid}
   #slHeader .slh-actions{gap:2px}

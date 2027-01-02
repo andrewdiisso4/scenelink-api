@@ -227,7 +227,19 @@
     obs.observe(panel, { childList: true, subtree: true });
   }
 
+  function bootVenuePage() {
+    if (!document.body || !document.body.classList.contains('sl-venue-page') || !isLoggedIn()) return;
+    var host = document.querySelector('.slv-actions[data-sl-venue-id]');
+    var venueId = host && host.getAttribute('data-sl-venue-id');
+    if (!venueId || document.getElementById(SECTION_ID)) return;
+    injectStyles();
+    var sec = buildSection();
+    sec.setAttribute('data-vid', venueId);
+    host.parentNode.insertBefore(sec, host.nextSibling);
+    loadFor(venueId, sec);
+  }
   function boot() {
+    bootVenuePage();
     // Panel is created lazily by SLVenueDetail; poll briefly for it.
     var tries = 0;
     var iv = setInterval(function () {

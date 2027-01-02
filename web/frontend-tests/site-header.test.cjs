@@ -13,7 +13,7 @@ const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const pages = [...fs.readdirSync(root).filter(f => f.endsWith('.html')), ...fs.readdirSync(path.join(root, 'neighborhoods')).map(f => 'neighborhoods/' + f)]
   .filter(f => !['offline.html', 'newsletter-email.html'].includes(f));
 const venueHtml = require('../../src/services/venue-html');
-const TAG = 'connected-20270101-launch-v13';
+const TAG = 'connected-20270102-launch-audit';
 
 function boot(file, url, {signedIn = false, admin = false} = {}) {
   const dom = new JSDOM(read(file), {url: url || 'https://scenelink.test/' + file.replace(/\.html$/, ''), runScripts: 'outside-only', pretendToBeVisual: true});
@@ -193,6 +193,21 @@ test('More menu is a keyboard menu button', () => {
   assert.equal(doc.activeElement.getAttribute('href'), '/discover');
   key(w, doc.getElementById('slhMoreMenu'), 'ArrowDown');
   assert.equal(doc.activeElement.getAttribute('href'), '/nightlife');
+  w.close();
+});
+
+test('a signed-in business session is recognized on the dashboard, not shown as Sign in', () => {
+  const d = new JSDOM(read('business.html'), {url: 'https://scenelink.test/business-dashboard', runScripts: 'outside-only', pretendToBeVisual: true});
+  const w = d.window;
+  w.localStorage.setItem('sl_biz_token', 'biz-token');
+  w.SLBizAccess = { user: () => ({ venue_name: 'El Pelon', email: 'owner@example.test' }) };
+  w.eval(read('js/sl-header-boot.js'));
+  w.eval(read('js/sl-header.js'));
+  w.document.dispatchEvent(new w.Event('DOMContentLoaded'));
+  const header = w.document.getElementById('slHeader');
+  assert.equal(header.getAttribute('data-slh-auth'), 'in');
+  assert.equal(w.document.querySelector('[data-slh-signin]').hidden, true);
+  assert.match(w.document.querySelector('[data-slh-name]').textContent, /El Pelon/);
   w.close();
 });
 

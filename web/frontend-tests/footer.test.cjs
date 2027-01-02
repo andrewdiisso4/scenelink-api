@@ -43,7 +43,7 @@ test('footer content: no Beta, no Press & Media, no Ask AI Concierge; Boston lab
     assert.doesNotMatch(text, /press/i, name);
     assert.doesNotMatch(text, /ask ai|concierge/i, name);
     assert.equal(f.querySelector('[data-sl-concierge]'), null, name);
-    assert.match(text, /© 2026 SceneLink/, name);
+    assert.match(text, /© 2027 SceneLink/, name);
     assert.match(text, /Boston, MA/, name);
   }
   const f = footerOf('index.html')[0];

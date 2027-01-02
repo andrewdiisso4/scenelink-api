@@ -4,7 +4,7 @@
 (function(){
  'use strict';
  const C=window.SLConnected;if(!C)return;const E=C.esc,enc=encodeURIComponent;
- const CSS='/css/sl-save-kit.css?v=connected-20270101-launch-v13';
+ const CSS='/css/sl-save-kit.css?v=connected-20270102-launch-audit';
  (function(){try{if(document.getElementById('slSaveKitCss')||!document.head)return;const l=document.createElement('link');l.id='slSaveKitCss';l.rel='stylesheet';l.href=CSS;document.head.appendChild(l);}catch(_){}})();
  const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  const PENDING='sl_pending_save_v1',CACHE='sl_saved_ids_v1';
@@ -53,6 +53,7 @@
    const busy=inflight.has(id);if(b.classList.contains('is-busy')!==busy)b.classList.toggle('is-busy',busy);
    const icon=b.querySelector('i');if(icon&&/heart|bookmark/.test(icon.className)){icon.classList.toggle('fas',saved);icon.classList.toggle('far',!saved);}
    const text=b.querySelector('.sl-btn-label,.btn-label'),label=saved?'Saved':'Save';if(text){if(text.textContent!==label)text.textContent=label;}
+   if(b.classList.contains('sl-place-icon')){const next=(saved?'Saved: ':'Save ')+(b.dataset.slVenueName||'');if(b.getAttribute('aria-label')!==next)b.setAttribute('aria-label',next);const want=saved?'saved':'save';if(b.dataset.slIcon!==want){b.dataset.slIcon=want;b.innerHTML=iconSvg(want);}}
    else{const node=[...b.childNodes].find(n=>n.nodeType===3&&/^\s*Saved?\s*$/.test(n.textContent));if(node&&node.textContent.trim()!==label)node.textContent=node.textContent.replace(/Saved?/,label);}});
  }
  let aliasForCanonical={};
@@ -104,9 +105,46 @@
  // ---------- guest prompt that resumes after sign-in ----------
  function setPending(p){try{localStorage.setItem(PENDING,JSON.stringify({...p,at:Date.now()}));}catch(_){}}
  function takePending(){try{const p=JSON.parse(localStorage.getItem(PENDING)||'null');localStorage.removeItem(PENDING);if(p&&Date.now()-p.at<30*60*1000)return p;}catch(_){}return null;}
+ function planHref(id,eventId){let href='/plan-with-friends?venue_id='+enc(id);if(eventId&&UUID.test(eventId))href+='&event_id='+enc(eventId);return href;}
+ function directionsHref(lat,lng,name,address){const located=Number.isFinite(+lat)&&Number.isFinite(+lng);const q=located?(lat+','+lng):[name,address].filter(Boolean).join(' ');return q?'https://www.google.com/maps/search/?api=1&query='+enc(q):'';}
+ function bookHref(url){if(typeof url!=='string'||!/^https:\/\//.test(url))return '';try{const u=new URL(url);if(/opentable\.com$/i.test(u.hostname)&&/^\/s\/?$/.test(u.pathname))return '';if(/resy\.com$/i.test(u.hostname)&&/\/search/.test(u.pathname))return '';return u.href;}catch(_){return '';}}
+ function bookLabel(url){try{const host=new URL(url).hostname.replace(/^www\./,'');if(/resy\.com$/i.test(host))return 'Book on Resy';if(/opentable\.com$/i.test(host))return 'Book on OpenTable';if(/(^|\.)exploretock\.com$/i.test(host)||/(^|\.)tock\.com$/i.test(host))return 'Book on Tock';if(/sevenrooms\.com$/i.test(host))return 'Book on SevenRooms';return 'Book';}catch(_){return 'Book';}}
+ function phoneHref(phone){const digits=String(phone||'').replace(/[^\d+]/g,'');return digits.replace(/\D/g,'').length>=7?'tel:'+digits:'';}
+ function iconSvg(kind){
+  const paths={
+   save:'<path d="M12 20s-7-4.35-7-9.15C5 8.1 6.7 6.5 8.85 6.5c1.35 0 2.45.7 3.15 1.75.7-1.05 1.8-1.75 3.15-1.75C17.3 6.5 19 8.1 19 10.85 19 15.65 12 20 12 20z"/>',
+   saved:'<path d="M12 20s-7-4.35-7-9.15C5 8.1 6.7 6.5 8.85 6.5c1.35 0 2.45.7 3.15 1.75.7-1.05 1.8-1.75 3.15-1.75C17.3 6.5 19 8.1 19 10.85 19 15.65 12 20 12 20z" fill="currentColor"/>',
+   share:'<path d="M12 4v10"/><path d="m8 8 4-4 4 4"/><path d="M5 13v6h14v-6"/>',
+   directions:'<path d="M12 21s6-5.1 6-10a6 6 0 1 0-12 0c0 5 6 10 6 10z"/><circle cx="12" cy="11" r="2"/>',
+   call:'<path d="M7.2 3.8h2.6l1.3 3.4-1.7 1.2a11.2 11.2 0 0 0 5.2 5.2l1.2-1.7 3.4 1.3v2.6a1.8 1.8 0 0 1-1.9 1.8A14.6 14.6 0 0 1 5.4 5.7a1.8 1.8 0 0 1 1.8-1.9z"/>',
+   more:'<circle cx="6.5" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="17.5" cy="12" r="1.3" fill="currentColor" stroke="none"/>'
+  };
+  return '<svg class="sl-place-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'+(paths[kind]||'')+'</svg>';
+ }
+ function bar(item,opts){
+  const v=item||{},id=v.id||v.venue_id;if(!id)return '';
+  const name=v.name||v.venue_name||'';
+  const dirs=directionsHref(v.lat,v.lng,name,v.address);
+  const book=bookHref(v.reservation_url);
+  const tickets=v.event_id?bookHref(v.event_url):'';
+  const call=phoneHref(v.phone);
+  const more=opts&&opts.more;
+  return '<div class="sl-place-actions sl-place-actions--sheet" data-sl-venue-id="'+E(id)+'">'+
+   '<a class="sl-place-primary" data-sl-action="plan" data-sl-venue-id="'+E(id)+'"'+(v.event_id?' data-sl-event-id="'+E(v.event_id)+'"':'')+' href="'+E(planHref(id,v.event_id))+'">Plan with friends</a>'+
+   (tickets?'<a class="sl-place-book" href="'+E(tickets)+'" target="_blank" rel="noopener noreferrer sponsored">Tickets ↗</a>':book?'<a class="sl-place-book" href="'+E(book)+'" target="_blank" rel="noopener noreferrer">'+E(bookLabel(book))+' ↗</a>':'')+
+   '<div class="sl-place-icons">'+
+    '<button type="button" class="sl-place-icon" data-sl-action="save" data-sl-venue-id="'+E(id)+'" data-sl-venue-name="'+E(name)+'"'+(v.slug?' data-sl-venue-slug="'+E(v.slug)+'"':'')+' aria-pressed="false" aria-label="Save '+E(name)+'">'+iconSvg('save')+'</button>'+
+    '<button type="button" class="sl-place-icon" data-sl-action="share" data-sl-venue-id="'+E(id)+'" data-sl-venue-name="'+E(name)+'"'+(v.slug?' data-sl-venue-slug="'+E(v.slug)+'"':'')+' aria-label="Share '+E(name)+'">'+iconSvg('share')+'</button>'+
+    (dirs?'<a class="sl-place-icon" href="'+E(dirs)+'" target="_blank" rel="noopener noreferrer" aria-label="Directions to '+E(name)+'">'+iconSvg('directions')+'</a>':'')+
+    (call?'<a class="sl-place-icon" href="'+E(call)+'" aria-label="Call '+E(name)+'">'+iconSvg('call')+'</a>':'')+
+    (more?'<button type="button" class="sl-place-icon" data-sl-more aria-expanded="false" aria-label="More actions">'+iconSvg('more')+'</button>':'')+
+   '</div>'+
+   (more?'<div class="sl-place-menu" hidden>'+more+'</div>':'')+
+   '</div>';
+ }
  function guestPrompt(action,id,opener,extra){
-  const meta=action==='share-list'?{name:extra&&extra.title}:metaFrom(id,opener);setPending({action,id,name:meta.name||'',path:location.pathname+location.search,...(extra||{})});
-  const copy=action==='save'?['Save '+(meta.name||'this place'),'Create a free SceneLink account to keep your favorite spots in one place — on every device.']:action==='add-to-list'?['Build your lists','Sign in to save '+(meta.name||'this place')+' to a list you can share with friends.']:['Share with friends','Sign in to send this to your SceneLink friends. You can still copy the link.'];
+  const meta=action==='share-list'?{name:extra&&extra.title}:metaFrom(id,opener);setPending({action,id,name:meta.name||'',path:location.pathname+location.search,event_id:extra&&extra.event_id,...(extra||{})});
+  const copy=action==='save'?['Save '+(meta.name||'this place'),'Create a free SceneLink account to keep your favorite spots in one place — on every device.']:action==='add-to-list'?['Build your lists','Sign in to save '+(meta.name||'this place')+' to a list you can share with friends.']:action==='plan'?['Plan with friends','Sign in to start a plan with '+(meta.name||'this place')+'. You’ll come back to this plan after you sign in.']:['Share with friends','Sign in to send this to your SceneLink friends. You can still copy the link.'];
   const body='<div class="sl-sk-guest"><div class="sl-sk-guest-icon" aria-hidden="true">'+(action==='save'?'♥':action==='add-to-list'?'＋':'↗')+'</div><h2 id="slSheetTitle">'+E(copy[0])+'</h2><p>'+E(copy[1])+'</p><div class="sl-sk-guest-actions"><button type="button" class="sl-sk-primary" data-guest="signup">Create free account</button><button type="button" class="sl-sk-ghost" data-guest="login">Sign in</button></div><p class="sl-sk-fine">We’ll finish this for you right after you sign in.</p></div>';
   const m=openSheet(body,opener,'sl-sk-sheet--guest');
   m.querySelectorAll('[data-guest]').forEach(b=>b.onclick=()=>{const tab=b.dataset.guest;closeSheet(true);if(window.SLAuthUI&&window.SLAuthUI.open)window.SLAuthUI.open(tab==='signup'?'signup':'login',opener);else location.href='/'+(tab==='signup'?'signup':'login')+'.html?next='+enc(location.pathname+location.search);});
@@ -118,6 +156,7 @@
   else if(p.action==='add-to-list')addToList(p.id);
   else if(p.action==='share-venue')share('venue',p.id,null,{title:p.name});
   else if(p.action==='share-list')share('list',p.id,null,{title:p.name});
+  else if(p.action==='plan')location.href=planHref(p.id,p.event_id);
  }
  // ---------- sheet shell ----------
  function closeSheet(keepFocus){if(!sheet)return;const m=sheet;sheet=null;m.classList.remove('sl-open');m.remove();document.body.style.overflow=sheetOverflow||'';if(!keepFocus&&sheetFocus&&sheetFocus.isConnected)try{sheetFocus.focus();}catch(_){}}
@@ -227,10 +266,14 @@
  }
  // ---------- wiring ----------
  function authChanged(){const next=C.token();if(next===session)return;session=next;epoch++;loadSerial++;favorites=null;cached=next?readCache():null;inflight.clear();closeSheet(true);hideToast();window._slSavedVenues={};const st=document.getElementById('slVenueActionStatus');if(st)st.textContent='';if(!next)writeCache();syncButtons();refresh().then(()=>{if(C.token()===next)resumePending();});}
- window.SLVenueActions={save,setFavorite:commit,addToList,share,refresh:()=>refresh(),syncButtons,isSaved:id=>favorites?favorites.has(id):undefined,toast};
- document.addEventListener('click',e=>{const b=e.target.closest('[data-sl-action="save"],[data-sl-action="plan"],[data-sl-action="add-to-list"],[data-sl-action="share"],.sl-rp-save');if(!b)return;
+ window.SLVenueActions={save,setFavorite:commit,addToList,share,refresh:()=>refresh(),syncButtons,isSaved:id=>favorites?favorites.has(id):undefined,toast,bar,icon:iconSvg,planHref,directionsHref,bookHref,bookLabel};
+ document.addEventListener('click',e=>{
+  const more=e.target.closest('[data-sl-more]');
+  if(more){const host=more.closest('.sl-place-actions');const menu=host&&host.querySelector('.sl-place-menu');if(menu){const open=menu.hidden;document.querySelectorAll('.sl-place-menu').forEach(m=>{m.hidden=true;});menu.hidden=!open;more.setAttribute('aria-expanded',String(open));}return;}
+  if(!e.target.closest('.sl-place-menu'))document.querySelectorAll('.sl-place-menu').forEach(m=>{m.hidden=true;});
+  const b=e.target.closest('[data-sl-action="save"],[data-sl-action="plan"],[data-sl-action="add-to-list"],[data-sl-action="share"],.sl-rp-save');if(!b)return;
   if(b.dataset.slAction==='share'){const kind=b.dataset.slShareKind==='list'?'list':'venue',sid=kind==='list'?b.dataset.slListId:idFor(b);if(!sid)return;e.preventDefault();e.stopImmediatePropagation();share(kind,sid,b,{title:b.dataset.slShareTitle});return;}
-  const id=idFor(b);if(!id)return;e.preventDefault();e.stopImmediatePropagation();if(b.dataset.slAction==='plan'){const eventId=b.dataset.slEventId;window.location.href='/plan-with-friends?venue_id='+enc(id)+(eventId?'&event_id='+enc(eventId):'');}else if(b.dataset.slAction==='add-to-list')addToList(id,b);else save(id,b);},true);
+  const id=idFor(b);if(!id)return;e.preventDefault();e.stopImmediatePropagation();if(b.dataset.slAction==='plan'){if(!C.token()){guestPrompt('plan',id,b,{event_id:b.dataset.slEventId});return;}window.location.href=planHref(id,b.dataset.slEventId);}else addToList(id,b);},true);
  ['sl-auth-change','sl-auth-changed','sl-auth-ready'].forEach(type=>{window.addEventListener(type,authChanged);document.addEventListener(type,authChanged);});
  window.addEventListener('storage',e=>{if(e.key===null||e.key==='sl_jwt_token')authChanged();});
  try{if(window.BroadcastChannel){channel=new BroadcastChannel('sl-saves');channel.onmessage=ev=>{if(ev.data&&ev.data.t===hash(C.token()))refresh();};}}catch(_){channel=null;}

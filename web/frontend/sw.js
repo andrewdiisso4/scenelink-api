@@ -14,24 +14,24 @@
  *     stale HTML even momentarily
  */
 
-const VERSION = 'sl-connected-20270101-launch-v13';
+const VERSION = 'sl-connected-20270102-launch-audit';
 const SHELL_CACHE = `sl-shell-${VERSION}`;
 const RUNTIME_CACHE = `sl-runtime-${VERSION}`;
 const IMG_CACHE = `sl-img-${VERSION}`;
 
 const SHELL_URLS = [
-  '/js/sl-social-graph.js?v=connected-20270101-launch-v13',
-  '/js/ai-concierge-v5.js?v=connected-20270101-launch-v13',
-  '/css/sl-design-system.css?v=connected-20270101-launch-v13',
+  '/js/sl-social-graph.js?v=connected-20270102-launch-audit',
+  '/js/ai-concierge-v5.js?v=connected-20270102-launch-audit',
+  '/css/sl-design-system.css?v=connected-20270102-launch-audit',
   '/images/brand/scenelink-wordmark.png',
   '/images/brand/scenelink-full.png',
-  '/js/sl-connected-lists.js?v=connected-20270101-launch-v13',
-  '/js/sl-social-messages.js?v=connected-20270101-launch-v13',
-  '/js/sl-social-profile.js?v=connected-20270101-launch-v13',
-  '/js/sl-events.js?v=connected-20270101-launch-v13',
-  '/js/sl-connected-plans.js?v=connected-20270101-launch-v13',
-  '/js/sl-connected-actions.js?v=connected-20270101-launch-v13',
-  '/js/sl-connected-api.js?v=connected-20270101-launch-v13',
+  '/js/sl-connected-lists.js?v=connected-20270102-launch-audit',
+  '/js/sl-social-messages.js?v=connected-20270102-launch-audit',
+  '/js/sl-social-profile.js?v=connected-20270102-launch-audit',
+  '/js/sl-events.js?v=connected-20270102-launch-audit',
+  '/js/sl-connected-plans.js?v=connected-20270102-launch-audit',
+  '/js/sl-connected-actions.js?v=connected-20270102-launch-audit',
+  '/js/sl-connected-api.js?v=connected-20270102-launch-audit',
   '/offline.html',
   '/manifest.json',
   '/icons/icon-192.png',
@@ -39,22 +39,22 @@ const SHELL_URLS = [
   '/icons/apple-touch-icon.png',
   '/icons/favicon.ico',
   // Phase 7D: precache the bundles so first-paint after install is instant
-  '/css/sl-bundle-7d.css?v=connected-20270101-launch-v13',
-  '/js/sl-bundle-7d.js?v=connected-20270101-launch-v13',
-  '/js/sl-nav-gate.js?v=connected-20270101-launch-v13',
-  '/js/sl-fetch-guard.js?v=connected-20270101-launch-v13',
-  '/js/sl-version-marker.js?v=connected-20270101-launch-v13',
-  '/js/sl-bundle-7d-ui.js?v=connected-20270101-launch-v13',
-  '/css/sl-phase8-launch.css?v=connected-20270101-launch-v13',
-  '/js/sl-boston.js?v=connected-20270101-launch-v13',
-  '/js/sl-phase8-completion.js?v=connected-20270101-launch-v13',
-  '/js/sl-phase8d-recovery.js?v=connected-20270101-launch-v13',
-  '/css/sl-universal-search.css?v=connected-20270101-launch-v13',
-  '/js/sl-universal-search.js?v=connected-20270101-launch-v13',
-  '/js/sl-social-network.js?v=connected-20270101-launch-v13',
-  '/js/sl-social-core.js?v=connected-20270101-launch-v13',
-  '/js/sl-social-integration-9a.js?v=connected-20270101-launch-v13',
-  '/js/sl-venue-activity-9a.js?v=connected-20270101-launch-v13'
+  '/css/sl-bundle-7d.css?v=connected-20270102-launch-audit',
+  '/js/sl-bundle-7d.js?v=connected-20270102-launch-audit',
+  '/js/sl-nav-gate.js?v=connected-20270102-launch-audit',
+  '/js/sl-fetch-guard.js?v=connected-20270102-launch-audit',
+  '/js/sl-version-marker.js?v=connected-20270102-launch-audit',
+  '/js/sl-bundle-7d-ui.js?v=connected-20270102-launch-audit',
+  '/css/sl-phase8-launch.css?v=connected-20270102-launch-audit',
+  '/js/sl-boston.js?v=connected-20270102-launch-audit',
+  '/js/sl-phase8-completion.js?v=connected-20270102-launch-audit',
+  '/js/sl-phase8d-recovery.js?v=connected-20270102-launch-audit',
+  '/css/sl-universal-search.css?v=connected-20270102-launch-audit',
+  '/js/sl-universal-search.js?v=connected-20270102-launch-audit',
+  '/js/sl-social-network.js?v=connected-20270102-launch-audit',
+  '/js/sl-social-core.js?v=connected-20270102-launch-audit',
+  '/js/sl-social-integration-9a.js?v=connected-20270102-launch-audit',
+  '/js/sl-venue-activity-9a.js?v=connected-20270102-launch-audit'
 ];
 
 // ── install: nuke ALL old sl-* caches, then precache shell ──────────────

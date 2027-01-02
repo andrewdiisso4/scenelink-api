@@ -9,7 +9,7 @@ accounts Andrew confirmed on Dec 9, 2026 (Instagram, Facebook, YouTube; no X).""
 from pathlib import Path
 import json, re
 
-YEAR = '2026'
+YEAR = '2027'
 SOURCES = {'footer'}
 SOCIAL = {
  "Instagram": {

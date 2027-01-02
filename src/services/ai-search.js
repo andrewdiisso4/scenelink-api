@@ -1001,7 +1001,7 @@ async function queryEvents(pool, parsed, limit, eventVector) {
     CASE WHEN e.venue_id IS NOT NULL THEN v.name ELSE e.venue_name END AS venue_name,
     CASE WHEN e.venue_id IS NOT NULL THEN v.neighborhood ELSE e.venue_neighborhood END AS venue_neighborhood,
     e.venue_id, COALESCE(v.lat, e.lat) AS lat, COALESCE(v.lng, e.lng) AS lng, e.attraction_key, e.event_class`;
-  const result = await pool.query(`SELECT ${columns} FROM events e LEFT JOIN venues v ON v.id = e.venue_id WHERE ${PUBLIC_EVENT()} AND e.date >= ${EVENT_TODAY_SQL}${extra} ORDER BY e.date, e.start_time NULLS LAST, e.id LIMIT 80`, values);
+  const result = await pool.query(`SELECT ${columns} FROM events e LEFT JOIN venues v ON v.id = e.venue_id WHERE ${PUBLIC_EVENT()} AND ${require('./event-calendar').EVENT_STILL_LISTED_SQL}${extra} ORDER BY e.date, e.start_time NULLS LAST, e.id LIMIT 80`, values);
   return collapseRecurring(groupEventSlots(result.rows.map(publicEvent))).slice(0, limit).map(event => ({
     id: event.id, title: event.title, category: event.category, date: event.date, start_time: event.start_time,
     venue_name: event.venue_name, venue_neighborhood: event.venue_neighborhood, grouped: event.grouped, slot_count: event.slot_count,

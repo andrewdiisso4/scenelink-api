@@ -675,7 +675,7 @@ function createConciergeTools({ pool, user = null, location = null, page = null,
         const card = venueCard(rows[0], { now: now(), origin });
         let events = [];
         try {
-            const r = await pool.query(`SELECT e.id FROM events e LEFT JOIN venues v ON v.id = e.venue_id WHERE e.venue_id = $1 AND ${PUBLIC_EVENT()} AND e.date >= ${EVENT_TODAY_SQL} ORDER BY e.date, e.start_time NULLS LAST LIMIT 20`, [id]);
+            const r = await pool.query(`SELECT e.id FROM events e LEFT JOIN venues v ON v.id = e.venue_id WHERE e.venue_id = $1 AND ${PUBLIC_EVENT()} AND ${require('./event-calendar').EVENT_STILL_LISTED_SQL} ORDER BY e.date, e.start_time NULLS LAST LIMIT 20`, [id]);
             if (r.rows.length) events = groupEventSlots((await queryConciergeEvents(pool, { venueName: rows[0].name }, 20)).filter(e => String(e.venue_id) === id)).slice(0, 3).map(eventCard);
         } catch (_) { events = []; }
         return {
