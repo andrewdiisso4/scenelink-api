@@ -51,20 +51,19 @@ const CONFIG = {
     }
 };
 
-// Also set on window for modules that use the new pattern
+// Apple Services ID comes from the Netlify build (window.__SL_ENV).
+// The button stays hidden until SL_APPLE_ENABLED=true and SL_APPLE_CLIENT_ID
+// is the Services ID (for example app.scenelink.web), not the bundle id.
+// One app id covers every city. Boston is the first city, not a separate app.
+var slAppleEnv = (typeof window !== 'undefined' && window.__SL_ENV) || {};
+var slAppleClientId = String(slAppleEnv.appleClientId || '').trim();
+var slAppleEnabled = slAppleEnv.appleEnabled === true && slAppleClientId.length > 0;
+
 window.SL_CONFIG = {
     API_BASE_URL: '/api',
     GOOGLE_CLIENT_ID: CONFIG.GOOGLE_CLIENT_ID,
-    // Apple Services ID. The Apple button shows only when APPLE_ENABLED is true.
-    APPLE_CLIENT_ID: 'app.scenelink.www',
-    // Off until Sign in with Apple is confirmed end to end (backend APPLE_CLIENT_ID on Render and
-    // the Apple Developer return URL). Set to true to show "Continue with Apple" again.
-    // Backend verifies the Apple id_token against Apple JWKS
-    // (https://appleid.apple.com/auth/keys) using only APPLE_CLIENT_ID.
-    // No TEAM_ID / KEY_ID / PRIVATE_KEY are required on the server for
-    // the web id_token flow — those are only required for the native
-    // authorization-code exchange flow, which we do not use.
-    APPLE_ENABLED: false
+    APPLE_CLIENT_ID: slAppleClientId,
+    APPLE_ENABLED: slAppleEnabled
 };
 // Legacy compat
 window.SLConfig = window.SLConfig || {};

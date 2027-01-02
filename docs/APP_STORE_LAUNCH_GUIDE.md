@@ -14,7 +14,7 @@ steps need a Mac with Xcode and an Apple Developer account.
 | App icon + splash sources generated from the real SceneLink logo | `mobile/resources/` |
 | Generated iOS icon and splash asset catalogs | `mobile/ios/App/App/Assets.xcassets/` |
 | Native bridge (haptics, share sheet, safe areas, status bar, keyboard, geolocation, push, offline banner, deep links) | `web/frontend/js/sl-capacitor-bridge.js` (also bundled in `js/sl-bundle-7d.js`) |
-| Universal Links file (Team ID placeholder `TEAMID`) | `web/frontend/well-known-public/apple-app-site-association` |
+| Universal Links file (Team ID from `SL_APPLE_TEAM_ID` at publish; otherwise `TEAMID`) | `web/frontend/well-known-public/apple-app-site-association.template` |
 | Android App Links file (fingerprint placeholder) | `web/frontend/well-known-public/assetlinks.json` |
 
 The `mobile/` folder has its own `package.json`, so `npm install` at the repo root
@@ -76,26 +76,30 @@ offers Google Sign-In (guideline 4.8).
    - Primary App ID: `app.scenelink.www`
    - Domains: `scenelink.app`
    - Return URLs: `https://scenelink.app/`
-3. The website's Apple button uses `APPLE_CLIENT_ID` in
-   `web/frontend/js/config.js` (currently `app.scenelink.www`). It must equal the
-   client ID Apple sees for the web flow, which is the **Services ID**. If the
-   Services ID is `app.scenelink.web`, change `APPLE_CLIENT_ID` there and in the
-   bundled copy inside `js/sl-bundle-7d.js`.
+3. The website reads the Apple button from `window.__SL_ENV`, written at
+   Netlify build time. Do not hard-code the bundle id as the client id.
+   On Netlify set:
+   - `SL_APPLE_CLIENT_ID` = the Services ID (for example `app.scenelink.web`)
+   - `SL_APPLE_ENABLED` = `true`
+   `web/frontend/js/config.js` and the copy inside `js/sl-bundle-7d.js` stay
+   off until both are set. `config.js` is served with `must-revalidate`.
 4. Render → `scenelink-api-prod` → Environment: set `APPLE_CLIENT_ID` to the same
-   Services ID. Redeploy the API (only with Andrew's approval).
-5. Set `APPLE_ENABLED: true` in `web/frontend/js/config.js` and the bundle copy,
-   test on a local copy, then publish (with approval).
+   Services ID. Redeploy the API.
+5. Publish the site (Netlify build runs `scripts/generate-env.js`).
 6. Check: the sign-in sheet shows **Continue with Apple**, and signing in works on
    iPhone Safari and inside the app.
 
 ## 4. Swap the Team ID for Universal Links
 
-1. In `web/frontend/well-known-public/apple-app-site-association`, replace all
-   three `TEAMID` placeholders with the real Team ID, for example
-   `ABCDE12345.app.scenelink.www`.
-2. Publish on Netlify (with approval).
-3. Check: `curl -sI https://scenelink.app/.well-known/apple-app-site-association`
-   returns `200` and `content-type: application/json`, and the body shows the Team ID.
+1. On Netlify set `SL_APPLE_TEAM_ID` to the 10-character Team ID (for example
+   `AB12CD34EF`). The next publish stamps
+   `web/frontend/well-known-public/apple-app-site-association` from
+   `apple-app-site-association.template`. Until that variable is set, the public
+   file keeps the `TEAMID` placeholder and is harmless.
+2. Publish on Netlify.
+3. Check: `curl -s https://scenelink.app/.well-known/apple-app-site-association`
+   returns JSON (`content-type: application/json`) and the body shows
+   `AB12CD34EF.app.scenelink.www`, not `TEAMID`.
 4. The app already has the Associated Domains entitlement
    (`applinks:scenelink.app`, `applinks:www.scenelink.app`,
    `webcredentials:scenelink.app`) in `mobile/ios/App/App/App.entitlements`.
@@ -136,8 +140,12 @@ In Xcode:
 ## 6. TestFlight
 
 1. https://appstoreconnect.apple.com → **Apps** → **+** → New App.
-   Platform iOS, name `SceneLink`, primary language English (U.S.), bundle ID
-   `app.scenelink.www`, SKU `scenelink-ios`.
+   Platform iOS, name **SceneLink Tonight**, primary language English (U.S.),
+   bundle ID `app.scenelink.www`, SKU `scenelink-ios`.
+   The name under the icon stays **SceneLink**. The store name is
+   **SceneLink Tonight** so it is not the unrelated app already called
+   SceneLink, and so it still fits when the product leaves Boston.
+   Paste-ready fields are in `mobile/APP_STORE_CONNECT.md`.
 2. In Xcode, choose **Any iOS Device (arm64)** as the destination.
 3. **Product → Archive**. When the Organizer opens, choose **Distribute App →
    App Store Connect → Upload**. Keep automatic signing.
@@ -150,18 +158,22 @@ In Xcode:
 
 ## 7. App Store Connect metadata checklist
 
-- **Name**: SceneLink. **Subtitle** (30 chars max), for example
-  `Boston bars, food & events`.
-- **Category**: Food & Drink (secondary: Social Networking or Lifestyle).
+- **Name**: SceneLink Tonight (the icon still says SceneLink). **Subtitle**
+  (30 chars max): `Plan nights out in your city`.
+  Do not put a city in the name. Boston is the first city inside one app;
+  later cities are more listings, not a new binary or a new brand.
+  An unrelated app already uses the exact name SceneLink
+  (apps.apple.com/us/app/scenelink/id6758458590, site scenelink.fun).
+- **Category**: Food & Drink (secondary: Lifestyle).
 - **Description** and **Keywords**. Do not use "what's on" wording.
+  Full paste-ready copy is in `mobile/APP_STORE_CONNECT.md`.
 - **Support URL**: `https://scenelink.app/contact`.
 - **Marketing URL** (optional): `https://scenelink.app/`.
 - **Privacy Policy URL**: `https://scenelink.app/privacy`.
-- **Screenshots**: 6.9"/6.7" iPhone (1320×2868 or 1290×2796) required; 6.5"
-  optional if 6.7" is supplied. Take them on a simulator or device from the real
-  app: Home, Explore, Map, Tonight, a venue page, Plan with friends, Social.
-  iPad screenshots are needed because the target supports iPad
-  (`TARGETED_DEVICE_FAMILY = 1,2`); alternatively set it to iPhone only in Xcode.
+- **Screenshots**: 6.7" iPhone (1290×2796) required. The Xcode target is
+  iPhone only (`TARGETED_DEVICE_FAMILY = 1`), so iPad screenshots are not
+  required. Take them on a simulator from the real app: Home, Explore, Map,
+  Tonight, a venue page, Plan with friends.
 - **App icon**: 1024×1024, no alpha (already in the asset catalog).
 - **Age rating**: answer the questionnaire. User-generated content (posts,
   reviews, messages) and nightlife/alcohol references usually lead to 17+ /

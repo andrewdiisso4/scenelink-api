@@ -71,6 +71,13 @@
   [headers.values]
     Cache-Control = "no-store, no-cache, must-revalidate, max-age=0"
 
+# Sign-in config reads Apple flags from env.js. Do not cache it for a year,
+# or turning Sign in with Apple on would wait on an old immutable copy.
+[[headers]]
+  for = "/js/config.js"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+
 # Universal Links: Apple App Site Association file MUST be served as application/json
 # and MUST NOT redirect. It is fetched by iOS directly from /.well-known/apple-app-site-association
 [[headers]]
