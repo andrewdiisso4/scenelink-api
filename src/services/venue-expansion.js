@@ -306,9 +306,37 @@ function isSameVenue(a, b) {
   return false;
 }
 function cellKey(lat, lng) { return Math.floor(lat / 0.0025) + ':' + Math.floor(lng / 0.0033); }
+/** Legacy seed rows used source "osm" and slugs ending in the OSM node id.
+ * Later expansion rows use source "openstreetmap" and source_id "node/<id>".
+ * Treat those as the same OpenStreetMap object so a second ingest cannot insert a twin. */
+function osmNodeIds(row) {
+  const ids = new Set();
+  const add = value => {
+    const m = /^(?:node\/)?(\d+)$/.exec(String(value || '').trim());
+    if (m) ids.add(m[1]);
+  };
+  const source = String(row && row.source || '');
+  if (source === 'osm' || source === 'openstreetmap') add(row.source_id);
+  const place = String(row && row.place_id || '');
+  if (place.startsWith('osm:')) add(place.slice(4));
+  if (source === 'osm') {
+    const slug = /-(\d{6,})$/.exec(String(row.slug || ''));
+    if (slug) ids.add(slug[1]);
+  }
+  for (const link of row && row.links || []) {
+    const text = String(link);
+    if (text.startsWith('openstreetmap:')) add(text.slice('openstreetmap:'.length));
+    else if (text.startsWith('osm:')) add(text.slice(4));
+  }
+  return ids;
+}
 class GeoIndex {
-  constructor() { this.cells = new Map(); }
-  add(item) { const k = cellKey(item.lat, item.lng); if (!this.cells.has(k)) this.cells.set(k, []); this.cells.get(k).push(item); }
+  constructor() { this.cells = new Map(); this.osm = new Map(); this.unlocated = []; }
+  add(item) {
+    for (const id of osmNodeIds(item)) if (!this.osm.has(id)) this.osm.set(id, item);
+    if (!Number.isFinite(item.lat) || !Number.isFinite(item.lng)) { this.unlocated.push(item); return; }
+    const k = cellKey(item.lat, item.lng); if (!this.cells.has(k)) this.cells.set(k, []); this.cells.get(k).push(item);
+  }
   near(lat, lng) {
     const [y, x] = cellKey(lat, lng).split(':').map(Number); const out = [];
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const c = this.cells.get((y + dy) + ':' + (x + dx)); if (c) out.push(...c); }
@@ -374,9 +402,15 @@ function qualityDecision(v, {includeChains = false, minOvertureConfidence = 0.8}
 
 // ---------------------------------------------------------------- existing-venue matching
 function matchExisting(v, existingIndex) {
+  for (const s of v.sources || []) {
+    if (s.source !== 'openstreetmap' && s.source !== 'osm') continue;
+    for (const id of osmNodeIds({source: 'openstreetmap', source_id: s.source_id, links: [`${s.source}:${s.source_id}`]})) {
+      if (existingIndex.osm && existingIndex.osm.has(id)) return existingIndex.osm.get(id);
+    }
+  }
   let best = null;
   for (const e of existingIndex.near(v.lat, v.lng)) {
-    if (v.sources.some(s => e.links && e.links.has(`${s.source}:${s.source_id}`))) return e;
+    if (v.sources.some(s => e.links && (e.links.has(`${s.source}:${s.source_id}`) || (s.source === 'openstreetmap' && e.links.has(`osm:${String(s.source_id || '').replace(/^node\//, '')}`))))) return e;
     if (isSameVenue(v, e)) { const sim = nameSimilarity(v.name, e.name); if (!best || sim > best.sim) best = {e, sim}; }
   }
   return best ? best.e : null;
@@ -522,6 +556,6 @@ module.exports = {
   loadAreas, assignArea, discoveryTiles, inPolygons,
   SCENELINK_TYPES, mapOsmCategory, mapOvertureCategory, isChain,
   normalizeOsm, normalizeOverture, normalizeBostonLicense, normalizeOsmHours,
-  isSameVenue, GeoIndex, clusterCandidates, qualityDecision, matchExisting,
+  isSameVenue, GeoIndex, clusterCandidates, qualityDecision, matchExisting, osmNodeIds,
   slugFor, venueRow, upsertVenue, ATTRIBUTION, GooglePlacesClient, estimate, PLACE_ID,
 };

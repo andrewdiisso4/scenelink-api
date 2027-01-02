@@ -146,6 +146,26 @@ for(const outcome of ['mismatched','timeout','logout'])test('visit removal '+out
  }finally{x.close();}
 });
 
+test('a favorite stored on a reviewed alias still marks the canonical venue saved and unsaves the alias id',async()=>{
+  const alias='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  let deleted=null;
+  const x=setup((p,m)=>{
+    if(p==='/favorites')return{favorites:[{venue_id:alias,canonical_id:V,venue_name:'Beehive'}]};
+    if(p==='/favorites/'+alias&&m==='DELETE'){deleted=alias;return{favorited:false};}
+    if(p.startsWith('/favorites/'))throw Error('wrote the wrong venue id '+p);
+    return undefined;
+  },['sl-connected-actions']);
+  try{
+    await tick();
+    assert.equal(x.w.SLVenueActions.isSaved(V),true,'canonical page reflects the alias favorite');
+    assert.equal(x.w.SLVenueActions.isSaved(alias),true,'alias id stays saved');
+    x.w.document.body.insertAdjacentHTML('beforeend','<button data-sl-action="save" data-sl-venue-id="'+V+'" data-sl-venue-name="Beehive"><span class="sl-btn-label">Saved</span></button>');
+    await x.w.SLVenueActions.setFavorite(V,false);
+    await tick();
+    assert.equal(deleted,alias);
+    assert.equal(x.w.SLVenueActions.isSaved(V),false);
+  }finally{x.close();}
+});
 test('save shows Undo toast; Undo removes again; a failed save rolls the heart back',async()=>{let fail=false;const saved=new Set();const x=setup((p,m)=>{if(p==='/favorites')return{favorites:[...saved].map(venue_id=>({venue_id}))};if(p==='/favorites/'+V){if(fail)return reply({error:'Server down'},500);if(m==='POST')saved.add(V);else saved.delete(V);return{favorited:m==='POST'};}},['sl-connected-actions']);try{await tick();x.w.document.body.insertAdjacentHTML('beforeend','<button data-sl-action="save" data-sl-venue-id="'+V+'" data-sl-venue-name="Real Place"><span class="sl-btn-label">Save</span></button>');click(x.w,'[data-sl-action=save]');await tick();await tick();assert.equal(x.w.document.querySelector('[data-sl-action=save]').getAttribute('aria-pressed'),'true');const t=x.w.document.getElementById('slSaveToast');assert.match(t.textContent,/Real Place added to Want to Try/);const undo=[...t.querySelectorAll('button')].find(b=>/Undo/.test(b.textContent));undo.click();await tick();await tick();assert.equal(saved.has(V),false);assert.equal(x.w.document.querySelector('[data-sl-action=save]').getAttribute('aria-pressed'),'false');fail=true;click(x.w,'[data-sl-action=save]');await tick();await tick();assert.equal(x.w.document.querySelector('[data-sl-action=save]').getAttribute('aria-pressed'),'false','rolled back');assert.match(x.w.document.getElementById('slSaveToast').textContent,/Couldn’t update/);}finally{x.close();}});
 test('guest save opens the sign-in prompt and finishes the save after login',async()=>{const saved=new Set();const x=setup((p,m)=>{if(p==='/favorites')return{favorites:[...saved].map(venue_id=>({venue_id}))};if(p==='/favorites/'+V&&m==='POST'){saved.add(V);return{favorited:true};}},['sl-connected-actions'],'/explore','');try{await tick();x.w.document.body.insertAdjacentHTML('beforeend','<button data-sl-action="save" data-sl-venue-id="'+V+'" data-sl-venue-name="Real Place">Save</button>');click(x.w,'[data-sl-action=save]');await tick();assert.match(x.w.document.getElementById('slListPicker').textContent,/Save Real Place/);assert(x.w.document.querySelector('[data-guest="signup"]'));assert(!x.calls.some(c=>c.method==='POST'));assert(x.w.localStorage.getItem('sl_pending_save_v1'));x.w.localStorage.setItem('sl_jwt_token','account-a');x.w.dispatchEvent(new x.w.Event('sl-auth-changed'));await tick();await tick();await tick();assert(saved.has(V),'pending save resumed');assert.equal(x.w.localStorage.getItem('sl_pending_save_v1'),null);}finally{x.close();}});
 test('share sheet sends a venue to picked friends with a note and reuses the client id on retry',async()=>{const bodies=[];let n=0;const s=server((p,m,b)=>{if(p==='/share'&&m==='POST'){bodies.push(b);n++;if(n===1)return reply({error:'Network blip'},503);return reply({ok:true,kind:'venue',id:V,delivered:[{user_id:U}]},201);}});const x=setup(s.handler,['sl-connected-actions']);try{await tick();await x.w.SLVenueActions.share('venue',V,null,{title:'Real Place',slug:'real-place'});await tick();const m=x.w.document.getElementById('slListPicker');assert(m);click(x.w,'[data-friend="'+U+'"]');x.w.document.querySelector('[data-note]').value='You have to go';click(x.w,'[data-send]');await tick();await tick();click(x.w,'[data-send]');await tick();await tick();assert.equal(bodies.length,2);assert.deepEqual(bodies[0].user_ids,[U]);assert.equal(bodies[0].note,'You have to go');assert.equal(bodies[0].kind,'venue');assert.equal(bodies[0].client_id,bodies[1].client_id);assert(!x.w.document.getElementById('slListPicker'));assert.match(x.w.document.getElementById('slSaveToast').textContent,/Sent to Friend/);}finally{x.close();}});

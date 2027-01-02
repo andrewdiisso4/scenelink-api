@@ -2,7 +2,7 @@
 
 const express = require('express');
 const pool = require('../config/database');
-const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discovery');
+const {visibleDiscoveryVenueSQL, discoverySchema, directReadableVenueSQL} = require('../services/venue-duplicate-discovery');
 const {availableVenueSQL, publicFieldEvidence} = require('../services/venue-helpers');
 const {openNowStatus} = require('../services/opening-hours');
 const {renderVenuePage, renderNotFound, renderVenueSitemap} = require('../services/venue-html');
@@ -32,9 +32,10 @@ router.get('/venues/:slug', async (req, res) => {
   res.set('X-Robots-Tag', 'index, follow');
   if (!SLUG.test(req.params.slug)) return res.status(404).type('html').send(renderNotFound());
   try {
+    const schema = await discoverySchema(pool).catch(() => null);
     const result = await pool.query(
       `SELECT to_jsonb(v) AS venue FROM venues v
-        WHERE v.slug=$1 AND ${availableVenueSQL('v')} AND ${visibleDiscoveryVenueSQL('v')}
+        WHERE v.slug=$1 AND ${availableVenueSQL('v')} AND ${directReadableVenueSQL('v', schema)}
         LIMIT 1`,
       [req.params.slug]
     );
