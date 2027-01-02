@@ -108,7 +108,7 @@ for (const scenario of ['empty', 'rate-limit', 'duplicate', 'invalid']) test('Di
   assert.equal(ui.d.querySelectorAll('.slc-msg-empty').length, 1);
   assert.match(ui.d.querySelector('#slcMessages').textContent, /partial/i);
   assert.doesNotMatch(ui.d.querySelector('#slcMessages').textContent, /undefined|TEST ONLY missing identity|reservation confirmed|open until/);
-  assert.equal(ui.d.querySelectorAll('[aria-label="Add to Plan"]').length, 2);
+  assert.equal(ui.d.querySelectorAll('[aria-label="Plan with friends"]').length, 2);
 });
 
 test('backend failure does not turn broad client fallback results into itinerary stops', async t => {
@@ -124,7 +124,7 @@ test('an entirely empty plan does not announce a completed itinerary or saveable
   const ui = await setup(t, () => payload([]));
   await ui.ask('Dinner then drinks');
   assert.deepEqual(ui.ids(), []);
-  assert.equal(ui.d.querySelectorAll('[aria-label="Add to Plan"]').length, 0);
+  assert.equal(ui.d.querySelectorAll('[aria-label="Plan with friends"]').length, 0);
   assert.doesNotMatch(ui.d.querySelector('#slcMessages').textContent, /your itinerary|tap.*add to plan|undefined/i);
   assert.match(ui.d.querySelector('#slcMessages').textContent, /couldn.t.*plan|no venue options/i);
 });

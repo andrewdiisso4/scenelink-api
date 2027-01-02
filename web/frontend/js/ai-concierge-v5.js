@@ -595,7 +595,8 @@
                     bookBtn +
                     (venueId ? '<button type="button" class="slc-btn-icon" data-action="save-list" data-venue-id="' + safeAttr(venueId) + '" data-venue-name="' + safeAttr(v.name) + '" aria-label="Save to a list">List</button>' : '') +
                     '<button class="slc-btn-icon" data-sl-action="save" data-sl-venue-id="' + safeAttr(venueId) + '" data-sl-venue-name="' + safeAttr(v.name) + '" data-sl-venue-type="' + safeAttr(type) + '" data-sl-venue-neighborhood="' + safeAttr(nbhd) + '" data-sl-venue-image="' + safeAttr(img) + '" aria-label="Save"><i class="far fa-heart"></i></button>' +
-                    '<button class="slc-btn-icon" data-sl-action="plan" data-sl-venue-id="' + safeAttr(venueId) + '" data-sl-venue-name="' + safeAttr(v.name) + '" data-sl-venue-type="' + safeAttr(type) + '" data-sl-venue-neighborhood="' + safeAttr(nbhd) + '" data-sl-venue-image="' + safeAttr(img) + '" aria-label="Add to Plan"><i class="fas fa-plus"></i></button>' +
+                    '<button class="slc-btn-icon" data-sl-action="plan" data-sl-venue-id="' + safeAttr(venueId) + '" data-sl-venue-name="' + safeAttr(v.name) + '" data-sl-venue-type="' + safeAttr(type) + '" data-sl-venue-neighborhood="' + safeAttr(nbhd) + '" data-sl-venue-image="' + safeAttr(img) + '" aria-label="Plan with friends"><i class="fas fa-plus"></i></button>' +
+                    '<button class="slc-btn-icon" data-sl-action="share" data-sl-venue-id="' + safeAttr(venueId) + '" data-sl-venue-name="' + safeAttr(v.name) + '" aria-label="Share"><i class="fas fa-arrow-up-from-bracket"></i></button>' +
                 '</div>' +
             '</div>' +
         '</div>';
@@ -1031,7 +1032,9 @@
                 '</div>' +
                     '<div class="slc-vc-actions">' +
                         (url ? '<a class="slc-act slc-act-primary" href="' + safeAttr(url) + '">View</a>' : '') +
-                        '<button type="button" class="slc-act" data-sl-action="plan" data-sl-venue-id="' + safeAttr(v.id) + '" data-sl-venue-name="' + safeAttr(v.name) + '">Add to plan</button>' +
+                        '<button type="button" class="slc-act" data-sl-action="plan" data-sl-venue-id="' + safeAttr(v.id) + '" data-sl-venue-name="' + safeAttr(v.name) + '">Plan with friends</button>' +
+                        '<button type="button" class="slc-act" data-sl-action="share" data-sl-venue-id="' + safeAttr(v.id) + '" data-sl-venue-name="' + safeAttr(v.name) + '">Share</button>' +
+                        (v.lat != null ? '<a class="slc-act" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(v.lat + ',' + v.lng) + '" target="_blank" rel="noopener noreferrer">Directions</a>' : '') +
                         (v.lat != null ? '<button type="button" class="slc-act" data-slc-map="' + safeAttr(v.id) + '">Map</button>' : '') +
                         '<button type="button" class="slc-act slc-act-icon" data-action="save-list" data-venue-id="' + safeAttr(v.id) + '" data-venue-name="' + safeAttr(v.name) + '" aria-label="' + safeAttr('Save ' + v.name + ' to a list') + '">♡</button>' +
                     '</div>' +
@@ -1884,7 +1887,7 @@
                     addItineraryStop(label, stops[i].venue, stops[i].empty);
                 });
                 if (count) {
-                    addMessage('<span class="slc-tip">Opening hours, menus and space for your group need confirmation with each venue. No reservation has been made. Use <strong>Add to Plan</strong> to save an option.</span>', 'bot');
+                    addMessage('<span class="slc-tip">Opening hours, menus and space for your group need confirmation with each venue. No reservation has been made. Use <strong>Plan with friends</strong> to start a plan with that place.</span>', 'bot');
                 }
                 addQuickActions(['Plan my night', 'Explore venues']);
             } catch (e) {
