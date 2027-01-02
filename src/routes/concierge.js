@@ -17,7 +17,7 @@ const { classifyIntent } = require('../services/concierge-intent');
 const { resolveConversation, searchContextFor } = require('../services/concierge-conversation');
 const { venueTypeSQL, exclusionSQL, directoryOrderSQL, venueTypeFamilySQL } = require('../services/concierge-query-constraints');
 const {publicVenue,availableVenueSQL} = require('../services/venue-helpers');
-const {visibleDiscoveryVenueSQL} = require('../services/venue-duplicate-discovery');
+const {visibleDiscoveryVenueSQL, discoverySchema, directReadableVenueSQL} = require('../services/venue-duplicate-discovery');
 const {reviewedPriceSQL} = require('../services/venue-facts');
 const {selectByListedHours, partitionListedHours} = require('../services/opening-hours');
 const {understandMessage} = require('../services/concierge-query-understanding');
@@ -43,7 +43,7 @@ async function resolvePage(raw) {
     try {
         if (raw.type === 'venue' && (UUID_RE.test(String(raw.id || '')) || SLUG_RE.test(String(raw.slug || '')))) {
             const r = await pool.query(`SELECT v.id, v.slug, v.name, v.neighborhood FROM venues v
-                WHERE (v.id::text = $1 OR v.slug = $2) AND ${availableVenueSQL('v')} AND ${visibleDiscoveryVenueSQL('v')} LIMIT 1`,
+                WHERE (v.id::text = $1 OR v.slug = $2) AND ${availableVenueSQL('v')} AND ${directReadableVenueSQL('v', await discoverySchema(pool).catch(() => null))} LIMIT 1`,
                 [UUID_RE.test(String(raw.id || '')) ? String(raw.id) : '', SLUG_RE.test(String(raw.slug || '')) ? String(raw.slug) : '']);
             const v = r.rows[0];
             return v ? { type: 'venue', id: v.id, slug: v.slug, name: v.name, neighborhood: v.neighborhood || null } : null;

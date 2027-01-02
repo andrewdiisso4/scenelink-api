@@ -7,6 +7,8 @@ test('call sites suppress discovery only; availableVenueSQL and explicit referen
   assert.match(main,/conditions = \[availableVenueSQL\('v'\), visibleDiscoveryVenueSQL\('v'\)\]/);
   const detail=main.slice(main.indexOf('async function detail'),main.indexOf("router.get('/venues/slug"));
   assert.doesNotMatch(detail,/visibleDiscoveryVenueSQL/);
+  assert.match(detail,/directReadableVenueSQL/);
+  assert.doesNotMatch(detail,/visibleDiscoveryHotSQL/);
   for(const f of ['src/routes/concierge.js','src/routes/conciergeAI.js']) assert.match(await load(f),/\[availableVenueSQL\(''\), visibleDiscoveryVenueSQL\('venues'\)\]/);
   const ai=await load('src/routes/conciergeAI.js');
   assert.doesNotMatch(ai.slice(ai.indexOf('async function fetchVenuesByIds'),ai.indexOf('async function fetchUserContext')),/visibleDiscoveryVenueSQL/);

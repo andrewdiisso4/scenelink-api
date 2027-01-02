@@ -39,6 +39,7 @@ test('favorites read retains withdrawn entries and new saves reject closed sourc
     return{rows:[]};},async connect(){return{query:database.query,release(){}};}};
   await withRoute('favorites',database,async router=>{
     const output=await call(router,'get','/');assert.equal(output.favorites[0].venue_status,'unavailable');assert.equal(output.favorites[0].venue_rating,null);
+    assert.equal(calls.some(x=>x.sql.includes('canonical_id')&&x.sql.includes('duplicate_review')),true);
     await call(router,'post','/:venueId',{params:{venueId},status:404});
     assert(calls.some(x=>x.sql.includes('FOR SHARE')&&x.sql.includes("'temporarily_closed','permanently_closed'")));
     assert(calls.some(x=>x.sql==='ROLLBACK'));assert(!calls.some(x=>x.sql.startsWith('INSERT')));

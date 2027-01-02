@@ -1,7 +1,7 @@
 'use strict';
 const H = require('./shared');
 const {publicVenue,availableVenueSQL,photoCreditSQL,licensedPhotoIds} = require('../services/venue-helpers');
-const {visibleDiscoveryVenueSQL, visibleDiscoveryHotSQL, discoverySchema} = require('../services/venue-duplicate-discovery');
+const {visibleDiscoveryVenueSQL, visibleDiscoveryHotSQL, discoverySchema, directReadableVenueSQL} = require('../services/venue-duplicate-discovery');
 const {uniqueDiscoveryVenueSQL} = require('../services/venue-discovery-dedupe');
 const {reviewedPriceSQL} = require('../services/venue-facts');
 const {isOpenAt, openNowStatus} = require('../services/opening-hours');
@@ -217,8 +217,9 @@ function install({router,pool,auth}) {
     const value=H.text(req.params.slug || req.params.identifier,'venue',180,{required:true});
     const where=H.UUID.test(value)?'v.id=$1':'v.slug=$1';
     const schema=await discoverySchema(pool);
-    // A hidden venue answers 404 here, the same as its server-rendered page.
-    const r=await pool.query(`SELECT ${listSQL(true, schema)} FROM venues v WHERE ${where} AND ${availableVenueSQL('v')} AND ${visibleDiscoveryHotSQL('v', schema)} LIMIT 1`,[value]);
+    // Hidden venues 404 here, matching the server-rendered page. Reviewed duplicate
+    // aliases stay readable so old IDs, slugs and saved references keep working.
+    const r=await pool.query(`SELECT ${listSQL(true, schema)} FROM venues v WHERE ${where} AND ${availableVenueSQL('v')} AND ${directReadableVenueSQL('v', schema)} LIMIT 1`,[value]);
     if(!r.rows.length) throw new H.HttpError(404,'Venue not found'); cached(res);res.json(present(r.rows[0], true, openInstant(req.query)));
   }
   router.get('/venues/slug/:slug',H.wrap(detail));
