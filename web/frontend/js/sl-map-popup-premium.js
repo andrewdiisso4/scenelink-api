@@ -218,8 +218,12 @@
         // Action row — rebuild with validated buttons
         var actions = card.querySelector('.sl-venue-card-actions');
         if (actions) {
-            actions.innerHTML = buildActionsHTML(venue, opts);
-            wireActions(actions, venue);
+            if (window.SLVenueActions && window.SLVenueActions.bar) {
+                actions.innerHTML = window.SLVenueActions.bar(venue) + '<button type="button" class="sl-venue-detail-btn" id="slCardDetailBtn" aria-label="Open venue details"><i class="fas fa-arrow-right" aria-hidden="true"></i></button>';
+            } else {
+                actions.innerHTML = buildActionsHTML(venue, opts);
+                wireActions(actions, venue);
+            }
         }
 
         // Thumbnail image — use SLVenueImages with premium fallback
