@@ -111,9 +111,6 @@
         if (rEl) {
             if (v.is_active !== true && v.needs_manual_review === true) {
                 rEl.textContent = 'Pending review · Not publicly visible';
-            } else if (v.rating && Number(v.rating) > 0) {
-                rEl.innerHTML = '<i class="fas fa-star" style="color:var(--gold)"></i> ' +
-                    Number(v.rating).toFixed(1) + ' · ' + (v.review_count || 0) + ' reviews';
             } else {
                 rEl.textContent = v.is_active === true ? 'Active listing' : (v.is_active === false ? 'Inactive listing' : 'Linked listing');
             }
