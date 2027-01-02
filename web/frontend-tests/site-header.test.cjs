@@ -198,8 +198,8 @@ test('More menu is a keyboard menu button', () => {
 
 test('home hero shows the live visible venue count with a sensible fallback', () => {
   const html = read('index.html');
-  assert.match(html, /data-sl-proof="venues">6,500\+</);
-  assert.doesNotMatch(html, /6,973/);
+  assert.match(html, /data-sl-proof="venues">—</);
+  assert.doesNotMatch(html, /6,500\+|6,973/);
   const js = read('js/sl-phase8-completion.js');
   assert.match(js, /api\('\/venues\?limit=1'\)/);
   const route = fs.readFileSync(path.resolve(__dirname, '../../src/routes/neighborhoods.js'), 'utf8');

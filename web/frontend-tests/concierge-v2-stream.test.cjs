@@ -97,7 +97,7 @@ test('streams a grounded reply with rich venue cards, chips and a map hand-off',
   assert.match(card.textContent, /Open now/);
   assert.equal(card.querySelector('img').getAttribute('src'), '/api/photo?qa=1');
   const actions = [...card.querySelectorAll('.slc-act')].map(b => b.textContent.trim());
-  assert.deepEqual(actions.slice(0, 3), ['View', 'Add to plan', 'Map']);
+  assert.deepEqual(actions.slice(0, 4), ['View', 'Plan with friends', 'Share', 'Directions']);
   assert.equal(ui.d.querySelector('.slc-stream-text').textContent, done.reply);
   assert.equal(ui.d.querySelector('.slc-typing'), null, 'typing state clears when done');
   const chips = [...ui.d.querySelectorAll('.slc-chip')].map(b => b.textContent.trim());

@@ -134,6 +134,20 @@
     const evidence = venue && venue.field_provenance && venue.field_provenance[key];
     return evidence && evidence.status === 'reviewed' ? evidence : null;
   }
+  function formatAddress(venue) {
+    const street = String((venue && venue.address) || '').trim();
+    const city = String((venue && venue.city) || '').trim();
+    const state = String((venue && venue.state) || '').trim();
+    const zip = String((venue && venue.zip_code) || '').trim();
+    if (!street) return [city, state, zip].filter(Boolean).join(', ');
+    const low = street.toLowerCase();
+    const parts = [street];
+    if (city && !low.includes(city.toLowerCase())) parts.push(city);
+    const escapedState = state.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (state && !new RegExp('(?:^|[,\\s])' + escapedState + '(?:$|[,\\s])', 'i').test(street)) parts.push(state);
+    if (zip && !low.includes(zip.toLowerCase())) parts.push(zip);
+    return parts.join(', ');
+  }
   function field(label, value, venue, key) {
     const evidence = evidenceFor(venue, key);
     const note = evidence ? 'Verified ' + evidence.observed_at : 'Unverified';
@@ -349,7 +363,7 @@
       (photo && photo.credited ? '<p class="sl-photo-credit">' + window.SLVenueData.photoCreditHtml(photo) + '</p>' : '') +
       (photo && !photo.credited ? '<p class="sl-photo-credit">Photo: <a href="' + E(photo.source) + '" target="_blank" rel="noopener noreferrer">' + E(photo.title) + ' by ' + E(photo.author) + '</a> · <a href="' + E(photo.licenseUrl) + '" target="_blank" rel="noopener noreferrer">' + E(photo.license) + '</a><br>Photographed ' + E(photo.date) + '. ' + E(photo.changes) + ' Historical exterior photo, not a current appearance or opening-hours guarantee. This photo is separately licensed; general site rights notices do not restrict its linked license.</p>' : '') +
       '<p>' + E(v.description || 'No venue description has been provided.') + '</p>' +
-      '<dl class="sl-vd-fields">' + field('Address',[v.address,v.city,v.state,v.zip_code].filter(Boolean).join(', '), v, 'address') + field('Hours',friendlyHours(v.hours_display), v, 'hours_display') + field('Phone',friendlyPhone(v.phone), v, 'phone') + field('Price',price, v, 'price_level') + '</dl>' +
+      '<dl class="sl-vd-fields">' + field('Address', formatAddress(v), v, 'address') + field('Hours',friendlyHours(v.hours_display), v, 'hours_display') + field('Phone',friendlyPhone(v.phone), v, 'phone') + field('Price',price, v, 'price_level') + '</dl>' +
       (v.slug ? '<p><a href="/venues/' + encodeURIComponent(v.slug) + '">Open the shareable venue page</a></p>' : '') +
       '<p class="sl-muted">Open now: ' + E(v.open_now_status === 'open' ? 'Open according to listed hours' : v.open_now_status === 'closed' ? 'Closed according to listed hours' : 'Unknown — listed hours are missing or could not be read') + '.</p>' +
       '<p class="sl-muted">' + E(window.SLVenueData.sourceText(v)) + '</p>' +
@@ -358,8 +372,8 @@
       '<div class="sl-row">' +
       (website ? '<a class="sl-link-button sl-secondary" href="' + E(website) + '" target="_blank" rel="noopener noreferrer">Venue website ↗</a>' : '') +
       (directions ? '<a class="sl-link-button sl-secondary" href="' + E(directions) + '" target="_blank" rel="noopener noreferrer">Directions ↗</a>' : '') + '</div>' +
-      '<div class="sl-row" style="margin-top:18px"><button type="button" data-save-venue>Want to Try</button><button type="button" class="sl-secondary" data-mark-been aria-controls="sl-vd-visit" aria-expanded="false">Mark Been</button><button type="button" class="sl-secondary" data-add-list>Add to list</button><a class="sl-link-button sl-secondary" href="/plan-with-friends?venue_id=' + encodeURIComponent(v.id) + '">Plan with friends</a><button type="button" class="sl-secondary" data-review-venue>Write a review</button>' +
-      '<button type="button" class="sl-secondary" data-share-venue>Copy venue link</button><span data-venue-share-status role="status"></span></div>' +
+      '<div class="sl-row" style="margin-top:18px"><button type="button" data-save-venue data-sl-action="save" data-sl-venue-id="' + E(v.id) + '" data-sl-venue-name="' + E(v.name) + '">Save</button><button type="button" class="sl-secondary" data-mark-been aria-controls="sl-vd-visit" aria-expanded="false">Mark Been</button><button type="button" class="sl-secondary" data-add-list data-sl-action="add-to-list" data-sl-venue-id="' + E(v.id) + '">Add to list</button><a class="sl-link-button sl-secondary" data-sl-action="plan" data-sl-venue-id="' + E(v.id) + '" href="/plan-with-friends?venue_id=' + encodeURIComponent(v.id) + '">Plan with friends</a><button type="button" class="sl-secondary" data-review-venue>Write a review</button>' +
+      '<button type="button" class="sl-secondary" data-share-venue data-sl-action="share" data-sl-venue-id="' + E(v.id) + '" data-sl-venue-name="' + E(v.name) + '"' + (v.slug ? ' data-sl-venue-slug="' + E(v.slug) + '"' : '') + '>Share</button><span data-venue-share-status role="status"></span></div>' +
       '<div data-manual-share hidden></div><section id="sl-vd-visit" class="sl-panel" data-visit-pane aria-label="Log a venue visit" hidden></section>' +
       promosBlock + photosBlock + '<p data-venue-status role="status"></p><h2>Community reviews</h2><div data-venue-reviews>Loading submitted reviews…</div>' + claimLink;
     bindVisit(v, content);
@@ -415,7 +429,7 @@
     content.querySelector('[data-save-venue]').onclick = async function () {
       this.disabled = true; const button = this, current = generation, status = content.querySelector('[data-venue-status]');
       try { if(window.SLVenueActions&&window.SLVenueActions.setFavorite)await window.SLVenueActions.setFavorite(v.id,true);else{const result=await C().once('save:' + v.id, () => C().request('/favorites/' + encodeURIComponent(v.id), {method:'POST'}));if(result.favorited!==true)throw new Error('The save was not confirmed. Please retry.');}
-        if (current !== generation) return; button.textContent = 'Saved to Want to Try'; status.textContent = 'Venue saved to Want to Try. This is not a reservation.';
+        if (current !== generation) return; button.textContent = 'Saved'; status.textContent = 'Venue saved to Want to Try. This is not a reservation.';
       } catch (e) { if (current === generation) { status.textContent = e.message; button.disabled = false; if(e.status===401 && window.SLAuthUI)window.SLAuthUI.open('login', button); } }
     };
     content.querySelector('[data-add-list]').onclick = function(){if(window.SLVenueActions&&window.SLVenueActions.addToList)window.SLVenueActions.addToList(v.id,this);else content.querySelector('[data-venue-status]').textContent='List controls are unavailable. Please reload.';};
