@@ -491,7 +491,7 @@ router.get('/me', H.noStore, requireAuth, requireBusiness, async (req, res) => {
             }});
         }
         const result = await pool.query(
-            `SELECT id, email, venue_name, venue_id, tier, status, phone, website, created_at, last_login
+            `SELECT id, email, venue_name, venue_id, tier, status, phone, website, owner_name, created_at, last_login
              FROM business_users WHERE id=$1`, [req.user.id]
         );
         if (!result.rows.length) return res.status(404).json({ error: 'User not found' });
@@ -1475,6 +1475,7 @@ async function listingActivity(venueId, days) {
         }
     }
     const total = Object.values(counts).reduce((a, b) => a + b, 0);
+    const overview = await listingOverview(venueId, days, cols);
 
     return {
         ok: true,
@@ -1483,9 +1484,113 @@ async function listingActivity(venueId, days) {
         metrics,
         counts,
         total,
+        overview,
         empty_state: total === 0
             ? 'No tracked activity was recorded in this period.'
             : null,
+    };
+}
+
+async function listingOverview(venueId, days, cols) {
+    const collector = cols.has('event') && cols.has('properties') && cols.has('created_at');
+    const cards = collector
+        ? [
+            {key:'view', event:'venue_view', label:'Profile views'},
+            {key:'save', event:'venue_save', label:'Saves'},
+            {key:'checkin', event:'checkin', label:'Check-ins'},
+            {key:'website_click', event:'website_click', label:'Website clicks'},
+        ]
+        : [
+            {key:'view', event:'view', label:'Profile views'},
+            {key:'save', event:'save', label:'Saves'},
+            {key:'plan_add', event:'plan_add', label:'Plans with your venue'},
+            {key:'website_click', event:'website_click', label:'Website clicks'},
+        ];
+    const empty = {
+        tracking_started: null,
+        cards: cards.map(card => ({...card, value:0, previous:0, tracked:true})),
+        series: [],
+        plans_tracked: !collector,
+    };
+    try {
+        if (collector) {
+            const names = cards.map(card => card.event);
+            const current = await pool.query(
+                `SELECT event, COUNT(*)::int AS count FROM analytics_events
+                  WHERE properties->>'venue_id'=$1 AND created_at >= NOW() - ($2 || ' days')::interval AND event=ANY($3::text[])
+                  GROUP BY event`, [venueId, String(days), names]);
+            const previous = await pool.query(
+                `SELECT event, COUNT(*)::int AS count FROM analytics_events
+                  WHERE properties->>'venue_id'=$1
+                    AND created_at >= NOW() - ($2 || ' days')::interval
+                    AND created_at < NOW() - ($3 || ' days')::interval
+                    AND event=ANY($4::text[])
+                  GROUP BY event`, [venueId, String(days * 2), String(days), names]);
+            const started = await pool.query(
+                `SELECT MIN(created_at) AS started FROM analytics_events WHERE properties->>'venue_id'=$1`, [venueId]);
+            const daily = await pool.query(
+                `SELECT (created_at AT TIME ZONE 'America/New_York')::date AS day, event, COUNT(*)::int AS count
+                   FROM analytics_events
+                  WHERE properties->>'venue_id'=$1 AND created_at >= NOW() - ($2 || ' days')::interval
+                    AND event=ANY($3::text[])
+                  GROUP BY 1, 2`, [venueId, String(days), ['venue_view','venue_save']]);
+            return packOverview(cards, current.rows, previous.rows, started.rows[0] && started.rows[0].started, daily.rows, days, false);
+        }
+        const eventCol = cols.has('event_type') ? 'event_type' : cols.has('action') ? 'action' : null;
+        if (!eventCol || !cols.has('venue_id') || !cols.has('created_at')) return empty;
+        const names = cards.map(card => card.event);
+        const current = await pool.query(
+            `SELECT ${eventCol} AS event, COUNT(*)::int AS count FROM analytics_events
+              WHERE venue_id=$1 AND created_at >= NOW() - ($2 || ' days')::interval AND ${eventCol}=ANY($3::text[])
+              GROUP BY 1`, [venueId, String(days), names]);
+        const previous = await pool.query(
+            `SELECT ${eventCol} AS event, COUNT(*)::int AS count FROM analytics_events
+              WHERE venue_id=$1
+                AND created_at >= NOW() - ($2 || ' days')::interval
+                AND created_at < NOW() - ($3 || ' days')::interval
+                AND ${eventCol}=ANY($4::text[])
+              GROUP BY 1`, [venueId, String(days * 2), String(days), names]);
+        const started = await pool.query(
+            `SELECT MIN(created_at) AS started FROM analytics_events WHERE venue_id=$1`, [venueId]);
+        const daily = await pool.query(
+            `SELECT (created_at AT TIME ZONE 'America/New_York')::date AS day, ${eventCol} AS event, COUNT(*)::int AS count
+               FROM analytics_events
+              WHERE venue_id=$1 AND created_at >= NOW() - ($2 || ' days')::interval AND ${eventCol}=ANY($3::text[])
+              GROUP BY 1, 2`, [venueId, String(days), ['view','save']]);
+        return packOverview(cards, current.rows, previous.rows, started.rows[0] && started.rows[0].started, daily.rows, days, true);
+    } catch (_) {
+        return null;
+    }
+}
+
+function packOverview(cards, currentRows, previousRows, started, dailyRows, days, plansTracked) {
+    const current = Object.fromEntries(currentRows.map(row => [row.event, row.count]));
+    const previous = Object.fromEntries(previousRows.map(row => [row.event, row.count]));
+    const byDay = new Map();
+    for (const row of dailyRows) {
+        const key = row.day instanceof Date ? row.day.toISOString().slice(0, 10) : String(row.day).slice(0, 10);
+        const point = byDay.get(key) || {date:key, views:0, saves:0};
+        if (row.event === 'venue_view' || row.event === 'view') point.views = row.count;
+        if (row.event === 'venue_save' || row.event === 'save') point.saves = row.count;
+        byDay.set(key, point);
+    }
+    const series = [];
+    const boston = date => new Intl.DateTimeFormat('en-CA', {timeZone:'America/New_York', year:'numeric', month:'2-digit', day:'2-digit'}).format(date);
+    for (let i = days - 1; i >= 0; i--) {
+        const key = boston(new Date(Date.now() - i * 86400000));
+        series.push(byDay.get(key) || {date:key, views:0, saves:0});
+    }
+    return {
+        tracking_started: started ? new Date(started).toISOString() : null,
+        plans_tracked: plansTracked,
+        cards: cards.map(card => ({
+            key: card.key,
+            label: card.label,
+            value: current[card.event] || 0,
+            previous: previous[card.event] || 0,
+            tracked: true,
+        })),
+        series,
     };
 }
 

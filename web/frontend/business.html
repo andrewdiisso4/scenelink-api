@@ -683,15 +683,8 @@
 
     <!-- DASHBOARD -->
     <div class="bz-dash" id="bizDashboard">
-        <div class="bd-c">
-            <p class="bd-back-row"><a class="bd-back" href="/">‹ Back to SceneLink</a></p>
-            <div class="bd-top">
-                <h2><i class="fas fa-chart-line" style="color:var(--gold)"></i> Business Dashboard</h2>
-                <div class="bd-top-btns">
-                    <button class="bd-b bd-b-o" id="bdLogout" type="button">Sign out</button>
-                </div>
-            </div>
-
+        <div class="bd-shell">
+        <aside class="bd-side" id="bdSide" aria-label="Business navigation">
             <section id="bdVenueSwitcher" class="bd-location" aria-labelledby="bdLocationHeading" hidden>
                 <div class="bd-location-copy">
                     <h2 id="bdLocationHeading">Location</h2>
@@ -713,49 +706,91 @@
                 </div>
                 <p id="bdSwitchStatus" class="bd-location-status" role="status"></p>
             </section>
-            <div class="bd-tabs-wrap">
-            <div class="bd-tabs" role="tablist" aria-label="Dashboard sections">
-                <button class="bd-tab active" data-panel="overview">Overview</button>
-                <button class="bd-tab" data-panel="listing">Edit Listing</button>
-                <button class="bd-tab" data-panel="photos">Photos</button>
-                <button class="bd-tab" data-panel="analytics">Analytics</button>
-                <button class="bd-tab" data-panel="reviews">Reviews</button>
-                <button class="bd-tab" data-panel="promotions">Promotions</button>
-                <button class="bd-tab" data-panel="events">Events</button>
-                <button class="bd-tab" data-panel="enterprise" id="bdEnterpriseTab"><i class="fas fa-building"></i> Multi-Venue</button>
-                <button class="bd-tab" data-panel="team" id="bdTeamTab"><i class="fas fa-users"></i> Team</button>
+            <nav class="bd-side-nav" aria-label="Dashboard sections">
+                <button class="bd-tab active" data-panel="overview"><i class="fas fa-gauge-high" aria-hidden="true"></i> Overview</button>
+                <button class="bd-tab" data-panel="listing"><i class="fas fa-store" aria-hidden="true"></i> Listing</button>
+                <button class="bd-tab" data-panel="photos"><i class="fas fa-image" aria-hidden="true"></i> Photos</button>
+                <button class="bd-tab" data-panel="analytics"><i class="fas fa-chart-line" aria-hidden="true"></i> Analytics</button>
+                <button class="bd-tab" data-panel="reviews"><i class="fas fa-star" aria-hidden="true"></i> Reviews</button>
+                <button class="bd-tab" data-panel="promotions"><i class="fas fa-bullhorn" aria-hidden="true"></i> Promotions</button>
+                <button class="bd-tab" data-panel="events"><i class="fas fa-calendar" aria-hidden="true"></i> Events</button>
+                <button class="bd-tab" data-panel="enterprise" id="bdEnterpriseTab"><i class="fas fa-building" aria-hidden="true"></i> Multi-Venue</button>
+                <button class="bd-tab" data-panel="team" id="bdTeamTab"><i class="fas fa-users" aria-hidden="true"></i> Team</button>
+                <a class="bd-side-link" href="/developers"><i class="fas fa-code" aria-hidden="true"></i> Developer/API</a>
+                <button class="bd-tab" data-panel="settings"><i class="fas fa-gear" aria-hidden="true"></i> Settings</button>
+            </nav>
+            <div class="bd-side-foot">
+                <a class="bd-back" href="/">‹ Back to SceneLink</a>
+                <button class="bd-b bd-b-o" id="bdLogout" type="button">Sign out</button>
             </div>
-            </div>
+        </aside>
+        <div class="bd-c">
+            <button class="bd-menu-btn" type="button" id="bdMenuBtn" aria-controls="bdSide" aria-expanded="false">Menu</button>
 
             <!-- OVERVIEW PANEL -->
             <div class="bd-panel active" id="panel-overview">
-                <div class="bd-venue">
-                    <div class="bd-venue-ic"><i class="fas fa-store"></i></div>
-                    <div style="flex:1">
-                        <div class="bd-venue-n" id="bdVName">Your Venue</div>
-                        <div class="bd-venue-m" id="bdVMeta">—</div>
-                        <div class="bd-venue-r" id="bdVRating">Sign in with your business account to see live stats</div>
-                        <div class="bd-venue-tier" id="bdVTier" hidden><span id="bdTierName">Free</span></div>
-                        <div style="display:flex;gap:8px;margin-top:12px;">
-                            <a class='bd-b bd-b-g' id='bdViewListing' hidden href='/explore' style='font-size:12px;padding:7px 14px;text-decoration:none;border-radius:8px;'><i class="fas fa-eye"></i> View Listing</a>
-                            <button class="bd-b" style="font-size:12px;padding:7px 14px;background:rgba(212,175,55,0.1);border:1.5px solid rgba(212,175,55,0.3);color:var(--gold);" onclick="document.querySelector('[data-panel=listing]').click()"><i class="fas fa-edit"></i> Edit Listing</button>
+                <header class="bd-pagehead">
+                    <div>
+                        <p class="bd-kicker" id="bdGreeting">Welcome</p>
+                        <h2 id="bdVName">Your Venue</h2>
+                        <p class="bd-venue-m" id="bdVMeta">—</p>
+                        <p class="bd-status-chip" id="bdVRating">Sign in with your business account to see live stats</p>
+                        <span id="bdVTier" hidden><span id="bdTierName">Free</span></span>
+                    </div>
+                    <div class="bd-page-actions">
+                        <a class="bd-b bd-b-g" id="bdViewListing" hidden href="/explore">View public page</a>
+                        <button class="bd-b bd-b-g" type="button" id="bdShareListing">Share</button>
+                        <button class="bd-b bd-b-o" type="button" id="bdEditListingBtn">Edit listing</button>
+                    </div>
+                </header>
+                <div class="bd-overview-layout">
+                    <div class="bd-overview-main">
+                        <section class="bd-kpis" id="bdKpiRow" aria-label="Last 30 days"></section>
+                        <p class="bd-trend-empty" id="bdKpiNote" hidden>Plan adds are not tracked yet, so that card is not shown.</p>
+                        <section class="bd-card" aria-labelledby="bdTrendTitle">
+                            <h3 id="bdTrendTitle">Views and saves · last 30 days</h3>
+                            <div id="bdTrendChart" class="bd-trend" role="img" aria-label="Daily views and saves"></div>
+                            <p id="bdTrendEmpty" class="bd-trend-empty" hidden>No views or saves recorded in the last 30 days.</p>
+                        </section>
+                        <section class="bd-card" aria-labelledby="bdStrengthTitle">
+                            <div class="bd-card-head"><h3 id="bdStrengthTitle">Listing strength</h3><strong id="bdStrengthScore">—</strong></div>
+                            <div class="bd-strength-bar" aria-hidden="true"><span id="bdStrengthFill"></span></div>
+                            <ul id="bdStrengthList" class="bd-strength-list"></ul>
+                        </section>
+                        <div class="bd-lower">
+                            <section class="bd-card"><div class="bd-card-head"><h3>Recent reviews</h3><button type="button" class="bd-viewall" data-panel-jump="reviews">View all</button></div><div id="bdOverviewReviews"></div></section>
+                            <section class="bd-card"><div class="bd-card-head"><h3>Upcoming events</h3><button type="button" class="bd-viewall" data-panel-jump="events">View all</button></div><div id="bdOverviewEvents"></div><button type="button" class="bd-b bd-b-o" data-panel-jump="events">Add event</button></section>
+                            <section class="bd-card"><div class="bd-card-head"><h3>Team</h3><button type="button" class="bd-viewall" data-panel-jump="team">View all</button></div><div id="bdOverviewTeam"></div><button type="button" class="bd-b bd-b-o" id="bdOverviewInvite">Invite</button></section>
+                            <section class="bd-card"><div class="bd-card-head"><h3>Active promotions</h3><button type="button" class="bd-viewall" data-panel-jump="promotions">View all</button></div><div id="bdOverviewPromos"></div><button type="button" class="bd-b bd-b-o" data-panel-jump="promotions">Create promotion</button></section>
                         </div>
                     </div>
+                    <aside class="bd-rail">
+                        <section class="bd-card" aria-labelledby="bdPreviewTitle">
+                            <h3 id="bdPreviewTitle">How guests see you</h3>
+                            <div class="bd-preview">
+                                <div class="bd-venue-ic" id="bdPreviewPhoto"><i class="fas fa-store" aria-hidden="true"></i></div>
+                                <strong id="bdPreviewName">Your Venue</strong>
+                                <span id="bdPreviewMeta"></span>
+                            </div>
+                            <label class="bd-share-label" for="bdShareUrl">Share link</label>
+                            <div class="bd-share-row"><input class="bd-form-input" id="bdShareUrl" readonly><button class="bd-b bd-b-g" type="button" id="bdCopyShare">Copy</button></div>
+                            <canvas id="bdShareQr" width="148" height="148" aria-label="QR code for the public venue page"></canvas>
+                        </section>
+                    </aside>
                 </div>
-                <section class="bd-card" aria-labelledby="bdStatTitle">
-                    <h3 id="bdStatTitle">Listing activity · last 30 days</h3>
+                <div hidden>
+                    <div class="bd-venue-ic"><i class="fas fa-store"></i></div>
                     <div class="bd-grid" id="bdStatGrid">
                         <div><span>Listing views</span><p class="bd-card-v" id="bdStatViews">—</p></div>
                         <div><span>Saves</span><p class="bd-card-v" id="bdStatSaves">—</p></div>
                         <div><span>Plan adds</span><p class="bd-card-v" id="bdStatPlans">—</p></div>
                         <div><span>Website clicks</span><p class="bd-card-v" id="bdStatClicks">—</p></div>
                     </div>
-                    <div id="bdStatsEmpty" class="bd-stats-empty" hidden>
-                        <p>No activity yet — share your listing to get your first saves</p>
-                        <button class="bd-b bd-b-g" type="button" id="bdShareListing">Share listing</button>
-                    </div>
-                    <p id="bdStatsStatus" role="status"></p><button class="bd-b bd-b-o" type="button" id="bdStatsRetry">Refresh activity</button>
-                </section>
+                    <div id="bdStatsEmpty" hidden><p>No activity yet — share your listing to get your first saves</p></div>
+                    <p id="bdStatsStatus" role="status"></p>
+                    <button type="button" id="bdStatsRetry">Refresh activity</button>
+                    <h3 id="bdStatTitle">Listing activity</h3>
+                </div>
             </div>
 
             <!-- LISTING EDITOR PANEL -->
@@ -1026,6 +1061,14 @@
                     <div id="bdTeamAudit" class="bd-team-audit">No team changes yet.</div>
                 </section>
             </div>
+            <div class="bd-panel" id="panel-settings">
+                <section class="bd-card">
+                    <h3>Settings</h3>
+                    <p id="bdSettingsPlan">Plan details load with your business account.</p>
+                    <button class="bd-b bd-b-o" type="button" id="bdSettingsSignOut">Sign out</button>
+                </section>
+            </div>
+        </div>
         </div>
     </div>
     <!-- BUSINESS AUTH MODAL — modernized -->
@@ -1485,6 +1528,8 @@ function openUpgradeInterestModal() {
     <!-- AI concierge script removed from business page — not appropriate for venue owner dashboard -->
 <script src="/js/sl-entitlements.js?v=connected-20270102-launch-v14" defer></script>
 <script src="/js/sl-business-access.js?v=connected-20270102-launch-v14" defer></script>
+<script src="/js/sl-business-overview.js?v=connected-20270102-launch-v14" defer></script>
+<script src="/js/sl-qr.js?v=connected-20270102-launch-v14" defer></script>
 <script src="/js/sl-business-app.js?v=connected-20270102-launch-v14" defer></script>
 <script src="/js/sl-business-team.js?v=connected-20270102-launch-v14" defer></script>
 <script>

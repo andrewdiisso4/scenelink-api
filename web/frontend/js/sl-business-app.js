@@ -138,7 +138,7 @@
 
     function showAccount(user) {
         operator = {email:user.email, venueName:user.venue_name, venue_id:user.venue_id, tier:user.tier,
-            entitlements:user.entitlements || null};
+            owner_name:user.owner_name || '', entitlements:user.entitlements || null, venue:user.venue || null};
         _activeVenueId = user.venue_id;
         switchInFlight = false;
         switchNeedsReload = false;
@@ -165,7 +165,9 @@
         loadReviews();
         loadPhotos();
         loadPromos();
+        loadEvents();
         loadVenueList();
+        if (window.SLBusinessOverview && window.SLBusinessOverview.refresh) window.SLBusinessOverview.refresh(operator);
         if (window.SLBizTeam && typeof window.SLBizTeam.load === 'function') window.SLBizTeam.load(user);
     }
 
@@ -207,6 +209,7 @@
             if (grid) grid.hidden = empty;
             if (emptyBox) emptyBox.hidden = !empty;
             status.textContent = empty ? '' : (data.total === 0 ? 'No activity recorded in this period.' : '');
+            if (overview && window.SLBusinessOverview && window.SLBusinessOverview.renderActivity) window.SLBusinessOverview.renderActivity(data);
         } catch (_) {
             if (current()) {
                 if (overview) {
@@ -699,8 +702,7 @@
                 if (!relevant()) return;
                 if (!Array.isArray(data?.venues)) throw Error('Unable to load locations.');
                 const venues = data.venues;
-                const shouldShow = venues.length > 1 || planCaps(operator.tier).id === 'group';
-                $('bdVenueSwitcher').hidden = !shouldShow;
+                $('bdVenueSwitcher').hidden = false;
                 populateVenueSwitcher(venues);
                 injectAddVenueButton(operator, venues.length);
             })
@@ -1005,6 +1007,9 @@
         }
         $('bdReviewSort').addEventListener('change', loadReviews);
         $('bdStatsRetry').addEventListener('click', () => loadReport(30, true));
+        if (window.SLBusinessOverview && window.SLBusinessOverview.bind) window.SLBusinessOverview.bind();
+        const settingsOut = $('bdSettingsSignOut');
+        if (settingsOut) settingsOut.addEventListener('click', access.logout);
         enhanceSaveHandler();
         enhancePromoCreate();
         access.restore();
