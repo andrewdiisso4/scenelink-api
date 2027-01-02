@@ -256,7 +256,7 @@
       if(!STATE.mediaEnabled){ toast('Photo uploads are not connected.'); return; }
       openPhotoPicker();
     }
-    else if(act==='plan'){ window.location.href='plan-with-friends.html'; }
+    else if(act==='plan'){ window.location.href='/plan-with-friends'; }
   }
 
   function postSubmissionId(){
