@@ -39,7 +39,7 @@
       price: priceMap[v.price_level] || '',
       // Phase 6B: never show "open status" until hours_json ingestion is complete. Fall back to 'Tonight'.
       hours: v.hours_display || '',
-      location: v.neighborhood || v.city || 'Location not provided',
+      location: v.neighborhood || v.city || 'Boston',
       dist: '',
       desc: v.description || 'Confirm details with the venue.',
       highlight: '', // Editorial/deal claims require verification.

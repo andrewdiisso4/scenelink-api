@@ -504,7 +504,7 @@ function renderList(){
                   (window.SLPhoto && SLPhoto.fallbackFor(v)) || '/assets/img/placeholder-venue.svg';
         var rating = v.rating ? parseFloat(v.rating).toFixed(1) : 'New';
         var price = getPriceLabel(v.price_level);
-        var hood = v.neighborhood || v.city || 'Location not provided';
+        var hood = v.neighborhood || v.city || 'Boston';
         var vtype = v.type || 'Venue';
         var isTrending = v.trending || (v.buzz_score && v.buzz_score > 75);
         var isFeatured = v.featured || v.spotlight;
