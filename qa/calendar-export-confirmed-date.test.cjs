@@ -180,10 +180,21 @@ test('PostgreSQL calendar dates remain stable in different server time zones', (
   }
 });
 
+function bostonDate(offsetDays) {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const [year, month, day] = today.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day + offsetDays)).toISOString().slice(0, 10);
+}
+function icsStamp(date, time) {
+  return date.replaceAll('-', '') + 'T' + time.replaceAll(':', '');
+}
+
 test('integration (PGlite): calendar endpoint requires a date and reads linked event showtimes', async t => {
   const { pool, api, U_OWNER, U_OUTSIDER, V1, V2 } = await startDb(t, { withMigration058: false });
   const EV = '30000000-0000-4000-8000-000000000001';
-  await pool.query("INSERT INTO events(id,title,category,date,start_time,end_time,venue_id,venue_name,is_active,source,source_url,source_review_status,source_reviewed_at) VALUES($1,'Fictional New Year Show','Music','2027-01-01','00:30:00','02:15:00',$2,'Fictional Jazz Club',true,'official_venue','https://fictional-jazz.example/events/1','reviewed',NOW())", [EV, V2]);
+  const showDate = bostonDate(1);
+  const nextDate = bostonDate(2);
+  await pool.query("INSERT INTO events(id,title,category,date,start_time,end_time,venue_id,venue_name,is_active,source,source_url,source_review_status,source_reviewed_at) VALUES($1,'Fictional Evening Show','Music',$2,'19:30:00','21:15:00',$3,'Fictional Jazz Club',true,'official_venue','https://fictional-jazz.example/events/1','reviewed',NOW())", [EV, showDate, V2]);
   const created = await api('POST', '/api/rooms', U_OWNER, { name: 'Undated Night' });
   assert.equal(created.status, 201);
   const rid = created.data.room.id;
@@ -208,22 +219,22 @@ test('integration (PGlite): calendar endpoint requires a date and reads linked e
 
   let current = (await api('GET', url, U_OWNER)).data.room;
   assert.equal((await api('PUT', url + '/details', U_OWNER, {
-    name: 'New Year Night', description: '', event_date: '2027-01-01', revision: current.revision,
+    name: 'Tomorrow Night', description: '', event_date: showDate, revision: current.revision,
   })).status, 200);
   const single = await api('GET', url + '/calendar.ics', U_OWNER);
   assert.equal(single.status, 200);
-  assert.match(single.data, /DTSTART;TZID=America\/New_York:20270101T003000/);
-  assert.match(single.data, /DTEND;TZID=America\/New_York:20270101T021500/);
+  assert.match(single.data, new RegExp('DTSTART;TZID=America/New_York:' + icsStamp(showDate, '19:30:00')));
+  assert.match(single.data, new RegExp('DTEND;TZID=America/New_York:' + icsStamp(showDate, '21:15:00')));
 
   // A dated plan without linked events must also use the stored database date.
-  const plain = await api('POST', '/api/rooms', U_OWNER, { name: 'New Year Eve', event_date: '2026-12-31' });
+  const plain = await api('POST', '/api/rooms', U_OWNER, { name: 'Late plan', event_date: showDate });
   const plainUrl = '/api/rooms/' + plain.data.room.id;
   assert.equal((await api('PUT', plainUrl + '/options/' + V1, U_OWNER, { start_time: '22:00' })).status, 200);
   assert.equal((await api('PUT', plainUrl + '/options/' + V2, U_OWNER, { start_time: '01:30' })).status, 200);
   const nye = await api('GET', plainUrl + '/calendar.ics', U_OWNER);
   assert.equal(nye.status, 200);
-  assert.match(nye.data, /DTSTART;TZID=America\/New_York:20261231T220000/);
-  assert.match(nye.data, /DTEND;TZID=America\/New_York:20270101T033000/);
+  assert.match(nye.data, new RegExp('DTSTART;TZID=America/New_York:' + icsStamp(showDate, '22:00:00')));
+  assert.match(nye.data, new RegExp('DTEND;TZID=America/New_York:' + icsStamp(nextDate, '03:30:00')));
 
   current = (await api('GET', url, U_OWNER)).data.room;
   assert.equal((await api('PUT', url + '/details', U_OWNER, {
