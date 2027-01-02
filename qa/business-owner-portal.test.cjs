@@ -153,8 +153,9 @@ test('owner claim, session, reporting, listing edit and emailed recovery use the
                     await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
                     const page=await context.newPage();page.setDefaultTimeout(10000);
                     const input=page.locator('#bdEditHours');
-                    const showEdit=()=>page.locator('.bd-tab[data-panel=listing]').click();
-                    const openSecond=async()=>{await page.selectOption('#bdVenueSelect',second);await page.click('#bdSwitchLocation');};
+                    const openNav=async()=>{if(!(await page.locator('.bd-tab[data-panel=listing]').isVisible()))await page.click('#bdMenuBtn');};
+                    const showEdit=async()=>{await openNav();await page.locator('.bd-tab[data-panel=listing]').click();};
+                    const openSecond=async()=>{await openNav();await page.selectOption('#bdVenueSelect',second);await page.click('#bdSwitchLocation');};
                     await page.goto(origin+'/business.html');
                     await page.click('#bizLoginBtn');
                     await page.fill('#bzEmail',credentials.email);
@@ -185,6 +186,7 @@ test('owner claim, session, reporting, listing edit and emailed recovery use the
                     await page.locator('#bizDashboard.active').waitFor();
                     await showEdit();
                     assert.equal(await input.inputValue(),'Annex: Friday 5–9');
+                    await openNav();
                     await page.selectOption('#bdVenueSelect',venueId);
                     await Promise.all([page.waitForNavigation(),page.click('#bdSwitchLocation')]);
                     await page.locator('#bizDashboard.active').waitFor();
