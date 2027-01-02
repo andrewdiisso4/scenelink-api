@@ -81,6 +81,17 @@ function makeAuth({jwt,pool,secret,adminSecret}) {
   }
   const requireAuth=(req,res,next)=>check(req,res,next,false),optionalAuth=(req,res,next)=>check(req,res,next,true);
   const requireBusinessAuth=(req,res,next)=>check(req,res,next,false,true);
+  function requireBusinessOrUserAuth(req,res,next){
+    const header=req.headers.authorization;
+    if(!header)return res.status(401).json({error:'Authentication required'});
+    let decoded;
+    try{
+      if(typeof header!=='string'||header.length>8192||!/^Bearer [^\s]+$/.test(header))throw Error();
+      decoded=jwt.verify(header.slice(7),secret,{algorithms:['HS256']});
+    }catch(_){return res.status(401).json({error:'Invalid or expired session'});}
+    if(decoded&&decoded.kind==='business')return requireBusinessAuth(req,res,next);
+    return requireAuth(req,res,next);
+  }
   function requireAdmin(req,res,next){
     const got=req.headers['x-admin-secret'];
     if(typeof got==='string'&&adminSecret){const a=Buffer.from(got),b=Buffer.from(adminSecret);if(a.length===b.length&&crypto.timingSafeEqual(a,b)){req.admin={via:'secret'};return next();}}
@@ -119,6 +130,6 @@ function makeAuth({jwt,pool,secret,adminSecret}) {
       return res.status(403).json({error:'Admin access required'});
     });
   }
-  return{generateToken,generateBusinessToken,requireAuth,requireBusinessAuth,optionalAuth,requireAdmin,requireStaff,adminGate,JWT_SECRET:secret};
+  return{generateToken,generateBusinessToken,requireAuth,requireBusinessAuth,requireBusinessOrUserAuth,optionalAuth,requireAdmin,requireStaff,adminGate,JWT_SECRET:secret};
 }
 module.exports={makeAuth,providerSubjectHash,unverifiedPrivateSave};

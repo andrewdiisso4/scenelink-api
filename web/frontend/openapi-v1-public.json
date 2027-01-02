@@ -1,0 +1,62 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "SceneLink Public API",
+    "version": "1.0.0",
+    "description": "Read-only catalog of public SceneLink venues, events, areas, and categories. No user, plan, or admin data."
+  },
+  "servers": [{ "url": "https://scenelink.app" }],
+  "paths": {
+    "/api/v1/public/venues": {
+      "get": {
+        "summary": "Search public venues",
+        "parameters": [
+          { "name": "q", "in": "query", "schema": { "type": "string" } },
+          { "name": "neighborhood", "in": "query", "schema": { "type": "string" } },
+          { "name": "category", "in": "query", "schema": { "type": "string" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 50 } },
+          { "name": "cursor", "in": "query", "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": { "200": { "description": "Venue page" }, "401": { "description": "Missing or invalid API key" }, "429": { "description": "Rate limited" } }
+      }
+    },
+    "/api/v1/public/venues/{id}": {
+      "get": {
+        "summary": "Public venue detail",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "Venue" }, "404": { "description": "Not found" } }
+      }
+    },
+    "/api/v1/public/events": {
+      "get": {
+        "summary": "List public events",
+        "parameters": [
+          { "name": "venue_id", "in": "query", "schema": { "type": "string", "format": "uuid" } },
+          { "name": "category", "in": "query", "schema": { "type": "string" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer" } },
+          { "name": "cursor", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Event page" } }
+      }
+    },
+    "/api/v1/public/events/{id}": {
+      "get": {
+        "summary": "Public event detail",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "Event" }, "404": { "description": "Not found" } }
+      }
+    },
+    "/api/v1/public/areas": {
+      "get": { "summary": "List areas", "responses": { "200": { "description": "Areas" } } }
+    },
+    "/api/v1/public/categories": {
+      "get": { "summary": "List venue categories", "responses": { "200": { "description": "Categories" } } }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "ApiKeyAuth": { "type": "apiKey", "in": "header", "name": "X-Api-Key" }
+    }
+  },
+  "security": [{ "ApiKeyAuth": [] }]
+}

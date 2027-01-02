@@ -11,7 +11,7 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 30));
 // The site-wide footer strip is the only email signup. Pages without any footer are app shells or
 // token landing pages; forms listed here collect an email for an account or a message, not a newsletter.
 const NO_FOOTER = new Set(['admin.html', 'map.html', 'messages.html', 'offline.html', 'newsletter-email.html']);
-const NON_SIGNUP_EMAIL = {'admin.html': ['adminEmail'], 'business.html': ['bzFormLogin', 'bzFormClaim', 'bzFormForgot'], 'contact.html': ['contactForm'], 'reset-password.html': ['requestForm']};
+const NON_SIGNUP_EMAIL = {'admin.html': ['adminEmail'], 'business.html': ['bdTeamInviteForm', 'bzFormLogin', 'bzFormClaim', 'bzFormForgot'], 'contact.html': ['contactForm'], 'reset-password.html': ['requestForm']};
 function htmlPages() {
   const out = [];
   (function walk(dir) {

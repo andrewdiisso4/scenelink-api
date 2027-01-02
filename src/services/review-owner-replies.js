@@ -6,9 +6,12 @@ async function available(db) {
 }
 // The current linked, active and claimed venue owner is required on every read and write.
 // A former owner cannot retain a visible reply after access is revoked.
-const currentOwner=(b='b',v='v')=>`(${b}.status='active' AND ${v}.is_claimed IS TRUE AND ${v}.is_active IS TRUE
-  AND (to_jsonb(${v})->>'hidden_at') IS NULL AND (${b}.venue_id=${v}.id OR EXISTS
-  (SELECT 1 FROM business_venues bv WHERE bv.business_user_id=${b}.id AND bv.venue_id=${v}.id)))`;
+const currentOwner=(b='b',v='v')=>`(${v}.is_claimed IS TRUE AND ${v}.is_active IS TRUE
+  AND (to_jsonb(${v})->>'hidden_at') IS NULL AND (
+    (${b}.status='active' AND (${b}.venue_id=${v}.id OR EXISTS
+      (SELECT 1 FROM business_venues bv WHERE bv.business_user_id=${b}.id AND bv.venue_id=${v}.id)))
+    OR EXISTS (SELECT 1 FROM venue_team_members m WHERE m.venue_id=${v}.id AND m.status='active')
+  ))`;
 const publicReview=(r='r',u='u')=>`${H.reviewAudienceSQL(u,'NULL')} AND ${H.reviewModerationSQL(r)} AND ${H.reviewReportSQL(r)}`;
 const replyVisible=(q='q')=>`${q}.deleted_at IS NULL AND ${q}.moderation_status='visible'
   AND NOT EXISTS (SELECT 1 FROM content_reports cr WHERE cr.target_type='review_reply' AND cr.target_id=${q}.id AND cr.status='actioned')`;

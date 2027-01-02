@@ -384,6 +384,7 @@ router.post('/claims/:id/:decision', wrap(async (req, res) => {
       if (!v) throw new H.HttpError(404, 'Venue not found');
       await db.query("UPDATE business_users SET status = 'active', venue_id = $2, claim_reviewed_at = now(), claim_reviewed_by = $3, claim_review_note = $4 WHERE id = $1", [id, venueId, adminId(req), note || null]);
       await db.query('UPDATE venues SET is_claimed = true, updated_at = now() WHERE id = $1', [venueId]);
+      await require('../business/team').ensureOwnerMemberships(db, id);
       await audit.log(db, req, 'claim.approve', 'business_user', id, { venue_id: venueId, previous_status: c.status, previous_venue_id: c.venue_id, venue_was_claimed: v.is_claimed, note: note || null });
       emailMeta = { decision: 'approve', email: c.email, ownerName: c.owner_name, venueName: v.name || c.venue_name };
       return { ok: true, status: 'active', venue_id: venueId };

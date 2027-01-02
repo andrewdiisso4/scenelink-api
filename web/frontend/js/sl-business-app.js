@@ -150,6 +150,7 @@
         loadPhotos();
         loadPromos();
         loadVenueList();
+        if (window.SLBizTeam && typeof window.SLBizTeam.load === 'function') window.SLBizTeam.load(user);
     }
 
     async function loadReport(days, overview) {

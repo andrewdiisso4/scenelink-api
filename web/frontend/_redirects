@@ -30,6 +30,11 @@
 /business/login   /business.html         200
 /pricing          /business.html         200
 /claim            /business.html         200
+/business/invite  /business-invite.html  200
+/business/team    /business.html         200
+/developers       /developers.html       200
+/developers/keys  /developers.html       200
+/openapi-v1-public.json  /openapi-v1-public.json  200
 /privacy          /privacy.html          200
 /terms            /terms.html            200
 /my-lists         /my-lists.html         200
