@@ -194,7 +194,7 @@ test('venue graphics render on list cards, preview drawer, and popups with real 
   const preview = w.document.getElementById('slmPreview');
   assert.ok(preview.querySelector('img.slm-preview-photo[src="https://cdn.example.test/verified-bar.jpg"]'));
   assert.match(preview.textContent, /Photo via venue website/);
-  assert.ok(preview.querySelector('a[href^="/plan-with-friends?venue="]'), 'Plan a night action is available');
+  assert.ok(preview.querySelector('a[href^="/plan-with-friends?venue_id="]'), 'Plan a night action is available');
 
   // Popup HTML includes visual graphic wrapper even when no photo exists.
   const popupNoPhoto = w.SLMapExplorer.popupHtml(VENUES_WITH_OUTLIERS[1]);

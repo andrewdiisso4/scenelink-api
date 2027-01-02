@@ -156,7 +156,7 @@ test('search failures are reported, not swallowed', async (t) => {
 test('share: link points at this plan, never claims public access; copy link and itinerary text', async (t) => {
   const h = await harness(t, { room: baseRoom({ options: [stop(V1, 'One', { start_time: '18:00' }), stop(V2, 'Two', { event_title: 'Live Jazz', event_id: EV })] }) });
   assert.equal(h.el('#slPlanLink').value, 'https://scenelink.test/plan-with-friends?room_id=' + rid);
-  assert.match(h.el('.slp-share').textContent, /people you have invited/);
+  assert.match(h.el('.slp-share').textContent, /never joins automatically/);
   await h.click('[data-act=copy-link]');
   assert.deepEqual(h.copied, ['https://scenelink.test/plan-with-friends?room_id=' + rid]);
   assert.match(h.el('#slShareStatus').textContent, /Link copied/);

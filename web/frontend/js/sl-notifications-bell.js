@@ -255,6 +255,20 @@
         text = '<b>' + esc(actor) + '</b> joined your plan';
         href = '/plan-with-friends.html';
         break;
+      case 'room_invitation':
+      case 'room_accepted':
+      case 'room_declined':
+      case 'room_rsvp':
+      case 'room_confirmed':
+      case 'room_booked':
+      case 'room_vote_closed':
+      case 'room_reminder':
+      case 'room_review_prompt':
+      case 'room_comment':
+      case 'room_join_request':
+        text = esc((n.data && n.data.message) || 'A plan update');
+        href = n.ref_id ? '/plan-with-friends?room_id=' + encodeURIComponent(n.ref_id) : '/plan-with-friends';
+        break;
       case 'event_reminder':
       case 'followed_event':
         text = esc((n.data && n.data.message) || (n.type === 'event_reminder' ? 'An event you saved is coming up' : 'A followed venue or artist has a new event'));

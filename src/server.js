@@ -336,6 +336,7 @@ if (require.main === module) {
     })
     .then(() => require('./services/event-import-scheduler').start(pool))
     .then(() => require('./services/event-retention').start(pool))
+    .then(() => require('./services/plan-reminders').start(pool))
     .catch(async () => { console.error('[launch] Startup failed; no application traffic accepted'); process.exitCode=1; await pool.end(); });
 }
 

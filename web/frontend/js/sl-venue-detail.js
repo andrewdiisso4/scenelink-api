@@ -429,8 +429,14 @@
       const data = await C().request('/reviews?venue_id=' + encodeURIComponent(id)); if (seq !== generation) return;
       const reviews = data.reviews || data.items; if (!Array.isArray(reviews)) throw new Error('Reviews unavailable');
       const host = overlay.querySelector('[data-venue-reviews]');
-      host.innerHTML = reviews.length ? reviews.map(r => '<article class="sl-item"><strong>' + E(r.display_name || r.username || 'SceneLink member') + '</strong>' +
-        (Number(r.rating)>=1 && Number(r.rating)<=5 ? '<span> · ' + E(r.rating) + '/5</span>' : '') + '<p>' + E(r.content || r.body || '') + '</p></article>').join('') : '<p>No community reviews have been submitted.</p>';
+      const summary = data.summary && data.summary.count ? '<p class="sl-muted">' + E(String(data.summary.count)) + ' member review' + (data.summary.count===1?'':'s') + (data.summary.average!=null?' · ' + E(String(data.summary.average)) + '/5':'') + '</p>' : '';
+      host.innerHTML = summary + (reviews.length ? reviews.map(r => {
+        const photos = Array.isArray(r.photo_urls) ? r.photo_urls.filter(u => typeof u === 'string' && (/^https:\/\//.test(u) || u.startsWith('/'))) : [];
+        const reply = r.owner_reply && r.owner_reply.content ? '<p class="sl-muted"><strong>Owner reply:</strong> ' + E(r.owner_reply.content) + '</p>' : '';
+        return '<article class="sl-item"><strong>' + E(r.display_name || r.username || 'SceneLink member') + '</strong>' +
+          (Number(r.rating)>=1 && Number(r.rating)<=5 ? '<span> · ' + E(r.rating) + '/5</span>' : '') + '<p>' + E(r.content || r.body || '') + '</p>' +
+          (photos.length ? '<p>' + photos.map(u => '<img src="' + E(u) + '" alt="" width="72" height="72" loading="lazy">').join(' ') + '</p>' : '') + reply + '</article>';
+      }).join('') : '<p>No community reviews have been submitted.</p>');
     } catch (_) { if(seq===generation){const host=overlay.querySelector('[data-venue-reviews]');if(host)host.textContent='Community reviews are unavailable. No substitute reviews are shown.';} }
   }
   function fromLocation() {

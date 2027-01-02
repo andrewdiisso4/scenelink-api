@@ -34,6 +34,6 @@ require('./identity').install({router,pool,auth,write,authLimit,resetLimit,bcryp
 for(const name of ['people','posts','messages','discovery','notifications','rooms','events','social-graph','discover-feed'])require('./'+name).install({router,pool,auth,write});
 require('./media').install({router,pool,auth,write:upload});
 // Do not silently fall through to older handlers with weaker permissions.
-for(const prefix of ['/follows','/rankings','/statuses','/profiles','/users','/posts','/checkins','/friends','/conversations','/media','/rooms','/venues','/events','/search','/social','/notifications','/reports'])router.use(prefix,H.noStore,(req,res)=>res.status(404).json({error:'Endpoint not found'}));
+for(const prefix of ['/follows','/rankings','/statuses','/profiles','/users','/posts','/checkins','/friends','/conversations','/media','/rooms','/venues','/events','/search','/social','/notifications','/reports','/reviews'])router.use(prefix,H.noStore,(req,res)=>res.status(404).json({error:'Endpoint not found'}));
 router.authLimit=authLimit;
 module.exports=router;

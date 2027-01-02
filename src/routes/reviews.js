@@ -16,7 +16,8 @@ router.get('/', optionalAuth, async (req, res) => {
     try { vid = H.id(venue_id, 'venue'); }
     catch (err) { return res.status(400).json({ error: 'Invalid venue_id format', reviews: [] }); }
     const result = await pool.query(
-      `SELECT r.id, r.rating, r.content, r.created_at, u.display_name, u.avatar_url
+      `SELECT r.id, r.rating, r.content, r.created_at, u.display_name, u.avatar_url,
+              COALESCE(to_jsonb(r)->'photo_urls','[]'::jsonb) AS photo_urls
        FROM reviews r JOIN users u ON r.user_id = u.id
        WHERE r.venue_id = $2 AND ${H.reviewAudienceSQL()} AND ${H.notMutedSQL()} AND ${H.reviewModerationSQL('r')} AND ${H.reviewReportSQL('r')}
        ORDER BY r.created_at DESC LIMIT 20`,

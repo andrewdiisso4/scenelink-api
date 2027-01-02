@@ -39,6 +39,8 @@ test('a venue page is crawlable and does not mark unverified facts as schema fac
     '<script src="/js/sl-auth-ui.js" defer>',
     '<script src="/js/sl-connected-api.js" defer>',
     '<script src="/js/sl-connected-actions.js" defer>',
+    '<script src="/js/sl-review-modal.js" defer>',
+    '<script src="/js/sl-venue-page-reviews.js" defer>',
     '<script src="/js/sl-global-discovery.js" defer>',
     '<script src="/js/sl-newsletter-form.js" defer>',
     '<script src="/js/sl-footer.js" defer>',

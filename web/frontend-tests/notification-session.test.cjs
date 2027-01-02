@@ -16,7 +16,7 @@ async function harness(t,options={}){
 test('canonical notifications use specific text and private room, profile and conversation routes',async t=>{
  const h=await harness(t,{items:[notice('room_invitation'),notice('room_accepted'),notice('room_declined'),notice('room_confirmed'),notice('friend_accepted',{ref_type:'friendship'}),notice('friend_request',{ref_type:'friendship'}),notice('message',{ref_type:'conversation'})]});await h.open();const rows=[...h.w.document.querySelectorAll('#slNotifList a')];
  for(const row of rows.slice(0,4))assert.equal(row.getAttribute('href'),'/plan-with-friends?room_id='+rid);
- assert.match(rows[0].textContent,/invited you to a private plan/);assert.match(rows[1].textContent,/joined your plan/);assert.match(rows[2].textContent,/declined your plan invitation/);assert.match(rows[3].textContent,/not a reservation/);
+ assert.match(rows[0].textContent,/invited you to a private plan/);assert.match(rows[1].textContent,/joined your plan/);assert.match(rows[2].textContent,/declined your plan invitation/);assert.match(rows[3].textContent,/locked the plan/);
  assert.equal(rows[4].getAttribute('href'),'/profile?u=fictional_host');assert.equal(rows[5].getAttribute('href'),'/profile?u=fictional_host');assert.equal(rows[6].getAttribute('href'),'/messages?conversation='+rid);
 });
 for(const event of ['sl-auth-changed','sl-auth-change'])test(event+' removes old-account drawer and rejects delayed notifications',async t=>{

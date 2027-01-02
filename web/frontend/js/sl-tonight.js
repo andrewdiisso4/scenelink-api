@@ -161,7 +161,7 @@
       '<div class="slt-event-body"><h3 class="slt-name">' + esc(e.title) + '</h3>' + (where ? '<p class="slt-meta"><i class="fa-solid fa-location-dot" aria-hidden="true"></i>' + where + '</p>' : '') +
       '<div class="slt-actions">' +
         (safeT ? '<a class="slt-btn slt-btn--gold" href="' + esc(safeT) + '" target="_blank" rel="noopener noreferrer sponsored">Tickets<span class="slt-sr"> for ' + esc(e.title) + ' (opens the seller’s site)</span><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>' : '') +
-        (e.venue_id ? '<button type="button" class="slt-btn" data-sl-action="plan" data-sl-venue-id="' + esc(e.venue_id) + '"><i class="fa-solid fa-plus" aria-hidden="true"></i>Add to plan</button>' : '') +
+        (e.venue_id ? '<button type="button" class="slt-btn" data-sl-action="plan" data-sl-venue-id="' + esc(e.venue_id) + '"' + (e.id ? ' data-sl-event-id="' + esc(e.id) + '"' : '') + '><i class="fa-solid fa-plus" aria-hidden="true"></i>Add to plan</button>' : (e.id ? '<a class="slt-btn" href="/plan-with-friends?event_id=' + esc(e.id) + '">Add to plan</a>' : '')) +
       '</div></div></article>';
   }
   function emptyHtml(icon, title, text, action) {

@@ -29,7 +29,7 @@ function install({router,pool,auth,write,fetchImpl=globalThis.fetch,env=process.
   router.get('/media/capability', H.noStore, (req,res)=>{const p=provider(env);res.json({enabled:!!p,provider:p?'cloudinary':null,max_bytes:MAX_BYTES,formats:['image/png','image/jpeg','image/webp'],contract:'server-upload-v1'});});
   router.post('/media/upload',auth.requireAuth,H.noStore,write,H.wrap(async(req,res)=>{
     const p=provider(env);if(!p)throw new H.HttpError(503,'Media storage is not configured');
-    const kind=req.body?.kind;if(!['avatar','post','cover'].includes(kind))throw new H.HttpError(400,'Invalid upload kind');
+    const kind=req.body?.kind;if(!['avatar','post','cover','review'].includes(kind))throw new H.HttpError(400,'Invalid upload kind');
     const revision=kind==='avatar'?expectedRevision(req.body?.revision):null;
     const source=image(req.body?.data);const publicId=`scenelink/${req.user.id}/${kind}/${crypto.randomUUID()}`;
     const form=new URLSearchParams({file:source.data,public_id:publicId,upload_preset:p.preset,overwrite:'false',format:'webp'});
