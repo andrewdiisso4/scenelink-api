@@ -172,6 +172,7 @@
         var t = v.type || v.cat || 'Venue';
         var where = v.neighborhood || v.city || '';
         t = String(t).charAt(0).toUpperCase() + String(t).slice(1);
+        if (where && String(t).toLowerCase().indexOf(String(where).toLowerCase()) >= 0) return t;
         return where ? t + ' · ' + where : t;
     }
 
@@ -202,24 +203,23 @@
 
             // Vibe line (add once)
             var vibeEl = info.querySelector('.sl-mpp-vibe');
-            var vibeText = venue.short_desc || venue.vibe || venue.description || '';
-            if (vibeText) {
-                if (!vibeEl) {
-                    vibeEl = document.createElement('div');
-                    vibeEl.className = 'sl-mpp-vibe';
-                    info.appendChild(vibeEl);
-                }
-                vibeEl.textContent = vibeText;
-            } else if (vibeEl) {
-                vibeEl.remove();
-            }
+            if (vibeEl) vibeEl.remove();
         }
 
         // Action row — rebuild with validated buttons
         var actions = card.querySelector('.sl-venue-card-actions');
         if (actions) {
             if (window.SLVenueActions && window.SLVenueActions.bar) {
-                actions.innerHTML = window.SLVenueActions.bar(venue) + '<button type="button" class="sl-venue-detail-btn" id="slCardDetailBtn" aria-label="Open venue details"><i class="fas fa-arrow-right" aria-hidden="true"></i></button>';
+                actions.innerHTML = window.SLVenueActions.bar(venue);
+                var icons = actions.querySelector('.sl-place-icons');
+                var detail = document.createElement('button');
+                detail.type = 'button';
+                detail.className = 'sl-place-icon sl-venue-detail-btn';
+                detail.id = 'slCardDetailBtn';
+                detail.setAttribute('aria-label', 'Open venue details');
+                detail.innerHTML = '<i class="fas fa-arrow-right" aria-hidden="true"></i>';
+                if (icons) icons.appendChild(detail);
+                else actions.appendChild(detail);
             } else {
                 actions.innerHTML = buildActionsHTML(venue, opts);
                 wireActions(actions, venue);
@@ -322,23 +322,24 @@
     // ---- Observer: when popup visibility flips to visible, upgrade ----
     var lastActiveId = null;
 
+    function venueList() {
+        return window.allVenues || window._slVenues || window.venues || [];
+    }
     function findActiveVenue() {
-        // Try explore-premium.js: window.allVenues, active via pin .active
-        var id = null;
-        var pin = document.querySelector('.sl-pin.active');
-        if (pin) id = pin.getAttribute('data-id');
+        var wrap = document.getElementById('slVenueWrap');
+        var id = wrap && wrap.dataset ? wrap.dataset.slVenueId : '';
+        var pin = document.querySelector('.sl-pin.active, .leaflet-marker-icon.slmc-selected, .leaflet-marker-icon[aria-pressed="true"]');
+        if (!id && pin) id = pin.getAttribute('data-id') || '';
         if (!id) {
             var nameEl = document.getElementById('slCardName');
             if (nameEl) {
                 var nm = nameEl.textContent.trim();
-                var all = (window.allVenues || window._slVenues || window.venues || []);
-                var hit = all.find(function (v) { return v && v.name === nm; });
+                var hit = venueList().find(function (v) { return v && v.name === nm; });
                 if (hit) id = hit.id;
             }
         }
         if (!id) return null;
-        var list = (window.allVenues || window._slVenues || window.venues || []);
-        return list.find(function (v) { return v && v.id === id; }) || null;
+        return venueList().find(function (v) { return v && String(v.id) === String(id); }) || null;
     }
 
     function tryUpgrade() {

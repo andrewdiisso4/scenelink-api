@@ -363,7 +363,6 @@
     const hours = friendlyHours(v.hours_display);
     const facts = field('Address', formatAddress(v), v, 'address') + field('Hours', hours, v, 'hours_display') + field('Phone', friendlyPhone(v.phone), v, 'phone') + field('Price', price, v, 'price_level');
     const openLine = v.open_now_status === 'open' ? '<p class="sl-muted">Open now</p>' : v.open_now_status === 'closed' ? '<p class="sl-muted">Closed now</p>' : '';
-    const source = /^osm$/i.test(String(v.source || '')) ? '<p class="sl-vd-source">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors</p>' : '';
     const more = '<button type="button" data-mark-been aria-controls="sl-vd-visit" aria-expanded="false">Mark been</button><button type="button" data-review-venue>Write a review</button>' + (website ? '<a href="' + E(website) + '" target="_blank" rel="noopener noreferrer">Venue website ↗</a>' : '');
     const actions = window.SLVenueActions && window.SLVenueActions.bar
       ? window.SLVenueActions.bar({ id: v.id, name: v.name, slug: v.slug, lat: v.lat, lng: v.lng, address: formatAddress(v), phone: v.phone, reservation_url: v.reservation_url }, { more: more })
@@ -379,7 +378,7 @@
       openLine + actions +
       '<span data-venue-share-status role="status"></span>' +
       '<div data-manual-share hidden></div><section id="sl-vd-visit" class="sl-panel" data-visit-pane aria-label="Log a venue visit" hidden></section>' +
-      promosBlock + photosBlock + '<p data-venue-status role="status"></p><h2>Reviews</h2><div data-venue-reviews>Loading reviews…</div>' + source + claimLink;
+      promosBlock + photosBlock + '<p data-venue-status role="status"></p><h2>Reviews</h2><div data-venue-reviews>Loading reviews…</div>' + claimLink;
     const saveButton = content.querySelector('[data-sl-action="save"]');
     if (saveButton) saveButton.setAttribute('data-save-venue', '');
     bindVisit(v, content);
@@ -436,7 +435,7 @@
     content.querySelector('[data-save-venue]').onclick = async function () {
       this.disabled = true; const button = this, current = generation, status = content.querySelector('[data-venue-status]');
       try { if(window.SLVenueActions&&window.SLVenueActions.setFavorite)await window.SLVenueActions.setFavorite(v.id,true);else{const result=await C().once('save:' + v.id, () => C().request('/favorites/' + encodeURIComponent(v.id), {method:'POST'}));if(result.favorited!==true)throw new Error('The save was not confirmed. Please retry.');}
-        if (current !== generation) return; button.textContent = 'Saved'; status.textContent = 'Venue saved to Want to Try. This is not a reservation.';
+        if (current !== generation) return; button.textContent = 'Saved'; status.textContent = 'Saved to Want to Try.';
       } catch (e) { if (current === generation) { status.textContent = e.message; button.disabled = false; if(e.status===401 && window.SLAuthUI)window.SLAuthUI.open('login', button); } }
     };
     const addList = content.querySelector('[data-add-list]');
