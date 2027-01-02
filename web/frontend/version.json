@@ -1,7 +1,7 @@
 {
   "phase": "release-acceptance",
-  "sw_version": "sl-connected-20270102-surface-gaps",
-  "timestamp": "2027-01-02T03:52:11.415557+00:00",
+  "sw_version": "sl-connected-20270102-launch-v14",
+  "timestamp": "2027-01-02T04:02:44.707454+00:00",
   "status": "versioned_build",
   "requires_paired_backend": true,
   "required_migration": "027_plan_itinerary.sql",
@@ -15,6 +15,6 @@
     "pull_request": 40,
     "scope": "administrator authentication and session handling"
   },
-  "admin_controller_cache_key": "connected-20270102-surface-gaps",
-  "business_controller_cache_key": "connected-20270102-surface-gaps"
+  "admin_controller_cache_key": "connected-20270102-launch-v14",
+  "business_controller_cache_key": "connected-20270102-launch-v14"
 }

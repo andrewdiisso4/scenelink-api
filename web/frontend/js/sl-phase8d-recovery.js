@@ -84,8 +84,8 @@
     function del(base) { try { ls().removeItem(key(base)); } catch (_) {} }
     return { owner: owner, sync: sync, key: key, get: get, set: set, remove: del };
   })();
-  var AI_SCRIPT = '/js/ai-concierge-v5.js?v=connected-20270102-surface-gaps';
-  var AI_CSS = ['/css/ai-concierge.css?v=connected-20270102-surface-gaps','/css/ai-concierge-v5.css?v=connected-20270102-surface-gaps'];
+  var AI_SCRIPT = '/js/ai-concierge-v5.js?v=connected-20270102-launch-v14';
+  var AI_CSS = ['/css/ai-concierge.css?v=connected-20270102-launch-v14','/css/ai-concierge-v5.css?v=connected-20270102-launch-v14'];
   function qs(s,r){ return (r||document).querySelector(s); }
   function qsa(s,r){ return Array.prototype.slice.call((r||document).querySelectorAll(s)); }
   function loadCss(href){
