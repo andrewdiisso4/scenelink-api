@@ -337,5 +337,5 @@
         }).catch(() => {});
     }
     open('claim');
-  } else if (params.get('login') === '1') open('login');
+  } else if (params.get('login') === '1' || /\/business-dashboard\/?$|\/business\/dashboard\/?$/.test(location.pathname)) open('login');
 })();

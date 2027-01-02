@@ -76,6 +76,8 @@
     var lp = null;
     try { lp = D.licensedPhoto ? D.licensedPhoto(v) : null; } catch (e) { lp = null; }
     if (lp && lp.url) return { url: lp.url, credit: D.photoCreditHtml ? D.photoCreditHtml(lp) : '' };
+    var credited = v.photo_credit && typeof v.photo_credit === 'object' ? v.photo_credit.url : '';
+    if (credited && /^https:\/\//.test(credited) && !/placeholder-|unsplash|pexels|stock/i.test(credited)) return { url: credited, credit: '' };
     if (v.has_real_photo && v.thumbnail_url && !/placeholder-/.test(v.thumbnail_url)) return { url: v.thumbnail_url, credit: '' };
     return null;
   }
@@ -196,6 +198,12 @@
     $('sltEventCount').textContent = f.events.length ? f.events.length + (f.events.length === 1 ? ' event' : ' events') : '';
     var more = $('sltMore');
     if (more) { var left = f.venues.length - state.shown; more.hidden = left <= 0; more.querySelector('button').textContent = 'Show ' + Math.min(PAGE, Math.max(left, 0)) + ' more places'; }
+    var topHost = $('sltTopPick'), topSection = $('sltTopPickSection');
+    var top = f.venues.find(function (v) { return !!photoOf(v); });
+    if (topHost && topSection) {
+      topSection.hidden = !top;
+      topHost.innerHTML = top ? venueCard(top).replace('class="slt-card"', 'class="slt-card slt-card--top"') : '';
+    }
     $('sltVenueGrid').innerHTML = f.venues.length ? f.venues.slice(0, state.shown).map(venueCard).join('') :
       emptyHtml('fa-store', any ? 'No open places match these filters' : 'Nothing confirmed open right now', any ? 'Try another area or vibe.' : 'Only places with published hours show as open. Explore has the full directory.', any ? CLEAR : '<a class="slt-btn" href="/explore">Explore Boston</a>');
     $('sltVenueCount').textContent = f.venues.length ? f.venues.length + (f.venues.length === 1 ? ' place' : ' places') : '';

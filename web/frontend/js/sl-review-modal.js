@@ -17,6 +17,10 @@
     if (!window.SLApi) return;
     injectStyles();
     wireTriggers();
+    resumePending();
+    ['sl-auth-changed', 'sl-auth-change', 'sl-auth-ready'].forEach(function (type) {
+      window.addEventListener(type, resumePending);
+    });
     // Re-wire whenever new DOM is injected (venue cards etc.)
     setTimeout(wireTriggers, 1500);
     setTimeout(wireTriggers, 4000);
@@ -165,16 +169,36 @@
     }
   }
 
+  var PENDING = 'sl_pending_review_v1';
+  function remember(venueId, venueName) {
+    try { localStorage.setItem(PENDING, JSON.stringify({ id: venueId, name: venueName || '', at: Date.now() })); } catch (_) {}
+  }
+  function takePending() {
+    try {
+      var p = JSON.parse(localStorage.getItem(PENDING) || 'null');
+      localStorage.removeItem(PENDING);
+      if (p && p.id && Date.now() - p.at < 30 * 60 * 1000) return p;
+    } catch (_) {}
+    return null;
+  }
+  function signedIn() {
+    if (window.SLApi && typeof SLApi.isLoggedIn === 'function' && SLApi.isLoggedIn()) return true;
+    if (window.SLAuth && typeof SLAuth.isLoggedIn === 'function' && SLAuth.isLoggedIn()) return true;
+    try { return !!(localStorage.getItem('sl_jwt_token') || localStorage.getItem('sl_auth_token')); } catch (_) { return false; }
+  }
   function open(venueId, venueName) {
-    if (!window.SLApi.isLoggedIn()) {
-      // Trigger sign-in flow
-      var trig = document.querySelector('.sl-auth-trigger');
-      if (trig) trig.click();
-      else if (window.SLToast) window.SLToast('Please sign in first');
-      return;
-    }
     if (!venueId) {
       if (window.SLToast) window.SLToast('No venue specified');
+      return;
+    }
+    if (!signedIn()) {
+      remember(venueId, venueName);
+      if (window.SLAuthUI && typeof SLAuthUI.open === 'function') SLAuthUI.open('login');
+      else {
+        var trig = document.querySelector('.sl-auth-trigger, [data-sl-auth-action="login"]');
+        if (trig) trig.click();
+        else if (window.SLToast) window.SLToast('Please sign in first');
+      }
       return;
     }
     buildModal();
@@ -182,6 +206,11 @@
     m._reset(venueId, venueName);
     m.classList.add('active');
     document.body.style.overflow = 'hidden';
+  }
+  function resumePending() {
+    if (!signedIn()) return;
+    var p = takePending();
+    if (p) open(p.id, p.name);
   }
 
   function wireTriggers() {
@@ -214,5 +243,5 @@
     });
   }
 
-  window.SLReviewModal = { open: open, wire: wireTriggers };
+  window.SLReviewModal = { open: open, wire: wireTriggers, resume: resumePending };
 })();

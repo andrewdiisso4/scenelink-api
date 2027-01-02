@@ -183,7 +183,7 @@ html[data-sl-layout="discovery-v1"] .sl-dl-hidden { display: none !important; }
 }
 @media (max-width: 1023px) {
   html[data-sl-layout="discovery-v1"] .sl-map-ctrls { top: 12px !important; bottom: auto !important; }
-  html[data-sl-layout="discovery-v1"] .sl-nightlife-app .sl-map-area { min-height: 360px !important; }
+  html[data-sl-layout="discovery-v1"] .sl-nightlife-app .sl-map-area { min-height: min(68vh, 560px) !important; }
 }
 
 /* compact selected-venue preview: no big empty "image unavailable" box */

@@ -22,7 +22,8 @@ test('media attachment rechecks current account and profile after provider work'
  );
  CREATE TABLE auth_revocations(token_hash char(64) PRIMARY KEY,user_id uuid REFERENCES users(id) ON DELETE CASCADE,expires_at timestamptz);
  CREATE TABLE media_assets(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),owner_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  url text NOT NULL,thumb_url text,mime_type text,width int,height int,bytes int,kind text NOT NULL);`);
+  url text NOT NULL,thumb_url text,mime_type text,width int,height int,bytes int,kind text NOT NULL);
+ CREATE TABLE media_blobs(asset_id uuid PRIMARY KEY REFERENCES media_assets(id) ON DELETE CASCADE, mime_type text NOT NULL, bytes bytea NOT NULL);`);
  let rejectAvatarWrite=false,providerCalls=0,onProvider;
  const query=(sql,values)=>{
   if(rejectAvatarWrite&&sql.startsWith('UPDATE users SET avatar_url='))throw Error('Synthetic avatar write failure');
@@ -108,9 +109,12 @@ test('media attachment rechecks current account and profile after provider work'
   const account=await owner(false),before=providerCalls;
   const response=await upload(account);assert.equal(response.status,403);assert.equal(response.data.code,'EMAIL_VERIFICATION_REQUIRED');assert.equal(providerCalls,before);
  });
- await t.test('unconfigured storage is reported honestly and does not contact a provider',async()=>{
+ await t.test('without Cloudinary, uploads stay on the database store and never contact a provider',async()=>{
   const account=await owner(),before=providerCalls;delete env.CLOUDINARY_URL;
-  const capability=await fetch(base+'/media/capability');assert.equal((await capability.json()).enabled,false);
-  assert.equal((await upload(account)).status,503);assert.equal(providerCalls,before);assert.equal(await count(account),0);
+  const capability=await fetch(base+'/media/capability');const cap=await capability.json();
+  assert.equal(cap.enabled,true);assert.equal(cap.provider,'database');
+  const uploaded=await upload(account);assert.equal(uploaded.status,201);assert.match(uploaded.data.asset.url,/^\/api\/media\/file\/[0-9a-f-]{36}$/);
+  const file=await fetch(base+uploaded.data.asset.url.replace('/api',''));assert.equal(file.status,200);assert.equal(file.headers.get('content-type'),'image/png');
+  assert.equal(providerCalls,before);assert.equal(await count(account),1);
  });
 });

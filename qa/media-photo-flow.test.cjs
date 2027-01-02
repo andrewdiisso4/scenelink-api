@@ -40,6 +40,7 @@ test('photo posts and avatars work end to end once Cloudinary env vars are set',
     CREATE FUNCTION uuid_generate_v4() RETURNS uuid LANGUAGE sql AS 'SELECT gen_random_uuid()';
     CREATE TABLE launch_schema_versions(version text PRIMARY KEY, applied_at timestamptz DEFAULT now());`);
   await db.exec(fs.readFileSync(path.join(__dirname,'../migrations/006_phase9a_social_completion.sql'),'utf8').match(/CREATE TABLE IF NOT EXISTS media_assets[\s\S]*?\);/)[0]);
+  await db.exec('CREATE TABLE media_blobs(asset_id uuid PRIMARY KEY REFERENCES media_assets(id) ON DELETE CASCADE, mime_type text NOT NULL, bytes bytea NOT NULL, created_at timestamptz DEFAULT now());');
   await db.exec(fs.readFileSync(path.join(__dirname,'../migrations/025_social_graph.sql'),'utf8'));
   const q=(s,v)=>db.query(s,v);
   const pool={query:q,connect:async()=>({query:q,release(){}})};
@@ -68,11 +69,10 @@ test('photo posts and avatars work end to end once Cloudinary env vars are set',
   const user=(await db.query('INSERT INTO users(id,email,verified_email,username,display_name) VALUES($1,$2,$2,$3,$4) RETURNING *',[id,email,'fx_photo','Fictional photographer'])).rows[0];
   const me={...user,token:auth.generateToken(user)};
 
-  await t.test('both CLOUDINARY_URL and CLOUDINARY_UPLOAD_PRESET are required to enable uploads',async()=>{
+  await t.test('Cloudinary is used when both env vars are set; otherwise uploads stay on the database store',async()=>{
     for(const partial of [{},{CLOUDINARY_URL:'cloudinary://fixture-key:fixture-secret@fixturecloud'},{CLOUDINARY_UPLOAD_PRESET:'fixture-preset'}]){
       for(const k of ['CLOUDINARY_URL','CLOUDINARY_UPLOAD_PRESET'])delete env[k];Object.assign(env,partial);
-      const cap=await call(null,'GET','/media/capability');assert.equal(cap.data.enabled,false);assert.equal(cap.data.contract,'server-upload-v1');
-      assert.equal((await call(me,'POST','/media/upload',{kind:'post',data:image})).status,503);
+      const cap=await call(null,'GET','/media/capability');assert.equal(cap.data.enabled,true);assert.equal(cap.data.provider,'database');assert.equal(cap.data.contract,'server-upload-v1');
     }
     assert.equal(providerRequests.length,0);
     env.CLOUDINARY_URL='cloudinary://fixture-key:fixture-secret@fixturecloud';env.CLOUDINARY_UPLOAD_PRESET='fixture-preset';

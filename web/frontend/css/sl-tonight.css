@@ -81,6 +81,8 @@ html[data-sl-design] body .slt .slt-chip[disabled] { opacity: .45; cursor: defau
 .slt-grid > .slt-empty { grid-column: 1 / -1; }
 .slt-card { display: flex; flex-direction: column; min-width: 0; border-radius: 20px; overflow: hidden; background: #111214; border: 1px solid rgba(255,255,255,.09);
   transition: border-color .2s ease, transform .2s ease; }
+.slt-card--top { max-width: 520px; }
+.slt-card--top .slt-media { aspect-ratio: 16 / 10; }
 .slt-card:hover { border-color: rgba(227,188,84,.45); transform: translateY(-2px); }
 .slt-media { position: relative; display: block; aspect-ratio: 3 / 2; overflow: hidden; background: #1b1a17; }
 .slt-media img { position: relative; z-index: 1; display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .4s ease; }

@@ -188,7 +188,8 @@ class UniversalHeaderManager {
         // Placeholder for sign up functionality
         console.log('Sign Up button clicked');
         // You can integrate with your existing sign up modal or redirect
-        alert('Sign Up functionality would be implemented here');
+        if (window.SLAuthUI && typeof SLAuthUI.open === 'function') SLAuthUI.open('signup');
+        else window.location.href = '/signup';
     }
 
     /**

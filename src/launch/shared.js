@@ -35,6 +35,11 @@ function https(value) {
   try { const u = new URL(value); if (u.protocol !== 'https:' || u.username || u.password || /[\s\\]/.test(value)) throw Error(); return u.href; }
   catch (_) { throw new HttpError(400, 'Invalid image URL'); }
 }
+function mediaUrl(value) {
+  if (value == null || value === '') return null;
+  if (typeof value === 'string' && /^\/api\/media\/file\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)) return value.toLowerCase();
+  return https(value);
+}
 // Demo, reviewer, seed and flagged QA/test accounts (users.is_test_account, migration 054) are never other people's real members.
 // The account can still see itself. Rows are left in place; they are not deleted.
 function fixtureAccountSQL(alias = 'u') {
@@ -180,4 +185,4 @@ async function flagTestSignup(db, userId, email) {
   return true;
 }
 
-module.exports = { isTestSignupEmail, flagTestSignup, TEST_SIGNUP_DOMAINS, commentReportSQL: require('../services/moderation').commentReportSQL, UUID,HttpError,id,text,integer,audience,like,https,fixtureAccountSQL,reviewAudienceSQL,reviewModerationSQL,reviewReportSQL,actorSQL,friendSQL,followSQL,profileSQL,notMutedSQL,audienceCeilingSQL,engagementVisibleSQL,audienceSQL,postSQL,setPostHiddenColumn,cursor,encodeCursor,page,timeSQL,transaction,lockPair,relation,notify,wrap,noStore,newId };
+module.exports = { isTestSignupEmail, flagTestSignup, TEST_SIGNUP_DOMAINS, commentReportSQL: require('../services/moderation').commentReportSQL, UUID,HttpError,id,text,integer,audience,like,https,mediaUrl,fixtureAccountSQL,reviewAudienceSQL,reviewModerationSQL,reviewReportSQL,actorSQL,friendSQL,followSQL,profileSQL,notMutedSQL,audienceCeilingSQL,engagementVisibleSQL,audienceSQL,postSQL,setPostHiddenColumn,cursor,encodeCursor,page,timeSQL,transaction,lockPair,relation,notify,wrap,noStore,newId };

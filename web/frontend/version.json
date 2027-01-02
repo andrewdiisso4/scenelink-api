@@ -1,7 +1,7 @@
 {
   "phase": "release-acceptance",
-  "sw_version": "sl-connected-20270102-launch-gaps",
-  "timestamp": "2027-01-02T01:34:00.239487+00:00",
+  "sw_version": "sl-connected-20270102-launch-complete",
+  "timestamp": "2027-01-02T02:00:50.607278+00:00",
   "status": "versioned_build",
   "requires_paired_backend": true,
   "required_migration": "027_plan_itinerary.sql",
@@ -15,6 +15,6 @@
     "pull_request": 40,
     "scope": "administrator authentication and session handling"
   },
-  "admin_controller_cache_key": "connected-20270101-launch-v13",
-  "business_controller_cache_key": "connected-20270101-launch-v13"
+  "admin_controller_cache_key": "connected-20270102-launch-complete",
+  "business_controller_cache_key": "connected-20270102-launch-complete"
 }
