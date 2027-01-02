@@ -23,6 +23,12 @@ router.post('/promotion-checkout', requireAuth, async (req, res) => {
       [req.user.id, venueId]
     );
     if (!req.user || req.user.role !== 'business' || !owned.rows.length) return res.status(403).json({error: 'You can only promote a venue your active business account owns'});
+    const team = require('../business/team');
+    try {
+      await team.requireVenuePermission(pool, {kind:'business', id:req.user.id}, venueId, 'billing.manage');
+    } catch (denied) {
+      return res.status(denied.status || 403).json({error: denied.message || 'Only an owner can manage billing'});
+    }
     const session = await createCheckoutSession({venueId, businessUserId: req.user.id});
     res.json({ok: true, url: session.url});
   } catch (err) {

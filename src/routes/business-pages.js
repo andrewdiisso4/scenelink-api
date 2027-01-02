@@ -15,8 +15,19 @@ function sendBusinessPortal(req, res) {
   });
 }
 
-for (const route of ['/for-business', '/business/login', '/pricing', '/claim']) {
+for (const route of ['/for-business', '/business/login', '/pricing', '/claim', '/business/invite', '/business/team']) {
   router.get(route, sendBusinessPortal);
 }
+
+const developersPage = path.join(__dirname, '../../web/frontend/developers.html');
+router.get(['/developers', '/developers/keys'], (req, res) => {
+  res.sendFile(developersPage, error => {
+    if (error && !res.headersSent) res.status(404).type('html').send('Developer docs are unavailable');
+  });
+});
+router.get('/openapi-v1-public.json', (req, res) => {
+  res.sendFile(path.join(__dirname, '../../web/frontend/openapi-v1-public.json'));
+});
+
 
 module.exports = router;

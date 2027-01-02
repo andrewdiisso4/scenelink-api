@@ -1,7 +1,10 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const pool = require('../config/database');
-const { generateBusinessToken: generateToken, requireBusinessAuth: requireAuth } = require('../middleware/auth');
+const { generateBusinessToken: generateToken, requireBusinessAuth } = require('../middleware/auth');
+const operatorAuth = require('../business/operator-auth');
+const requireAuth = operatorAuth.requireOperator;
+const team = require('../business/team');
 const H = require('../launch/shared');
 const identity = require('../launch/identity');
 const {businessVenue} = require('../services/business-venue-dto');
@@ -102,6 +105,60 @@ async function ensureBusinessTables() {
     `);
     await pool.query(`CREATE INDEX IF NOT EXISTS idx_promo_venue ON venue_promos(venue_id, is_active);`);
     await pool.query(`CREATE INDEX IF NOT EXISTS idx_promo_dates ON venue_promos(starts_at, ends_at);`);
+
+    // Team tables are also created by migration 080. Keep startup idempotent for
+    // fixtures that initialize the business router without running SQL files.
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS venue_team_members (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            venue_id UUID REFERENCES venues(id) ON DELETE CASCADE,
+            user_id UUID,
+            business_user_id UUID REFERENCES business_users(id) ON DELETE CASCADE,
+            role TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'active',
+            invited_by_user_id UUID,
+            invited_by_business_user_id UUID,
+            created_at TIMESTAMPTZ DEFAULT NOW(),
+            updated_at TIMESTAMPTZ DEFAULT NOW(),
+            removed_at TIMESTAMPTZ
+        );
+    `);
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS venue_team_invites (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            email TEXT NOT NULL,
+            role TEXT NOT NULL,
+            token_hash TEXT NOT NULL UNIQUE,
+            invited_by_user_id UUID,
+            invited_by_business_user_id UUID,
+            expires_at TIMESTAMPTZ NOT NULL,
+            accepted_at TIMESTAMPTZ,
+            accepted_by_user_id UUID,
+            revoked_at TIMESTAMPTZ,
+            created_at TIMESTAMPTZ DEFAULT NOW()
+        );
+    `);
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS venue_team_invite_venues (
+            invite_id UUID REFERENCES venue_team_invites(id) ON DELETE CASCADE,
+            venue_id UUID REFERENCES venues(id) ON DELETE CASCADE,
+            PRIMARY KEY (invite_id, venue_id)
+        );
+    `);
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS venue_team_audit (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            venue_id UUID,
+            actor_user_id UUID,
+            actor_business_user_id UUID,
+            action TEXT NOT NULL,
+            target_email TEXT,
+            target_user_id UUID,
+            target_business_user_id UUID,
+            details JSONB NOT NULL DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ DEFAULT NOW()
+        );
+    `);
 }
 // Called after schema migrations and awaited before accepting traffic.
 router.initialize = ensureBusinessTables;
@@ -117,11 +174,18 @@ function slugify(name) {
 }
 
 function requireBusiness(req, res, next) {
-    if (!req.user) return res.status(401).json({ error: 'Authentication required' });
-    if (req.user.role !== 'business') {
-        return res.status(403).json({ error: 'Business account required' });
-    }
-    next();
+    return operatorAuth.requireBusiness(req, res, next);
+}
+
+function accountId(req) {
+    return operatorAuth.accountId(req);
+}
+
+async function guardVenue(req, permission) {
+    const venueId = await resolveActiveVenueId(req);
+    if (!venueId) return null;
+    await operatorAuth.attachVenueAccess(req, venueId, permission);
+    return venueId;
 }
 
 // Both creation routes share this lock so simultaneous requests cannot create
@@ -399,7 +463,7 @@ router.post('/login', authLimiter, H.noStore, async (req, res) => {
 // ═══════════════════════════════════════════════════════════════════
 // POST /api/business/logout — revoke this operator session before client cleanup
 // ═══════════════════════════════════════════════════════════════════
-router.post('/logout', requireAuth, H.noStore, H.wrap(async (req, res) => {
+router.post('/logout', requireBusinessAuth, H.noStore, H.wrap(async (req, res) => {
     await pool.query('INSERT INTO business_auth_revocations(token_hash,business_user_id,expires_at) VALUES($1,$2,to_timestamp($3)) ON CONFLICT(token_hash) DO NOTHING',[req.authTokenHash,req.user.id,req.authExpires]);
     res.json({ ok:true, revoked:true });
 }));
@@ -409,6 +473,23 @@ router.post('/logout', requireAuth, H.noStore, H.wrap(async (req, res) => {
 // ═══════════════════════════════════════════════════════════════════
 router.get('/me', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
+        const memberships = req.operator.memberships || await team.membershipsFor(pool, req.operator);
+        const venueId = await resolveActiveVenueId(req);
+        const membership = venueId ? memberships.find(row => row.venue_id === venueId) : memberships[0];
+        const teamRole = membership ? membership.role : (req.operator.kind === 'business' ? 'owner' : null);
+        const permissions = teamRole ? team.permissionsFor(teamRole) : [];
+        if (req.operator.kind === 'user') {
+            let venue = null;
+            if (venueId) {
+                const v = await pool.query(`SELECT * FROM venues WHERE id=$1`, [venueId]);
+                if (v.rows.length) venue = v.rows[0];
+            }
+            return res.json({ user: {
+                id: req.user.id, email: req.user.email, role: teamRole || 'staff', status: 'active',
+                team: true, venue_id: venueId, venue: businessVenue(venue),
+                permissions, team_role: teamRole,
+            }});
+        }
         const result = await pool.query(
             `SELECT id, email, venue_name, venue_id, tier, status, phone, website, created_at, last_login
              FROM business_users WHERE id=$1`, [req.user.id]
@@ -417,13 +498,15 @@ router.get('/me', H.noStore, requireAuth, requireBusiness, async (req, res) => {
 
         const user = result.rows[0];
         let venue = null;
-        if (user.venue_id) {
+        const activeId = venueId || user.venue_id;
+        if (activeId) {
             try {
-                const v = await pool.query(`SELECT * FROM venues WHERE id=$1`, [user.venue_id]);
+                const v = await pool.query(`SELECT * FROM venues WHERE id=$1`, [activeId]);
                 if (v.rows.length) venue = v.rows[0];
             } catch (_) {}
         }
-        res.json({ user: { ...accountPlan(user), role: 'business', venue: businessVenue(venue) } });
+        res.json({ user: { ...accountPlan(user), role: 'business', venue_id: activeId, venue: businessVenue(venue),
+            team_role: teamRole || 'owner', permissions } });
     } catch (err) {
         if (err instanceof H.HttpError) return res.status(err.status).json({error:err.message});
         console.error('[business/me]', err);
@@ -436,7 +519,7 @@ router.get('/me', H.noStore, requireAuth, requireBusiness, async (req, res) => {
 // ═══════════════════════════════════════════════════════════════════
 router.get('/venue', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
-        const venueId = await resolveActiveVenueId(req);
+        const venueId = await guardVenue(req, 'listing.read');
         if (!venueId) return res.status(404).json({ error: 'No linked venue', linked: false });
         const v = await pool.query('SELECT * FROM venues WHERE id=$1', [venueId]);
         if (!v.rows.length) return res.status(404).json({ error: 'Venue not found' });
@@ -469,6 +552,7 @@ router.post('/venue', H.noStore, requireAuth, requireBusiness, async (req, res) 
         else if (typeof tags === 'string' && tags.trim()) tagsJson = JSON.stringify(tags.split(',').map(s => s.trim()).filter(Boolean));
 
         const venue = await H.transaction(pool, async db => {
+            if (req.operator.kind !== 'business') throw new H.HttpError(403, 'Only the venue owner can create a listing');
             const owner = await lockBusinessOwner(db, req.user.id);
             if (owner.venue_id) {
                 throw new H.HttpError(409, 'You already have a linked venue. Use the edit endpoint to update it.');
@@ -571,10 +655,12 @@ async function handleVenueUpdate(req, res) {
         }
         if (!updates.length) return res.status(400).json({ error: 'No valid fields to update' });
         const venue = await H.transaction(pool, async db => {
-            const owner = await lockBusinessOwner(db, req.user.id);
-            requireExpectedLocation(owner.venue_id, expected);
             const venueId = await resolveActiveVenueId(req, db);
             if (!venueId) throw new H.HttpError(404, 'No linked venue. Create a listing first.');
+            await operatorAuth.attachVenueAccess(req, venueId, 'listing.write');
+            const ownerAccount = accountId(req) || await team.venueAccountId(db, venueId);
+            const owner = await lockBusinessOwner(db, ownerAccount);
+            requireExpectedLocation(owner.venue_id, expected);
             if (expected !== undefined && venueId !== expected) {
                 throw new H.HttpError(409, 'The listing is not in the active location. Reload before editing.');
             }
@@ -585,7 +671,7 @@ async function handleVenueUpdate(req, res) {
             const updated = result.rows[0];
             if (!updated) throw new H.HttpError(404, 'Location not found');
             if (Object.hasOwn(req.body, 'name') && owner.venue_id === venueId) {
-                await db.query('UPDATE business_users SET venue_name=$1 WHERE id=$2', [updated.name, req.user.id]);
+                await db.query('UPDATE business_users SET venue_name=$1 WHERE id=$2', [updated.name, ownerAccount]);
             }
             return updated;
         });
@@ -603,7 +689,7 @@ router.put('/venue', H.noStore, requireAuth, requireBusiness, handleVenueUpdate)
 // GET /api/business/analytics — compatibility endpoint for the active listing.
 router.get('/analytics', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
-        const venueId = await resolveActiveVenueId(req);
+        const venueId = await guardVenue(req, 'analytics.read');
         if (!venueId) return res.json({linked:false, views:null, saves:null, checkins:null, plans:null, engagement:null});
         const activity = await listingActivity(venueId, H.integer(req.query.days, 30, 1, 90, 'days'));
         res.json({
@@ -627,7 +713,7 @@ router.get('/analytics', H.noStore, requireAuth, requireBusiness, async (req, re
 // ═══════════════════════════════════════════════════════════════════
 router.get('/reviews', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
-        const venue_id = await resolveActiveVenueId(req);
+        const venue_id = await guardVenue(req, 'reviews.read');
         if (!venue_id) return res.json({reviews:[], linked:false});
         const limit = H.integer(req.query.limit, 20, 1, 50, 'limit');
         const result = await pool.query(
@@ -640,7 +726,7 @@ router.get('/reviews', H.noStore, requireAuth, requireBusiness, async (req, res)
              LIMIT $2`,
             [venue_id, limit]
         );
-        res.json({ reviews: await require('../services/review-owner-replies').dashboardReplies(pool,result.rows,req.user.id,venue_id), linked: true, venue_id });
+        res.json({ reviews: await require('../services/review-owner-replies').dashboardReplies(pool,result.rows,accountId(req),venue_id), linked: true, venue_id });
     } catch (err) {
         if (err instanceof H.HttpError) return res.status(err.status).json({error:err.message});
         console.error('[business/reviews]', err);
@@ -657,11 +743,13 @@ for (const [method,action] of [['post','create'],['patch','edit'],['delete','del
       if(action!=='create'&&expected===null)throw new H.HttpError(400,'Reply revision required');
       const content=action==='delete'?null:H.text(body.content,'reply',2000,{required:true});
       const result=await H.transaction(pool,async db=>{
-        await lockBusinessOwner(db,req.user.id);
         const venue=await resolveActiveVenueId(req,db);
         if(!venue||!body.expected_active_venue_id)throw new H.HttpError(400,'Active venue required');
+        await operatorAuth.attachVenueAccess(req, venue, 'reviews.write');
+        const ownerAccount = accountId(req) || await team.venueAccountId(db, venue);
+        await lockBusinessOwner(db,ownerAccount);
         requireExpectedLocation(venue,expectedActiveVenueId(req));
-        return require('../services/review-owner-replies').mutate(db,{business:req.user.id,venue,review,expected,content,action});
+        return require('../services/review-owner-replies').mutate(db,{business:ownerAccount,venue,review,expected,content,action});
       });
       res.status(action==='create'&&!result.replayed?201:200).json(result);
     } catch(err) {
@@ -695,16 +783,17 @@ function requireExpectedLocation(current, expected) {
 async function resolveActiveVenueId(req, db = pool) {
     const raw = req.query?.venue_id ?? req.body?.venue_id;
     const requested = raw === undefined ? undefined : H.id(raw, 'venue_id');
-    const owned = await db.query(
-        `SELECT venue_id, 0 AS rank FROM business_users WHERE id=$1 AND venue_id IS NOT NULL
-         UNION ALL
-         SELECT venue_id, 1 AS rank FROM business_venues WHERE business_user_id=$1 AND venue_id IS NOT NULL
-         ORDER BY rank, venue_id`, [req.user.id]
-    );
-    const ids = owned.rows.map(row => row.venue_id);
+    const memberships = await team.membershipsFor(db, req.operator || {kind: req.user.role === 'business' ? 'business' : 'user', id: req.user.id});
+    const ids = memberships.map(row => row.venue_id);
     if (requested !== undefined) {
-        if (!ids.includes(requested)) throw new H.HttpError(403, 'You do not own this venue');
+        if (!ids.includes(requested)) throw new H.HttpError(403, 'You do not have access to this venue');
         return requested;
+    }
+    if (req.operator && req.operator.kind === 'business') {
+        const current = await db.query('SELECT venue_id FROM business_users WHERE id=$1', [req.operator.id]);
+        if (current.rows[0] && current.rows[0].venue_id && ids.includes(current.rows[0].venue_id)) {
+            return current.rows[0].venue_id;
+        }
     }
     return ids[0] ?? null;
 }
@@ -716,19 +805,17 @@ async function resolveActiveVenueId(req, db = pool) {
 // GET /api/business/venues — list all venues this business owns
 router.get('/venues', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
+        const memberships = await team.membershipsFor(pool, req.operator);
+        const ids = memberships.map(row => row.venue_id);
+        if (!ids.length) return res.json({ venues: [], count: 0 });
         const r = await pool.query(
-            `WITH all_ids AS (
-                SELECT venue_id, true AS is_primary FROM business_users WHERE id=$1 AND venue_id IS NOT NULL
-                UNION
-                SELECT venue_id, COALESCE(is_primary,false) FROM business_venues WHERE business_user_id=$1
-             )
-             SELECT v.id, v.name, v.type, v.neighborhood, v.city, v.image_url, v.cover_image_url,
+            `SELECT v.id, v.name, v.type, v.neighborhood, v.city, v.image_url, v.cover_image_url,
                     v.is_active, v.is_claimed, v.needs_manual_review, v.rating, v.review_count,
-                    BOOL_OR(a.is_primary) AS is_primary
-             FROM all_ids a JOIN venues v ON v.id=a.venue_id
-             GROUP BY v.id
+                    (v.id = $2) AS is_primary
+             FROM venues v
+             WHERE v.id = ANY($1::uuid[])
              ORDER BY is_primary DESC, v.name`,
-            [req.user.id]
+            [ids, req.operator.kind === 'business' ? (await pool.query('SELECT venue_id FROM business_users WHERE id=$1', [req.user.id])).rows[0]?.venue_id : ids[0]]
         );
         res.json({ venues: r.rows.map(businessVenue), count: r.rows.length });
     } catch (err) {
@@ -744,6 +831,7 @@ router.post('/venues/add', H.noStore, requireAuth, requireBusiness, async (req, 
         const { name, description, address, neighborhood, city, type, price_level, phone, website, cover_image_url, image_url, existing_venue_id } = req.body || {};
         const venueName = existing_venue_id ? null : H.text(name, 'name', 255, {required: true});
         const venue = await H.transaction(pool, async db => {
+            if (req.operator.kind !== 'business') throw new H.HttpError(403, 'Only the venue owner can add a venue');
             const owner = await lockBusinessOwner(db, req.user.id);
             let selected;
             if (existing_venue_id) {
@@ -811,6 +899,10 @@ router.post('/venues/switch', H.noStore, requireAuth, requireBusiness, async (re
         const venue_id = H.id(req.body?.venue_id, 'venue_id');
         const expected = expectedActiveVenueId(req);
         const activeVenueId = await H.transaction(pool, async db => {
+            await operatorAuth.attachVenueAccess(req, venue_id, 'listing.read');
+            if (req.operator.kind !== 'business') {
+                return venue_id;
+            }
             const owner = await lockBusinessOwner(db, req.user.id);
             const previous = owner.venue_id;
             requireExpectedLocation(previous, expected);
@@ -844,7 +936,7 @@ router.post('/venues/switch', H.noStore, requireAuth, requireBusiness, async (re
 // GET /api/business/photos — list photos for active venue
 router.get('/photos', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
-        const venue_id = await resolveActiveVenueId(req);
+        const venue_id = await guardVenue(req, 'photos.read');
         if (!venue_id) return res.json({ photos: [], linked: false });
         const r = await pool.query(
             `SELECT id, url, caption, sort_order, created_at
@@ -863,12 +955,12 @@ router.get('/photos', H.noStore, requireAuth, requireBusiness, async (req, res) 
 // POST /api/business/photos — add a photo (by URL)
 router.post('/photos', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
-        const venue_id = await resolveActiveVenueId(req);
+        const venue_id = await guardVenue(req, 'photos.write');
         if (!venue_id) return res.status(404).json({ error: 'No linked venue' });
         const { url, caption } = req.body || {};
         const photoUrl = listingHttpUrl(url, 'photo url');
         if (!photoUrl) return res.status(400).json({ error: 'url required' });
-        const owner = await pool.query('SELECT tier FROM business_users WHERE id=$1', [req.user.id]);
+        const owner = await pool.query('SELECT tier FROM business_users WHERE id=$1', [accountId(req)]);
         const cap = entitlements.photoCap(owner.rows[0] && owner.rows[0].tier);
         const existing = await pool.query('SELECT COUNT(*)::int AS n FROM venue_photos WHERE venue_id=$1', [venue_id]);
         if (existing.rows[0].n >= cap) {
@@ -889,7 +981,7 @@ router.post('/photos', H.noStore, requireAuth, requireBusiness, async (req, res)
         const r = await pool.query(
             `INSERT INTO venue_photos (venue_id, url, caption, sort_order, uploaded_by)
              VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-            [venue_id, photoUrl, caption || null, sort_order, req.user.id]
+            [venue_id, photoUrl, caption || null, sort_order, accountId(req) || req.user.id]
         );
         res.json({ ok: true, photo: r.rows[0] });
     } catch (err) {
@@ -903,7 +995,7 @@ router.post('/photos', H.noStore, requireAuth, requireBusiness, async (req, res)
 router.patch('/photos/:id', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
         const { id } = req.params;
-        const venue_id = await resolveActiveVenueId(req);
+        const venue_id = await guardVenue(req, 'photos.write');
         if (!venue_id) return res.status(404).json({ error: 'No linked venue' });
         // Verify ownership
         const own = await pool.query('SELECT 1 FROM venue_photos WHERE id=$1 AND venue_id=$2', [id, venue_id]);
@@ -932,7 +1024,7 @@ router.patch('/photos/:id', H.noStore, requireAuth, requireBusiness, async (req,
 router.delete('/photos/:id', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
         const { id } = req.params;
-        const venue_id = await resolveActiveVenueId(req);
+        const venue_id = await guardVenue(req, 'photos.write');
         if (!venue_id) return res.status(404).json({ error: 'No linked venue' });
         const r = await pool.query(
             'DELETE FROM venue_photos WHERE id=$1 AND venue_id=$2 RETURNING id',
@@ -954,7 +1046,7 @@ router.delete('/photos/:id', H.noStore, requireAuth, requireBusiness, async (req
 // GET /api/business/promos — list promos for active venue
 router.get('/promos', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
-        const venue_id = await resolveActiveVenueId(req);
+        const venue_id = await guardVenue(req, 'promotions.read');
         if (!venue_id) return res.json({ promos: [], linked: false });
         const r = await pool.query(
             `SELECT * FROM venue_promos WHERE venue_id=$1 ORDER BY created_at DESC`,
@@ -971,7 +1063,7 @@ router.get('/promos', H.noStore, requireAuth, requireBusiness, async (req, res) 
 // POST /api/business/promos
 router.post('/promos', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
-        const venue_id = await resolveActiveVenueId(req);
+        const venue_id = await guardVenue(req, 'promotions.write');
         if (!venue_id) return res.status(404).json({ error: 'No linked venue' });
         const { title, description, image_url, starts_at, ends_at, is_active } = req.body || {};
         if (!title) return res.status(400).json({ error: 'title required' });
@@ -982,7 +1074,7 @@ router.post('/promos', H.noStore, requireAuth, requireBusiness, async (req, res)
             [venue_id, title, description || null, image_url || null,
              starts_at || null, ends_at || null,
              is_active === undefined ? true : !!is_active,
-             req.user.id]
+             accountId(req) || req.user.id]
         );
         res.json({ ok: true, promo: r.rows[0] });
     } catch (err) {
@@ -996,7 +1088,7 @@ router.post('/promos', H.noStore, requireAuth, requireBusiness, async (req, res)
 router.patch('/promos/:id', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
         const { id } = req.params;
-        const venue_id = await resolveActiveVenueId(req);
+        const venue_id = await guardVenue(req, 'promotions.write');
         if (!venue_id) return res.status(404).json({ error: 'No linked venue' });
         const own = await pool.query('SELECT 1 FROM venue_promos WHERE id=$1 AND venue_id=$2', [id, venue_id]);
         if (!own.rows.length) return res.status(403).json({ error: 'Promo not in your venue' });
@@ -1023,7 +1115,7 @@ router.patch('/promos/:id', H.noStore, requireAuth, requireBusiness, async (req,
 router.delete('/promos/:id', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
         const { id } = req.params;
-        const venue_id = await resolveActiveVenueId(req);
+        const venue_id = await guardVenue(req, 'promotions.write');
         if (!venue_id) return res.status(404).json({ error: 'No linked venue' });
         const r = await pool.query(
             'DELETE FROM venue_promos WHERE id=$1 AND venue_id=$2 RETURNING id',
@@ -1065,7 +1157,7 @@ function validateEventDate(value) {
 // GET /api/business/events — list events for active venue
 router.get('/events', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
-        const venue_id = await resolveActiveVenueId(req);
+        const venue_id = await guardVenue(req, 'events.read');
         if (!venue_id) return res.json({ events: [], linked: false });
         const r = await pool.query(
             `SELECT e.id, e.title, e.description, e.category, e.venue_id,
@@ -1092,7 +1184,7 @@ router.get('/events', H.noStore, requireAuth, requireBusiness, async (req, res) 
 // POST /api/business/events — create an event inheriting the venue's coordinates for map pins
 router.post('/events', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
-        const venue_id = await resolveActiveVenueId(req);
+        const venue_id = await guardVenue(req, 'events.write');
         if (!venue_id) return res.status(404).json({ error: 'No linked venue' });
         const body = req.body || {};
         const title = H.text(body.title, 'title', 200, { required: true });
@@ -1140,7 +1232,7 @@ router.post('/events', H.noStore, requireAuth, requireBusiness, async (req, res)
             [
                 title, description, category, venue.id, venue.name, venue.slug || null, venue.neighborhood || null,
                 date, start_time, end_time, price, event_url,
-                venue.lat ?? null, venue.lng ?? null, source_url, req.user.id
+                venue.lat ?? null, venue.lng ?? null, source_url, accountId(req) || req.user.id
             ]
         );
         res.status(201).json({ ok: true, event: r.rows[0] });
@@ -1155,7 +1247,7 @@ router.post('/events', H.noStore, requireAuth, requireBusiness, async (req, res)
 router.delete('/events/:id', H.noStore, requireAuth, requireBusiness, async (req, res) => {
     try {
         const id = H.id(req.params.id, 'event id');
-        const venue_id = await resolveActiveVenueId(req);
+        const venue_id = await guardVenue(req, 'events.write');
         if (!venue_id) return res.status(404).json({ error: 'No linked venue' });
         const del = await pool.query(
             `DELETE FROM events WHERE id = $1 AND venue_id = $2 RETURNING id`,
@@ -1327,11 +1419,7 @@ router.get('/listings/:id/analytics', H.noStore, requireAuth, requireBusiness, a
     try {
         // Verify ownership FIRST (before any analytics work)
         const venueId = H.id(req.params.id, 'venue_id');
-        const owned = await pool.query(
-            'SELECT 1 FROM business_users WHERE id=$1 AND venue_id=$2 UNION SELECT 1 FROM business_venues WHERE business_user_id=$1 AND venue_id=$2',
-            [req.user.id, venueId]
-        );
-        if (!owned.rows.length) return res.status(403).json({error:'You do not own this listing'});
+        await operatorAuth.attachVenueAccess(req, venueId, 'analytics.read');
 
         const days = Math.min(90, Math.max(1, parseInt(req.query.days) || 30));
 

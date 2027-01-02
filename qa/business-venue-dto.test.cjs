@@ -39,6 +39,8 @@ test('every business venue response sanitizes a sentinel driver row, including c
   if(/COUNT\(\*\)::int AS n/.test(sql))return{rows:[{n:0}]};
   if(/WITH all_ids|FROM venues|(?:INSERT INTO|UPDATE) venues[\s\S]*RETURNING \*/.test(sql))return{rows:[structuredClone(venue)]};
   if(/INSERT INTO business_users/.test(sql))return{rows:[{...owner,status:'pending'}]};
+  if(/to_regclass\('venue_team_members'\)/.test(sql))return{rows:[{ready:false}]};
+  if(/UNION/.test(sql) && /business_venues/.test(sql))return{rows:mode==='create'||!owner.venue_id?[]:[{venue_id:venue.id,role:'owner'}]};
   if(/FROM business_users/.test(sql))return{rows:[{...owner,venue_id:mode==='create'?null:venue.id}]};
   if(/UPDATE business_users|INSERT INTO business_venues|UPDATE venues/.test(sql))return{rows:[]};
   throw Error('Unexpected fixture query: '+sql);

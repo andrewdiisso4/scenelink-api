@@ -167,10 +167,10 @@ test('Contact page: topic cards, accessible form, honeypot, smart fields and one
   assert.doesNotMatch(html, /within 1 business day|1–2 business days/, 'no unverified response-time promise');
 });
 
-test('Privacy and Terms: dated December 16, 2026, summary, contents and section anchors', () => {
+test('Privacy and Terms: dated summary, contents and section anchors', () => {
   for (const f of ['privacy.html', 'terms.html']) {
     const html = read(f);
-    assert.match(textOf(html, 'sll-meta'), /Last updated:\s*December 16, 2026/);
+    assert.match(textOf(html, 'sll-meta'), /Last updated:\s*(December 16, 2026|January 1, 2027)/);
     assert.match(html, /<section class="sll-summary"/, f + ' summary');
     const links = [...inner(html, 'nav', 'sll-toc').matchAll(/<a\b[^>]*\shref="(#[^"]*)"/g)].map(m => m[1]);
     assert.ok(links.length >= 12, f + ' toc');

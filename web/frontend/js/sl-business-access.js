@@ -75,19 +75,28 @@
   async function restore() {
     const ticket = ++generation;
     const previouslyOpen = !!verifiedToken;
-    const token = localStorage.getItem(tokenKey);
+    const businessToken = localStorage.getItem(tokenKey);
+    const consumerToken = localStorage.getItem('sl_jwt_token');
+    const usingBusiness = !!(businessToken && businessToken !== 'undefined' && businessToken !== 'null');
+    const token = usingBusiness ? businessToken : consumerToken;
     hideDashboard();
     retry.hidden = true;
     if (!token || token === 'undefined' || token === 'null') {
-      clearBusinessSession();
+      if (usingBusiness) clearBusinessSession();
       return;
     }
     status.textContent = 'Checking business access…';
-    const current = () => ticket === generation && localStorage.getItem(tokenKey) === token;
+    const current = () => ticket === generation && (localStorage.getItem(tokenKey) === token || localStorage.getItem('sl_jwt_token') === token);
     try {
       const {user} = await request('me', {token});
       if (!current()) return;
-      if (!user?.id || user.role !== 'business' || user.status !== 'active') {
+      const teamRole = user && (user.team_role || user.role);
+      const allowed = user && user.id && user.status === 'active' && (
+        (usingBusiness && user.role === 'business') ||
+        (!usingBusiness && (user.team === true || ['owner','manager','staff'].includes(teamRole)))
+      );
+      if (!allowed) {
+        if (!usingBusiness) { status.textContent = ''; return; }
         throw Object.assign(new Error('An approved business account is required.'), {status: 403});
       }
       verifiedToken = token;
@@ -97,13 +106,14 @@
       status.textContent = '';
       window.SLBizDashboard(user);
       window.SLBizApp.showAccount(user);
+      try { window.dispatchEvent(new Event('sl-auth-changed')); } catch (_) {}
     } catch (error) {
       if (!current()) return;
       hideDashboard();
       if ([401,403,404].includes(error.status)) {
-        clearBusinessSession();
-        if (previouslyOpen) { location.replace('/business?login=1'); return; }
-        status.textContent = 'Your business session has ended. Sign in again.';
+        if (usingBusiness) clearBusinessSession();
+        if (previouslyOpen && usingBusiness) { location.replace('/business?login=1'); return; }
+        status.textContent = usingBusiness ? 'Your business session has ended. Sign in again.' : '';
       } else {
         status.textContent = 'We couldn’t open your dashboard. Check your connection and retry.';
         retry.hidden = false;
@@ -304,7 +314,7 @@
   });
   window.addEventListener('pageshow', event => { if (event.persisted) { hideDashboard(); location.reload(); } });
   window.SLBizAccess = {
-    token: () => verifiedToken === localStorage.getItem(tokenKey) ? verifiedToken : null,
+    token: () => verifiedToken && (verifiedToken === localStorage.getItem(tokenKey) || verifiedToken === localStorage.getItem('sl_jwt_token')) ? verifiedToken : null,
     user: () => account, restore, logout
   };
 

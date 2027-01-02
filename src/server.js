@@ -34,7 +34,16 @@ const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:8080,http:
   .split(',')
   .map(s => s.trim());
 
-app.use(cors({
+app.use((req, res, next) => {
+  if (!req.path.startsWith('/api/v1/public')) return next();
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Api-Key');
+  res.setHeader('Access-Control-Expose-Headers', 'RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, Retry-After, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset');
+  if (req.method === 'OPTIONS') return res.status(204).end();
+  next();
+});
+const siteCors = cors({
   origin: function (origin, callback) {
     // Allow server-to-server / curl / mobile apps (no Origin header)
     if (!origin) return callback(null, true);
@@ -47,8 +56,12 @@ app.use(cors({
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Admin-Secret'],
-}));
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Admin-Secret', 'X-Api-Key'],
+});
+app.use((req, res, next) => {
+  if (req.path.startsWith('/api/v1/public')) return next();
+  return siteCors(req, res, next);
+});
 
 // Helmet — sets HSTS, X-Content-Type-Options, X-Frame-Options, Referrer-Policy, etc.
 // CSP is disabled here because we serve only JSON (no HTML); the frontend CSP
@@ -115,7 +128,10 @@ app.use('/api/reviews', require('./routes/reviews'));
 app.use('/api/checkins', require('./routes/checkins'));
 app.use('/api/loyalty', require('./routes/loyalty'));
 app.use('/api/business', require('./routes/promotion-billing'));
+app.use('/api/business', require('./routes/business-team'));
 app.use('/api/business', require('./routes/business'));
+app.use('/api/developer', require('./routes/developer-keys'));
+app.use('/api/v1/public', require('./routes/public-api'));
 app.use('/api/analytics', require('./routes/analytics'));
 // Concierge v2 (POST /chat streaming, GET /usage admin) mounts first; the directory routes follow.
 const conciergeRouter = require('./routes/concierge');

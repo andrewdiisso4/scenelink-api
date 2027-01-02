@@ -63,9 +63,11 @@ test('approved login verifies the business session, opens the owned venue and re
     const h=await mount(t,{storage:{sl_jwt_token:'consumer-fixture'},handle:c=>c.path.endsWith('/login')?reply({token:'owner-token',user:owner}):undefined});
     h.el('bizLoginBtn').click();
     await h.submit('bzFormLogin',{bzEmail:owner.email,bzPass:' password '});
-    assert.equal(h.calls[0].body.password,' password ');
-    assert.equal(h.calls[1].path,'/api/business/me');
-    assert(h.calls.slice(1).every(c=>c.token==='Bearer owner-token'));
+    const loginCall = h.calls.find(c => c.path.endsWith('/login'));
+    assert.equal(loginCall.body.password,' password ');
+    const meAfterLogin = h.calls.findIndex(c => c.path.endsWith('/login')) + 1;
+    assert.equal(h.calls[meAfterLogin].path,'/api/business/me');
+    assert(h.calls.slice(meAfterLogin).every(c=>c.token==='Bearer owner-token'));
     assert(h.el('bizDashboard').classList.contains('active'));
     assert.equal(h.el('bdEditHours').value,owner.venue.hours_display);
     assert.equal(h.el('bdViewListing').getAttribute('href'),'/explore?venue=venue-fixture');
