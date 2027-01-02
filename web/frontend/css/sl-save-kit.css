@@ -1,13 +1,27 @@
 /* Saves, lists and sharing: toast, save-to-list sheet, share sheet, guest prompt, list covers.
    Dark SceneLink surface with the gold accent used by the header. */
 :root{--sk-bg:#14171c;--sk-bg2:#1b1f26;--sk-line:rgb(255 255 255 / 9%);--sk-text:#f3f1ea;--sk-mute:#a5a9b3;--sk-gold:#e3bc54;--sk-gold-deep:#c99a3a;--sk-on-gold:#18150d;--sk-red:#ff6b6b;--sk-radius:18px}
-/* One action row on every venue and event surface. */
-.sl-place-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+/* One action pattern on every venue and event surface. */
+.sl-place-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.sl-place-actions--sheet{display:grid;grid-template-columns:1fr;gap:10px}
+.sl-place-primary,.sl-place-book{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 16px;border-radius:999px;font:700 14px/1 inherit;text-decoration:none}
+.sl-place-primary{background:linear-gradient(180deg,#f0d37a,#d4af37);color:#17130a!important}
+.sl-vd-content [hidden],.sl-venue-page [hidden]{display:none!important}
+.sl-place-book{border:1px solid rgb(227 188 84 / 45%);color:#f3f1ea;background:#17181b}
+.sl-place-icons{display:flex;gap:8px;align-items:center}
+.sl-place-icon{display:inline-grid;place-items:center;width:44px;height:44px;border-radius:50%;border:1px solid rgb(255 255 255 / 14%);background:#17181b;color:#f5f6f7;font-size:16px;text-decoration:none;cursor:pointer}
+.sl-place-icon[aria-pressed="true"]{color:#e3bc54;border-color:rgb(227 188 84 / 55%)}
+.sl-place-menu{display:grid;gap:6px;padding:8px;border-radius:14px;border:1px solid rgb(255 255 255 / 10%);background:#14171c}
+.sl-place-menu[hidden]{display:none}
+.sl-place-menu button,.sl-place-menu a{display:flex;align-items:center;min-height:40px;padding:0 12px;border:0;border-radius:10px;background:transparent;color:#f5f6f7;font:600 14px/1.2 inherit;text-align:left;text-decoration:none;cursor:pointer}
 .sl-place-action{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 12px;border-radius:999px;border:1px solid rgb(255 255 255 / 14%);background:#17181b;color:#f5f6f7;font:600 13px/1.1 inherit;text-decoration:none;cursor:pointer;white-space:nowrap}
 .sl-rp-card-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.sl-rp-plan,.sl-rp-share,.sl-rp-dir{display:inline-flex;align-items:center;min-height:36px;padding:0 10px;border-radius:999px;border:1px solid rgb(255 255 255 / 14%);color:#f5f6f7;font-size:12px;font-weight:650;text-decoration:none;background:#17181b;white-space:nowrap}
 .sl-place-action--plan{background:linear-gradient(180deg,#f0d37a,#d4af37);color:#17130a;border-color:transparent}
 .sl-place-action[aria-pressed="true"]{color:#e3bc54;border-color:rgb(227 188 84 / 55%)}
+.sl-vd-headlink{color:inherit;text-decoration:none}
+.sl-vd-source{margin:16px 0 0;font-size:12px;color:#8d939c}
+.sl-vd-empty{padding:16px;border-radius:14px;border:1px solid rgb(255 255 255 / 8%);background:#14171c}
+.sl-vd-empty p{margin:0 0 12px;color:#c5c8ce}
 /* heart toggle animation on every save button */
 [data-sl-action="save"],.sl-rp-save{transition:transform .15s ease,color .2s ease,background-color .2s ease}
 [data-sl-action="save"][aria-pressed="true"],.sl-rp-save[aria-pressed="true"]{color:var(--sk-gold)}

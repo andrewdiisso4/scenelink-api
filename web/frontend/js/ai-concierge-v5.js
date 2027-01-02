@@ -1031,12 +1031,8 @@
                     (v.hours_display ? '<div class="slc-vc-hours">' + escHtmlC(window.SLVenueFormat ? window.SLVenueFormat.friendlyHours(v.hours_display) : v.hours_display) + '</div>' : '') +
                 '</div>' +
                     '<div class="slc-vc-actions">' +
-                        (url ? '<a class="slc-act slc-act-primary" href="' + safeAttr(url) + '">View</a>' : '') +
-                        '<button type="button" class="slc-act" data-sl-action="plan" data-sl-venue-id="' + safeAttr(v.id) + '" data-sl-venue-name="' + safeAttr(v.name) + '">Plan with friends</button>' +
-                        '<button type="button" class="slc-act" data-sl-action="share" data-sl-venue-id="' + safeAttr(v.id) + '" data-sl-venue-name="' + safeAttr(v.name) + '">Share</button>' +
-                        (v.lat != null ? '<a class="slc-act" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(v.lat + ',' + v.lng) + '" target="_blank" rel="noopener noreferrer">Directions</a>' : '') +
+                        (window.SLVenueActions && window.SLVenueActions.bar ? window.SLVenueActions.bar(v) : '<a class="sl-place-primary" data-sl-action="plan" data-sl-venue-id="' + safeAttr(v.id) + '" href="/plan-with-friends?venue_id=' + encodeURIComponent(v.id) + '">Plan with friends</a><button type="button" class="sl-place-icon" data-action="save-list" data-venue-id="' + safeAttr(v.id) + '" data-venue-name="' + safeAttr(v.name) + '" data-sl-action="save" data-sl-venue-id="' + safeAttr(v.id) + '" data-sl-venue-name="' + safeAttr(v.name) + '" aria-label="' + safeAttr('Save ' + v.name) + '">♡</button><button type="button" class="sl-place-icon" data-sl-action="share" data-sl-venue-id="' + safeAttr(v.id) + '" data-sl-venue-name="' + safeAttr(v.name) + '" aria-label="' + safeAttr('Share ' + v.name) + '">↗</button>') +
                         (v.lat != null ? '<button type="button" class="slc-act" data-slc-map="' + safeAttr(v.id) + '">Map</button>' : '') +
-                        '<button type="button" class="slc-act slc-act-icon" data-action="save-list" data-venue-id="' + safeAttr(v.id) + '" data-venue-name="' + safeAttr(v.name) + '" aria-label="' + safeAttr('Save ' + v.name + ' to a list') + '">♡</button>' +
                     '</div>' +
             '</article>';
         }

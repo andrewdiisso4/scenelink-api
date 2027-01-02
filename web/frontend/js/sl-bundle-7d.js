@@ -5626,9 +5626,10 @@ if (typeof module !== 'undefined' && module.exports) {
     return parts.join(', ');
   }
   function field(label, value, venue, key) {
+    if (!value) return '';
     const evidence = evidenceFor(venue, key);
-    const note = evidence ? 'Verified ' + evidence.observed_at : 'Unverified';
-    return '<div><dt>' + E(label) + '</dt><dd>' + E(value || 'Not provided') + ' <small>' + E(note) + '</small></dd></div>';
+    const note = evidence ? 'Verified ' + evidence.observed_at : '';
+    return '<div><dt>' + E(label) + '</dt><dd>' + E(value) + (note ? ' <small>' + E(note) + '</small>' : '') + '</dd></div>';
   }
   function bindVisit(v, content) {
     const button = content.querySelector('[data-mark-been]'), pane = content.querySelector('[data-visit-pane]'), seq = generation;
@@ -5813,7 +5814,7 @@ if (typeof module !== 'undefined' && module.exports) {
   function render(v, content) {
     const photo = window.SLVenueData.licensedPhoto && window.SLVenueData.licensedPhoto(v);
     const photoUrl = photo ? photo.url : v.thumbnail_url;
-    const booking = v.booking || {}, website = C().safeUrl(v.website), directions = C().safeUrl(v.google_maps_url);
+    const website = C().safeUrl(v.website), directions = C().safeUrl(v.google_maps_url);
     // A provider URL is not an in-site reservation integration.
     const price = v.price_label || (Number.isInteger(v.price_level) && v.price_level > 0 && v.price_level < 5 ? '$'.repeat(v.price_level) : null);
     const isClaimed = v.is_claimed === true;
@@ -5835,26 +5836,32 @@ if (typeof module !== 'undefined' && module.exports) {
     const claimLink = !isClaimed && v.id
       ? '<p class="sl-vd-claim" style="margin:18px 0 0;padding-top:12px;border-top:1px solid rgba(255,255,255,0.08);font-size:13px;color:rgba(255,255,255,0.58);text-align:right">Own this venue? <a href="/business?claim=' + encodeURIComponent(v.name) + '&amp;venue_id=' + encodeURIComponent(v.id) + '" style="color:#e3bc54;font-weight:600;text-decoration:none">Claim it →</a></p>'
       : '';
-    content.innerHTML = '<h1>' + E(v.name) + '</h1><p class="sl-muted">' + E([v.type,v.neighborhood || v.city].filter(Boolean).join(' · ')) + ownerBadge + '</p>' +
-      '<img class="sl-vd-image" src="' + E(photoUrl) + '"' + (photo ? ' style="height:auto;max-height:560px;object-fit:contain"' : '') + ' alt="' + E(photo ? (photo.credited ? (photo.street_view ? 'Street view near ' + v.name : v.name) : v.name + ' exterior, photographed ' + photo.date) : (v.thumbnail_url.includes('placeholder-') ? 'Venue photo unavailable' : v.name)) + '">' +
+    const pageHref = v.slug ? '/venues/' + encodeURIComponent(v.slug) : '';
+    const hours = friendlyHours(v.hours_display);
+    const facts = field('Address', formatAddress(v), v, 'address') + field('Hours', hours, v, 'hours_display') + field('Phone', friendlyPhone(v.phone), v, 'phone') + field('Price', price, v, 'price_level');
+    const openLine = v.open_now_status === 'open' ? '<p class="sl-muted">Open now</p>' : v.open_now_status === 'closed' ? '<p class="sl-muted">Closed now</p>' : '';
+    const source = /^osm$/i.test(String(v.source || '')) ? '<p class="sl-vd-source">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors</p>' : '';
+    const more = '<button type="button" data-mark-been aria-controls="sl-vd-visit" aria-expanded="false">Mark been</button><button type="button" data-review-venue>Write a review</button>' + (website ? '<a href="' + E(website) + '" target="_blank" rel="noopener noreferrer">Venue website ↗</a>' : '');
+    const actions = window.SLVenueActions && window.SLVenueActions.bar
+      ? window.SLVenueActions.bar({ id: v.id, name: v.name, slug: v.slug, lat: v.lat, lng: v.lng, address: formatAddress(v), phone: v.phone, reservation_url: v.reservation_url }, { more: more })
+      : '<div class="sl-place-actions sl-place-actions--sheet"><a class="sl-place-primary" data-sl-action="plan" data-sl-venue-id="' + E(v.id) + '" href="/plan-with-friends?venue_id=' + encodeURIComponent(v.id) + '">Plan with friends</a><div class="sl-place-icons"><button type="button" class="sl-place-icon" data-save-venue data-sl-action="save" data-sl-venue-id="' + E(v.id) + '" data-sl-venue-name="' + E(v.name) + '" aria-label="' + E('Save ' + v.name) + '">♡</button><button type="button" class="sl-place-icon" data-share-venue data-sl-action="share" data-sl-venue-id="' + E(v.id) + '" aria-label="' + E('Share ' + v.name) + '">↗</button></div><div class="sl-place-menu">' + more + '</div></div>';
+    const title = pageHref ? '<a class="sl-vd-headlink" href="' + E(pageHref) + '"><h1>' + E(v.name) + '</h1></a>' : '<h1>' + E(v.name) + '</h1>';
+    const imageHtml = '<img class="sl-vd-image" src="' + E(photoUrl) + '"' + (photo ? ' style="height:auto;max-height:560px;object-fit:contain"' : '') + ' alt="' + E(photo ? (photo.credited ? (photo.street_view ? 'Street view near ' + v.name : v.name) : v.name + ' exterior, photographed ' + photo.date) : ((v.thumbnail_url || '').includes('placeholder-') ? 'Venue photo unavailable' : v.name)) + '">';
+    content.innerHTML = title + '<p class="sl-muted">' + E([v.type,v.neighborhood || v.city].filter(Boolean).join(' · ')) + ownerBadge + '</p>' +
+      (pageHref ? '<a class="sl-vd-headlink" href="' + E(pageHref) + '" aria-label="' + E('Open ' + v.name) + '">' + imageHtml + '</a>' : imageHtml) +
       (photo && photo.credited ? '<p class="sl-photo-credit">' + window.SLVenueData.photoCreditHtml(photo) + '</p>' : '') +
-      (photo && !photo.credited ? '<p class="sl-photo-credit">Photo: <a href="' + E(photo.source) + '" target="_blank" rel="noopener noreferrer">' + E(photo.title) + ' by ' + E(photo.author) + '</a> · <a href="' + E(photo.licenseUrl) + '" target="_blank" rel="noopener noreferrer">' + E(photo.license) + '</a><br>Photographed ' + E(photo.date) + '. ' + E(photo.changes) + ' Historical exterior photo, not a current appearance or opening-hours guarantee. This photo is separately licensed; general site rights notices do not restrict its linked license.</p>' : '') +
-      '<p>' + E(v.description || 'No venue description has been provided.') + '</p>' +
-      '<dl class="sl-vd-fields">' + field('Address', formatAddress(v), v, 'address') + field('Hours',friendlyHours(v.hours_display), v, 'hours_display') + field('Phone',friendlyPhone(v.phone), v, 'phone') + field('Price',price, v, 'price_level') + '</dl>' +
-      (v.slug ? '<p><a href="/venues/' + encodeURIComponent(v.slug) + '">Open the shareable venue page</a></p>' : '') +
-      '<p class="sl-muted">Open now: ' + E(v.open_now_status === 'open' ? 'Open according to listed hours' : v.open_now_status === 'closed' ? 'Closed according to listed hours' : 'Unknown — listed hours are missing or could not be read') + '.</p>' +
-      '<p class="sl-muted">' + E(window.SLVenueData.sourceText(v)) + '</p>' +
-      '<div class="sl-notice"><strong>No reservation has been made.</strong> SceneLink saves, plans and RSVPs do not book a table or buy a ticket. ' +
-      'In-site reservations are unavailable for this venue. Availability, reservation requests and provider confirmations are not connected; nothing has been submitted. Booking will remain on SceneLink when a supported integration is available.</div>' +
-      '<div class="sl-row">' +
-      (website ? '<a class="sl-link-button sl-secondary" href="' + E(website) + '" target="_blank" rel="noopener noreferrer">Venue website ↗</a>' : '') +
-      (directions ? '<a class="sl-link-button sl-secondary" href="' + E(directions) + '" target="_blank" rel="noopener noreferrer">Directions ↗</a>' : '') + '</div>' +
-      '<div class="sl-row" style="margin-top:18px"><button type="button" data-save-venue data-sl-action="save" data-sl-venue-id="' + E(v.id) + '" data-sl-venue-name="' + E(v.name) + '">Save</button><button type="button" class="sl-secondary" data-mark-been aria-controls="sl-vd-visit" aria-expanded="false">Mark Been</button><button type="button" class="sl-secondary" data-add-list data-sl-action="add-to-list" data-sl-venue-id="' + E(v.id) + '">Add to list</button><a class="sl-link-button sl-secondary" data-sl-action="plan" data-sl-venue-id="' + E(v.id) + '" href="/plan-with-friends?venue_id=' + encodeURIComponent(v.id) + '">Plan with friends</a><button type="button" class="sl-secondary" data-review-venue>Write a review</button>' +
-      '<button type="button" class="sl-secondary" data-share-venue data-sl-action="share" data-sl-venue-id="' + E(v.id) + '" data-sl-venue-name="' + E(v.name) + '"' + (v.slug ? ' data-sl-venue-slug="' + E(v.slug) + '"' : '') + '>Share</button><span data-venue-share-status role="status"></span></div>' +
+      (photo && !photo.credited ? '<p class="sl-photo-credit">Photo: <a href="' + E(photo.source) + '" target="_blank" rel="noopener noreferrer">' + E(photo.title) + ' by ' + E(photo.author) + '</a> · <a href="' + E(photo.licenseUrl) + '" target="_blank" rel="noopener noreferrer">' + E(photo.license) + '</a><br>Photographed ' + E(photo.date) + '. ' + E(photo.changes) + '</p>' : '') +
+      (v.description ? '<p>' + E(v.description) + '</p>' : '') +
+      (facts ? '<dl class="sl-vd-fields">' + facts + '</dl>' : '') +
+      openLine + actions +
+      '<span data-venue-share-status role="status"></span>' +
       '<div data-manual-share hidden></div><section id="sl-vd-visit" class="sl-panel" data-visit-pane aria-label="Log a venue visit" hidden></section>' +
-      promosBlock + photosBlock + '<p data-venue-status role="status"></p><h2>Community reviews</h2><div data-venue-reviews>Loading submitted reviews…</div>' + claimLink;
+      promosBlock + photosBlock + '<p data-venue-status role="status"></p><h2>Reviews</h2><div data-venue-reviews>Loading reviews…</div>' + source + claimLink;
+    const saveButton = content.querySelector('[data-sl-action="save"]');
+    if (saveButton) saveButton.setAttribute('data-save-venue', '');
     bindVisit(v, content);
-    const shareButton = content.querySelector('[data-share-venue]');
+    const shareButton = content.querySelector('[data-sl-action="share"]');
+    if (shareButton) shareButton.setAttribute('data-share-venue', '');
     shareButton.onclick = async () => {
       const seq = generation, status = content.querySelector('[data-venue-share-status]');
       // Start with a clean public route. Never copy filters, invitation state, or other page context.
@@ -5909,11 +5916,14 @@ if (typeof module !== 'undefined' && module.exports) {
         if (current !== generation) return; button.textContent = 'Saved'; status.textContent = 'Venue saved to Want to Try. This is not a reservation.';
       } catch (e) { if (current === generation) { status.textContent = e.message; button.disabled = false; if(e.status===401 && window.SLAuthUI)window.SLAuthUI.open('login', button); } }
     };
-    content.querySelector('[data-add-list]').onclick = function(){if(window.SLVenueActions&&window.SLVenueActions.addToList)window.SLVenueActions.addToList(v.id,this);else content.querySelector('[data-venue-status]').textContent='List controls are unavailable. Please reload.';};
-    content.querySelector('[data-review-venue]').onclick = () => {
+    const addList = content.querySelector('[data-add-list]');
+    if (addList) addList.onclick = function(){if(window.SLVenueActions&&window.SLVenueActions.addToList)window.SLVenueActions.addToList(v.id,this);else content.querySelector('[data-venue-status]').textContent='List controls are unavailable. Please reload.';};
+    const openReview = () => {
       if (window.SLReviewModal) window.SLReviewModal.open(v.id, v.name);
       else content.querySelector('[data-venue-status]').textContent = 'Reviews are unavailable. Please retry later.';
     };
+    content.querySelectorAll('[data-review-venue]').forEach(btn => { btn.onclick = openReview; });
+    content._slOpenReview = openReview;
   }
   async function loadReviews(id, seq) {
     try {
@@ -5927,7 +5937,10 @@ if (typeof module !== 'undefined' && module.exports) {
         return '<article class="sl-item"><strong>' + E(r.display_name || r.username || 'SceneLink member') + '</strong>' +
           (Number(r.rating)>=1 && Number(r.rating)<=5 ? '<span> · ' + E(r.rating) + '/5</span>' : '') + '<p>' + E(r.content || r.body || '') + '</p>' +
           (photos.length ? '<p>' + photos.map(u => '<img src="' + E(u) + '" alt="" width="72" height="72" loading="lazy">').join(' ') + '</p>' : '') + reply + '</article>';
-      }).join('') : '<p>No community reviews have been submitted.</p>');
+      }).join('') : '<div class="sl-vd-empty"><p>No reviews yet.</p><button type="button" data-review-venue>Be the first to review</button></div>');
+      const first = host.querySelector('[data-review-venue]');
+      const content = overlay.querySelector('.sl-vd-content');
+      if (first && content && content._slOpenReview) first.onclick = content._slOpenReview;
     } catch (_) { if(seq===generation){const host=overlay.querySelector('[data-venue-reviews]');if(host)host.textContent='Community reviews are unavailable. No substitute reviews are shown.';} }
   }
   function fromLocation() {

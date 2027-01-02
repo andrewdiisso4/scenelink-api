@@ -117,5 +117,6 @@ test('the feed loads @mention suggestions and the venue detail formats hours and
   const server = fs.readFileSync(path.resolve(__dirname, '../../src/services/venue-format.js'), 'utf8');
   const body = server.split("'use strict';")[1].split('module.exports')[0].trim();
   assert(detail.replace(/\n  /g, '\n').includes(body), 'browser copy matches src/services/venue-format.js');
-  assert.match(detail, /field\('Hours',friendlyHours\(v\.hours_display\)/);
+  assert.match(detail, /friendlyHours\(v\.hours_display\)/);
+  assert.match(detail, /field\('Hours', hours/);
 });

@@ -20,7 +20,7 @@
     phase: 'release-acceptance',
     sw_version: 'sl-connected-20270102-launch-gaps',
     deploy: 'connected-20270102-launch-gaps',
-    built: '2027-01-02T01:11:31.103708+00:00',
+    built: '2027-01-02T01:34:00.239487+00:00',
     backend_change: 'paired-release-candidate'
   };
   // Always-available global
