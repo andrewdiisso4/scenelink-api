@@ -101,6 +101,12 @@
   function skeleton() {
     host.innerHTML='<h1>Plans</h1><p class="sl-muted">Plan a night with friends. Open a plan to vote, book, and chat.</p><p id="slPlanStatus" role="status" tabindex="-1"></p><div id="slPlanContent"></div>';
   }
+  function inviteLandingMarkup(invite) {
+    const when=[invite.event_date?fmtDay(invite.event_date):'',invite.start_time?fmtTime(invite.start_time):''].filter(Boolean).join(' · ');
+    const going=typeof invite.going_count==='number'&&invite.going_count>0?'<p class="slp-invite-going">'+E(String(invite.going_count))+' going</p>':'';
+    const venue=invite.venue_name?venueCardMarkup({name:invite.venue_name,neighborhood:invite.venue_neighborhood,type:invite.venue_type,slug:invite.venue_slug,photo_url:invite.venue_photo_url,venue_id:''}):'';
+    return '<div class="slp-invite-card">'+venue+'<p class="slp-invite-kicker">You’re invited</p><h2>'+E(invite.name||'A night out')+'</h2>'+(when?'<p class="slp-invite-when">'+E(when)+'</p>':'')+'<div class="slp-invite-host">'+avatarMarkup(invite.owner_name||'Host',invite.owner_avatar_url)+'<span>'+E(invite.owner_name||'the organizer')+' is hosting</span></div>'+going+'<p class="sl-muted">The host will see your request.</p><button type="button" class="slp-invite-primary sl-btn-primary" data-act="signup">Sign up to join</button><p class="slp-invite-signin">Already have an account? <button type="button" class="slp-back-link" data-act="login">Sign in</button></p></div>';
+  }
   function status(text) { notice=text||''; const el=document.getElementById('slPlanStatus');if(el)el.textContent=notice; }
   function memberLabel(member) {return E(member.display_name||member.username||'Member')+' <span class="sl-label">'+E(member.status==='accepted'?'Joined':member.status==='pending'?'Invited — awaiting response':member.status)+'</span>';}
   function toast(text) {
@@ -119,6 +125,17 @@
     const initials=String(name||'M').trim().split(/\s+/).map(p=>p[0]).join('').slice(0,2).toUpperCase()||'M';
     if(url&&/^https?:\/\//i.test(url))return '<img class="slp-avatar" src="'+E(url)+'" alt="" width="30" height="30" loading="lazy">';
     return '<span class="slp-avatar slp-avatar--init" aria-hidden="true">'+E(initials)+'</span>';
+  }
+  function safePhotoUrl(url){return url&&(/^(https:\/\/|\/api\/photo\?|\/images\/)/i.test(url))?url:'';}
+  function venueCardMarkup(stop){
+    if(!stop||!stop.name)return '';
+    const photo=safePhotoUrl(stop.photo_url);
+    const media=photo?'<img class="slp-venue-photo" src="'+E(photo)+'" alt="">':'<span class="slp-venue-photo slp-venue-photo--empty" aria-hidden="true">'+E(String(stop.name).trim().slice(0,1).toUpperCase()||'V')+'</span>';
+    const meta=[stop.neighborhood,stop.type].filter(Boolean).join(' · ');
+    const inner=media+'<span class="slp-venue-copy"><strong>'+E(stop.name)+'</strong>'+(meta?'<span>'+E(meta)+'</span>':'')+'</span>';
+    if(stop.slug)return '<a class="slp-venue-card slp-hero-venue" href="/venues/'+enc(stop.slug)+'">'+inner+'</a>';
+    if(stop.venue_id)return '<button type="button" class="slp-venue-card slp-hero-venue" data-act="venue-detail" data-venue="'+E(stop.venue_id)+'">'+inner+'</button>';
+    return '<div class="slp-venue-card slp-hero-venue">'+inner+'</div>';
   }
   function computeRsvpSummary(r) {
     if(r&&r.rsvp_summary&&typeof r.rsvp_summary.going==='number')return r.rsvp_summary;
@@ -473,8 +490,11 @@
     const phase=planPhase(r), going=goingPeople(r);
     const tab=detailTab||'itinerary';
     let html='<section class="slp-detail-panel">';
+    if(tab==='chat'){
+      html+='<header class="slp-hero slp-hero--chat"><p class="slp-chat-line"><strong>'+E(r.name)+'</strong><span>'+E(friendlyWhen(r,selectedStop||options[0]))+'</span><span class="slp-status-chip">'+E(phaseLabel(phase))+'</span></p></header>';
+    }else{
     html+='<header class="slp-hero"><p class="slp-hero-kicker"><span class="slp-status-chip">'+E(phaseLabel(phase))+'</span></p><h2>'+E(r.name)+'</h2><p class="slp-hero-when">'+E(friendlyWhen(r,selectedStop||options[0]))+'</p>';
-    if(selectedStop)html+='<p class="slp-hero-venue slp-selected-banner">'+E(selectedStop.name)+(selectedStop.neighborhood?' · '+E(selectedStop.neighborhood):'')+'</p>';
+    if(selectedStop)html+=venueCardMarkup(selectedStop);
     html+='<div class="slp-going" aria-label="Who is going">'+going.slice(0,6).map(p=>avatarMarkup(p.name,p.avatar)).join('')+'<span>'+E(going.length?going.map(p=>p.name).join(', '):'No one marked going yet')+'</span></div>';
     html+='<div class="slp-hero-action">'+primaryAction(r,selectedStop,phase)+'</div>'+secondaryActions(r,selectedStop||options[0]);
     if(phase==='locked'&&selectedStop){
@@ -485,9 +505,11 @@
       const who=selectedStop.reservation_confirmed_by_name||'a member';
       const place=selectedStop.reservation_booked_provider||selectedStop.reservation_provider||'the venue';
       html+='<p class="slp-book-note">Booked by '+E(who)+' on '+E(place)+(selectedStop.reservation_code?' · '+E(selectedStop.reservation_code):'')+'</p>';
-      html+=reservationBlock(r,selectedStop);
+      if(reserveEdit===selectedStop.venue_id)html+=reservationBlock(r,selectedStop);
     }
     html+='</header>';
+    }
+    if(tab!=='chat'){
     if(!calendarDay(r.event_date)){
       const hint=owner?(planning?'Choose and save a date using Edit plan details.':'Reopen planning, then choose and save a date using Edit plan details.'):'Ask the plan owner to choose and save a date.';
       html+='<p class="sl-notice" id="slCalendarDateRequired">A confirmed plan date is required before exporting to calendar. '+hint+'</p>';
@@ -495,6 +517,7 @@
     if(r.description)html+='<p class="slp-desc">'+E(r.description)+'</p>';
     if(owner&&planning&&validOwnerDetails(r,r.id))html+='<p>'+button('edit-room','Edit plan details','data-room="'+E(r.id)+'"',true)+'</p>';
     html+=renderEditor(r);
+    }
     html+='<nav class="slp-detail-tabs" aria-label="Plan sections"><button type="button" class="slp-tab'+(tab==='itinerary'?' is-active':'')+'" data-act="detail-tab" data-tab="itinerary">Itinerary</button><button type="button" class="slp-tab'+(tab==='chat'?' is-active':'')+'" data-act="detail-tab" data-tab="chat">Chat</button><button type="button" class="slp-tab'+(tab==='people'?' is-active':'')+'" data-act="detail-tab" data-tab="people">People</button></nav>';
     html+='<div class="slp-tab-panel"'+(tab==='itinerary'?'':' hidden')+'>';
     html+=renderStops(r);
@@ -534,7 +557,7 @@
     if(reserved){
       const details=reservationDetails(o);
       if(r.state==='planning'&&details)h+='<div class="slp-resv-row"><span class="slp-resv-details">'+details+'</span></div>';
-      if(!editing)h+='<div class="slp-resv-actions">'+button('edit-reservation','Edit',v+' aria-label="Edit reservation details for '+name+'"',true)+button('clear-reservation','Clear',v+' aria-label="Clear reservation for '+name+'"',true)+'</div>';
+      if(!editing&&r.state==='planning')h+='<div class="slp-resv-actions">'+button('edit-reservation','Edit',v+' aria-label="Edit reservation details for '+name+'"',true)+button('clear-reservation','Clear',v+' aria-label="Clear reservation for '+name+'"',true)+'</div>';
     } else if(!editing){
       h+='<div class="slp-resv-actions">'+button('mark-reserved','We’re booked',v+' aria-label="Mark '+name+' as booked" aria-expanded="false"',true)+'</div>';
     }
@@ -561,7 +584,8 @@
     const reserveBtn=reserveButtonMarkup(o,false);
     const directions=o.directions_url?'<a href="'+E(o.directions_url)+'" target="_blank" rel="noopener noreferrer">Directions</a>':'';
     const phone=o.reservation_phone?'<a href="tel:'+E(o.reservation_phone)+'">Call</a>':'';
-    let h='<li class="sl-item slp-stop" data-stop="'+E(o.venue_id)+'"><div class="slp-stophead"><span class="slp-num" aria-hidden="true">'+(i+1)+'</span><div class="slp-stopmain"><div class="slp-stop-top"><h4>'+name+'</h4><div class="slp-stop-cta">'+reserveBtn+'<details class="slp-more"><summary aria-label="More actions for '+name+'">⋯</summary><div class="slp-more-menu">'+directions+phone+button('venue-detail','Details',v+' aria-label="Details for '+name+'"',true)+'</div></details></div></div><p class="sl-muted">'+E([o.type,o.neighborhood].filter(Boolean).join(' · '))+'</p>'+(chips?'<p class="slp-chips">'+chips+'</p>':'')+(o.note?'<p class="slp-note">'+E(o.note)+'</p>':'')+'</div></div>';
+    const bookedActions=!planning&&isReserved(o)?button('edit-reservation','Edit booking',v+' aria-label="Edit reservation details for '+name+'"',true)+button('clear-reservation','Clear booking',v+' aria-label="Clear reservation for '+name+'"',true):'';
+    let h='<li class="sl-item slp-stop" data-stop="'+E(o.venue_id)+'"><div class="slp-stophead"><span class="slp-num" aria-hidden="true">'+(i+1)+'</span><div class="slp-stopmain"><div class="slp-stop-top"><h4>'+name+'</h4><div class="slp-stop-cta">'+reserveBtn+'<details class="slp-more"><summary aria-label="More actions for '+name+'">⋯</summary><div class="slp-more-menu">'+directions+phone+button('venue-detail','Details',v+' aria-label="Details for '+name+'"',true)+bookedActions+'</div></details></div></div><p class="sl-muted">'+E([o.type,o.neighborhood].filter(Boolean).join(' · '))+'</p>'+(chips?'<p class="slp-chips">'+chips+'</p>':'')+(o.note?'<p class="slp-note">'+E(o.note)+'</p>':'')+'</div></div>';
     if(o.event_id&&o.event_title){
       const curEv=o.my_event_rsvp||null;
       const evBtns=[{key:'going',label:'Going'},{key:'interested',label:'Interested'},{key:'not_going',label:'Not going'}];
@@ -595,10 +619,25 @@
   function chatItem(c) {
     const name=c.display_name||c.username||'Member';
     const mine=meId&&c.user_id===meId;
-    return '<article class="slp-chat-item'+(mine?' slp-chat-item--mine':'')+'">'+avatarMarkup(name,c.avatar_url)+'<div class="slp-chat-bubble"><p class="slp-chat-meta"><strong>'+E(name)+'</strong>'+(c.created_at?' <time>'+E(chatTime(c.created_at))+'</time>':'')+'</p><p>'+E(c.body)+'</p></div></article>';
+    return '<article class="slp-chat-item'+(mine?' slp-chat-item--mine':'')+'">'+(mine?'':avatarMarkup(name,c.avatar_url))+'<div class="slp-chat-bubble"><p class="slp-chat-meta"><strong>'+E(mine?'You':name)+'</strong>'+(c.created_at?' <time>'+E(chatTime(c.created_at))+'</time>':'')+'</p><p>'+E(c.body)+'</p></div></article>';
+  }
+  function chatDayLabel(value){
+    const d=new Date(value);if(!Number.isFinite(d.getTime()))return '';
+    const today=new Date();
+    if(d.toDateString()===today.toDateString())return 'Today';
+    const yest=new Date(today);yest.setDate(today.getDate()-1);
+    if(d.toDateString()===yest.toDateString())return 'Yesterday';
+    return d.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
   }
   function chatLogMarkup(comments) {
-    return comments.length?comments.map(chatItem).join(''):'<p class="sl-muted">No messages yet.</p>';
+    if(!comments.length)return '<div class="slp-chat-empty"><p><strong>No messages yet.</strong></p><p>Say hello and share the plan for tonight.</p></div>';
+    let last='';
+    return comments.map(c=>{
+      const day=chatDayLabel(c.created_at);
+      const sep=day&&day!==last?'<p class="slp-chat-day">'+E(day)+'</p>':'';
+      if(day)last=day;
+      return sep+chatItem(c);
+    }).join('');
   }
   function scrollChatLog() {
     const log=document.getElementById('slPlanChatLog');
@@ -623,7 +662,7 @@
   // Keep the address bar on the open plan so reload, back and a copied URL return to it.
   function syncUrl(id){try{const u=new URL(location.href);if(id)u.searchParams.set('room_id',id);else u.searchParams.delete('room_id');history.replaceState(null,'',u.pathname+u.search+u.hash);}catch(_){}}
   function paint(box,r) {
-    box.hidden=false;box.innerHTML=renderRoom(r);host.classList.add('slp-has-room');document.body.classList.toggle('slp-chat-open',(detailTab||'itinerary')==='chat');document.body.classList.toggle('sl-hide-concierge',(detailTab||'itinerary')==='chat');syncUrl(r.id);if((detailTab||'itinerary')==='itinerary')mountPlanMap(r);scrollChatLog();
+    box.hidden=false;box.innerHTML=renderRoom(r);host.classList.add('slp-has-room');document.body.classList.add('slp-plan-open');document.body.classList.toggle('slp-chat-open',(detailTab||'itinerary')==='chat');document.body.classList.toggle('sl-hide-concierge',(detailTab||'itinerary')==='chat');try{window.scrollTo(0,0);}catch(_){}const header=document.getElementById('slHeader');if(header){header.hidden=false;header.classList.remove('header-hidden');}syncUrl(r.id);if((detailTab||'itinerary')==='itinerary')mountPlanMap(r);scrollChatLog();
     if(pendingFocus){const el=box.querySelector(pendingFocus);pendingFocus=null;if(el&&!el.disabled)el.focus();}
   }
   function stopMarkers(r){return (r.options||[]).map((o,i)=>({o,i})).filter(x=>Number.isFinite(x.o.lat)&&Number.isFinite(x.o.lng));}
@@ -684,15 +723,16 @@
   }
   async function load(append) {
     const create=document.getElementById('slCreateRoom');if(create&&accountSession===C.token())createDraft={name:create.querySelector('#slRoomName').value,description:create.querySelector('#slRoomDescription').value,date:create.querySelector('#slRoomDate').value};
-    const seq=++generation; detail=null;managed=null;host.classList.remove('slp-has-room');
+    const seq=++generation; detail=null;managed=null;host.classList.remove('slp-has-room');document.body.classList.remove('slp-plan-open','slp-chat-open');
     if(!C.token()){
       rooms=[];friends=[];eventRsvps=[];selected=null;skeleton();rememberHandoff();
       if(requestedInvite){
-        document.getElementById('slPlanContent').innerHTML='<section class="sl-panel" id="slInviteLanding"><h2>You’re invited</h2><p>Loading this plan invite…</p></section>';
+        document.body.classList.add('slp-invite-open');
+        document.getElementById('slPlanContent').innerHTML='<section class="sl-panel slp-invite-landing" id="slInviteLanding"><p>Loading this plan invite…</p></section>';
         try{
           const preview=await C.request('/rooms/invite/'+enc(requestedInvite),{anonymous:true});
           const box=document.getElementById('slInviteLanding');
-          if(box&&preview.invite)box.innerHTML='<h2>You’re invited</h2><p><strong>'+E(preview.invite.name)+'</strong></p><p>From '+E(preview.invite.owner_name||'the organizer')+'</p><p>Sign up to join this plan. Opening the link does not add you automatically.</p>'+button('login','Sign up to join')+' <a href="/explore">Browse venues</a>';
+          if(box&&preview.invite)box.innerHTML=inviteLandingMarkup(preview.invite);
         }catch(err){const box=document.getElementById('slInviteLanding');if(box)box.innerHTML='<h2>Invite unavailable</h2><p>'+E(err.message||'This invite link is no longer available.')+'</p>'+button('login','Sign in / Sign up');}
         return;
       }
@@ -768,7 +808,7 @@
       }
       return;
     }
-    if(act==='back-to-plans'){selected=null;detail=null;detailTab='itinerary';document.body.classList.remove('slp-chat-open','sl-hide-concierge');syncUrl(null);renderWorkspace();return;}
+    if(act==='back-to-plans'){selected=null;detail=null;detailTab='itinerary';document.body.classList.remove('slp-chat-open','sl-hide-concierge','slp-plan-open');syncUrl(null);renderWorkspace();return;}
     if(act==='detail-tab'){detailTab=b.dataset.tab||'itinerary';if(detail)paint(document.getElementById('slRoomDetail'),detail);return;}
     if(act==='focus-vote'){detailTab='itinerary';if(detail)paint(document.getElementById('slRoomDetail'),detail);const vote=document.querySelector('[data-act="vote"]');if(vote)vote.focus();return;}
     if(act==='switch-tab'){
@@ -890,7 +930,7 @@
       return;
     }
     if(act==='drop-carried-venue'){carriedVenue=null;carriedEvent=null;dropCarriedFromUrl();const box=document.getElementById('slCarriedVenue');if(box)box.remove();status('Removed. The new plan will start with no stops.');return;}
-    if(act==='login'){auth();return;} if(act==='reload'){await load();return;}if(act==='more-rooms'){await load(true);return;}
+    if(act==='signup'){if(window.SLAuthUI)window.SLAuthUI.open('signup');return;} if(act==='login'){auth();return;} if(act==='reload'){await load();return;}if(act==='more-rooms'){await load(true);return;}
     if(act==='more-friends'){if(friendsBusy)return;friendsBusy=true;const session=C.token();b.disabled=true;try{const data=await C.request('/friends?limit=100&offset='+friendsOffset);if(!currentAccount(session))return;if(!Array.isArray(data.friends))throw new Error('Friends response incomplete.');friends=[...new Map([...friends,...data.friends].map(f=>[f.id,f])).values()];friendsOffset+=data.friends.length;friendsMore=data.has_more===true;const select=document.getElementById('slRoomFriend');if(select&&detail){const old=select.value;select.innerHTML='<option value="">Choose a friend</option>'+friends.filter(f=>!(detail.members||[]).some(m=>m.id===f.id&&['accepted','pending'].includes(m.status))).map(f=>'<option value="'+E(f.id)+'">'+E(f.display_name||f.username)+' (@'+E(f.username)+')</option>').join('');select.value=old;}const list=document.getElementById('slAcceptedFriends');if(list)list.innerHTML=friends.map(f=>'<li><a href="/profile?user='+enc(f.username||f.id)+'">'+E(f.display_name||f.username)+'</a> (@'+E(f.username)+')</li>').join('');if(!friendsMore)host.querySelectorAll('[data-act="more-friends"]').forEach(el=>el.remove());status('Additional friends loaded for invitations.');}catch(error){if(currentAccount(session))status(error.message);}finally{if(currentAccount(session)){friendsBusy=false;if(b.isConnected)b.disabled=false;}}return;}if(act==='open-room'||act==='refresh-room'){await openRoom(rid);return;}
     if(act==='refresh-management'){
       const seq=++generation,session=C.token();detail=null;managed=null;

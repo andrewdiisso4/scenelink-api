@@ -19,7 +19,7 @@ async function open(t, { url = '/plan-with-friends?venue_id=' + CARM, signedIn =
     calls.push({ path: p, method, body });
     if (p.startsWith('/venues/')) { if (venueMissing) throw Object.assign(new Error('Venue not found'), { status: 404 }); return { id: CARM, name: "Carmelina's", neighborhood: 'North End' }; }
     if (p.startsWith('/events/') && !p.includes('/rsvp')) return { event: { id: p.slice(8), title: 'Late Night Quartet', date: '2027-01-03', venue_id: CARM, venue_name: "Carmelina's", venue_neighborhood: 'North End' } };
-    if (p.startsWith('/rooms/invite/')) return { invite: { room_id: RID, name: 'Row 34 night', owner_name: 'Journey Host', membership: null }, joins_automatically: false };
+    if (p.startsWith('/rooms/invite/')) return { invite: { room_id: RID, name: 'Row 34 night', owner_name: 'Journey Host', owner_avatar_url: null, event_date: '2027-01-03', start_time: '19:30', venue_name: 'Row 34', venue_neighborhood: 'Seaport', venue_type: 'restaurant', venue_slug: 'row-34', venue_photo_url: 'https://cdn.example.com/row34.jpg', going_count: 2, membership: null }, joins_automatically: false };
     if (p.startsWith('/rooms?')) return { rooms: room ? [{ id: room.id, name: room.name, state: 'planning', revision: 1, is_owner: true }] : [], has_more: false };
     if (p === '/rooms/invitations') return { invitations: [] };
     if (p.startsWith('/friends?')) return { friends: [] };
@@ -124,6 +124,14 @@ test('signed-out invite landing shows the plan and keeps the invite through sign
   assert.match(h.el('#slPlanContent').textContent, /You’re invited|You're invited/);
   assert.match(h.el('#slPlanContent').textContent, /Row 34 night/);
   assert.match(h.el('#slPlanContent').textContent, /Sign up to join/);
+  assert.match(h.el('#slPlanContent').textContent, /Already have an account/);
+  assert.match(h.el('#slPlanContent').textContent, /Row 34/);
+  assert.match(h.el('#slPlanContent').textContent, /2 going/);
+  assert.equal(h.el('#slPlanContent img.slp-venue-photo')?.getAttribute('src'), 'https://cdn.example.com/row34.jpg');
+  assert.equal(h.el('#slPlanContent .slp-venue-card')?.getAttribute('href'), '/venues/row-34');
+  assert.equal(h.el('#slPlanContent [data-act="signup"]')?.textContent, 'Sign up to join');
+  assert(h.el('#slPlanContent [data-act="signup"]').classList.contains('sl-btn-primary'));
+  assert.doesNotMatch(h.el('#slPlanContent').textContent, /does not add you automatically/);
   await h.signIn();
   assert.match(h.el('#slRoomDetail').textContent, /Row 34 night/);
   assert.match(h.el('#slRoomDetail').textContent, /Ask to join/);

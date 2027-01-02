@@ -185,6 +185,23 @@ test('reservation strings are escaped in the badge, form and confirmer name (XSS
   assert.equal(form.elements.provider.value, '<script>alert(2)<\/script>');
 });
 
+test('a booked plan keeps Edit and Clear in the stop overflow menu', async (t) => {
+  const room = makeRoom({ state: 'confirmed', selected_venue_id: V2 });
+  room.options[1].slug = 'fictional-jazz-room';
+  room.options[1].photo_url = null;
+  const h = await setup(t, { room });
+  assert.match(h.el('.slp-book-note').textContent, /Booked by Sam Friend on OpenTable/);
+  assert.equal(h.el('.slp-hero [data-act="edit-reservation"]'), null);
+  assert.equal(h.el('.slp-hero [data-act="clear-reservation"]'), null);
+  assert.equal(h.el('.slp-resv-actions'), null);
+  assert(h.el(stopSel(V2) + ' .slp-more-menu [data-act="edit-reservation"]'));
+  assert(h.el(stopSel(V2) + ' .slp-more-menu [data-act="clear-reservation"]'));
+  assert.equal(h.el('.slp-venue-card')?.getAttribute('href'), '/venues/fictional-jazz-room');
+  assert.match(h.el('.slp-venue-card').textContent, /Fictional Jazz Room/);
+  assert.match(h.el('.slp-venue-card').textContent, /South End/);
+  assert(h.el('.slp-venue-photo--empty'));
+});
+
 test('tracking controls are hidden when the API reports tracking unavailable or the plan is cancelled', async (t) => {
   const room = makeRoom();
   room.options.forEach(o => { o.reservation_tracking_available = false; });

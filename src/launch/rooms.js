@@ -7,7 +7,7 @@
 const H = require('./shared');
 const Messages = require('./messages');
 const crypto=require('node:crypto');
-const {availableVenueSQL,bookingLink,safePublicHttps,prefillBookingUrl}=require('../services/venue-helpers');
+const {availableVenueSQL,bookingLink,safePublicHttps,prefillBookingUrl,publicPhoto}=require('../services/venue-helpers');
 const {EVENT_TODAY_SQL}=require('../services/event-calendar');
 const MAX_MEMBERS = 20, MAX_OPTIONS = 30;
 const AVAILABLE_VENUE=availableVenueSQL('');
@@ -425,6 +425,14 @@ async function full(db,me,rid) {
       AND EXISTS(SELECT 1 FROM users actor WHERE actor.id=vote.user_id AND ${H.actorSQL('actor')})
     WHERE o.room_id=$2 GROUP BY o.room_id,o.venue_id,o.position,o.event_id,o.start_time,o.note,o.created_at,v.id,v.name,v.slug,v.neighborhood,v.address,v.city,v.type,v.price_label,v.website,v.phone,v.reservation_url,v.opentable_url,v.resy_url,v.is_active,ev.id,ev.title,ev.date,ev.start_time,ev.end_time,er.status,er.audience,er.revision${trackGroup}
     ORDER BY o.position,o.created_at,lower(v.name),v.id`,[me,rid,head.owner_id]);
+  const photoByVenue=new Map();
+  if(options.rows.length){
+    try{
+      const ids=[...new Set(options.rows.map(o=>o.venue_id))];
+      const photos=await db.query('SELECT v.id,to_jsonb(v) AS venue FROM venues v WHERE v.id=ANY($1::uuid[])',[ids]);
+      for(const row of photos.rows){const photo=publicPhoto(row.venue||{});photoByVenue.set(row.id,photo&&photo.has_real_photo?photo.url:null);}
+    }catch(_){}
+  }
   const ownerRsvp = head.owner_rsvp_status || 'going';
   const myMember = roster.rows.find(m => m.id === me);
   const myRsvp = head.is_owner ? ownerRsvp : (myMember ? myMember.rsvp_status || null : null);
@@ -465,6 +473,7 @@ async function full(db,me,rid) {
       my_event_rsvp: o.my_event_rsvp || null,
       my_event_rsvp_audience: o.my_event_rsvp_audience || null,
       my_event_rsvp_revision: o.my_event_rsvp_revision ?? null,
+      photo_url: photoByVenue.get(o.venue_id) || null,
     };
   });
   return {
@@ -510,7 +519,7 @@ function install({router,pool,auth,write}) {
   router.get('/rooms/invite/:token',auth.optionalAuth,H.noStore,H.wrap(async(req,res)=>{
     const token=H.text(req.params.token,'invite',80,{required:true});
     if(!await journeyAvailable(pool))throw new H.HttpError(503,'Plan invite links are not available yet');
-    const found=await pool.query(`SELECT r.id,r.name,r.event_date,r.state,u.display_name AS owner_name
+    const found=await pool.query(`SELECT r.id,r.name,to_char(r.event_date,'YYYY-MM-DD') AS event_date,r.state,r.selected_venue_id,r.owner_rsvp_status,u.display_name AS owner_name,u.avatar_url AS owner_avatar_url
       FROM launch_rooms r JOIN users u ON u.id=r.owner_id
       WHERE r.invite_token=$1 AND r.state<>'cancelled' AND u.is_active IS TRUE`,[token]);
     if(!found.rows.length)throw new H.HttpError(404,'Invite unavailable');
@@ -522,8 +531,29 @@ function install({router,pool,auth,write}) {
       blocked=!rel;
       membership=(await pool.query('SELECT status FROM launch_room_members WHERE room_id=$1 AND user_id=$2',[roomRow.id,me])).rows[0]||null;
     }
+    const stop=(await pool.query(`SELECT o.venue_id,to_char(o.start_time,'HH24:MI') AS start_time,to_char(o.reservation_time,'HH24:MI') AS reservation_time,to_jsonb(v) AS venue
+      FROM launch_room_options o JOIN venues v ON v.id=o.venue_id
+      WHERE o.room_id=$1
+      ORDER BY CASE WHEN o.venue_id=$2 THEN 0 ELSE 1 END,o.position,o.created_at
+      LIMIT 1`,[roomRow.id,roomRow.selected_venue_id])).rows[0]||null;
+    const venue=stop&&stop.venue||null;
+    const going=(await pool.query(`SELECT (
+        CASE WHEN COALESCE(r.owner_rsvp_status,'going')='going' THEN 1 ELSE 0 END
+        + (SELECT count(*)::int FROM launch_room_members m WHERE m.room_id=r.id AND m.status='accepted' AND m.rsvp_status='going')
+      ) AS going_count FROM launch_rooms r WHERE r.id=$1`,[roomRow.id])).rows[0];
+    const photo=venue?publicPhoto(venue):null;
+    const goingCount=going?Number(going.going_count):NaN;
     res.json({
-      invite:{room_id:roomRow.id,name:roomRow.name,event_date:roomRow.event_date,state:roomRow.state,owner_name:roomRow.owner_name,membership:membership&&membership.status||null,can_request:!!me&&!blocked&&(!membership||membership.status==='left'||membership.status==='declined'),signed_in:!!me},
+      invite:{
+        room_id:roomRow.id,name:roomRow.name,event_date:roomRow.event_date,state:roomRow.state,
+        owner_name:roomRow.owner_name,owner_avatar_url:safePublicHttps(roomRow.owner_avatar_url),
+        venue_name:venue&&venue.name||null,venue_neighborhood:venue&&venue.neighborhood||null,
+        venue_type:venue&&venue.type||null,venue_slug:venue&&venue.slug||null,
+        venue_photo_url:photo&&photo.has_real_photo?photo.url:null,
+        start_time:stop&&(stop.reservation_time||stop.start_time)||null,
+        going_count:Number.isFinite(goingCount)?goingCount:null,
+        membership:membership&&membership.status||null,can_request:!!me&&!blocked&&(!membership||membership.status==='left'||membership.status==='declined'),signed_in:!!me
+      },
       joins_automatically:false
     });
   }));
