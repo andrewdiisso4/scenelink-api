@@ -33,6 +33,12 @@ test('home rail drops non-Boston and photo-less venues',async()=>{
   const ids=[...dom.window.document.querySelectorAll('#phase8TonightGrid article')].map(a=>a.dataset.slVenueId).sort();
   assert.deepEqual(ids,['ok-1','ok-2','ok-3']);
   assert(!dom.window.document.querySelector('#phase8TonightGrid img[src*="placeholder"]'));
+  for (const card of dom.window.document.querySelectorAll('#phase8TonightGrid article')) {
+    const name = card.querySelector('.sl-phase8-venue-name');
+    const meta = card.querySelector('.sl-phase8-venue-meta');
+    assert(name && name.textContent.trim() && name.textContent.trim() !== '–' && name.textContent.trim() !== '--', 'venue name');
+    assert(meta && /·/.test(meta.textContent) && !/^[-–—\s·]+$/.test(meta.textContent), 'category and area');
+  }
   // Extra rows are requested so client-side filtering keeps the rail full, and no area outside Boston is queried.
   assert(calls.length>=4 && calls.every(p=>p.limit>=16));
   assert(!calls.some(p=>/cambridge|somerville|brookline/i.test(p.neighborhood||'')));
@@ -50,6 +56,12 @@ test('credited photos are featured before Places-proxy photos, which only fill',
   assert.equal(w.SLHomeRail.isCityOfBoston({city:'boston',neighborhood:'Kendall'}),false);
   assert.equal(w.SLHomeRail.isCityOfBoston({city:'Boston',neighborhood:'Jamaica Plain'}),true);
  }finally{dom.window.close();}
+});
+test('home place cards keep the venue name, area and category visible',()=>{
+ const css=read('css/sl-home-v2.css');
+ assert.match(css,/sl-phase8-venue-name \{[^}]*min-height:\s*1\.25em/);
+ assert.match(css,/sl-phase8-venue-card \{ min-height: 430px/);
+ assert.doesNotMatch(css,/sl-phase8-venue-card \{ min-height: 348px; height: 348px; \}/);
 });
 test('home page features no Cambridge venue chip or tab',()=>{
  const html=read('index.html');

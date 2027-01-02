@@ -76,18 +76,18 @@
   function renderVenueCard(v){
     var hood = v.neighborhood || v.city || 'Boston';
     var type = v.cuisine || v.category || v.type || 'Venue';
+    var name = String(v.name || '').trim() || 'Boston venue';
     var desc = v.short_desc || v.description || v.address || '';
     var rating = 'Venue details';
     var licensed = window.SLVenueData.licensedPhotoMarkup ? window.SLVenueData.licensedPhotoMarkup(v) : '';
     return '<article class="sl-phase8-venue-card" data-sl-venue-id="' + esc(v.id || '') + '">' +
-      (licensed || '<a href="' + esc(venueUrl(v)) + '" class="sl-phase8-venue-image" aria-label="Open ' + esc(v.name) + '"><img src="' + esc(v.thumbnail_url) + '" alt="' + esc(v.name || 'Venue photo') + '" style="width:100%;height:100%;object-fit:cover"></a>') +
+      (licensed || '<a href="' + esc(venueUrl(v)) + '" class="sl-phase8-venue-image" aria-label="Open ' + esc(name) + '"><img src="' + esc(v.thumbnail_url) + '" alt="' + esc(name) + '" style="width:100%;height:100%;object-fit:cover"></a>') +
       '<div class="sl-phase8-venue-body">' +
       '<div class="sl-phase8-venue-meta">' + esc(type) + ' · ' + esc(hood) + '</div>' +
-      '<h3 class="sl-phase8-venue-name">' + esc(v.name || 'Boston venue') + '</h3>' +
+      '<h3 class="sl-phase8-venue-name">' + esc(name) + '</h3>' +
       (desc ? '<p class="sl-phase8-venue-desc">' + esc(desc).slice(0, 145) + '</p>' : '') +
       '<div class="sl-phase8-venue-actions">' +
-      '<a class="sl-phase8-mini-btn" href="' + esc(venueUrl(v)) + '">' + rating + '</a>' +
-      (window.SLVenueActions && window.SLVenueActions.bar ? window.SLVenueActions.bar(v) : '<button type="button" class="sl-phase8-mini-btn gold" data-sl-action="save" data-sl-venue-id="' + esc(v.id || '') + '" data-sl-venue-name="' + esc(v.name || '') + '"><i class="far fa-heart"></i> Save</button>') +
+      (window.SLVenueActions && window.SLVenueActions.bar ? window.SLVenueActions.bar(v) : '<a class="sl-phase8-mini-btn" href="' + esc(venueUrl(v)) + '">' + rating + '</a><button type="button" class="sl-phase8-mini-btn gold" data-sl-action="save" data-sl-venue-id="' + esc(v.id || '') + '" data-sl-venue-name="' + esc(v.name || '') + '"><i class="far fa-heart"></i> Save</button>') +
       '</div></div></article>';
   }
   function renderSkeleton(grid, n){
@@ -132,7 +132,7 @@
       var key = v.id != null ? 'id:' + v.id : 'row:' + mixed.length;
       if (seen[key]) return;
       seen[key] = true;
-      if (!isCityOfBoston(v) || photoTier(v) === 0) return;
+      if (!isCityOfBoston(v) || photoTier(v) === 0 || !String(v.name || '').trim()) return;
       mixed.push(v); areaOf.push(li);
     });
     var norm = function(s){ return String(s || '').toLowerCase().replace(/[^a-z0-9 ]+/g, '').replace(/\s+/g, ' ').trim(); };

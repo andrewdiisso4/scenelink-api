@@ -196,6 +196,21 @@ test('More menu is a keyboard menu button', () => {
   w.close();
 });
 
+test('a signed-in business session is recognized on the dashboard, not shown as Sign in', () => {
+  const d = new JSDOM(read('business.html'), {url: 'https://scenelink.test/business-dashboard', runScripts: 'outside-only', pretendToBeVisual: true});
+  const w = d.window;
+  w.localStorage.setItem('sl_biz_token', 'biz-token');
+  w.SLBizAccess = { user: () => ({ venue_name: 'El Pelon', email: 'owner@example.test' }) };
+  w.eval(read('js/sl-header-boot.js'));
+  w.eval(read('js/sl-header.js'));
+  w.document.dispatchEvent(new w.Event('DOMContentLoaded'));
+  const header = w.document.getElementById('slHeader');
+  assert.equal(header.getAttribute('data-slh-auth'), 'in');
+  assert.equal(w.document.querySelector('[data-slh-signin]').hidden, true);
+  assert.match(w.document.querySelector('[data-slh-name]').textContent, /El Pelon/);
+  w.close();
+});
+
 test('home hero shows the live visible venue count with a sensible fallback', () => {
   const html = read('index.html');
   assert.match(html, /data-sl-proof="venues">6,500\+</);
