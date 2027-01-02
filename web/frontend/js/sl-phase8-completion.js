@@ -86,8 +86,7 @@
       '<h3 class="sl-phase8-venue-name">' + esc(v.name || 'Boston venue') + '</h3>' +
       (desc ? '<p class="sl-phase8-venue-desc">' + esc(desc).slice(0, 145) + '</p>' : '') +
       '<div class="sl-phase8-venue-actions">' +
-      '<a class="sl-phase8-mini-btn" href="' + esc(venueUrl(v)) + '">' + rating + '</a>' +
-      (window.SLVenueActions && window.SLVenueActions.bar ? window.SLVenueActions.bar(v) : '<button type="button" class="sl-phase8-mini-btn gold" data-sl-action="save" data-sl-venue-id="' + esc(v.id || '') + '" data-sl-venue-name="' + esc(v.name || '') + '"><i class="far fa-heart"></i> Save</button>') +
+      (window.SLVenueActions && window.SLVenueActions.bar ? window.SLVenueActions.bar(v) : '<a class="sl-phase8-mini-btn" href="' + esc(venueUrl(v)) + '">' + rating + '</a><button type="button" class="sl-phase8-mini-btn gold" data-sl-action="save" data-sl-venue-id="' + esc(v.id || '') + '" data-sl-venue-name="' + esc(v.name || '') + '"><i class="far fa-heart"></i> Save</button>') +
       '</div></div></article>';
   }
   function renderSkeleton(grid, n){

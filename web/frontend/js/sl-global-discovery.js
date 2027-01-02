@@ -130,7 +130,7 @@
     a.className = 'sl-fullmap-link sl-fullmap-link--float';
     var cat = /nightlife/.test(location.pathname) ? '?category=nightlife' : '';
     a.href = '/map' + cat;
-    a.textContent = 'Full map: every venue + event';
+    a.textContent = /nightlife/.test(location.pathname) ? 'Full nightlife map' : 'Full map: every venue + event';
     var host = canvas.parentNode;
     if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
     host.appendChild(a);

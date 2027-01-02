@@ -36,9 +36,8 @@
 
 /* --- Modern Pin Animations (subtle, professional) --- */
 @keyframes sl-pin-enter {
-    0% { opacity: 0; transform: scale(0.4) translateY(-8px); }
-    70% { opacity: 1; transform: scale(1.05) translateY(1px); }
-    100% { opacity: 1; transform: scale(1) translateY(0); }
+    0% { opacity: 0; transform: scale(0.95); }
+    100% { opacity: 1; transform: scale(1); }
 }
 @keyframes sl-pin-float {
     0%, 100% { transform: translateY(0); }

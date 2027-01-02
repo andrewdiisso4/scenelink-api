@@ -20,7 +20,7 @@
   const valid = (epoch, session) => epoch === state.epoch && session === C().token();
   const name = u => u.display_name || u.username || 'SceneLink member';
   function status(id, text, kind) { const el = $(id); if (el) { el.textContent = text; el.dataset.kind = kind || ''; } }
-  function errorText(e) { return e.status === 401 ? 'Your session changed or expired. Sign in again to continue.' : e.code === 'STALE_PROFILE' ? 'This profile changed in another session. Reload the saved profile before applying your draft again.' : e.message || 'This service is unavailable. Please retry.'; }
+  function errorText(e) { return e.status === 401 ? 'Your session changed or expired. Sign in again to continue.' : e.code === 'STALE_PROFILE' ? 'This profile changed in another session. Reload the saved profile before applying your draft again.' : e.code === 'EMAIL_VERIFICATION_REQUIRED' ? 'Verify your email before uploading a photo.' : e.message || 'This service is unavailable. Please retry.'; }
   function avatar(u, small) {
     const url = C().safeUrl(u.avatar_url, true), cl = 'slsp-avatar' + (small ? ' slsp-person-avatar' : ''), initial = name(u).trim().slice(0,1).toUpperCase();
     return url ? '<img class="' + cl + '" src="' + E(url) + '" data-initial="' + E(initial) + '" alt="" referrerpolicy="no-referrer">' : '<span class="' + cl + '" aria-hidden="true">' + E(initial) + '</span>';
@@ -435,7 +435,7 @@
       if(result.pending_review){status('slspAvatarStatus','The provider is reviewing this photo. It has not been attached to your profile.');return;}
       if(!result.asset||result.asset.kind!=='avatar'||!C().safeUrl(result.asset.url,true))throw new Error('Upload did not return a verified profile photo. Reload your profile before retrying.');
       const read=await C().request('/users/me');if(!valid(epoch,session))return;if(!read.user||read.user.id!==state.user.id||read.user.avatar_url!==result.asset.url||!Number.isSafeInteger(read.user.profile_revision)||read.user.profile_revision<=beforeRevision)throw new Error('The uploaded photo could not be confirmed on your account.');input.value='';state.user=read.user;publishProfile(read.user);const onlyUpload=read.user.profile_revision===beforeRevision+1;if(onlyUpload)host.querySelectorAll('#slspEditForm,#slspSettingsForm').forEach(f=>{if(Number(f.dataset.revision)===beforeRevision)f.dataset.revision=read.user.profile_revision;});status('slspAvatarStatus',onlyUpload?'Photo saved and read back. Other profile edits are still unsaved.':'Photo saved and read back. Your account also changed elsewhere. Reload saved profile before applying other edits; your draft is unchanged.','success');const hero=host.querySelector('.slsp-hero');if(hero)hero.outerHTML=renderHero();if($('slspAvatarPreview'))$('slspAvatarPreview').innerHTML=photoPreview(read.user);if($('slspRemoveAvatar'))$('slspRemoveAvatar').hidden=false;
-    }catch(e){if(valid(epoch,session))status('slspAvatarStatus',errorText(e)+' Check the saved profile before retrying an upload.','error');}
+    }catch(e){if(valid(epoch,session))status('slspAvatarStatus',errorText(e)+(e.code==='EMAIL_VERIFICATION_REQUIRED'?'':' Check the saved profile before retrying an upload.'),'error');}
     finally{state.busy.delete('avatar');state.busy.delete('profile-mutation');closeCrop();if(progress&&progress.isConnected)progress.hidden=true;if(button&&button.isConnected)button.disabled=false;if(input.isConnected)input.disabled=false;}
   }
   function hasUnsavedDraft(form) {

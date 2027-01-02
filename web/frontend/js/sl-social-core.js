@@ -32,6 +32,15 @@
       return localStorage.getItem('sl_jwt_token') || '';
     } catch (_) { return ''; }
   }
+  function confirmedAssetUrl(value) {
+    if (typeof value !== 'string' || /[\s\\]/.test(value)) return null;
+    if (/^\/api\/media\/file\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)) return value.toLowerCase();
+    try {
+      var url = new URL(value);
+      if (url.protocol !== 'https:' || url.username || url.password) return null;
+      return url.href;
+    } catch (_) { return null; }
+  }
   function isLoggedIn() { return !!token(); }
 
   // Core fetch with timeout + normalized result. Never throws.
@@ -198,10 +207,10 @@
                 if(!result.ok){resolve(result);return;}
                 var data=result.data || {},asset=data.asset;
                 if(data.pending_review===true){resolve({ok:false,pending_review:true,error:'This photo is awaiting provider review. It has not been attached to your profile or post.'});return;}
-                var url;
-                try {url=new URL(asset && asset.url);if(url.protocol!=='https:'||url.username||url.password)throw Error();}catch(_){resolve({ok:false,error:'The service did not confirm a saved photo.'});return;}
+                var url = confirmedAssetUrl(asset && asset.url);
+                if(!url){resolve({ok:false,error:'The service did not confirm a saved photo.'});return;}
                 if(!asset || typeof asset.id!=='string' || !asset.id || asset.kind!==kind){resolve({ok:false,error:'The service did not confirm a saved photo.'});return;}
-                resolve({ok:true,url:url.href,asset:asset});
+                resolve({ok:true,url:url,asset:asset});
               }).catch(function(){resolve(changed()?sessionError():{ok:false,error:'Upload confirmation failed. No photo was attached to this draft.'});});
             };
             reader.readAsDataURL(file);

@@ -103,6 +103,19 @@ test('photo posts and avatars work end to end once Cloudinary env vars are set',
     assert.equal(foreign.status,400,'only images uploaded to this account can be attached');
   });
 
+  await t.test('database-store photo URLs attach to posts when Cloudinary is not configured',async()=>{
+    delete env.CLOUDINARY_URL;delete env.CLOUDINARY_UPLOAD_PRESET;
+    try{
+      const up=await call(me,'POST','/media/upload',{kind:'post',data:image});
+      assert.equal(up.status,201);assert.match(up.data.asset.url,/^\/api\/media\/file\/[0-9a-f-]{36}$/);
+      const created=await call(me,'POST','/posts',{body:'Database photo post',image_url:up.data.asset.url,audience:'public'});
+      assert.equal(created.status,201);assert.equal(created.data.post.image_url,up.data.asset.url);
+    }finally{
+      env.CLOUDINARY_URL='cloudinary://fixture-key:fixture-secret@fixturecloud';
+      env.CLOUDINARY_UPLOAD_PRESET='fixture-preset';
+    }
+  });
+
   await t.test('a preset that prefixes the public ID (folder / public_id_prefix) is rejected, so nothing is attached',async()=>{
     providerMode='folder-prefix';
     try{
