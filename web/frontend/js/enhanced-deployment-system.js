@@ -14,12 +14,12 @@ class EnhancedDeploymentSystem {
         ];
         
         this.requiredCSS = [
-            'css/universal-enhanced-header.css?v=connected-20270101-launch-v13',
-            'css/page-header-consistent.css?v=connected-20270101-launch-v13'
+            'css/universal-enhanced-header.css?v=connected-20270102-surface-gaps',
+            'css/page-header-consistent.css?v=connected-20270102-surface-gaps'
         ];
         
         this.requiredJS = [
-            'js/universal-header-consistency.js?v=connected-20270101-launch-v13'
+            'js/universal-header-consistency.js?v=connected-20270102-surface-gaps'
         ];
         
         this.init();
@@ -43,10 +43,10 @@ class EnhancedDeploymentSystem {
 
     applyUniversalEnhancements() {
         // Apply universal header CSS if not already present
-        this.ensureCSSLoaded('css/universal-enhanced-header.css?v=connected-20270101-launch-v13');
+        this.ensureCSSLoaded('css/universal-enhanced-header.css?v=connected-20270102-surface-gaps');
         
         // Apply universal header JavaScript
-        this.ensureJSLoaded('js/universal-header-consistency.js?v=connected-20270101-launch-v13');
+        this.ensureJSLoaded('js/universal-header-consistency.js?v=connected-20270102-surface-gaps');
         
         // Apply consistent footer
         this.updateFooterBrand();
@@ -249,8 +249,8 @@ class EnhancedDeploymentSystem {
                 console.log('Enhanced filters added');
                 
                 // Load enhanced filters CSS and JS
-                this.ensureCSSLoaded('css/tonights-picks-enhanced-filters.css?v=connected-20270101-launch-v13');
-                this.ensureJSLoaded('js/enhanced-filters-interactive.js?v=connected-20270101-launch-v13');
+                this.ensureCSSLoaded('css/tonights-picks-enhanced-filters.css?v=connected-20270102-surface-gaps');
+                this.ensureJSLoaded('js/enhanced-filters-interactive.js?v=connected-20270102-surface-gaps');
             }
         }
     }
