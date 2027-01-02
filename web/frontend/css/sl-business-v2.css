@@ -139,7 +139,7 @@ html[data-sl-design] body #bizDashboard .bd-b-g,#bizDashboard #bdShareListing,#b
 @media(max-width:1023px){
  #bizDashboard .bd-side.bd-side-open{display:flex;flex-direction:column;position:fixed;z-index:40;top:64px;left:0;bottom:0;width:min(320px,88vw);padding:16px;background:#101014;border-right:1px solid var(--b2-line);overflow:auto}
  #bizDashboard .bd-lower,#bizDashboard .bd-kpis{grid-template-columns:1fr 1fr}
- #bizDashboard .bd-mobile-bar{display:flex;align-items:center;gap:8px;width:100%;padding:10px 12px 0;box-sizing:border-box}
+ #bizDashboard .bd-mobile-bar{display:flex;align-items:center;gap:8px;width:100%;padding:0 0 16px;box-sizing:border-box}
  #bizDashboard .bd-mobile-venue{flex:1;min-width:0;display:flex;align-items:center;gap:10px;min-height:48px;padding:4px 10px;border-radius:14px;border:1px solid var(--b2-line);background:var(--b2-surface);color:var(--b2-text);font-weight:700}
  #bizDashboard .bd-mobile-venue span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  #bizDashboard .bd-pagehead{flex-direction:column}
@@ -153,4 +153,6 @@ html[data-sl-design] body #bizDashboard .bd-b-g,#bizDashboard #bdShareListing,#b
  #bizDashboard .bd-overview-layout,#bizDashboard .bd-lower{grid-template-columns:1fr}
  #bizDashboard .bd-kpis{grid-template-columns:1fr 1fr}
  #bizDashboard .bd-pagehead h2{font-size:24px}
+ #bizDashboard .bd-trend{min-height:0}
+ #bizDashboard .bd-trend svg{height:96px}
 }

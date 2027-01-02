@@ -82,6 +82,27 @@
   function titleCase(value) {
     return String(value || '').replace(/\b\w/g, ch => ch.toUpperCase());
   }
+  function bostonToday() {
+    return new Date().toLocaleDateString('en-CA', {timeZone: 'America/New_York'});
+  }
+  function formatEventClock(value) {
+    const match = /^(\d{1,2}):(\d{2})/.exec(String(value || ''));
+    if (!match) return '';
+    const hour = Number(match[1]);
+    const suffix = hour < 12 ? 'AM' : 'PM';
+    const hour12 = hour % 12 === 0 ? 12 : hour % 12;
+    return hour12 + ':' + match[2] + ' ' + suffix;
+  }
+  function formatEventWhen(event) {
+    const day = String(event && event.date || '').slice(0, 10);
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+    if (!match) return '';
+    const label = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12)).toLocaleDateString('en-US', {
+      weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC'
+    });
+    const time = formatEventClock(event && event.start_time);
+    return time ? label + ' · ' + time : label;
+  }
 
   api.renderActivity = function (data) {
     const row = $('bdKpiRow');
@@ -180,7 +201,7 @@
       ]);
       photoCount = Array.isArray(photos.photos) ? photos.photos.length : 0;
       if (!photoCount && (venue.cover_image_url || venue.image_url)) photoCount = 1;
-      const upcoming = (events.events || []).filter(event => event && event.date && event.date >= new Date().toISOString().slice(0, 10));
+      const upcoming = (events.events || []).filter(event => event && event.date && String(event.date).slice(0, 10) >= bostonToday());
       eventCount = upcoming.length;
       renderStrength();
       const reviewHost = $('bdOverviewReviews');
@@ -206,7 +227,7 @@
         }));
       }
       const eventHost = $('bdOverviewEvents');
-      if (eventHost) eventHost.innerHTML = upcoming.length ? upcoming.slice(0, 3).map(event => '<p><strong>' + esc(event.title) + '</strong><br>' + esc(event.date) + '</p>').join('') : '<p>No upcoming events yet.</p>';
+      if (eventHost) eventHost.innerHTML = upcoming.length ? upcoming.slice(0, 3).map(event => '<p><strong>' + esc(event.title) + '</strong><br>' + esc(formatEventWhen(event)) + '</p>').join('') : '<p>No upcoming events yet.</p>';
       const promoHost = $('bdOverviewPromos');
       if (promoHost) {
         const active = (promos.promos || []).filter(promo => promo && promo.is_active);

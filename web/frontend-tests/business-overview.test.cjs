@@ -57,7 +57,10 @@ test('overview KPI cards use the analytics payload and do not invent plan adds',
     });
     if (String(url).includes('/venues')) return reply({venues:[{...owner.venue, is_primary:true}]});
     if (String(url).includes('/photos')) return reply({photos:[{id:'p1'}]});
-    if (String(url).includes('/events')) return reply({events:[]});
+    if (String(url).includes('/events')) return reply({events:[
+      {id:'e1', title:'Tuesday carnitas night', date:'2027-01-07', start_time:'19:30:00'},
+      {id:'e2', title:'Late kitchen', date:'2027-01-08'},
+    ]});
     if (String(url).includes('/reviews')) return reply({reviews:[], venue_id:owner.venue_id});
     if (String(url).includes('/promos')) return reply({promos:[]});
     if (String(url).includes('/team')) return reply({members:[]});
@@ -69,7 +72,9 @@ test('overview KPI cards use the analytics payload and do not invent plan adds',
       w.eval(fs.readFileSync(path.join(root, new URL(script.src).pathname), 'utf8'));
     }
   }
-  await new Promise(resolve => setTimeout(resolve, 30));
+  for (let i = 0; i < 20 && !/carnitas|upcoming events/i.test(w.document.getElementById('bdOverviewEvents').textContent); i++) {
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
   const text = w.document.getElementById('bdKpiRow').textContent;
   assert.match(text, /Profile views/);
   assert.match(text, /12/);
@@ -85,4 +90,7 @@ test('overview KPI cards use the analytics payload and do not invent plan adds',
   assert.match(w.document.getElementById('bdShareUrl').value, /\/venues\/fixture-cafe$/);
   assert.match(w.document.getElementById('bdGreeting').textContent, /^Good (morning|afternoon|evening), Elena$/);
   assert.match(w.document.getElementById('bdStrengthScore').textContent, /%/);
+  assert.match(w.document.getElementById('bdOverviewEvents').textContent, /Thu, Jan 7 · 7:30 PM/);
+  assert.match(w.document.getElementById('bdOverviewEvents').textContent, /Fri, Jan 8/);
+  assert.doesNotMatch(w.document.getElementById('bdOverviewEvents').textContent, /2027-01-0/);
 });
