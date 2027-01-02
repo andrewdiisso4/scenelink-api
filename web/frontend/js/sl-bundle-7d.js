@@ -5611,10 +5611,41 @@ if (typeof module !== 'undefined' && module.exports) {
     const evidence = venue && venue.field_provenance && venue.field_provenance[key];
     return evidence && evidence.status === 'reviewed' ? evidence : null;
   }
+  function categoryLabel(value) {
+    return String(value || '').replace(/[_-]+/g, ' ').replace(/\S+/g, word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase());
+  }
+  function locationLabel(venue) {
+    const street = String((venue && venue.address) || '').trim();
+    return street && /\d/.test(street) ? 'Address' : 'Area';
+  }
+  function usablePhotoUrl(photo, photoUrl) {
+    if (photo && photo.url) return true;
+    const url = String(photoUrl || '');
+    return Boolean(url) && !url.includes('placeholder-');
+  }
+  function compactMark(venue) {
+    const initial = String((venue && venue.name) || '?').trim().charAt(0).toUpperCase() || '?';
+    return '<div class="sl-vd-mark" aria-hidden="true">' + E(initial) + '</div>';
+  }
+  function formatAddress(venue) {
+    const street = String((venue && venue.address) || '').trim();
+    const city = String((venue && venue.city) || '').trim();
+    const state = String((venue && venue.state) || '').trim();
+    const zip = String((venue && venue.zip_code) || '').trim();
+    if (!street) return [city, state, zip].filter(Boolean).join(', ');
+    const low = street.toLowerCase();
+    const parts = [street];
+    if (city && !low.includes(city.toLowerCase())) parts.push(city);
+    const escapedState = state.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (state && !new RegExp('(?:^|[,\\s])' + escapedState + '(?:$|[,\\s])', 'i').test(street)) parts.push(state);
+    if (zip && !low.includes(zip.toLowerCase())) parts.push(zip);
+    return parts.join(', ');
+  }
   function field(label, value, venue, key) {
+    if (!value) return '';
     const evidence = evidenceFor(venue, key);
-    const note = evidence ? 'Verified ' + evidence.observed_at : 'Unverified';
-    return '<div><dt>' + E(label) + '</dt><dd>' + E(value || 'Not provided') + ' <small>' + E(note) + '</small></dd></div>';
+    const note = evidence ? 'Verified ' + evidence.observed_at : '';
+    return '<div><dt>' + E(label) + '</dt><dd>' + E(value) + (note ? ' <small>' + E(note) + '</small>' : '') + '</dd></div>';
   }
   function bindVisit(v, content) {
     const button = content.querySelector('[data-mark-been]'), pane = content.querySelector('[data-visit-pane]'), seq = generation;
@@ -5640,9 +5671,9 @@ if (typeof module !== 'undefined' && module.exports) {
       }).catch(() => {});
     }
     loadRanking();
-    function reset() { paneRevision++; pane.hidden = true; pane.replaceChildren(); button.textContent = 'Mark Been'; button.setAttribute('aria-expanded','false'); }
+    function reset() { paneRevision++; pane.hidden = true; pane.replaceChildren(); button.textContent = 'Been here'; button.setAttribute('aria-expanded','false'); }
     function draw(entry, focus = false) {
-      button.textContent = entry.saved ? 'Been' : 'Mark Been';
+      button.textContent = entry.saved ? 'Been' : 'Been here';
       if (!entry.saved && historyState === 'loading' && !entry.payload) {
         if (!pane.hidden) {
           pane.innerHTML = '<p role="status">Checking your recent visits…</p><button type="button" class="sl-secondary" data-visit-cancel>Close</button>';
@@ -5704,7 +5735,7 @@ if (typeof module !== 'undefined' && module.exports) {
         if (visits.get(v.id)?.historical) visits.delete(v.id);
       }
       if (visits.has(v.id)) draw(visits.get(v.id),pane.contains(document.activeElement));
-      else button.textContent = 'Mark Been';
+      else button.textContent = 'Been here';
     }
     async function save(entry) {
       const session = syncVisitSession();
@@ -5799,7 +5830,7 @@ if (typeof module !== 'undefined' && module.exports) {
   function render(v, content) {
     const photo = window.SLVenueData.licensedPhoto && window.SLVenueData.licensedPhoto(v);
     const photoUrl = photo ? photo.url : v.thumbnail_url;
-    const booking = v.booking || {}, website = C().safeUrl(v.website), directions = C().safeUrl(v.google_maps_url);
+    const website = C().safeUrl(v.website), directions = C().safeUrl(v.google_maps_url);
     // A provider URL is not an in-site reservation integration.
     const price = v.price_label || (Number.isInteger(v.price_level) && v.price_level > 0 && v.price_level < 5 ? '$'.repeat(v.price_level) : null);
     const isClaimed = v.is_claimed === true;
@@ -5821,26 +5852,34 @@ if (typeof module !== 'undefined' && module.exports) {
     const claimLink = !isClaimed && v.id
       ? '<p class="sl-vd-claim" style="margin:18px 0 0;padding-top:12px;border-top:1px solid rgba(255,255,255,0.08);font-size:13px;color:rgba(255,255,255,0.58);text-align:right">Own this venue? <a href="/business?claim=' + encodeURIComponent(v.name) + '&amp;venue_id=' + encodeURIComponent(v.id) + '" style="color:#e3bc54;font-weight:600;text-decoration:none">Claim it →</a></p>'
       : '';
-    content.innerHTML = '<h1>' + E(v.name) + '</h1><p class="sl-muted">' + E([v.type,v.neighborhood || v.city].filter(Boolean).join(' · ')) + ownerBadge + '</p>' +
-      '<img class="sl-vd-image" src="' + E(photoUrl) + '"' + (photo ? ' style="height:auto;max-height:560px;object-fit:contain"' : '') + ' alt="' + E(photo ? (photo.credited ? (photo.street_view ? 'Street view near ' + v.name : v.name) : v.name + ' exterior, photographed ' + photo.date) : (v.thumbnail_url.includes('placeholder-') ? 'Venue photo unavailable' : v.name)) + '">' +
-      (photo && photo.credited ? '<p class="sl-photo-credit">' + window.SLVenueData.photoCreditHtml(photo) + '</p>' : '') +
-      (photo && !photo.credited ? '<p class="sl-photo-credit">Photo: <a href="' + E(photo.source) + '" target="_blank" rel="noopener noreferrer">' + E(photo.title) + ' by ' + E(photo.author) + '</a> · <a href="' + E(photo.licenseUrl) + '" target="_blank" rel="noopener noreferrer">' + E(photo.license) + '</a><br>Photographed ' + E(photo.date) + '. ' + E(photo.changes) + ' Historical exterior photo, not a current appearance or opening-hours guarantee. This photo is separately licensed; general site rights notices do not restrict its linked license.</p>' : '') +
-      '<p>' + E(v.description || 'No venue description has been provided.') + '</p>' +
-      '<dl class="sl-vd-fields">' + field('Address',[v.address,v.city,v.state,v.zip_code].filter(Boolean).join(', '), v, 'address') + field('Hours',friendlyHours(v.hours_display), v, 'hours_display') + field('Phone',friendlyPhone(v.phone), v, 'phone') + field('Price',price, v, 'price_level') + '</dl>' +
-      (v.slug ? '<p><a href="/venues/' + encodeURIComponent(v.slug) + '">Open the shareable venue page</a></p>' : '') +
-      '<p class="sl-muted">Open now: ' + E(v.open_now_status === 'open' ? 'Open according to listed hours' : v.open_now_status === 'closed' ? 'Closed according to listed hours' : 'Unknown — listed hours are missing or could not be read') + '.</p>' +
-      '<p class="sl-muted">' + E(window.SLVenueData.sourceText(v)) + '</p>' +
-      '<div class="sl-notice"><strong>No reservation has been made.</strong> SceneLink saves, plans and RSVPs do not book a table or buy a ticket. ' +
-      'In-site reservations are unavailable for this venue. Availability, reservation requests and provider confirmations are not connected; nothing has been submitted. Booking will remain on SceneLink when a supported integration is available.</div>' +
-      '<div class="sl-row">' +
-      (website ? '<a class="sl-link-button sl-secondary" href="' + E(website) + '" target="_blank" rel="noopener noreferrer">Venue website ↗</a>' : '') +
-      (directions ? '<a class="sl-link-button sl-secondary" href="' + E(directions) + '" target="_blank" rel="noopener noreferrer">Directions ↗</a>' : '') + '</div>' +
-      '<div class="sl-row" style="margin-top:18px"><button type="button" data-save-venue>Want to Try</button><button type="button" class="sl-secondary" data-mark-been aria-controls="sl-vd-visit" aria-expanded="false">Mark Been</button><button type="button" class="sl-secondary" data-add-list>Add to list</button><a class="sl-link-button sl-secondary" href="/plan-with-friends?venue_id=' + encodeURIComponent(v.id) + '">Plan with friends</a><button type="button" class="sl-secondary" data-review-venue>Write a review</button>' +
-      '<button type="button" class="sl-secondary" data-share-venue>Copy venue link</button><span data-venue-share-status role="status"></span></div>' +
+    const pageHref = v.slug ? '/venues/' + encodeURIComponent(v.slug) : '';
+    const hours = friendlyHours(v.hours_display);
+    const facts = field(locationLabel(v), formatAddress(v), v, 'address') + field('Hours', hours, v, 'hours_display') + field('Phone', friendlyPhone(v.phone), v, 'phone') + field('Price', price, v, 'price_level');
+    const openLine = v.open_now_status === 'open' ? '<p class="sl-muted">Open now</p>' : v.open_now_status === 'closed' ? '<p class="sl-muted">Closed now</p>' : '';
+    const more = '<button type="button" data-mark-been aria-controls="sl-vd-visit" aria-expanded="false">Been here</button><button type="button" data-review-venue>Write a review</button>' + (website ? '<a href="' + E(website) + '" target="_blank" rel="noopener noreferrer">Venue website ↗</a>' : '');
+    const actions = window.SLVenueActions && window.SLVenueActions.bar
+      ? window.SLVenueActions.bar({ id: v.id, name: v.name, slug: v.slug, lat: v.lat, lng: v.lng, address: formatAddress(v), phone: v.phone, reservation_url: v.reservation_url }, { more: more })
+      : '<div class="sl-place-actions sl-place-actions--sheet"><a class="sl-place-primary" data-sl-action="plan" data-sl-venue-id="' + E(v.id) + '" href="/plan-with-friends?venue_id=' + encodeURIComponent(v.id) + '">Plan with friends</a><div class="sl-place-icons"><button type="button" class="sl-place-icon" data-save-venue data-sl-action="save" data-sl-venue-id="' + E(v.id) + '" data-sl-venue-name="' + E(v.name) + '" aria-label="' + E('Save ' + v.name) + '">Save</button><button type="button" class="sl-place-icon" data-share-venue data-sl-action="share" data-sl-venue-id="' + E(v.id) + '" aria-label="' + E('Share ' + v.name) + '">Share</button></div><div class="sl-place-menu">' + more + '</div></div>';
+    const title = pageHref ? '<a class="sl-vd-headlink" href="' + E(pageHref) + '"><h1>' + E(v.name) + '</h1></a>' : '<h1>' + E(v.name) + '</h1>';
+    const meta = '<p class="sl-muted">' + E([categoryLabel(v.type), v.neighborhood || v.city].filter(Boolean).join(' · ')) + ownerBadge + '</p>';
+    const showPhoto = usablePhotoUrl(photo, photoUrl);
+    const imageHtml = showPhoto ? '<img class="sl-vd-image" src="' + E(photoUrl) + '"' + (photo ? ' style="height:auto;max-height:560px;object-fit:contain"' : '') + ' alt="' + E(photo ? (photo.credited ? (photo.street_view ? 'Street view near ' + v.name : v.name) : v.name + ' exterior, photographed ' + photo.date) : v.name) + '">' : '';
+    const heading = showPhoto ? title + meta : '<div class="sl-vd-head">' + compactMark(v) + '<div>' + title + meta + '</div></div>';
+    content.innerHTML = heading +
+      (showPhoto ? (pageHref ? '<a class="sl-vd-headlink" href="' + E(pageHref) + '" aria-label="' + E('Open ' + v.name) + '">' + imageHtml + '</a>' : imageHtml) : '') +
+      (showPhoto && photo && photo.credited ? '<p class="sl-photo-credit">' + window.SLVenueData.photoCreditHtml(photo) + '</p>' : '') +
+      (showPhoto && photo && !photo.credited ? '<p class="sl-photo-credit">Photo: <a href="' + E(photo.source) + '" target="_blank" rel="noopener noreferrer">' + E(photo.title) + ' by ' + E(photo.author) + '</a> · <a href="' + E(photo.licenseUrl) + '" target="_blank" rel="noopener noreferrer">' + E(photo.license) + '</a><br>Photographed ' + E(photo.date) + '. ' + E(photo.changes) + '</p>' : '') +
+      (v.description ? '<p>' + E(v.description) + '</p>' : '') +
+      (facts ? '<dl class="sl-vd-fields">' + facts + '</dl>' : '') +
+      openLine + actions +
+      '<span data-venue-share-status role="status"></span>' +
       '<div data-manual-share hidden></div><section id="sl-vd-visit" class="sl-panel" data-visit-pane aria-label="Log a venue visit" hidden></section>' +
-      promosBlock + photosBlock + '<p data-venue-status role="status"></p><h2>Community reviews</h2><div data-venue-reviews>Loading submitted reviews…</div>' + claimLink;
+      promosBlock + photosBlock + '<p data-venue-status role="status"></p><h2>Reviews</h2><div data-venue-reviews>Loading reviews…</div>' + claimLink;
+    const saveButton = content.querySelector('[data-sl-action="save"]');
+    if (saveButton) saveButton.setAttribute('data-save-venue', '');
     bindVisit(v, content);
-    const shareButton = content.querySelector('[data-share-venue]');
+    const shareButton = content.querySelector('[data-sl-action="share"]');
+    if (shareButton) shareButton.setAttribute('data-share-venue', '');
     shareButton.onclick = async () => {
       const seq = generation, status = content.querySelector('[data-venue-share-status]');
       // Start with a clean public route. Never copy filters, invitation state, or other page context.
@@ -5877,29 +5916,39 @@ if (typeof module !== 'undefined' && module.exports) {
         if (seq === generation) shareButton.disabled = false;
       }
     };
-    const image = content.querySelector('.sl-vd-image'), placeholder = '/assets/img/placeholder-venue.svg';
+    const image = content.querySelector('.sl-vd-image');
     function photoUnavailable() {
+      if (!image || !image.isConnected) return;
       image.removeEventListener('error', photoUnavailable);
-      image.alt = 'Venue photo unavailable';
       const credit = content.querySelector('.sl-photo-credit'); if (credit) credit.remove();
-      if (image.getAttribute('src') !== placeholder) image.src = placeholder;
+      const mark = document.createElement('div');
+      mark.className = 'sl-vd-mark';
+      mark.setAttribute('aria-hidden', 'true');
+      mark.textContent = String(v.name || '?').trim().charAt(0).toUpperCase() || '?';
+      const wrap = image.closest('a.sl-vd-headlink') || image;
+      wrap.replaceWith(mark);
     }
-    image.addEventListener('error', photoUnavailable, {once:true});
-    googlePhotoCredit(v, photo ? '' : photoUrl, image);
+    if (image) {
+      image.addEventListener('error', photoUnavailable, {once:true});
+      googlePhotoCredit(v, photo ? '' : photoUrl, image);
+      // A cached failure may have completed before the handler was attached.
+      if (image.complete && image.naturalWidth === 0) photoUnavailable();
+    }
     dataCredit(v, content);
-    // A cached failure may have completed before the handler was attached.
-    if (image.complete && image.naturalWidth === 0) photoUnavailable();
     content.querySelector('[data-save-venue]').onclick = async function () {
       this.disabled = true; const button = this, current = generation, status = content.querySelector('[data-venue-status]');
       try { if(window.SLVenueActions&&window.SLVenueActions.setFavorite)await window.SLVenueActions.setFavorite(v.id,true);else{const result=await C().once('save:' + v.id, () => C().request('/favorites/' + encodeURIComponent(v.id), {method:'POST'}));if(result.favorited!==true)throw new Error('The save was not confirmed. Please retry.');}
-        if (current !== generation) return; button.textContent = 'Saved to Want to Try'; status.textContent = 'Venue saved to Want to Try. This is not a reservation.';
+        if (current !== generation) return; button.textContent = 'Saved'; status.textContent = 'Saved to Want to Try.';
       } catch (e) { if (current === generation) { status.textContent = e.message; button.disabled = false; if(e.status===401 && window.SLAuthUI)window.SLAuthUI.open('login', button); } }
     };
-    content.querySelector('[data-add-list]').onclick = function(){if(window.SLVenueActions&&window.SLVenueActions.addToList)window.SLVenueActions.addToList(v.id,this);else content.querySelector('[data-venue-status]').textContent='List controls are unavailable. Please reload.';};
-    content.querySelector('[data-review-venue]').onclick = () => {
+    const addList = content.querySelector('[data-add-list]');
+    if (addList) addList.onclick = function(){if(window.SLVenueActions&&window.SLVenueActions.addToList)window.SLVenueActions.addToList(v.id,this);else content.querySelector('[data-venue-status]').textContent='List controls are unavailable. Please reload.';};
+    const openReview = () => {
       if (window.SLReviewModal) window.SLReviewModal.open(v.id, v.name);
       else content.querySelector('[data-venue-status]').textContent = 'Reviews are unavailable. Please retry later.';
     };
+    content.querySelectorAll('[data-review-venue]').forEach(btn => { btn.onclick = openReview; });
+    content._slOpenReview = openReview;
   }
   async function loadReviews(id, seq) {
     try {
@@ -5913,7 +5962,10 @@ if (typeof module !== 'undefined' && module.exports) {
         return '<article class="sl-item"><strong>' + E(r.display_name || r.username || 'SceneLink member') + '</strong>' +
           (Number(r.rating)>=1 && Number(r.rating)<=5 ? '<span> · ' + E(r.rating) + '/5</span>' : '') + '<p>' + E(r.content || r.body || '') + '</p>' +
           (photos.length ? '<p>' + photos.map(u => '<img src="' + E(u) + '" alt="" width="72" height="72" loading="lazy">').join(' ') + '</p>' : '') + reply + '</article>';
-      }).join('') : '<p>No community reviews have been submitted.</p>');
+      }).join('') : '<div class="sl-vd-empty"><p>No reviews yet.</p><button type="button" data-review-venue>Be the first to review</button></div>');
+      const first = host.querySelector('[data-review-venue]');
+      const content = overlay.querySelector('.sl-vd-content');
+      if (first && content && content._slOpenReview) first.onclick = content._slOpenReview;
     } catch (_) { if(seq===generation){const host=overlay.querySelector('[data-venue-reviews]');if(host)host.textContent='Community reviews are unavailable. No substitute reviews are shown.';} }
   }
   function fromLocation() {

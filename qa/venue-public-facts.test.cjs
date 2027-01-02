@@ -54,7 +54,7 @@ test('a server-rendered venue page does not publish an unsourced rating or an un
   });
   assert.doesNotMatch(hidden,/4\.9/);
   assert.doesNotMatch(hidden,/>400</);
-  assert.match(hidden,/No verified photo is stored for this venue/);
+  assert.match(hidden,/No photo yet for this venue/);
   assert.doesNotMatch(hidden,/\/api\/photo/);
 
   const shown=renderVenuePage({

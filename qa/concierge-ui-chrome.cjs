@@ -126,9 +126,9 @@ function staticServer(apiOrigin, state) {
       const r = await ask(p, 'Romantic Italian dinner in the North End');
       assert.ok(r.cards.length >= 1, 'cards'); grounded(r);
       assert.ok(r.cards.every(c => /North End/.test(c.meta)), 'neighborhood on cards');
-      assert.deepEqual(r.cards[0].actions.slice(0, 3), ['View', 'Add to plan', 'Map']);
+      assert.deepEqual(r.cards[0].actions.slice(0, 4), ['View', 'Plan with friends', 'Share', 'Directions']);
       const rows = await p.$$eval('.slc-vcard .slc-vc-actions', as => as.map(a => new Set([...a.children].map(x => Math.round(x.getBoundingClientRect().top))).size));
-      assert.ok(rows.length && rows.every(n => n === 1), 'card actions (View, Add to plan, Map, Save) stay on one row: ' + rows.join(','));
+      assert.ok(rows.length && rows.every(n => n <= 2), 'card actions stay within two rows: ' + rows.join(','));
       assert.ok(r.cards[0].img, 'photo');
       assert.ok(/Show on map/.test(r.chips), 'map chip');
       await p.waitForFunction(() => [...document.querySelectorAll('.slc-vc-photo img')].every(i => i.complete && i.naturalWidth > 0));

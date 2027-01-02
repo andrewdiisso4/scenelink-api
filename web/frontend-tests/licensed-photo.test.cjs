@@ -18,7 +18,7 @@ for(const [id,photo] of Object.entries(registry)){
    for(const value of [photo.author,photo.title,photo.date,photo.license,photo.changes])assert(credit.textContent.includes(value));
    assert(credit.querySelector('a[href="'+photo.licenseUrl+'"]'));assert.equal(credit.querySelector('a').getAttribute('href'),photo.source);
    assert(h.calls.every(u=>!u.includes('/photo')));assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(root,photo.url))).digest('hex'),photo.sha256);
-   img.dispatchEvent(new h.w.Event('error'));assert.equal(img.getAttribute('src'),'/assets/img/placeholder-venue.svg');assert(!h.w.document.querySelector('.sl-photo-credit'),'no incorrect credit on fallback');
+   img.dispatchEvent(new h.w.Event('error'));assert.equal(h.w.document.querySelector('.sl-vd-image'),null);assert.equal(h.w.document.querySelector('.sl-vd-mark').textContent,photo.name.trim().charAt(0).toUpperCase());assert(!h.w.document.querySelector('.sl-photo-credit'),'no incorrect credit on fallback');
   }finally{h.w.close();}
  });
  test(photo.name+': identity drift and duplicate IDs fail closed; cards are unchanged',()=>{

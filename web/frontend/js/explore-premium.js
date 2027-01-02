@@ -88,6 +88,7 @@ async function loadVenuesFromAPI(append){
         });
         var known = new Set((append ? allVenues : []).map(function(v){ return v.id; }));
         allVenues = (append ? allVenues : []).concat(loaded.filter(function(v){ if(known.has(v.id)) return false; known.add(v.id); return true; }));
+        window.allVenues = allVenues;
         // Keep canonical server order, including relevance and pagination boundaries.
         venueLoadState.offset = offset + data.venues.length;
         venueLoadState.total = Number.isFinite(Number(data.total)) ? Number(data.total) : allVenues.length;
@@ -114,7 +115,7 @@ function renderPagination(){
     box.style.cssText = 'padding:16px;grid-column:1/-1;text-align:center';
     var label = document.createElement('p');
     label.textContent = venueLoadState.error ? 'Venue service unavailable. No substitute venues are shown.' :
-        (venueLoadState.more ? 'Load more to see the remaining matching venues.' : 'Hours and availability are not confirmed.');
+        (venueLoadState.more ? 'Load more to see the remaining matching venues.' : 'That’s the matching list for this search.');
     box.appendChild(label);
     if (venueLoadState.more || venueLoadState.error) {
         var button = document.createElement('button');
@@ -262,7 +263,7 @@ function selectVenue(id){
     if(nameEl) nameEl.textContent = v.name;
 
     var ratingEl = document.getElementById('slCardRating');
-    if(ratingEl) ratingEl.innerHTML = '★ '+(v.rating ? parseFloat(v.rating).toFixed(1) : 'New');
+    if(ratingEl) ratingEl.innerHTML = (v.rating_source === 'member_rankings' && Number(v.rating) > 0) ? '★ '+parseFloat(v.rating).toFixed(1) : '';
 
     var peopleEl = document.getElementById('slCardPeople');
     if(peopleEl) {
@@ -277,7 +278,8 @@ function selectVenue(id){
     var typeEl = document.getElementById('slCardType');
     if(typeEl) typeEl.textContent = (v.type||'Venue') + (v.neighborhood ? ' · '+v.neighborhood : '');
 
-    if(w) w.classList.add('visible');
+    if(w){ w.classList.add('visible'); w.dataset.slVenueId = id; }
+    if(window.SLMapPopupPremium && typeof window.SLMapPopupPremium.upgrade === 'function') window.SLMapPopupPremium.upgrade(v);
 
     // Wire up View button to open real detail
     var viewBtn = document.getElementById('slCardViewBtn');
@@ -632,7 +634,7 @@ document.addEventListener('click',function(e){
     var card = document.getElementById('slVenueWrap');
     if(!card || !card.classList.contains('visible')) return;
     if(card.contains(e.target)) return;
-    if(e.target.closest('.sl-pin')) return;
+    if(e.target.closest('.sl-pin, .leaflet-marker-icon, .marker-cluster')) return;
     if(e.target.closest('.sl-map-toolbar')||e.target.closest('.sl-map-ctrls')||e.target.closest('.sl-crowd-index')) return;
     if(e.target.closest('.leaflet-container')){ dismissCard(); }
 });

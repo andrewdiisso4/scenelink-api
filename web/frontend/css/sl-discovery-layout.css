@@ -183,7 +183,7 @@ html[data-sl-layout="discovery-v1"] .sl-dl-hidden { display: none !important; }
 }
 @media (max-width: 1023px) {
   html[data-sl-layout="discovery-v1"] .sl-map-ctrls { top: 12px !important; bottom: auto !important; }
-  html[data-sl-layout="discovery-v1"] .sl-nightlife-app .sl-map-area { min-height: 360px !important; }
+  html[data-sl-layout="discovery-v1"] .sl-nightlife-app .sl-map-area { min-height: min(68vh, 560px) !important; }
 }
 
 /* compact selected-venue preview: no big empty "image unavailable" box */
@@ -195,7 +195,9 @@ html[data-sl-layout="discovery-v1"] #slVenueWrap .sl-venue-card { border-radius:
 html[data-sl-layout="discovery-v1"] #slVenueWrap .sl-venue-card-info { padding: 14px 16px 6px !important; }
 html[data-sl-layout="discovery-v1"] #slVenueWrap .sl-venue-card-name { font-size: 18px !important; }
 html[data-sl-layout="discovery-v1"] #slVenueWrap .sl-venue-card-actions { padding: 8px 16px 14px !important; gap: 8px !important; }
-html[data-sl-layout="discovery-v1"] #slVenueWrap .sl-venue-card-actions > * { height: 42px !important; min-height: 42px !important; }
+html[data-sl-layout="discovery-v1"] #slVenueWrap .sl-venue-card-actions > *:not(.sl-place-actions) { height: 42px !important; min-height: 42px !important; }
+html[data-sl-layout="discovery-v1"] #slVenueWrap .sl-place-actions { width: 100%; margin-top: 0; }
+html[data-sl-layout="discovery-v1"] #slVenueWrap .sl-venue-card-actions:has(.sl-place-actions) { display: block !important; }
 html[data-sl-layout="discovery-v1"] #slVenueWrap .sl-venue-close { top: 10px !important; right: 10px !important; width: 36px !important; height: 36px !important; }
 /* Desktop: reserve the toolbar slot's 130px from first paint; the slot is absolutely placed into that space so inserting it causes no layout shift. */
 @media (min-width: 1024px) {

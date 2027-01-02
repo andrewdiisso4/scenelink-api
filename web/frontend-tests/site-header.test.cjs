@@ -13,7 +13,7 @@ const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const pages = [...fs.readdirSync(root).filter(f => f.endsWith('.html')), ...fs.readdirSync(path.join(root, 'neighborhoods')).map(f => 'neighborhoods/' + f)]
   .filter(f => !['offline.html', 'newsletter-email.html'].includes(f));
 const venueHtml = require('../../src/services/venue-html');
-const TAG = 'connected-20270102-launch-audit';
+const TAG = 'connected-20270102-launch-v14';
 
 function boot(file, url, {signedIn = false, admin = false} = {}) {
   const dom = new JSDOM(read(file), {url: url || 'https://scenelink.test/' + file.replace(/\.html$/, ''), runScripts: 'outside-only', pretendToBeVisual: true});
@@ -213,8 +213,8 @@ test('a signed-in business session is recognized on the dashboard, not shown as 
 
 test('home hero shows the live visible venue count with a sensible fallback', () => {
   const html = read('index.html');
-  assert.match(html, /data-sl-proof="venues">6,500\+</);
-  assert.doesNotMatch(html, /6,973/);
+  assert.match(html, /data-sl-proof="venues">—</);
+  assert.doesNotMatch(html, /6,500\+|6,973/);
   const js = read('js/sl-phase8-completion.js');
   assert.match(js, /api\('\/venues\?limit=1'\)/);
   const route = fs.readFileSync(path.resolve(__dirname, '../../src/routes/neighborhoods.js'), 'utf8');

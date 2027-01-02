@@ -20,7 +20,7 @@
       if (!document.querySelector('link[href*="sl-discover.css"]')) {
         var css = document.createElement('link');
         css.rel = 'stylesheet';
-        css.href = '/css/sl-discover.css?v=connected-20270102-launch-audit';
+        css.href = '/css/sl-discover.css?v=connected-20270102-launch-v14';
         document.head.appendChild(css);
       }
       var section = document.createElement('section');

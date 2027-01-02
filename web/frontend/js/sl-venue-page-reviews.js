@@ -12,7 +12,7 @@
     const section = document.getElementById('slVenueReviews');
     if (!host || !section) return;
     const venueId = section.getAttribute('data-venue-id');
-    if (!venueId) { host.innerHTML = '<p>No community reviews have been submitted.</p>'; return; }
+    if (!venueId) { host.innerHTML = '<div class="sl-vd-empty"><p>No reviews yet.</p></div>'; return; }
     try {
       const api = window.SLConnected || window.SLApi;
       const data = api && api.request ? await api.request('/reviews?venue_id=' + encodeURIComponent(venueId))
@@ -30,13 +30,17 @@
           '<p>' + esc(r.content || '') + '</p>' +
           (photos.length ? '<p>' + photos.map(u => '<img src="' + esc(u) + '" alt="" width="72" height="72" loading="lazy">').join(' ') + '</p>' : '') +
           reply + '</article>';
-      }).join('') : '<p>No community reviews have been submitted.</p>');
-      if (window.SLReviewModal) {
+      }).join('') : '<div class="sl-vd-empty"><p>No reviews yet.</p><button type="button" data-review-venue>Be the first to review</button></div>');
+      const openReview = function () {
+        if (window.SLReviewModal) window.SLReviewModal.open(venueId, document.querySelector('h1') && document.querySelector('h1').textContent);
+      };
+      document.querySelectorAll('[data-review-venue]').forEach(function (btn) { btn.addEventListener('click', openReview); });
+      if (window.SLReviewModal && data.my_review) {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'slv-action';
-        btn.textContent = data.my_review ? 'Edit your review' : 'Write a review';
-        btn.addEventListener('click', function () { window.SLReviewModal.open(venueId, document.querySelector('h1') && document.querySelector('h1').textContent); });
+        btn.textContent = 'Edit your review';
+        btn.addEventListener('click', openReview);
         host.appendChild(btn);
       }
     } catch (_) {

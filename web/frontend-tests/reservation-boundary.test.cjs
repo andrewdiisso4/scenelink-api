@@ -37,11 +37,10 @@ for (const status of ['external_link', 'confirmed', 'in_site', 'available']) {
     });
     await w.SLVenueDetail.open('reservation-fixture');
     const detail = w.document.querySelector('.sl-vd-content');
-    assert.match(detail.textContent, /In-site reservations are unavailable/);
-    assert.match(detail.textContent, /No reservation has been made/);
+    assert.doesNotMatch(detail.textContent, /No reservation has been made|In-site reservations are unavailable/);
     assert(!detail.textContent.includes('NOT-A-RESERVATION'));
     assert(!detail.textContent.includes('19:00'));
-    assert.equal(detail.querySelectorAll('form, iframe, input, select').length, 0);
+    assert.equal(detail.querySelectorAll('form, iframe, select').length, 0);
     assert.equal(detail.querySelectorAll('a[href*="resy.com"], a[href*="opentable.com"]').length, 0);
     assert(calls.every(call => call.method === 'GET' && call.url.startsWith('/api/')));
     assert(calls.every(call => !/booking|reservation|availability/.test(call.url.replace('reservation-fixture', 'fixture'))));

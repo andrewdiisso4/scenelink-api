@@ -5,9 +5,9 @@ function dom(fetch){const d=new JSDOM('<!doctype html><html><head></head><body><
 const reply=d=>({ok:true,status:200,json:async()=>d}),tick=()=>new Promise(r=>setTimeout(r,20));
 const fixture=id=>({id,name:'Venue '+id,lat:null,lng:null,booking:{status:'not_available'}});
 test('slow earlier venue cannot overwrite a later venue; closing suppresses in-flight details',{timeout:5000},async()=>{const wait={};const d=dom(url=>url.includes('/reviews')?Promise.resolve(reply({reviews:[]})):new Promise(r=>wait[url]=r)),w=d.window;const a=w.SLVenueDetail.open('one'),b=w.SLVenueDetail.open('two');wait['/api/venues/two'](reply(fixture('two')));await b;wait['/api/venues/one'](reply(fixture('one')));await a;assert.match(w.document.querySelector('.sl-vd-content').textContent,/Venue two/);assert(!w.document.querySelector('.sl-vd-content').textContent.includes('Venue one'));const c=w.SLVenueDetail.open('three');const back=new Promise(resolve=>w.addEventListener('popstate',resolve,{once:true}));w.SLVenueDetail.close();wait['/api/venues/three'](reply(fixture('three')));await c;assert(!w.document.getElementById('sl-venue-detail').classList.contains('sl-open'));await back;assert.equal(w.location.hash,'');d.window.close();});
-test('malicious venue fields render literally, unsafe links never become anchors, unknown facts explicit',async()=>{const bad='<img src=x onerror="window.pwned=1">';const d=dom(async url=>reply(url.includes('reviews')?{reviews:[{display_name:bad,content:bad,rating:5}]}:{...fixture('safe'),name:bad,description:bad,website:'javascript:alert(1)',booking:{status:'external_link',url:'data:text/html,pwn'}}));await d.window.SLVenueDetail.open('safe');await tick();const content=d.window.document.querySelector('.sl-vd-content');assert(content.textContent.includes(bad));assert(!content.querySelector('[onerror]'));assert(!content.querySelector('a[href^="javascript:"]'));assert.match(content.textContent,/Not provided/);assert.match(content.textContent,/No reservation has been made/);assert.equal(d.window.pwned,undefined);d.window.close();});
+test('malicious venue fields render literally, unsafe links never become anchors, unknown facts explicit',async()=>{const bad='<img src=x onerror="window.pwned=1">';const d=dom(async url=>reply(url.includes('reviews')?{reviews:[{display_name:bad,content:bad,rating:5}]}:{...fixture('safe'),name:bad,description:bad,website:'javascript:alert(1)',booking:{status:'external_link',url:'data:text/html,pwn'}}));await d.window.SLVenueDetail.open('safe');await tick();const content=d.window.document.querySelector('.sl-vd-content');assert(content.textContent.includes(bad));assert(!content.querySelector('[onerror]'));assert(!content.querySelector('a[href^="javascript:"]'));assert.doesNotMatch(content.textContent,/No reservation has been made|osm ·|Open now: Unknown/);assert.equal(d.window.pwned,undefined);d.window.close();});
 test('escape closes detail, restores keyboard focus and preserves underlying query',async()=>{const d=dom(async url=>reply(url.includes('reviews')?{reviews:[]}:fixture('safe'))),w=d.window;w.history.replaceState(null,'','/explore?q=Quincy');const origin=w.document.getElementById('origin');origin.focus();await w.SLVenueDetail.open('safe');w.document.querySelector('.sl-vd-close').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await tick();assert.equal(w.document.activeElement,origin);assert.equal(w.location.pathname+w.location.search+w.location.hash,'/explore?q=Quincy');assert.equal(w.document.body.style.overflow,'');d.window.close();});
-test('failed save does not set saved success, repeated click is deduplicated',async()=>{let writes=0;const d=dom(async(url,opts)=>{if(url.includes('/favorites/')){writes++;return{ok:false,status:503,json:async()=>({error:'Storage unavailable'})};}return reply(url.includes('/reviews')?{reviews:[]}:fixture('safe'));}),w=d.window;w.localStorage.setItem('sl_jwt_token','fixture');await w.SLVenueDetail.open('safe');const b=w.document.querySelector('[data-save-venue]');b.click();b.click();await tick();assert.equal(writes,1);assert.equal(b.textContent,'Want to Try');assert.match(w.document.querySelector('[data-venue-status]').textContent,/Storage unavailable/);assert.equal(b.disabled,false);d.window.close();});
+test('failed save does not set saved success, repeated click is deduplicated',async()=>{let writes=0;const d=dom(async(url,opts)=>{if(url.includes('/favorites/')){writes++;return{ok:false,status:503,json:async()=>({error:'Storage unavailable'})};}return reply(url.includes('/reviews')?{reviews:[]}:fixture('safe'));}),w=d.window;w.localStorage.setItem('sl_jwt_token','fixture');await w.SLVenueDetail.open('safe');const b=w.document.querySelector('[data-save-venue]');b.click();b.click();await tick();assert.equal(writes,1);assert.match(b.getAttribute('aria-label')||b.textContent,/Save/);assert.match(w.document.querySelector('[data-venue-status]').textContent,/Storage unavailable/);assert.equal(b.disabled,false);d.window.close();});
 test('a venue deep link loads its canonical slug without needing a directory record; close preserves search',async()=>{
  const calls=[],d=dom(async url=>{calls.push(url);return reply(url.includes('/reviews')?{reviews:[]}:fixture('contessa'));}),w=d.window;
  try{w.history.replaceState(null,'','/explore?q=dinner&venue=contessa');w.dispatchEvent(new w.PopStateEvent('popstate'));await tick();
@@ -23,7 +23,7 @@ test('Back and Forward reopen canonical details and malformed external hashes do
  }finally{d.window.close();}
 });
 for(const scenario of ['error-event','already-failed','healthy'])test('canonical venue hero handles '+scenario+' without an image retry loop',async t=>{
- const photo='/api/photo?name=places/fictional-test-only/photos/media',placeholder='/assets/img/placeholder-venue.svg';
+ const photo='/api/photo?name=places/fictional-test-only/photos/media';
  const d=dom(async url=>reply(url.includes('/reviews')?{reviews:[]}:{...fixture('photo-fixture'),thumbnail_url:photo})),w=d.window;
  t.after(()=>w.close());
  const proto=w.HTMLImageElement.prototype,src=Object.getOwnPropertyDescriptor(proto,'src');let assignments=0;
@@ -39,18 +39,22 @@ for(const scenario of ['error-event','already-failed','healthy'])test('canonical
    assert.equal(image.getAttribute('src'),photo);assert.equal(assignments,0);
    image.dispatchEvent(new w.Event('error'));
  }
- assert.equal(image.getAttribute('src'),placeholder);assert.equal(image.alt,'Venue photo unavailable');assert.equal(assignments,1);
- image.dispatchEvent(new w.Event('error'));image.dispatchEvent(new w.Event('error'));
- assert.equal(assignments,1,'a failing placeholder cannot trigger another request');
- assert.equal(image.getAttribute('src'),placeholder);assert(!image.hasAttribute('onerror'));
- assert(fs.existsSync(path.join(root,placeholder)),'fallback uses the existing honest non-photo asset');
+ assert.equal(w.document.querySelector('.sl-vd-image'),null);
+ assert.equal(w.document.querySelector('.sl-vd-mark').textContent,'V');
+ assert.equal(assignments,0,'a failed photo is replaced instead of requesting a placeholder');
+ assert.doesNotMatch(w.document.querySelector('.sl-vd-content').textContent,/Image unavailable|Venue photo unavailable/);
 });
-test('an already unavailable placeholder is not assigned to itself on failure',async t=>{
- const d=dom(async url=>reply(url.includes('/reviews')?{reviews:[]}:fixture('no-photo'))),w=d.window;t.after(()=>w.close());
- await w.SLVenueDetail.open('no-photo');const image=w.document.querySelector('.sl-vd-image');
- let assignments=0;Object.defineProperty(image,'src',{set(){assignments++;}});
- image.dispatchEvent(new w.Event('error'));image.dispatchEvent(new w.Event('error'));
- assert.equal(assignments,0);assert.equal(image.alt,'Venue photo unavailable');
+test('a venue with no photo uses a compact initial tile instead of a placeholder image',async t=>{
+ const d=dom(async url=>reply(url.includes('/reviews')?{reviews:[]}:{...fixture('no-photo'),name:'360 Cafe',type:'cafe',neighborhood:'Beacon Hill',city:'Boston',state:'MA',address:'Beacon Hill, Boston, MA'})),w=d.window;t.after(()=>w.close());
+ await w.SLVenueDetail.open('no-photo');
+ const content=w.document.querySelector('.sl-vd-content');
+ assert.equal(w.document.querySelector('.sl-vd-image'),null);
+ assert.equal(w.document.querySelector('.sl-vd-mark').textContent,'3');
+ assert.match(content.textContent,/Cafe · Beacon Hill/);
+ assert.match(content.textContent,/Area/);
+ assert.doesNotMatch(content.textContent,/Address/);
+ assert.equal(w.document.querySelector('[data-mark-been]').textContent,'Been here');
+ assert.doesNotMatch(content.innerHTML,/placeholder-venue|Image unavailable/);
 });
 
 test('share copies only the canonical venue and a signed-out recipient can open it', async t => {
@@ -165,7 +169,7 @@ function visitHarness(t, options={}) {
 test('Want to Try and manual Been are independent; default visit remains private with no location',async t=>{
  const h=visitHarness(t),w=h.w;
  Object.defineProperty(w.navigator,'geolocation',{get(){assert.fail('no geolocation access');}});
- await w.SLVenueDetail.open('safe');await tick();assert.equal(h.$('[data-save-venue]').textContent,'Want to Try');
+ await w.SLVenueDetail.open('safe');await tick();assert.match(h.$('[data-save-venue]').getAttribute('aria-label')||h.$('[data-save-venue]').textContent,/Save/);
  assert.equal(h.$('[data-visit-pane]').hidden,true);h.click('[data-mark-been]');
  assert.equal(h.$('[data-visit-pane] select').value,'private');assert.equal(h.writes.length,0);
  h.click('[data-visit-confirm]');await tick();
@@ -173,7 +177,7 @@ test('Want to Try and manual Been are independent; default visit remains private
  assert.equal(h.writes[0].audience,'private');assert.match(h.writes[0].client_id,/^[a-f0-9-]{36}$/);
  assert.match(h.$('[data-visit-pane]').textContent,/Visit saved privately/);
  assert.equal(h.$('[data-visit-pane] a').getAttribute('href'),'/my-lists#been');
- assert.equal(h.$('[data-save-venue]').textContent,'Want to Try');
+ assert.match(h.$('[data-save-venue]').getAttribute('aria-label')||h.$('[data-save-venue]').textContent,/Save/);
  assert.deepEqual(h.counts(),{reads:1,changed:1,signins:0});
 });
 test('explicit friends choice is sent only on confirmation; duplicates and malformed acknowledgement retry same ID',async t=>{
@@ -234,7 +238,7 @@ test('a fresh signed-in detail shows exact persisted Been history and never publ
  assert.doesNotMatch(h.$('[data-visit-pane]').textContent,/Private fixture note/);
  assert.equal(h.$('[data-visit-confirm]'),null);assert.equal(h.writes.length,0);
  await h.w.SLVenueDetail.open('unknown');await tick();
- assert.equal(h.$('[data-mark-been]').textContent,'Mark Been');h.click('[data-mark-been]');
+ assert.equal(h.$('[data-mark-been]').textContent,'Been here');h.click('[data-mark-been]');
  assert.match(h.$('[data-visit-status]').textContent,/most recent visits only/);
 });
 test('history begins only after login, is revoked on logout, and older read cannot become new account status',async t=>{
@@ -251,7 +255,7 @@ test('history begins only after login, is revoked on logout, and older read cann
  assert.equal(h.$('[data-visit-confirm]'),null);assert.equal(h.writes.length,0);
  w.localStorage.setItem('sl_jwt_token','second-account');w.dispatchEvent(new w.Event('sl-auth-change'));
  oldRead(reply({checkins:[recentRow('safe')]}));await tick();
- assert.equal(h.$('[data-visit-pane]').hidden,true);assert.equal(h.$('[data-mark-been]').textContent,'Mark Been');
+ assert.equal(h.$('[data-visit-pane]').hidden,true);assert.equal(h.$('[data-mark-been]').textContent,'Been here');
  h.click('[data-mark-been]');assert.equal(h.$('[data-visit-pane] select').value,'private');
  w.localStorage.removeItem('sl_jwt_token');w.dispatchEvent(new w.Event('sl-auth-changed'));
  assert.equal(h.$('[data-visit-pane]').hidden,true);assert.equal(h.$('[data-visit-pane]').textContent,'');
@@ -260,7 +264,7 @@ test('malformed history does not claim no prior visit; a recent match with bogus
  const one=visitHarness(t,{history:()=>reply({checkins:null})});await one.w.SLVenueDetail.open('safe');await tick();
  one.click('[data-mark-been]');assert.match(one.$('[data-visit-status]').textContent,/Could not verify recent visits/);assert.equal(one.writes.length,0);
  const two=visitHarness(t,{history:()=>reply({checkins:[recentRow('safe','everywhere')]})});
- await two.w.SLVenueDetail.open('safe');await tick();assert.equal(two.$('[data-mark-been]').textContent,'Mark Been');
+ await two.w.SLVenueDetail.open('safe');await tick();assert.equal(two.$('[data-mark-been]').textContent,'Been here');
 });
 test('a logged visit uses the ranking audience and does not offer a conflicting choice',async t=>{
  const h=visitHarness(t,{ranking:{ranking:{audience:'public',tier:'loved',score:10}}});

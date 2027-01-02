@@ -147,7 +147,7 @@
         (p && p.credit ? '<p class="slt-credit">' + p.credit + '</p>' : '') +
         '<div class="slt-actions">' +
           (window.SLVenueActions && window.SLVenueActions.bar ? window.SLVenueActions.bar(v) : '<button type="button" class="slt-icon-btn" data-sl-action="save" data-sl-venue-id="' + esc(v.id) + '" aria-pressed="false" aria-label="Save ' + esc(v.name) + '"><i class="fa-regular fa-heart" aria-hidden="true"></i></button><button type="button" class="slt-btn" data-sl-action="plan" data-sl-venue-id="' + esc(v.id) + '"><i class="fa-solid fa-plus" aria-hidden="true"></i>Add to plan</button>') +
-          '<a class="slt-btn slt-btn--ghost" href="' + esc(href) + '">Details</a>' +
+          '' +
         '</div></div></article>';
   }
   function eventPhoto(e) {
