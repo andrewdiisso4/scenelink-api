@@ -134,8 +134,8 @@ test('team invites, roles, and venue isolation are enforced on the server', asyn
   assert.equal((await api('/venue?venue_id=' + venueA, {method: 'PATCH', token: staffToken, body: {hours_display: 'Now a manager', expected_active_venue_id: venueA}})).status, 200);
 
   assert.equal((await api('/team/members/' + staffMember.id + '?venue_id=' + venueA, {method: 'DELETE', token: ownerToken})).status, 200);
-  assert.equal((await api('/venue?venue_id=' + venueA, {token: staffToken})).status, 403);
-  assert.equal((await api('/me', {token: staffToken})).status, 403);
+  assert.equal((await api('/venue?venue_id=' + venueA, {token: staffToken})).status, 401);
+  assert.equal((await api('/me', {token: staffToken})).status, 401);
 
   const audit = await api('/team?venue_id=' + venueA, {token: ownerToken});
   assert.ok(audit.data.audit.some(row => row.action === 'invite.created'));

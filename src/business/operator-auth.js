@@ -28,7 +28,9 @@ function requireOperator(req, res, next) {
         return next();
       }
       const memberships = await team.membershipsFor(pool, {kind: 'user', id: req.user.id});
-      if (!memberships.length) return res.status(403).json({error: 'Business or team access required'});
+      // A normal SceneLink session is not a business session unless the person
+      // has an active team membership. Keep the previous 401 contract for others.
+      if (!memberships.length) return res.status(401).json({error: 'Business account required'});
       req.operator = {
         kind: 'user',
         id: req.user.id,
