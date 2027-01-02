@@ -243,7 +243,14 @@
       case 'room_invitation': case 'plan_invite': return actor+' invited you to a private plan';
       case 'room_accepted': case 'plan_accept': return actor+' joined your plan';
       case 'room_declined': return actor+' declined your plan invitation';
-      case 'room_confirmed': return 'Your group selected a venue. This is not a reservation.';
+      case 'room_confirmed': return 'Your group locked the plan.';
+      case 'room_rsvp': return (n.data && n.data.message) || actor+' updated their RSVP';
+      case 'room_booked': return (n.data && n.data.message) || actor+' marked the plan booked';
+      case 'room_vote_closed': return (n.data && n.data.message) || 'Voting is closed on your plan';
+      case 'room_reminder': return (n.data && n.data.message) || 'Your plan is coming up';
+      case 'room_review_prompt': return (n.data && n.data.message) || 'How was the night? Leave a review if you went.';
+      case 'room_comment': return (n.data && n.data.message) || actor+' commented on your plan';
+      case 'room_join_request': return (n.data && n.data.message) || actor+' asked to join your plan';
       case 'check_in': case 'checkin': return actor+' checked in';
       case 'event_reminder': return (n.data && n.data.message) || 'An event you saved is coming up';
       case 'followed_event': return (n.data && n.data.message) || 'A venue or artist you follow has a new event';
@@ -259,7 +266,7 @@
       case 'comment_reply': return 'fas fa-reply';
       case 'message': case 'new_message': return 'fas fa-paper-plane';
       case 'list_invitation': return 'fas fa-list';
-      case 'room_invitation': case 'room_accepted': case 'room_declined': case 'room_confirmed': case 'plan_invite': case 'plan_accept': case 'event_reminder': case 'followed_event': return 'fas fa-calendar';
+      case 'room_invitation': case 'room_accepted': case 'room_declined': case 'room_confirmed': case 'room_rsvp': case 'room_booked': case 'room_vote_closed': case 'room_reminder': case 'room_review_prompt': case 'room_comment': case 'room_join_request': case 'plan_invite': case 'plan_accept': case 'event_reminder': case 'followed_event': return 'fas fa-calendar';
       default: return 'fas fa-bell';
     }
   }

@@ -116,11 +116,11 @@
       if (!venueId || rating < 1) return;
       btn.disabled = true;
       btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Posting…';
-      window.SLApi.postReview({
-        venue_id: venueId,
-        rating: rating,
-        content: content
-      }).then(function () {
+      var mine = m._mine;
+      var save = mine && mine.id
+        ? window.SLApi.req('/reviews/' + encodeURIComponent(mine.id), { method: 'PATCH', body: { rating: rating, content: content, review_revision: mine.review_revision || 0 } })
+        : window.SLApi.postReview({ venue_id: venueId, rating: rating, content: content });
+      save.then(function () {
         if (window.SLToast) window.SLToast('Review posted 🎉', 2800, 'success');
         close();
         // Notify other scripts (venue detail page) to refresh
@@ -135,6 +135,7 @@
     // Expose close helper
     m._reset = function (venueId, venueName) {
       m.dataset.venueId = venueId || '';
+      m._mine = null;
       document.getElementById('slReviewVenueLabel').textContent =
         venueName ? 'Reviewing ' + venueName : '';
       rating = 0;
@@ -142,6 +143,18 @@
       document.getElementById('slRatingLabel').textContent = 'Tap to rate';
       document.getElementById('slReviewText').value = '';
       document.getElementById('slReviewCount').textContent = '0';
+      if (venueId && window.SLApi && window.SLApi.reviewsForVenue) {
+        window.SLApi.reviewsForVenue(venueId).then(function (data) {
+          if (!data || !data.my_review || m.dataset.venueId !== venueId) return;
+          m._mine = data.my_review;
+          rating = Number(data.my_review.rating) || 0;
+          paintStars(rating);
+          document.getElementById('slReviewText').value = data.my_review.content || '';
+          document.getElementById('slReviewCount').textContent = String((data.my_review.content || '').length);
+          document.getElementById('slReviewSubmit').disabled = rating < 1;
+          document.getElementById('slReviewSubmit').innerHTML = '<i class="fas fa-check"></i> Save Review';
+        }).catch(function () {});
+      }
       document.getElementById('slReviewSubmit').disabled = true;
       document.getElementById('slReviewSubmit').innerHTML = '<i class="fas fa-check"></i> Post Review';
     };

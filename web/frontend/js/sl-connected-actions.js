@@ -230,7 +230,7 @@
  window.SLVenueActions={save,setFavorite:commit,addToList,share,refresh:()=>refresh(),syncButtons,isSaved:id=>favorites?favorites.has(id):undefined,toast};
  document.addEventListener('click',e=>{const b=e.target.closest('[data-sl-action="save"],[data-sl-action="plan"],[data-sl-action="add-to-list"],[data-sl-action="share"],.sl-rp-save');if(!b)return;
   if(b.dataset.slAction==='share'){const kind=b.dataset.slShareKind==='list'?'list':'venue',sid=kind==='list'?b.dataset.slListId:idFor(b);if(!sid)return;e.preventDefault();e.stopImmediatePropagation();share(kind,sid,b,{title:b.dataset.slShareTitle});return;}
-  const id=idFor(b);if(!id)return;e.preventDefault();e.stopImmediatePropagation();if(b.dataset.slAction==='plan')window.location.href='/plan-with-friends?venue_id='+enc(id);else if(b.dataset.slAction==='add-to-list')addToList(id,b);else save(id,b);},true);
+  const id=idFor(b);if(!id)return;e.preventDefault();e.stopImmediatePropagation();if(b.dataset.slAction==='plan'){const eventId=b.dataset.slEventId;window.location.href='/plan-with-friends?venue_id='+enc(id)+(eventId?'&event_id='+enc(eventId):'');}else if(b.dataset.slAction==='add-to-list')addToList(id,b);else save(id,b);},true);
  ['sl-auth-change','sl-auth-changed','sl-auth-ready'].forEach(type=>{window.addEventListener(type,authChanged);document.addEventListener(type,authChanged);});
  window.addEventListener('storage',e=>{if(e.key===null||e.key==='sl_jwt_token')authChanged();});
  try{if(window.BroadcastChannel){channel=new BroadcastChannel('sl-saves');channel.onmessage=ev=>{if(ev.data&&ev.data.t===hash(C.token()))refresh();};}}catch(_){channel=null;}
