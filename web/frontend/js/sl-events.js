@@ -210,7 +210,7 @@
     const cardEl=b.closest('[data-event]'),id=b.dataset.removeOwn||(cardEl&&cardEl.dataset.event),ev=rowFor(id);
     if(!id||busy.has(id))return;busy.add(id);const session=C.token(),buttons=Array.from((cardEl||b.parentElement).querySelectorAll('button'));buttons.forEach(x=>x.disabled=true);
     try{if(b.hasAttribute('data-rsvp'))await update(ev,b.dataset.rsvp,publicOptIn()?'public':'private');else await remove(id);if(session!==C.token())return;await load();if(session!==C.token())return;status(b.hasAttribute('data-rsvp')?'Your SceneLink RSVP was saved. No ticket or reservation was booked.':'Your SceneLink RSVP was removed. This does not cancel external tickets or reservations.');if(mineVisible)await mine(false);}
-    catch(err){if(session!==C.token())return;if(err.status===409)await load();status(err.message);}finally{busy.delete(id);buttons.forEach(x=>{if(x.isConnected)x.disabled=false;});}
+    catch(err){if(session!==C.token())return;if(err.status===409)await load();status(err.code==='EMAIL_VERIFICATION_REQUIRED'?'':err.message);}finally{busy.delete(id);buttons.forEach(x=>{if(x.isConnected)x.disabled=false;});}
   });
   host.addEventListener('mouseover',e=>{const c=e.target.closest&&e.target.closest('.sle-card');if(c)hoverPin(c.dataset.card);});
 

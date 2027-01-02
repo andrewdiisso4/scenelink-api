@@ -91,7 +91,11 @@ html[data-sl-design] body .hv2-feature .sl-phase8-feature-icon { width: 40px; he
 /* Events rail */
 .hv2-event-rail { display: grid; grid-auto-flow: column; grid-auto-columns: calc((100% - 48px) / 4); gap: 16px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; min-height: 132px; padding-bottom: 2px; }
 .hv2-event-rail::-webkit-scrollbar { display: none; }
-.hv2-event-card { scroll-snap-align: start; display: flex; gap: 14px; align-items: flex-start; height: 132px; box-sizing: border-box; padding: 16px; border-radius: 18px; border: 1px solid var(--sl-ui-divider, #303841); background: rgb(25 30 35 / 88%); color: var(--sl-ui-text, #f5f6f7); text-decoration: none; overflow: hidden; }
+.hv2-event-card { scroll-snap-align: start; display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-start; min-height: 132px; box-sizing: border-box; padding: 16px; border-radius: 18px; border: 1px solid var(--sl-ui-divider, #303841); background: rgb(25 30 35 / 88%); color: var(--sl-ui-text, #f5f6f7); text-decoration: none; overflow: visible; }
+.hv2-event-link { display: flex; gap: 14px; align-items: flex-start; flex: 1 1 100%; color: inherit; text-decoration: none; min-width: 0; }
+.hv2-event-rsvp { display: flex; gap: 6px; width: 100%; }
+.hv2-event-rsvp button { flex: 1 1 0; min-height: 44px; border-radius: 12px; border: 1px solid rgba(255,255,255,.14); background: #1a1a20; color: #f5f6f7; font-weight: 700; }
+.hv2-event-rsvp button[aria-pressed="true"] { border-color: #e3bc54; color: #f4d88e; }
 a.hv2-event-card:hover { border-color: var(--sl-ui-gold, #e3bc54); }
 .hv2-event-card.is-skel { background: linear-gradient(100deg, #191e23 30%, #222930 50%, #191e23 70%); background-size: 200% 100%; animation: hv2Shimmer 1.4s ease-in-out infinite; }
 @keyframes hv2Shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }

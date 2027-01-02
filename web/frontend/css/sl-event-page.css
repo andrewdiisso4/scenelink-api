@@ -91,7 +91,7 @@ body.sl-event-page{margin:0;background:#0b0d10;color:#f5f6f7;font:16px/1.5 Inter
   .sle-menu-panel{position:static;margin-top:6px;box-shadow:none;min-width:0;max-width:100%;width:100%}
   .sle-more{grid-template-columns:1fr 1fr}
 }
-@media (max-width:420px){.sle-cta .sle-btn--primary{flex:1 1 100%}.sle-cta{flex-wrap:wrap}.sle-rsvp{flex:1 1 auto;min-width:0}.sle-rsvp .sle-btn{flex:1 1 auto}.sle-cta .sle-btn--icon{flex:0 0 46px;width:46px;padding:0}.sle-cta .sle-btn--icon span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.sle-more{grid-template-columns:1fr}}
+@media (max-width:420px){.sle-cta .sle-btn--primary{flex:1 1 100%}.sle-cta{flex-wrap:wrap}.sle-rsvp{flex:1 1 100%;min-width:0;flex-wrap:wrap}.sle-rsvp .sle-btn{flex:1 1 30%;min-height:44px}.sle-cta .sle-btn--icon{flex:0 0 46px;width:46px;padding:0}.sle-cta .sle-btn--icon span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.sle-more{grid-template-columns:1fr}}
 
 /* Branded fallback tile: gold category icon on a deep gradient with a soft gold glow (matches list cards). */
 .sle-tile{position:relative;display:grid;place-items:center;width:100%;height:100%;color:#e3bc54;background:radial-gradient(90% 70% at 18% 0%,rgb(244 216 142 / 30%),transparent 60%),radial-gradient(70% 60% at 100% 100%,rgb(227 188 84 / 14%),transparent 60%),linear-gradient(150deg,#2a2210,#120f08 72%);overflow:hidden}

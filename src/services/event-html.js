@@ -186,6 +186,7 @@ ${ticket ? '<a class="sle-btn sle-btn--primary sl-press" href="' + esc(ticket) +
 <div class="sle-rsvp" role="group" aria-label="Your RSVP">
 <button type="button" class="sle-btn sl-press" data-sle-rsvp="going" aria-pressed="${event.my_rsvp === 'going'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Going</button>
 <button type="button" class="sle-btn sl-press" data-sle-rsvp="interested" aria-pressed="${event.my_rsvp === 'interested'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>Interested</button>
+<button type="button" class="sle-btn sl-press" data-sle-rsvp="not_going" aria-pressed="${event.my_rsvp === 'not_going'}">Not going</button>
 </div>
 <button type="button" class="sle-btn sle-btn--icon sl-press" data-sle-share aria-label="Share this event"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3.5M7.5 8 12 3.5 16.5 8M5 12.5V20h14v-7.5"/></svg><span>Share</span></button>
 </div>

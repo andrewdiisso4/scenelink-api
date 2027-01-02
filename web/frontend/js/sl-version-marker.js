@@ -20,7 +20,7 @@
     phase: 'release-acceptance',
     sw_version: 'sl-connected-20270102-launch-v14',
     deploy: 'connected-20270102-launch-v14',
-    built: '2027-01-02T04:43:17.702630+00:00',
+    built: '2027-01-02T04:51:33.371290+00:00',
     backend_change: 'paired-release-candidate'
   };
   // Always-available global

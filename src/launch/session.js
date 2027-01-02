@@ -73,7 +73,7 @@ function makeAuth({jwt,pool,secret,adminSecret}) {
           privateSave=own.rows.length>0;
         }catch(_){privateSave=false;}
       }
-      if(!privateSave && !withdrawingListMembership && !decliningList && !deletingOwnMessage && !withdrawingOwnRsvp && !['/api/auth/verification/request','/api/auth/verification/change-email','/api/auth/logout','/api/auth/logout-all','/api/auth/account','/api/users/me/settings','/api/reports','/api/analytics/event','/api/events/track','/api/concierge/chat'].includes(path) && !/^\/api\/users\/[0-9a-f-]{36}\/block$/i.test(path))return res.status(403).json({error:'Verify your email before participating on SceneLink.',code:'EMAIL_VERIFICATION_REQUIRED'});
+      if(!privateSave && !withdrawingListMembership && !decliningList && !deletingOwnMessage && !withdrawingOwnRsvp && !['/api/auth/verification/request','/api/auth/verification/change-email','/api/auth/logout','/api/auth/logout-all','/api/auth/account','/api/users/me/settings','/api/reports','/api/analytics/event','/api/events/track','/api/concierge/chat'].includes(path) && !/^\/api\/users\/[0-9a-f-]{36}\/block$/i.test(path))return res.status(403).json({error:'Verify your email to post, RSVP, plan, or message. Saving places and private lists still works.',code:'EMAIL_VERIFICATION_REQUIRED'});
     }
     req.user=user;req.authTokenHash=tokenHash;req.authExpires=decoded.exp;
     req.authSession={issuedAt:decoded.iat,providerProof:decoded.provider_auth};

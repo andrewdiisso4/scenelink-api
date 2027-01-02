@@ -152,4 +152,61 @@
   window.addEventListener('sl-auth-ready', refresh);
   window.addEventListener('sl-auth-changed', refresh);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', refresh, { once: true }); else refresh();
+
+  var pendingAction = null;
+  var prompt = null;
+  function showGate() {
+    if (prompt) { prompt.hidden = false; return; }
+    prompt = document.createElement('aside');
+    prompt.id = 'slVerifyGate';
+    prompt.className = 'slvb slvb-gate';
+    prompt.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(148px + env(safe-area-inset-bottom,0px));z-index:1400;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:14px;border-radius:16px;border:1px solid rgba(227,188,84,.55);background:#1a1710;color:#f5f1e6;box-shadow:0 16px 40px rgba(0,0,0,.45)';
+    prompt.setAttribute('role', 'dialog');
+    prompt.setAttribute('aria-label', 'Verify your email');
+    prompt.innerHTML = '<p class="slvb-text">Verify your email to post, RSVP, plan, or message. Saving places and private lists still works.</p><p class="slvb-status" role="status"></p><button type="button" class="slvb-btn" data-verify-resend>Resend verification email</button>';
+    prompt.querySelector('[data-verify-resend]').addEventListener('click', async function () {
+      var statusEl = prompt.querySelector('.slvb-status');
+      statusEl.textContent = 'Sending…';
+      try {
+        var response = await post('/api/auth/verification/request');
+        statusEl.textContent = response.status === 202 || response.ok ? 'Sent. Check your inbox, then come back. We’ll finish what you started.' : 'Couldn’t send right now. Try again in a minute.';
+      } catch (_) { statusEl.textContent = 'You seem to be offline. Your request was not confirmed.'; }
+    });
+    document.body.appendChild(prompt);
+  }
+  async function resumeIfVerified() {
+    if (!pendingAction || !token()) return;
+    try {
+      var action = pendingAction;
+      var response = await originalFetch(action.url, action.init);
+      var payload = await response.clone().json().catch(function () { return null; });
+      if (response.status === 403 && payload && payload.code === 'EMAIL_VERIFICATION_REQUIRED') return;
+      if (!response.ok) return;
+      pendingAction = null;
+      if (prompt) prompt.hidden = true;
+      window.dispatchEvent(new CustomEvent('sl-verification-resumed'));
+    } catch (_) {}
+  }
+  if (!window.__slVerifyFetch && typeof window.fetch === 'function') {
+    window.__slVerifyFetch = true;
+    var originalFetch = window.fetch.bind(window);
+    window.fetch = async function (input, init) {
+      var response = await originalFetch(input, init);
+      try {
+        var url = typeof input === 'string' ? input : (input && input.url) || '';
+        var method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+        if (response.status === 403 && method !== 'GET' && url.indexOf('/api/') !== -1) {
+          var payload = await response.clone().json().catch(function () { return null; });
+          if (payload && payload.code === 'EMAIL_VERIFICATION_REQUIRED') {
+            pendingAction = { url: url, init: init || {} };
+            showGate();
+          }
+        }
+      } catch (_) {}
+      return response;
+    };
+    window.addEventListener('focus', resumeIfVerified);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) resumeIfVerified(); });
+    if (typeof setInterval === 'function') setInterval(resumeIfVerified, 8000);
+  }
 })();

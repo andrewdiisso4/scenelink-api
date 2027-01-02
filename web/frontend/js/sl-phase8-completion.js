@@ -202,10 +202,17 @@
     var w = diff === 0 ? 'Today' : diff === 1 ? 'Tmrw' : DAYS[d.getDay()];
     var cat = String(ev.category || '').replace(/[_-]+/g, ' ');
     var where = [timeLabel(d, ev), ev.venue_name].filter(Boolean).join(' · ');
-    return '<a class="hv2-event-card" href="/events/' + encodeURIComponent(ev.id || '') + '">' +
+    var id = encodeURIComponent(ev.id || '');
+    return '<article class="hv2-event-card" data-event="' + id + '">' +
+      '<a class="hv2-event-link" href="/events/' + id + '">' +
       '<span class="hv2-event-date"><span class="m">' + MONTHS[d.getMonth()] + '</span><span class="d">' + d.getDate() + '</span><span class="w">' + w + '</span></span>' +
       '<span class="hv2-event-body">' + (cat ? '<span class="hv2-event-cat">' + esc(cat) + '</span>' : '') +
-      '<h3>' + esc(ev.title || 'Boston event') + '</h3>' + (where ? '<p>' + esc(where) + '</p>' : '') + '</span></a>';
+      '<h3>' + esc(ev.title || 'Boston event') + '</h3>' + (where ? '<p>' + esc(where) + '</p>' : '') + '</span></a>' +
+      '<div class="hv2-event-rsvp" role="group" aria-label="Your SceneLink RSVP">' +
+        '<button type="button" data-home-rsvp="going">Going</button>' +
+        '<button type="button" data-home-rsvp="interested">Interested</button>' +
+        '<button type="button" data-home-rsvp="not_going">Not going</button>' +
+      '</div></article>';
   }
   async function hydrateHomeEvents(){
     var rail = $('#hv2EventRail');
@@ -230,6 +237,24 @@
     }
     if (rail) rail.setAttribute('aria-busy', 'false');
   }
+  document.addEventListener('click', async function(ev){
+    var button = ev.target.closest && ev.target.closest('[data-home-rsvp]');
+    if (!button) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    var card = button.closest('[data-event]');
+    var id = card && card.getAttribute('data-event');
+    var C = window.SLConnected;
+    if (!id) return;
+    if (!C || !C.token || !C.token()) { if (window.SLAuthUI) window.SLAuthUI.open('login'); return; }
+    button.disabled = true;
+    try {
+      await C.request('/events/' + id + '/rsvp', { method: 'PUT', body: { status: button.getAttribute('data-home-rsvp'), audience: 'private' } });
+      card.querySelectorAll('[data-home-rsvp]').forEach(function(el){ el.setAttribute('aria-pressed', String(el === button)); });
+    } catch (err) {
+      button.title = (err && err.message) || 'Could not save that RSVP.';
+    } finally { button.disabled = false; }
+  });
   function formatCount(n){
     var value = Number(n);
     if (!Number.isFinite(value) || value < 0) return '';

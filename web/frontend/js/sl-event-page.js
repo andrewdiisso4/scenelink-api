@@ -82,7 +82,7 @@
         : C.request('/events/' + encodeURIComponent(id) + '/rsvp', { method: 'PUT', body: { status: status, audience: 'private', revision: revision } });
       req.then(function (d) {
         revision = (d && d.my_rsvp_revision) || revision + 1;
-        toast(removing ? 'RSVP removed.' : (status === 'going' ? 'You’re going. Saved to your plans.' : 'Marked as interested.'), removing ? '' : '/plan-with-friends?event_id=' + encodeURIComponent(id), removing ? '' : 'Plan with friends');
+        toast(removing ? 'RSVP removed.' : (status === 'going' ? 'You’re going. Saved to your plans.' : status === 'not_going' ? 'Marked as not going.' : 'Marked as interested.'), removing || status === 'not_going' ? '' : '/plan-with-friends?event_id=' + encodeURIComponent(id), removing || status === 'not_going' ? '' : 'Plan with friends');
       }).catch(function (err) {
         mine = prev; paint();
         toast((err && err.message) || 'Couldn’t save your RSVP. Try again.');

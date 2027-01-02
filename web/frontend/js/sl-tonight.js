@@ -174,6 +174,11 @@
       '<div class="slt-actions">' +
         (safeT ? '<a class="slt-btn slt-btn--gold" href="' + esc(safeT) + '" target="_blank" rel="noopener noreferrer sponsored">Tickets<span class="slt-sr"> for ' + esc(e.title) + ' (opens the seller’s site)</span><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>' : '') +
         (e.venue_id && window.SLVenueActions && window.SLVenueActions.bar ? window.SLVenueActions.bar({ id: e.venue_id, name: e.venue_name || e.title, slug: e.venue_slug, lat: e.lat || e.venue_lat, lng: e.lng || e.venue_lng, event_id: e.id, event_url: safeT, reservation_url: e.reservation_url }) : (e.venue_id ? '<button type="button" class="slt-btn" data-sl-action="plan" data-sl-venue-id="' + esc(e.venue_id) + '" data-sl-event-id="' + esc(e.id) + '"><i class="fa-solid fa-plus" aria-hidden="true"></i>Plan with friends</button>' : '')) +
+      '</div>' +
+      '<div class="slt-rsvp" role="group" aria-label="Your SceneLink RSVP">' +
+        '<button type="button" data-tonight-rsvp="going" data-event="' + esc(e.id) + '">Going</button>' +
+        '<button type="button" data-tonight-rsvp="interested" data-event="' + esc(e.id) + '">Interested</button>' +
+        '<button type="button" data-tonight-rsvp="not_going" data-event="' + esc(e.id) + '">Not going</button>' +
       '</div></div></article>';
   }
   function emptyHtml(icon, title, text, action) {
@@ -320,6 +325,19 @@
 
   // ---------- events ----------
   root.addEventListener('click', function (ev) {
+    var rsvp = ev.target.closest('[data-tonight-rsvp]');
+    if (rsvp) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      var C = window.SLConnected;
+      if (!C || !C.token || !C.token()) { if (window.SLAuthUI) window.SLAuthUI.open('login'); return; }
+      rsvp.disabled = true;
+      C.request('/events/' + encodeURIComponent(rsvp.getAttribute('data-event')) + '/rsvp', { method: 'PUT', body: { status: rsvp.getAttribute('data-tonight-rsvp'), audience: 'private' } })
+        .then(function () { rsvp.parentNode.querySelectorAll('button').forEach(function (el) { el.setAttribute('aria-pressed', String(el === rsvp)); }); })
+        .catch(function (err) { rsvp.title = (err && err.message) || 'Could not save that RSVP.'; })
+        .then(function () { rsvp.disabled = false; });
+      return;
+    }
     var b = ev.target.closest('[data-slt-type],[data-slt-vibe],[data-slt-hood],[data-slt-clear],[data-slt-more],#sltMapToggle,#sltRetry');
     if (!b) return;
     if (b.id === 'sltMapToggle') { openMap(!state.mapOpen); return; }
