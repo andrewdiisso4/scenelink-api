@@ -41,6 +41,7 @@ const server = http.createServer((req, res) => {
       await page.locator('#slShareFavorites').waitFor({ state: 'visible', timeout: 8000 });
       await page.goto(origin + '/plan-with-friends.html', { waitUntil: 'domcontentloaded' });
       await page.locator('[data-act="open-room"]').click();
+      await page.locator('[data-act="detail-tab"][data-tab="people"]').click();
       await page.locator('#slSharePlanMessage').waitFor({ state: 'visible', timeout: 8000 });
       const box = await page.locator('#slSharePlanMessage button').boundingBox();
       const metrics = await page.evaluate(() => document.documentElement.scrollWidth);

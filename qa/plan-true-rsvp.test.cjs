@@ -227,7 +227,9 @@ test('integration (PGlite): migration 056, plan RSVP, notifications, .ics export
   assert.equal(fullRoom.data.room.confirmed_is_reservation, false);
   const stop1 = fullRoom.data.room.options[0];
   const stop2 = fullRoom.data.room.options[1];
-  assert.equal(stop1.reservation_url, 'https://resy.com/cities/bos/fictional-resy-bistro');
+  assert.match(stop1.reservation_url, /^https:\/\/resy\.com\/cities\/bos\/fictional-resy-bistro\?/);
+  assert.match(stop1.reservation_url, /date=2026-12-20/);
+  assert.equal(stop1.reservation_url.includes('javascript:'), false);
   assert.equal(stop1.reservation_provider, 'Resy');
   assert.equal(stop2.reservation_url, 'https://fictional-jazz.example/reserve');
   assert.equal(stop2.reservation_provider, 'Website');

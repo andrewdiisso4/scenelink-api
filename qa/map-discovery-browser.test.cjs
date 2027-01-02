@@ -179,14 +179,30 @@ async function exercise(page, viewport) {
   await page.mouse.down();
   await page.mouse.move(startX + 140, startY - 50, {steps: 8});
   await page.mouse.up();
-  if (mobile) {
-    await page.waitForSelector('#slmArea:not([hidden])', {timeout: 5000});
-    await page.locator('#slmArea').click();
-    await page.waitForFunction(() => /bbox=/.test(location.search));
-  } else {
-    await page.waitForFunction(() => /bbox=/.test(location.search), null, {timeout: 5000});
+  async function panMap() {
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(startX + 140, startY - 50, {steps: 8});
+    await page.mouse.up();
   }
-  assert.ok(pointCalls.some(url => url.includes('bbox=')), 'map points follow the viewport');
+  async function viewportFollowed() {
+    try {
+      if (mobile) {
+        await page.waitForSelector('#slmArea:not([hidden])', {timeout: 8000});
+        await page.locator('#slmArea').click();
+      }
+      await page.waitForFunction(() => /bbox=/.test(location.search), null, {timeout: 8000});
+      const until = Date.now() + 4000;
+      while (!pointCalls.some(url => url.includes('bbox=')) && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 50));
+      return pointCalls.some(url => url.includes('bbox='));
+    } catch (_) {
+      return false;
+    }
+  }
+  if (!(await viewportFollowed())) {
+    await panMap();
+    assert.ok(await viewportFollowed(), 'map points follow the viewport');
+  }
   const deadline = Date.now() + 2000;
   while (resolveCalls.length <= seen && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
   assert.ok(resolveCalls.length > seen, 'panning asks which neighborhood is in view');

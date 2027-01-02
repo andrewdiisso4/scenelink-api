@@ -69,8 +69,10 @@ test('owner claim, session, reporting, listing edit and emailed recovery use the
     assert.equal((await api('/venue?venue_id='+second)).data.venue.id,second);
     assert.equal((await api('/venue?venue_id='+unrelated)).status,403);
     assert.equal((await api('/venue?venue_id='+unrelated,'PATCH',{hours_display:'Do not save'})).status,403);
-    await db.exec('CREATE TABLE users(id uuid PRIMARY KEY, display_name text, username text); CREATE TABLE reviews(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, venue_id uuid, rating int, content text, created_at timestamptz DEFAULT now())');
-    await db.query("INSERT INTO reviews(venue_id,rating,content) VALUES ($1,5,'Review for dining'),($2,4,'Review for annex')",[venueId,second]);
+    await db.exec("CREATE TABLE users(id uuid PRIMARY KEY, display_name text, username text, email text, is_active boolean DEFAULT true, is_suspended boolean DEFAULT false, is_private boolean DEFAULT false); CREATE TABLE reviews(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, venue_id uuid, rating int, content text, created_at timestamptz DEFAULT now()); CREATE TABLE user_blocks(blocker_id uuid, blocked_id uuid); CREATE TABLE friendships(user_a_id uuid, user_b_id uuid, status text); CREATE TABLE content_reports(reporter_id uuid, target_type text, target_id uuid, status text);");
+    const reviewer='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    await db.query("INSERT INTO users(id,display_name,username,email,is_active) VALUES ($1,'Pat Reviewer','pat_reviewer','pat@example.invalid',true)",[reviewer]);
+    await db.query("INSERT INTO reviews(user_id,venue_id,rating,content) VALUES ($1,$2,5,'Review for dining'),($1,$3,4,'Review for annex')",[reviewer,venueId,second]);
     const saved=await api('/venue?venue_id='+venueId,'PATCH',{hours_display:'Thu–Sun 4–10',expected_active_venue_id:venueId});
     assert.equal(saved.status,200);assert.equal(saved.data.venue.hours_display,'Thu–Sun 4–10');
     assert.equal((await api('/me')).data.user.venue.hours_display,'Thu–Sun 4–10');
