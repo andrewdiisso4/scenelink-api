@@ -28,6 +28,16 @@
   to = "/discover.html"
   status = 200
 
+[[redirects]]
+  from = "/business-dashboard"
+  to = "/business.html"
+  status = 200
+
+[[redirects]]
+  from = "/business/dashboard"
+  to = "/business.html"
+  status = 200
+
 [[headers]]
   for = "/api/*"
   [headers.values]

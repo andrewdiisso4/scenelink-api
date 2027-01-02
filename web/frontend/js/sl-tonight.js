@@ -76,6 +76,8 @@
     var lp = null;
     try { lp = D.licensedPhoto ? D.licensedPhoto(v) : null; } catch (e) { lp = null; }
     if (lp && lp.url) return { url: lp.url, credit: D.photoCreditHtml ? D.photoCreditHtml(lp) : '' };
+    var credited = v.photo_credit && typeof v.photo_credit === 'object' ? v.photo_credit.url : '';
+    if (credited && /^https:\/\//.test(credited) && !/placeholder-|unsplash|pexels|stock/i.test(credited)) return { url: credited, credit: '' };
     if (v.has_real_photo && v.thumbnail_url && !/placeholder-/.test(v.thumbnail_url)) return { url: v.thumbnail_url, credit: '' };
     return null;
   }
@@ -172,6 +174,11 @@
       '<div class="slt-actions">' +
         (safeT ? '<a class="slt-btn slt-btn--gold" href="' + esc(safeT) + '" target="_blank" rel="noopener noreferrer sponsored">Tickets<span class="slt-sr"> for ' + esc(e.title) + ' (opens the seller’s site)</span><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>' : '') +
         (e.venue_id && window.SLVenueActions && window.SLVenueActions.bar ? window.SLVenueActions.bar({ id: e.venue_id, name: e.venue_name || e.title, slug: e.venue_slug, lat: e.lat || e.venue_lat, lng: e.lng || e.venue_lng, event_id: e.id, event_url: safeT, reservation_url: e.reservation_url }) : (e.venue_id ? '<button type="button" class="slt-btn" data-sl-action="plan" data-sl-venue-id="' + esc(e.venue_id) + '" data-sl-event-id="' + esc(e.id) + '"><i class="fa-solid fa-plus" aria-hidden="true"></i>Plan with friends</button>' : '')) +
+      '</div>' +
+      '<div class="slt-rsvp" role="group" aria-label="Your SceneLink RSVP">' +
+        '<button type="button" data-tonight-rsvp="going" data-event="' + esc(e.id) + '">Going</button>' +
+        '<button type="button" data-tonight-rsvp="interested" data-event="' + esc(e.id) + '">Interested</button>' +
+        '<button type="button" data-tonight-rsvp="not_going" data-event="' + esc(e.id) + '">Not going</button>' +
       '</div></div></article>';
   }
   function emptyHtml(icon, title, text, action) {
@@ -196,6 +203,12 @@
     $('sltEventCount').textContent = f.events.length ? f.events.length + (f.events.length === 1 ? ' event' : ' events') : '';
     var more = $('sltMore');
     if (more) { var left = f.venues.length - state.shown; more.hidden = left <= 0; more.querySelector('button').textContent = 'Show ' + Math.min(PAGE, Math.max(left, 0)) + ' more places'; }
+    var topHost = $('sltTopPick'), topSection = $('sltTopPickSection');
+    var top = f.venues.find(function (v) { return !!photoOf(v); });
+    if (topHost && topSection) {
+      topSection.hidden = !top;
+      topHost.innerHTML = top ? venueCard(top).replace('class="slt-card"', 'class="slt-card slt-card--top"') : '';
+    }
     $('sltVenueGrid').innerHTML = f.venues.length ? f.venues.slice(0, state.shown).map(venueCard).join('') :
       emptyHtml('fa-store', any ? 'No open places match these filters' : 'Nothing confirmed open right now', any ? 'Try another area or vibe.' : 'Only places with published hours show as open. Explore has the full directory.', any ? CLEAR : '<a class="slt-btn" href="/explore">Explore Boston</a>');
     $('sltVenueCount').textContent = f.venues.length ? f.venues.length + (f.venues.length === 1 ? ' place' : ' places') : '';
@@ -312,6 +325,19 @@
 
   // ---------- events ----------
   root.addEventListener('click', function (ev) {
+    var rsvp = ev.target.closest('[data-tonight-rsvp]');
+    if (rsvp) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      var C = window.SLConnected;
+      if (!C || !C.token || !C.token()) { if (window.SLAuthUI) window.SLAuthUI.open('login'); return; }
+      rsvp.disabled = true;
+      C.request('/events/' + encodeURIComponent(rsvp.getAttribute('data-event')) + '/rsvp', { method: 'PUT', body: { status: rsvp.getAttribute('data-tonight-rsvp'), audience: 'private' } })
+        .then(function () { rsvp.parentNode.querySelectorAll('button').forEach(function (el) { el.setAttribute('aria-pressed', String(el === rsvp)); }); })
+        .catch(function (err) { rsvp.title = (err && err.message) || 'Could not save that RSVP.'; })
+        .then(function () { rsvp.disabled = false; });
+      return;
+    }
     var b = ev.target.closest('[data-slt-type],[data-slt-vibe],[data-slt-hood],[data-slt-clear],[data-slt-more],#sltMapToggle,#sltRetry');
     if (!b) return;
     if (b.id === 'sltMapToggle') { openMap(!state.mapOpen); return; }

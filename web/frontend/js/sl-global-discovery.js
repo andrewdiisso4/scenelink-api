@@ -62,6 +62,7 @@
   // neighborhoods, pages where the loader came later).
   function ensureDock() {
     if (/\/(?:admin|offline|404)(?:\.html)?\/?$/.test(location.pathname)) return;
+    if (/^\/(?:business(?:-dashboard|\/dashboard|\/login|\/team)?|for-business|pricing|claim)\/?$/.test(location.pathname)) return;
     if ($('.sl-concierge-launcher') || $('.slc-dock-btn')) return;
     var btn = document.createElement('button');
     btn.type = 'button';
@@ -130,7 +131,7 @@
     a.className = 'sl-fullmap-link sl-fullmap-link--float';
     var cat = /nightlife/.test(location.pathname) ? '?category=nightlife' : '';
     a.href = '/map' + cat;
-    a.textContent = 'Full map: every venue + event';
+    a.textContent = /nightlife/.test(location.pathname) ? 'Full nightlife map' : 'Full map: every venue + event';
     var host = canvas.parentNode;
     if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
     host.appendChild(a);

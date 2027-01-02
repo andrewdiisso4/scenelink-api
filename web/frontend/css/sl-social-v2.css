@@ -309,8 +309,8 @@ body:has(.pf-modal:not([hidden])),body:has(.pf-sheet){overflow:hidden}
 @media(max-width:900px){#socialFeed .sf-create{border-radius:0;border-width:0 0 1px;margin:0}}
 #socialFeed .sf-create-top{display:flex;gap:12px;align-items:flex-start;margin:0}
 #socialFeed .sf-create-avatar,#socialFeed #sfUserAvatar{flex:none;width:40px;height:40px}
-#socialFeed .sf-create-input{flex:1;min-height:40px;height:40px;resize:none;border-radius:20px;padding:9px 16px;background:var(--s2-surface-2);border:1px solid transparent;color:var(--s2-text);font-size:15px;line-height:1.45;overflow:hidden;transition:border-radius .2s,background .2s}
-#socialFeed .sf-create-input::placeholder{color:var(--s2-dim)}
+#socialFeed .sf-create-input{flex:1;min-width:0;min-height:44px;height:44px;resize:none;border-radius:22px;padding:11px 16px;background:var(--s2-surface-2);border:1px solid transparent;color:var(--s2-text);font-size:15px;line-height:1.35;overflow:hidden;transition:border-radius .2s,background .2s}
+#socialFeed .sf-create-input::placeholder{color:var(--s2-dim);opacity:1}
 #socialFeed .sf-create.is-open .sf-create-input{border-radius:12px;min-height:88px;background:var(--s2-bg);border-color:var(--s2-line-2);overflow:auto}
 #socialFeed .sf-create .sf-create-bottom,#socialFeed .sf-create .sf-post-audience,#socialFeed #sfPostStatus:empty{display:none}
 #socialFeed .sf-create.is-open .sf-create-bottom{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--s2-line)}

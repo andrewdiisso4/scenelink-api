@@ -172,11 +172,12 @@
     host.innerHTML='<p class="sg-muted sg-small" role="status">Loading tonight…</p>';
     api('/statuses').then(function(d){
       var me=state.me||{},mine=d.mine,others=d.statuses.filter(function(x){return !x.is_mine;});
+      if(!others.length){host.hidden=true;host.innerHTML='';host.classList.remove('sg-stories');return;}
       host.hidden=false;host.classList.add('sg-stories');
       host.innerHTML='<div class="sg-stories-row" role="list" aria-label="Out tonight">'+
         '<button type="button" class="sg-story'+(mine?' has-status':' is-add')+'" role="listitem" data-story="'+(mine?E(mine.id):'add')+'"><span class="sg-ring">'+avatar(me,58)+(mine?'':'<span class="sg-plus" aria-hidden="true">+</span>')+'</span><span class="sg-story-name">'+(mine?'Your night':'Out tonight?')+'</span></button>'+
         others.map(function(x){return '<button type="button" class="sg-story has-status" role="listitem" data-story="'+E(x.id)+'"><span class="sg-ring">'+avatar(x,58)+'</span><span class="sg-story-name">'+E((x.display_name||x.username||'').split(' ')[0])+'</span>'+(x.venue_name?'<span class="sg-story-venue">'+E(x.venue_name)+'</span>':'')+'</button>';}).join('')+
-        (others.length?'':'<p class="sg-stories-hint">Friends heading out tonight show up here.</p>')+'</div>';
+        '</div>';
       host.onclick=function(e){var b=e.target.closest('[data-story]');if(!b)return;if(b.dataset.story==='add')openStatusComposer();else{var x=d.statuses.find(function(s){return s.id===b.dataset.story;});if(x)openStatusViewer(x);}};
     }).catch(function(e){
       host.hidden=false;host.classList.add('sg-stories');
@@ -321,7 +322,7 @@
         emptyState('fa-location-dot',isMe?'Log where you have been':'No visits yet',isMe?'Log a visit from the feed or any venue page. You choose who sees each one.':'No visits shared with you yet.',isMe?'<a class="sg-btn sg-primary pf-btn pf-primary" href="/social-feed?compose=visit">Log a visit</a>':'');
     } else {
       var ps=d.posts||[];
-      p.innerHTML=ps.length?'<div class="sg-grid pf-post-grid">'+ps.map(function(x){var img=C().safeUrl(x.thumb_url||x.image_url,false)||(x.venue_photo&&C().safeUrl(x.venue_photo.url,true));return '<a class="sg-tile pf-tile'+(img?' has-img':'')+'" href="/social-feed?post='+encodeURIComponent(x.id)+'" aria-label="Open post">'+(img?'<img src="'+E(img)+'" alt="" loading="lazy" referrerpolicy="no-referrer">':'')+'<span class="pf-tile-text">'+E((x.body||x.venue_name||'').slice(0,110))+'</span>'+(x.venue_name?'<span class="pf-tile-venue"><i class="fas fa-location-dot" aria-hidden="true"></i> '+E(x.venue_name)+'</span>':'')+'<span class="sg-tile-meta"><i class="fas fa-heart" aria-hidden="true"></i> '+E(x.like_count||0)+' <i class="fas fa-comment" aria-hidden="true"></i> '+E(x.comment_count||0)+'</span></a>';}).join('')+'</div>':
+      p.innerHTML=ps.length?'<div class="sg-grid pf-post-grid">'+ps.map(function(x){var img=C().safeUrl(x.thumb_url||x.image_url,true)||(x.venue_photo&&C().safeUrl(x.venue_photo.url,true));return '<a class="sg-tile pf-tile'+(img?' has-img':'')+'" href="/social-feed?post='+encodeURIComponent(x.id)+'" aria-label="Open post">'+(img?'<img src="'+E(img)+'" alt="" loading="lazy" referrerpolicy="no-referrer">':'')+'<span class="pf-tile-text">'+E((x.body||x.venue_name||'').slice(0,110))+'</span>'+(x.venue_name?'<span class="pf-tile-venue"><i class="fas fa-location-dot" aria-hidden="true"></i> '+E(x.venue_name)+'</span>':'')+'<span class="sg-tile-meta"><i class="fas fa-heart" aria-hidden="true"></i> '+E(x.like_count||0)+' <i class="fas fa-comment" aria-hidden="true"></i> '+E(x.comment_count||0)+'</span></a>';}).join('')+'</div>':
         emptyState('fa-border-all',isMe?'Share your first post':'No posts yet',isMe?'Post a find, a photo or where you are headed tonight.':'No posts shared with you yet.',isMe?'<a class="sg-btn sg-primary pf-btn pf-primary" href="/social-feed?compose=1">Create a post</a>':'');
     }
   }
@@ -336,7 +337,7 @@
       var pp=e.target.closest('[data-sg-people]');if(pp){openPeople(d.user.id,pp.dataset.sgPeople,pp.dataset.sgPeople==='followers'?'Followers':'Following');return;}
       if(e.target.closest('[data-sg-rank]')){openRank();return;}
       var rr=e.target.closest('[data-sg-rerank]');if(rr){openRank({venue_id:rr.dataset.sgRerank,venue_name:rr.dataset.name});return;}
-      var tile=e.target.closest('[data-sg-post]');if(tile){var x=(d.posts||[])[Number(tile.dataset.sgPost)];if(x){var img=C().safeUrl(x.image_url,false);
+      var tile=e.target.closest('[data-sg-post]');if(tile){var x=(d.posts||[])[Number(tile.dataset.sgPost)];if(x){var img=C().safeUrl(x.image_url,true);
         sheet('Post',(img?'<img class="sg-post-img" src="'+E(img)+'" alt="">':'')+(x.body?'<p class="sg-post-body">'+E(x.body)+'</p>':'')+(x.venue_name?'<p><a href="'+E(venueHref(x))+'">'+E(x.venue_name)+'</a></p>':'')+'<p class="sg-muted sg-small">'+E(ago(x.created_at))+' · '+E(x.like_count||0)+' likes · '+E(x.comment_count||0)+' comments</p><a class="sg-btn" href="/social-feed">Open the feed</a>');}return;}
       if(e.target.closest('[data-sg-invite]')){invite();return;}
       if(e.target.closest('[data-sg-copy]')){var url=location.origin+'/profile?u='+encodeURIComponent(d.user.username||d.user.id);if(navigator.clipboard)navigator.clipboard.writeText(url).then(function(){toast('Profile link copied.');},function(){toast(url);});else toast(url);return;}

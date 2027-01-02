@@ -59,7 +59,8 @@ test('lockup asset is a transparent PNG at least 2x the desktop width, and CSS s
   assert.equal((webp[24] | webp[25] << 8 | webp[26] << 16) + 1, 500, 'same 500 px canvas as the PNG');
   assert(webp.length < png.length / 2, 'WebP is much smaller than the PNG');
   const css = read('css/sl-footer.css');
-  assert.match(css, /slf-logo\.slf-logo--lockup\{[^}]*width:186px/);
-  assert.match(css, /@media \(max-width:719px\)[\s\S]*slf-logo\.slf-logo--lockup\{width:156px;margin:0 auto\}/);
+  assert.match(css, /slf-logo\.slf-logo--lockup\{[^}]*width:220px/);
+  assert.match(css, /@media \(max-width:719px\)[\s\S]*slf-logo\.slf-logo--lockup\{width:184px;margin:0 auto\}/);
+  assert.doesNotMatch(css, /slf-logo\.slf-logo--lockup\{width:1(?:40|48|56)px/);
   assert.match(css, /@media \(max-width:719px\)[\s\S]*\.slf-brand\{display:flex;flex-direction:column;align-items:center/);
 });

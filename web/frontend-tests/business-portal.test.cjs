@@ -70,10 +70,10 @@ test('approved login verifies the business session, opens the owned venue and re
     assert(h.calls.slice(meAfterLogin).every(c=>c.token==='Bearer owner-token'));
     assert(h.el('bizDashboard').classList.contains('active'));
     assert.equal(h.el('bdEditHours').value,owner.venue.hours_display);
-    assert.equal(h.el('bdViewListing').getAttribute('href'),'/explore?venue=venue-fixture');
+    assert.equal(h.el('bdViewListing').getAttribute('href'),'https://scenelink.app/explore?venue=venue-fixture');
     const slugged={...owner,venue:{...owner.venue,slug:'fixture-cafe'}};
     const linked=await mount(t,{storage:{sl_biz_token:'fixture'},handle:c=>c.path==='/api/business/me'?reply({user:slugged}):undefined});
-    assert.equal(linked.el('bdViewListing').getAttribute('href'),'/venues/fixture-cafe');
+    assert.equal(linked.el('bdViewListing').getAttribute('href'),'https://scenelink.app/venues/fixture-cafe');
     assert.deepEqual(['bdStatViews','bdStatSaves','bdStatPlans','bdStatClicks'].map(id=>h.el(id).textContent),['12','0','3','2']);
     h.w.setAnalyticsRange(null,'quarter'); await tick();
     assert(h.calls.some(c=>c.path.endsWith('/analytics?days=90')));
@@ -160,10 +160,25 @@ test('current collector metrics supply their own labels and a legacy response ca
         reply({ok:true,venue_id:owner.venue_id,window_days:30,total:0,
             metrics:older?undefined:['save','checkin','review_post','booking_click'],
             counts:{save:0,checkin:0,review_post:0,booking_click:0}}):undefined});
-    assert.equal(h.el('bdStatViews').previousElementSibling.textContent,'Save events');
+    assert.equal(h.el('bdStatViews').previousElementSibling.textContent,'Saves');
     assert.equal(h.el('bdStatClicks').previousElementSibling.textContent,'Booking-link clicks');
-    assert.equal(h.el('bdStatViews').textContent,'0');older=true;h.el('bdStatsRetry').click();await tick();
+    assert.equal(h.el('bdStatViews').textContent,'0');
+    assert.equal(h.el('bdStatsEmpty').hidden,false);
+    assert.match(h.el('bdStatsEmpty').textContent,/No activity yet/);
+    assert.equal(h.el('bdStatGrid').hidden,true);
+    older=true;h.el('bdStatsRetry').click();await tick();
     assert.equal(h.el('bdStatViews').textContent,'—');assert.match(h.el('bdStatsStatus').textContent,/unavailable/);
+    assert.equal(h.el('bdStatsEmpty').hidden,true);
+});
+
+test('dashboard overview uses one listing status, a labeled sign out, and a way back to the site',async t=>{
+    const h=await mount(t,{storage:{sl_biz_token:'fixture'},url:'/business-dashboard'});
+    assert.equal(h.el('bdLogout').textContent.trim(),'Sign out');
+    assert.equal(h.w.document.querySelector('.bd-back').getAttribute('href'),'/');
+    assert.equal(h.w.document.querySelector('.slh-logo').getAttribute('href'),'/');
+    assert.match(h.el('bdVRating').textContent,/Listed · Free plan/);
+    assert.doesNotMatch(h.el('bdVRating').textContent,/Active listing/);
+    assert.equal(h.el('bdVTier').hidden,true);
 });
 
 test('a new listing is confirmed as pending, stays editable and has no public listing link',async t=>{

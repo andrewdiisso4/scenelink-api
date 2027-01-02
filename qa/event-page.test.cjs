@@ -46,7 +46,7 @@ test('event page: canonical, large share image, JSON-LD Event, hero, CTA, RSVP, 
   const ld=JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
   assert.equal(ld['@type'],'Event');assert.equal(ld.name,'Fictional Hockey Night');assert.match(ld.startDate,/^2026-12-21T19:00/);assert.equal(ld.location.name,'Fictional Arena');assert.equal(ld.offers.url,'https://tickets.example/e/1');
   assert.match(html,/sle-hero--tile/);assert.match(html,/https:\/\/tickets\.example\/e\/1/);
-  assert.match(html,/data-sle-rsvp="going"|data-rsvp="going"/);assert.match(html,/[Ss]hare/);
+  assert.match(html,/data-sle-rsvp="going"|data-rsvp="going"/);assert.match(html,/data-sle-rsvp="not_going"/);assert.match(html,/[Ss]hare/);
   assert.match(html,/calendar\.ics/);assert.match(html,/Add to calendar/);assert.match(html,/Get there/);assert.match(html,/Plan with friends/);
   assert.match(html,/sle-tile-label/);
   assert.match(html,/\/events\/44444444-4444-4444-8444-444444444444/);assert.match(html,/\/venues\/fictional-arena/);

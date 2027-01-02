@@ -29,6 +29,23 @@ test('out-tonight stories show a retry when the status request fails', async t =
   assert.equal(calls.filter(path => path === '/statuses').length, 2);
 });
 
+test('out-tonight row stays hidden until a friend posts', async t => {
+  const html = '<!doctype html><body><div id="socialFeed"><div class="sf-main"><div id="sfStories" hidden></div><div id="sfFeedContent"></div></div></div></body>';
+  const d = new JSDOM(html, { url: 'https://scenelink.test/social-feed', runScripts: 'outside-only' });
+  const w = d.window; t.after(() => w.close());
+  w.SLConnected = {
+    token: () => 'fictional-token',
+    safeUrl: () => null,
+    request: async path => path === '/statuses' ? { statuses: [], mine: null } : path === '/users/me' ? { user: { id: 'me', display_name: 'Casey' } } : {},
+  };
+  w.localStorage.setItem('sl_jwt_token', 'fictional-token');
+  w.eval(fs.readFileSync(path.join(root, 'js/sl-social-graph.js'), 'utf8'));
+  await tick();
+  const host = w.document.getElementById('sfStories');
+  assert.equal(host.hidden, true);
+  assert.equal(host.textContent.trim(), '');
+});
+
 test('map popup does not present a seeded going count as live attendance', async t => {
   const html = '<!doctype html><body><div id="slVenueWrap" class="visible"><div class="sl-venue-card"><div class="sl-venue-card-info"><h3 id="slCardName"></h3><p id="slCardType"></p><p class="sl-venue-card-meta"></p></div><div class="sl-venue-card-actions"></div><img id="slCardImg" alt=""></div></div></body>';
   const d = new JSDOM(html, { url: 'https://scenelink.test/nightlife', runScripts: 'outside-only' });

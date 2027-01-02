@@ -102,27 +102,43 @@
             else { var fi = document.createElement('i'); fi.className = 'fas fa-store'; fi.setAttribute('aria-hidden','true'); ic.appendChild(fi); }
         }
         var cr = document.getElementById('bdVCredit');
-        if (!cr && $('bdVTier')) { cr = document.createElement('small'); cr.id = 'bdVCredit'; cr.className = 'bd-venue-credit'; $('bdVTier').insertAdjacentElement('afterend', cr); }
-        if (cr) { cr.textContent = ph && ph.credit ? ph.credit : ''; cr.hidden = !(ph && ph.credit); }
+        if (!cr && ic) { cr = document.createElement('small'); cr.id = 'bdVCredit'; cr.className = 'bd-venue-credit'; ic.appendChild(cr); }
+        if (cr) {
+            var credit = ph && ph.credit ? String(ph.credit) : '';
+            if (/wikimedia/i.test(credit)) credit = 'Photo: Wikimedia Commons';
+            else if (/flickr/i.test(credit)) credit = 'Photo: Flickr';
+            cr.textContent = credit;
+            cr.hidden = !credit;
+        }
         setText('bdVName', v.name || 'Your Venue');
         var meta = [v.type, v.neighborhood].filter(Boolean).join(' · ');
         if (meta) setText('bdVMeta', meta);
         var rEl = $('bdVRating');
-        if (rEl) {
-            if (v.is_active !== true && v.needs_manual_review === true) {
-                rEl.textContent = 'Pending review · Not publicly visible';
-            } else if (v.rating && Number(v.rating) > 0) {
-                rEl.innerHTML = '<i class="fas fa-star" style="color:var(--gold)"></i> ' +
-                    Number(v.rating).toFixed(1) + ' · ' + (v.review_count || 0) + ' reviews';
-            } else {
-                rEl.textContent = v.is_active === true ? 'Active listing' : (v.is_active === false ? 'Inactive listing' : 'Linked listing');
-            }
+        if (rEl) rEl.textContent = listingStatus(v, operator.tier);
+        var tierEl = $('bdVTier');
+        if (tierEl) tierEl.hidden = true;
+    }
+
+    function planLabel(tier) {
+        var label = 'Free';
+        if (window.SLEntitlements && typeof SLEntitlements.label === 'function') label = SLEntitlements.label(tier) || label;
+        else {
+            var map = {starter:'Free',free:'Free',pro:'Business',professional:'Business',business:'Business',enterprise:'Hospitality Group',group:'Hospitality Group'};
+            label = map[String(tier || '').toLowerCase()] || 'Free';
         }
+        return /plan$/i.test(label) ? label : label + ' plan';
+    }
+    function listingStatus(v, tier) {
+        var plan = planLabel(tier);
+        if (v && v.is_active !== true && v.needs_manual_review === true) return 'Pending review · Not publicly visible · ' + plan;
+        if (v && v.is_active === true) return 'Listed · ' + plan;
+        if (v && v.is_active === false) return 'Not listed · ' + plan;
+        return 'Linked listing · ' + plan;
     }
 
     function showAccount(user) {
         operator = {email:user.email, venueName:user.venue_name, venue_id:user.venue_id, tier:user.tier,
-            entitlements:user.entitlements || null};
+            owner_name:user.owner_name || '', entitlements:user.entitlements || null, venue:user.venue || null};
         _activeVenueId = user.venue_id;
         switchInFlight = false;
         switchNeedsReload = false;
@@ -141,15 +157,19 @@
         view.hidden = !user.venue_id || user.venue?.is_active !== true;
         if (!view.hidden) {
             var slug = user.venue && user.venue.slug;
+            const host = location.hostname;
+            const origin = (host === 'localhost' || host === '127.0.0.1') ? location.origin : 'https://scenelink.app';
             view.href = slug
-                ? '/venues/' + encodeURIComponent(slug)
-                : '/explore?venue=' + encodeURIComponent(user.venue_id);
+                ? origin + '/venues/' + encodeURIComponent(slug)
+                : origin + '/explore?venue=' + encodeURIComponent(user.venue_id);
         }
         loadReport(30, true);
         loadReviews();
         loadPhotos();
         loadPromos();
+        loadEvents();
         loadVenueList();
+        if (window.SLBusinessOverview && window.SLBusinessOverview.refresh) window.SLBusinessOverview.refresh(operator);
         if (window.SLBizTeam && typeof window.SLBizTeam.load === 'function') window.SLBizTeam.load(user);
     }
 
@@ -163,6 +183,10 @@
         const current = () => token === getToken() && venueId === operator.venue_id &&
             (overview || sequence === reportGeneration);
         ids.forEach(id => setText(id, '—'));
+        if (overview) {
+            if ($('bdStatGrid')) $('bdStatGrid').hidden = false;
+            if ($('bdStatsEmpty')) $('bdStatsEmpty').hidden = true;
+        }
         status.style.display = 'block';
         status.textContent = venueId ? 'Loading recorded activity…' : 'A linked venue is needed for reporting.';
         if (!venueId || !token) return;
@@ -170,8 +194,8 @@
             const response = await businessFetch(API+'/listings/'+encodeURIComponent(venueId)+'/analytics?days='+days, {headers:authHeaders()});
             const data = await response.json();
             if (!current()) return;
-            const labels = {view:'Listing views', save:'Save events', plan_add:'Plan adds', website_click:'Website clicks',
-                checkin:'Check-in events', review_post:'Review posts', booking_click:'Booking-link clicks'};
+            const labels = {view:'Listing views', save:'Saves', plan_add:'Plan adds', website_click:'Website clicks',
+                checkin:'Check-ins', review_post:'Review posts', booking_click:'Booking-link clicks'};
             const keys = data.metrics;
             if (!response.ok || !data.ok || data.venue_id !== venueId || data.window_days !== days ||
                 !Array.isArray(keys) || keys.length !== ids.length || !keys.every(key => Object.hasOwn(labels,key)) ||
@@ -181,9 +205,21 @@
                 metric.previousElementSibling.textContent = labels[key];
                 metric.textContent = data.counts[key].toLocaleString();
             });
-            status.textContent = data.total === 0 ? 'No activity recorded in this period.' : '';
+            const empty = overview && data.total === 0;
+            const grid = $('bdStatGrid');
+            const emptyBox = $('bdStatsEmpty');
+            if (grid) grid.hidden = empty;
+            if (emptyBox) emptyBox.hidden = !empty;
+            status.textContent = empty ? '' : (data.total === 0 ? 'No activity recorded in this period.' : '');
+            if (overview && window.SLBusinessOverview && window.SLBusinessOverview.renderActivity) window.SLBusinessOverview.renderActivity(data);
         } catch (_) {
-            if (current()) status.textContent = 'Activity is unavailable. Retry to check again.';
+            if (current()) {
+                if (overview) {
+                    if ($('bdStatGrid')) $('bdStatGrid').hidden = false;
+                    if ($('bdStatsEmpty')) $('bdStatsEmpty').hidden = true;
+                }
+                status.textContent = 'Activity is unavailable. Retry to check again.';
+            }
         }
     }
     window.setAnalyticsRange = function(button, range) {
@@ -668,8 +704,7 @@
                 if (!relevant()) return;
                 if (!Array.isArray(data?.venues)) throw Error('Unable to load locations.');
                 const venues = data.venues;
-                const shouldShow = venues.length > 1 || planCaps(operator.tier).id === 'group';
-                $('bdVenueSwitcher').hidden = !shouldShow;
+                $('bdVenueSwitcher').hidden = false;
                 populateVenueSwitcher(venues);
                 injectAddVenueButton(operator, venues.length);
             })
@@ -938,6 +973,23 @@
         var eventsTab = document.querySelector('.bd-tab[data-panel="events"]');
         if (eventsTab) eventsTab.addEventListener('click', function () { if (getToken()) loadEvents(); });
         $('bdLogout').addEventListener('click', access.logout);
+        const shareListing = $('bdShareListing');
+        if (shareListing) shareListing.addEventListener('click', async function () {
+            const view = $('bdViewListing');
+            const href = view && !view.hidden ? view.href : '';
+            const status = $('bdStatsStatus');
+            if (!href) { if (status) status.textContent = 'Your listing is not public yet.'; return; }
+            const url = new URL(href, location.origin).href;
+            try {
+                if (navigator.share) await navigator.share({ title: ($('bdVName') || {}).textContent || 'SceneLink listing', url });
+                else {
+                    await navigator.clipboard.writeText(url);
+                    if (status) status.textContent = 'Listing link copied.';
+                }
+            } catch (_) {
+                if (status) status.textContent = 'Could not share the listing. Copy the link from View Listing.';
+            }
+        });
         $('bdVenueSelect').addEventListener('change', () => {
             $('bdSwitchConfirmation').hidden = true;
             setText('bdSwitchStatus','');
@@ -957,6 +1009,9 @@
         }
         $('bdReviewSort').addEventListener('change', loadReviews);
         $('bdStatsRetry').addEventListener('click', () => loadReport(30, true));
+        if (window.SLBusinessOverview && window.SLBusinessOverview.bind) window.SLBusinessOverview.bind();
+        const settingsOut = $('bdSettingsSignOut');
+        if (settingsOut) settingsOut.addEventListener('click', access.logout);
         enhanceSaveHandler();
         enhancePromoCreate();
         access.restore();

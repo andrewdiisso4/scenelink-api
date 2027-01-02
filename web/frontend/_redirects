@@ -28,6 +28,8 @@
 /business         /business.html         200
 /for-business     /business.html         200
 /business/login   /business.html         200
+/business-dashboard /business.html       200
+/business/dashboard /business.html       200
 /pricing          /business.html         200
 /claim            /business.html         200
 /business/invite  /business-invite.html  200

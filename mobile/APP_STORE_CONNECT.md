@@ -59,13 +59,19 @@ Account deletion is in the app: Profile, then Settings, then Delete my account. 
 ## Review notes
 
 ```
-SceneLink Tonight is a hospitality app. Boston is the first city; the binary is not Boston-only. Bundle id app.scenelink.www. The icon label is SceneLink.
+SceneLink Tonight is a hospitality app. Boston is the first city; the binary is not Boston-only. Bundle id app.scenelink.www. The icon label is SceneLink. The website, share titles, and home-screen name stay SceneLink.
 
-Sign in with the demo account below (email is verified). Google sign-in is also offered. Sign in with Apple is offered when SL_APPLE_ENABLED is on.
+Sign in with the demo account below (email is verified). Google sign-in is also offered. Sign in with Apple stays hidden until the Services ID is configured, so review will not see a broken Apple button.
 
-Native behavior beyond the website: haptics on save, the iOS share sheet, When-In-Use location for the map, push registration after the member opts in, an offline banner, and Universal Links for scenelink.app.
+Native features beyond a website wrapper:
+- Haptics: saving a place gives a light tap on iPhone.
+- Share sheet: Share on a venue, event, or list opens the iOS share sheet.
+- Location: the map location button asks for When In Use permission and does not track in the background.
+- Push: notifications register only after the member opts in. They are not requested at launch.
+- Offline: losing the network shows an offline banner and the last loaded screen stays usable.
+- Universal Links: https://scenelink.app links open the app once the Team ID is in the association file.
 
-Account deletion: sign in, open Profile, Settings, Delete my account, type DELETE.
+Account deletion: sign in, open Profile, then Settings, then Delete my account, and type DELETE. Deletion removes the account and the member’s posts, lists, and messages.
 
 The app loads https://scenelink.app so the member session matches the website. Demo account:
 Email: REPLACE_WITH_REVIEWER_EMAIL
@@ -73,6 +79,29 @@ Password: REPLACE_WITH_REVIEWER_PASSWORD
 ```
 
 Create that account on production before you submit. Do not use a personal account.
+
+## Reviewer test account
+
+Andrew creates this after approving it. Do not create it from a deploy script.
+
+1. Sign up at https://scenelink.app/signup with a dedicated mailbox Andrew controls, not a personal inbox.
+2. Open the verification email and confirm the address. An unverified account cannot post, RSVP, plan, or message.
+3. Sign in once and confirm Home, a saved place, and Profile → Settings → Delete my account are reachable. Do not delete the reviewer account.
+4. Put that email and password only in App Store Connect review notes.
+
+## Values Andrew must supply
+
+| Value | Where it goes |
+| --- | --- |
+| 10-character Apple Team ID | Netlify `SL_APPLE_TEAM_ID`. The publish step writes it into `/.well-known/apple-app-site-association`. |
+| Services ID for Sign in with Apple, for example `app.scenelink.web` | Netlify `SL_APPLE_CLIENT_ID`, and the same value as Render `APPLE_CLIENT_ID`. |
+| Sign in with Apple enabled | Netlify `SL_APPLE_ENABLED=true`, only after the Services ID and return URL `https://scenelink.app/` exist. |
+| Apple return URL | Apple Services ID configuration: domain `scenelink.app`, return URL `https://scenelink.app/`. |
+| APNs key ID | Render `APNS_KEY_ID`. |
+| APNs Team ID | Render `APNS_TEAM_ID` (same 10-character Team ID). |
+| APNs bundle id | Render `APNS_BUNDLE_ID=app.scenelink.www`. |
+| APNs private key (.p8 contents) | Render `APNS_KEY_P8`. |
+| App Store listing name | App Store Connect name field: SceneLink Tonight. Do not change the icon name. |
 
 ## Privacy nutrition (answers to match the policy)
 

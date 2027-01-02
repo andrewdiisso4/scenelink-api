@@ -38,7 +38,7 @@ function slEsc(value){return window.SLConnected.esc(value);}
             var name = v.name || 'Venue';
             var type = v.type || v.cat || 'Venue';
             // No imported ratings or derived attendance without provenance.
-            var hood = v.neighborhood || v.city || v.location || 'Location not provided';
+            var hood = v.neighborhood || v.city || v.location || 'Boston';
             var saved = window._slSavedVenues && window._slSavedVenues[v.id];
             var heartClass = saved ? 'sl-rp-save saved' : 'sl-rp-save';
             var heartIcon = saved ? 'fas fa-heart' : 'far fa-heart';

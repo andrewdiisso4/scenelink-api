@@ -23,7 +23,7 @@
   <link rel="stylesheet" href="css/sl-bundle-7d.css?v=connected-20270102-launch-v14">
   <link rel="stylesheet" href="css/sl-phase8-launch.css?v=connected-20270102-launch-v14">
   <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css?v=connected-20270102-launch-v14" media="print" onload="this.media='all'">
-  <noscript><link rel="stylesheet" href="vendor/fontawesome/css/all.min.css?v=connected-20270102-launch-v14"></noscript>
+  <noscript></noscript>
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/x-icon" href="/icons/favicon.ico">
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
@@ -56,7 +56,7 @@
   <link rel="stylesheet" href="/css/sl-recovery-truthfulness.css?v=connected-20270102-launch-v14">
   <link rel="stylesheet" href="/css/sl-global-discovery.css?v=connected-20270102-launch-v14">
   <link rel="stylesheet" href="/css/sl-home-v2.css?v=connected-20270102-launch-v14">
-  <link rel="stylesheet" href="/css/sl-search.css?v=connected-20270102-launch-v14" media="print" onload="this.media='all'"><noscript><link rel="stylesheet" href="/css/sl-search.css?v=connected-20270102-launch-v14"></noscript>
+  <link rel="stylesheet" href="/css/sl-search.css?v=connected-20270102-launch-v14" media="print" onload="this.media='all'"><noscript></noscript>
 <link rel="stylesheet" href="/css/sl-footer.css?v=connected-20270102-launch-v14" media="print" onload="this.media='all'"><noscript></noscript>
 <link rel="stylesheet" href="/css/sl-motion.css?v=connected-20270102-launch-v14">
 <link rel="stylesheet" href="/css/sl-footer.css?v=connected-20270102-launch-v14">
@@ -93,7 +93,7 @@
           </div>
           <div class="sl-phase8-cta-row hv2-guest-flex">
             <a class='sl-phase8-btn gold' href='/explore'><i class="fas fa-compass"></i> Explore now</a>
-            <a class='sl-phase8-btn dark' href='/signup'><i class="fas fa-user-plus"></i> Join the scene</a>
+            <a class='sl-phase8-btn dark' href='/signup' data-sl-auth-action="signup"><i class="fas fa-user-plus"></i> Join the scene</a>
           </div>
           <nav class="hv2-quick hv2-member-grid" aria-label="Your SceneLink">
             <a href='/tonight'><i class="fas fa-moon" aria-hidden="true"></i><span>Tonight</span></a>
@@ -126,7 +126,7 @@
           <div>
             <span class="sl-phase8-section-eyebrow">Explore Boston</span>
             <h2 class="sl-phase8-section-title">Places to try around town.</h2>
-            <p class="sl-phase8-section-copy">Restaurants, bars and cafés across Boston’s neighborhoods. Hours and availability are not verified, so check with the venue before you go.</p>
+            <p class="sl-phase8-section-copy">Restaurants, bars and cafés across Boston’s neighborhoods.</p>
           </div>
           <a class='sl-phase8-btn ghost' href='/explore'>See all <i class="fas fa-arrow-right"></i></a>
         </div>
@@ -221,8 +221,8 @@
             <p>It’s free. Save spots, build lists, plan nights and follow friends.</p>
           </div>
           <div class="hv2-join-actions">
-            <a class='sl-phase8-btn gold' href='/signup'>Sign up free</a>
-            <a class='sl-phase8-btn ghost' href='/login'>Log in</a>
+            <a class='sl-phase8-btn gold' href='/signup' data-sl-auth-action="signup">Sign up free</a>
+            <a class='sl-phase8-btn ghost' href='/login' data-sl-auth-action="login">Log in</a>
           </div>
         </div>
       </div>
@@ -271,26 +271,6 @@
   <script src="/js/sl-boston.js?v=connected-20270102-launch-v14" defer></script>
   <script src="js/sl-phase8-completion.js?v=connected-20270102-launch-v14" defer></script>
   <!-- AI Concierge loads lazily via sl-perf-loader on first [data-sl-concierge] interaction. -->
-  <script src="js/sl-universal-search.js?v=connected-20270102-launch-v14" defer></script>
-  <script src="js/sl-social-network.js?v=connected-20270102-launch-v14" defer></script>
-  <script src="js/sl-phase8d-recovery.js?v=connected-20270102-launch-v14" defer></script>
-  <script src="/js/sl-social-integration-9a.js?v=connected-20270102-launch-v14" defer></script>
-  <script src="/js/sl-venue-activity-9a.js?v=connected-20270102-launch-v14" defer></script>
-<script src="/js/sl-verification-banner.js?v=connected-20270102-launch-v14" defer></script>
-<script src="/js/sl-global-discovery.js?v=connected-20270102-launch-v14" defer></script>
-<script src="/js/sl-search.js?v=connected-20270102-launch-v14" defer></script>
-<script src="/js/sl-motion.js?v=connected-20270102-launch-v14" defer></script>
-  <script src="js/sl-universal-search.js?v=connected-20270102-launch-v14" defer></script>
-  <script src="js/sl-social-network.js?v=connected-20270102-launch-v14" defer></script>
-  <script src="js/sl-phase8d-recovery.js?v=connected-20270102-launch-v14" defer></script>
-  <script src="/js/sl-social-integration-9a.js?v=connected-20270102-launch-v14" defer></script>
-  <script src="/js/sl-venue-activity-9a.js?v=connected-20270102-launch-v14" defer></script>
-<script src="/js/sl-verification-banner.js?v=connected-20270102-launch-v14" defer></script>
-<script src="/js/sl-global-discovery.js?v=connected-20270102-launch-v14" defer></script>
-<script src="/js/sl-search.js?v=connected-20270102-launch-v14" defer></script>
-<script src="/js/sl-motion.js?v=connected-20270102-launch-v14" defer></script>
-  <script src="/js/sl-boston.js?v=connected-20270102-launch-v14" defer></script>
-  <script src="js/sl-phase8-completion.js?v=connected-20270102-launch-v14" defer></script>
   <script src="js/sl-universal-search.js?v=connected-20270102-launch-v14" defer></script>
   <script src="js/sl-social-network.js?v=connected-20270102-launch-v14" defer></script>
   <script src="js/sl-phase8d-recovery.js?v=connected-20270102-launch-v14" defer></script>

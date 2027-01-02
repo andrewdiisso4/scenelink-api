@@ -64,7 +64,10 @@ html[data-sl-design] body .slt .slt-chip[disabled] { opacity: .45; cursor: defau
 /* Events rail: fixed-height cards so the page never jumps when listings arrive. */
 .slt-events { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(300px, calc((100% - 32px) / 3)); gap: 16px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: thin; padding-bottom: 6px; min-height: 186px; }
 .slt-events > .slt-empty { grid-column: 1 / -1; width: min(100%, 1200px); }
-.slt-event { position: relative; scroll-snap-align: start; display: flex; gap: 14px; height: 180px; padding: 16px; border-radius: 18px; background: linear-gradient(160deg, #15161a, #0f1013); border: 1px solid rgba(255,255,255,.09); min-width: 0; }
+.slt-event { position: relative; scroll-snap-align: start; display: flex; gap: 14px; min-height: 180px; height: auto; padding: 16px; border-radius: 18px; background: linear-gradient(160deg, #15161a, #0f1013); border: 1px solid rgba(255,255,255,.09); min-width: 0; }
+.slt-rsvp { display: flex; gap: 6px; margin-top: 8px; }
+.slt-rsvp button { flex: 1 1 0; min-height: 44px; border-radius: 12px; border: 1px solid rgba(255,255,255,.14); background: #1a1a20; color: #f5f6f7; font-weight: 700; white-space: nowrap; font-size: 12px; padding: 0 6px; }
+.slt-rsvp button[aria-pressed="true"] { border-color: #e3bc54; color: #f4d88e; }
 .slt-when { flex: 0 0 74px; display: grid; align-content: center; justify-items: center; gap: 6px; height: 100%; border-radius: 14px; text-align: center;
   background: linear-gradient(165deg, rgba(227,188,84,.24), rgba(227,188,84,.05)); border: 1px solid rgba(227,188,84,.32); }
 .slt-when--photo { position: relative; overflow: hidden; padding: 0; background: #1b1a17; }
@@ -81,6 +84,8 @@ html[data-sl-design] body .slt .slt-chip[disabled] { opacity: .45; cursor: defau
 .slt-grid > .slt-empty { grid-column: 1 / -1; }
 .slt-card { display: flex; flex-direction: column; min-width: 0; border-radius: 20px; overflow: hidden; background: #111214; border: 1px solid rgba(255,255,255,.09);
   transition: border-color .2s ease, transform .2s ease; }
+.slt-card--top { max-width: 520px; }
+.slt-card--top .slt-media { aspect-ratio: 16 / 10; }
 .slt-card:hover { border-color: rgba(227,188,84,.45); transform: translateY(-2px); }
 .slt-media { position: relative; display: block; aspect-ratio: 3 / 2; overflow: hidden; background: #1b1a17; }
 .slt-media img { position: relative; z-index: 1; display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .4s ease; }

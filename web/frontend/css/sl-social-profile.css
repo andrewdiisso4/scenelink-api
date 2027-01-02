@@ -30,7 +30,7 @@
 .slsp .slsp-photo-hit{display:inline-flex;padding:0;border:0;background:transparent;color:inherit;cursor:pointer;text-align:left;border-radius:22px}
 .slsp .slsp-photo-hit:focus-visible{outline:3px solid var(--sp-gold);outline-offset:3px}
 .slsp .slsp-remove-photo{display:inline-flex;align-items:center;gap:8px;margin-top:8px;font-weight:650}
-.slsp .slsp-crop{position:fixed;inset:0;z-index:10050;display:flex;align-items:flex-end;justify-content:center;padding:16px;padding-bottom:calc(16px + env(safe-area-inset-bottom,0px));background:rgba(0,0,0,.72)}
+.slsp-crop{position:fixed;inset:0;z-index:10050;display:flex;align-items:flex-end;justify-content:center;padding:16px;padding-bottom:calc(16px + env(safe-area-inset-bottom,0px));background:rgba(0,0,0,.72)}
 .slsp-crop-card{width:min(420px,100%);background:#171820;border:1px solid #6a5c35;border-radius:16px;padding:16px;color:#f4f4f7}
 .slsp-crop-card h3{margin:0 0 12px}
 .slsp-crop-frame{width:min(280px,72vw);height:min(280px,72vw);margin:0 auto 12px;border-radius:28px;overflow:hidden;background:#101117}

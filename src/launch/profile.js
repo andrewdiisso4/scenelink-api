@@ -48,7 +48,7 @@ async function update(pool,me,b,settings=false){
  const revision=expectedRevision(b.revision),changes={};
  for(const [key,max] of [['display_name',80],['bio',500],['city',80]])if(b[key]!==undefined)changes[key]=H.text(b[key],key,max,{required:key==='display_name'});
  if(b.username!==undefined)changes.username=require('./identity').username(b.username);
- if(b.avatar_url!==undefined)changes.avatar_url=H.https(b.avatar_url);
+ if(b.avatar_url!==undefined)changes.avatar_url=H.mediaUrl(b.avatar_url);
  if(b.social_links!==undefined)changes.social_links=socialLinks(b.social_links);
  if(b.favorite_neighborhoods!==undefined){
   if(!Array.isArray(b.favorite_neighborhoods)||b.favorite_neighborhoods.length>5)throw new H.HttpError(400,'Choose up to five favorite neighborhoods');

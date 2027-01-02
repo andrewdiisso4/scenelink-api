@@ -20,7 +20,7 @@ for(const page of ['index','explore','nightlife','tonight','events','plan-with-f
   assert.equal(w.document.querySelector('#phase8TonightGrid img'), null);
   const section=w.document.getElementById('phase8TonightGrid').closest('section');
   assert.match(section.textContent, /Explore Boston/);
-  assert.match(section.textContent, /availability are not verified/);
+  assert.match(section.textContent, /Restaurants, bars and cafés across Boston/);
   assert.equal(section.querySelector('.sl-phase8-section-head > a').getAttribute('href'), '/explore.html');
   const card=w.document.querySelector('.sl-phase8-neighborhood-card');
   assert.equal(card.getAttribute('href'),'/neighborhoods/back-bay');

@@ -50,7 +50,7 @@ async function visiblePost(db,me,pid,lock=false) {
   return{...r.rows[0],...counts.rows[0],kind:'post'};
 }
 async function imageFor(db,me,url) {
-  url=H.https(url);if(!url)return{url:null,thumb:null};
+  url=H.mediaUrl(url);if(!url)return{url:null,thumb:null};
   const r=await db.query("SELECT url,thumb_url FROM media_assets WHERE owner_id=$1 AND url=$2 AND kind='post' LIMIT 1",[me,url]);
   if(!r.rows.length)throw new H.HttpError(400,'Upload this image to your account first');return{url:r.rows[0].url,thumb:r.rows[0].thumb_url};
 }

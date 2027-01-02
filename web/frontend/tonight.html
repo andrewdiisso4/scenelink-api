@@ -25,7 +25,7 @@
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <link rel="stylesheet" href="/css/sl-bundle-7d.css?v=connected-20270102-launch-v14">
 <link rel="stylesheet" href="/css/sl-phase8-launch.css?v=connected-20270102-launch-v14">
-<link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css?v=connected-20270102-launch-v14" media="print" onload="this.media='all'"><noscript><link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css?v=connected-20270102-launch-v14"></noscript>
+<link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css?v=connected-20270102-launch-v14" media="print" onload="this.media='all'"><noscript></noscript>
 <link rel="stylesheet" href="/css/sl-universal-search.css?v=connected-20270102-launch-v14">
 <link rel="stylesheet" href="/css/sl-phase8d-hotfix.css?v=connected-20270102-launch-v14">
 <link rel="stylesheet" href="/css/sl-phase8f-polish.css?v=connected-20270102-launch-v14">
@@ -77,6 +77,11 @@
       <button type="button" class="slt-btn slt-btn--gold" id="sltRetry">Try again</button>
     </div>
 
+    <section class="slt-section" id="sltTopPickSection" aria-labelledby="sltTopPickTitle" hidden>
+      <div class="slt-head"><div><h2 id="sltTopPickTitle">Top pick</h2><p class="slt-sub">Open now, with a photo from the venue.</p></div></div>
+      <div id="sltTopPick"></div>
+    </section>
+
     <section class="slt-section" id="sltEventsSection" aria-labelledby="sltEventsTitle">
       <div class="slt-head"><div><h2 id="sltEventsTitle">Events tonight</h2><p class="slt-sub">Reviewed listings. Tickets are sold by the organizer.</p></div><span class="slt-count" id="sltEventCount"></span><a class="slt-link" href="/events">All events <span aria-hidden="true">→</span></a></div>
       <div class="slt-events" id="sltEventGrid" aria-live="polite"><div class="slt-event slt-skel" aria-hidden="true"></div><div class="slt-event slt-skel" aria-hidden="true"></div><div class="slt-event slt-skel" aria-hidden="true"></div></div>
@@ -118,12 +123,11 @@
 <script src="/js/sl-default-order.js?v=connected-20270102-launch-v14" defer></script>
 <script src="/js/sl-map-core.js?v=connected-20270102-launch-v14" defer></script>
 <script src="/js/sl-tonight.js?v=connected-20270102-launch-v14" defer></script>
+<script src="/js/sl-verification-banner.js?v=connected-20270102-launch-v14" defer></script>
 <script src="/js/sl-universal-search.js?v=connected-20270102-launch-v14" defer></script>
 <script src="/js/sl-phase8d-recovery.js?v=connected-20270102-launch-v14" defer></script>
 <script src="/js/sl-global-discovery.js?v=connected-20270102-launch-v14" defer></script>
 <script src="/js/sl-api.js?v=connected-20270102-launch-v14" defer></script>
-<script src="/js/sl-auth-core.js?v=connected-20270102-launch-v14" defer></script>
-<script src="/js/sl-auth-ui.js?v=connected-20270102-launch-v14" defer></script>
 <script src="/js/sl-motion.js?v=connected-20270102-launch-v14" defer></script>
 <script src="/js/sl-footer.js?v=connected-20270102-launch-v14" defer></script>
 <script src="/js/sl-newsletter-form.js?v=connected-20270102-launch-v14" defer></script>

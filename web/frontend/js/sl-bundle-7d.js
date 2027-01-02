@@ -3680,6 +3680,10 @@ if (typeof module !== 'undefined' && module.exports) {
     if (!window.SLApi) return;
     injectStyles();
     wireTriggers();
+    resumePending();
+    ['sl-auth-changed', 'sl-auth-change', 'sl-auth-ready'].forEach(function (type) {
+      window.addEventListener(type, resumePending);
+    });
     // Re-wire whenever new DOM is injected (venue cards etc.)
     setTimeout(wireTriggers, 1500);
     setTimeout(wireTriggers, 4000);
@@ -3828,16 +3832,36 @@ if (typeof module !== 'undefined' && module.exports) {
     }
   }
 
+  var PENDING = 'sl_pending_review_v1';
+  function remember(venueId, venueName) {
+    try { localStorage.setItem(PENDING, JSON.stringify({ id: venueId, name: venueName || '', at: Date.now() })); } catch (_) {}
+  }
+  function takePending() {
+    try {
+      var p = JSON.parse(localStorage.getItem(PENDING) || 'null');
+      localStorage.removeItem(PENDING);
+      if (p && p.id && Date.now() - p.at < 30 * 60 * 1000) return p;
+    } catch (_) {}
+    return null;
+  }
+  function signedIn() {
+    if (window.SLApi && typeof SLApi.isLoggedIn === 'function' && SLApi.isLoggedIn()) return true;
+    if (window.SLAuth && typeof SLAuth.isLoggedIn === 'function' && SLAuth.isLoggedIn()) return true;
+    try { return !!(localStorage.getItem('sl_jwt_token') || localStorage.getItem('sl_auth_token')); } catch (_) { return false; }
+  }
   function open(venueId, venueName) {
-    if (!window.SLApi.isLoggedIn()) {
-      // Trigger sign-in flow
-      var trig = document.querySelector('.sl-auth-trigger');
-      if (trig) trig.click();
-      else if (window.SLToast) window.SLToast('Please sign in first');
-      return;
-    }
     if (!venueId) {
       if (window.SLToast) window.SLToast('No venue specified');
+      return;
+    }
+    if (!signedIn()) {
+      remember(venueId, venueName);
+      if (window.SLAuthUI && typeof SLAuthUI.open === 'function') SLAuthUI.open('login');
+      else {
+        var trig = document.querySelector('.sl-auth-trigger, [data-sl-auth-action="login"]');
+        if (trig) trig.click();
+        else if (window.SLToast) window.SLToast('Please sign in first');
+      }
       return;
     }
     buildModal();
@@ -3845,6 +3869,11 @@ if (typeof module !== 'undefined' && module.exports) {
     m._reset(venueId, venueName);
     m.classList.add('active');
     document.body.style.overflow = 'hidden';
+  }
+  function resumePending() {
+    if (!signedIn()) return;
+    var p = takePending();
+    if (p) open(p.id, p.name);
   }
 
   function wireTriggers() {
@@ -3877,7 +3906,7 @@ if (typeof module !== 'undefined' && module.exports) {
     });
   }
 
-  window.SLReviewModal = { open: open, wire: wireTriggers };
+  window.SLReviewModal = { open: open, wire: wireTriggers, resume: resumePending };
 })();
 
 /* === js/sl-plans-v2.js === */
@@ -7703,10 +7732,10 @@ if (typeof module !== 'undefined' && module.exports) {
 
   var TABS = [
     { href: '/',                      icon: 'home',          label: 'Home',      match: ['/', '/index.html'] },
-    { href: '/tonight.html',          icon: 'fire',          label: 'Tonight',   match: ['/tonight.html','/tonight-v2.html'] },
-    { href: '/explore.html',          icon: 'compass',       label: 'Explore',   match: ['/explore.html','/nightlife.html','/events.html'] },
-    { href: '/plan-with-friends.html',icon: 'calendar-alt',  label: 'Plans',     match: ['/plan-with-friends.html','/my-lists.html'] },
-    { href: '/profile.html',          icon: 'user',          label: 'You',       match: ['/profile.html','/social-feed.html','/messages.html'] }
+    { href: '/tonight',               icon: 'fire',          label: 'Tonight',   match: ['/tonight','/tonight.html','/tonight-v2.html'] },
+    { href: '/explore',               icon: 'compass',       label: 'Explore',   match: ['/explore','/explore.html','/nightlife','/nightlife.html','/events','/events.html'] },
+    { href: '/plan-with-friends',     icon: 'calendar-alt',  label: 'Plans',     match: ['/plan-with-friends','/plan-with-friends.html','/my-lists','/my-lists.html'] },
+    { href: '/profile',               icon: 'user',          label: 'You',       match: ['/profile','/profile.html','/social-feed','/social-feed.html','/messages','/messages.html'] }
   ];
 
   function injectStyle() {
