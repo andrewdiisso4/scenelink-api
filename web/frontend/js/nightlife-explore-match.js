@@ -103,6 +103,7 @@ async function loadVenues(callback, append) {
         if(seq!==venueGeneration)return;
         var loaded=data.venues.map(mapApiVenue), seen=new Set(venues.map(v=>v.id));
         venues=venues.concat(loaded.filter(function(v){if(seen.has(v.id))return false;seen.add(v.id);return true;}));
+        window.venues = venues;
         venueOffset=offset+data.venues.length;venueTotal=Number(data.total)||venues.length;venueMore=data.venues.length>0 && data.has_more;
     } catch(err) {if(seq!==venueGeneration)return;venueLoadError=true;venueMore=false;}
     venueLoading=false;
@@ -118,7 +119,7 @@ function showLoadingState(){
 function renderNightlifePagination(){
  var c=document.getElementById('slListCards');if(!c)return;
  var box=document.createElement('div');box.className='sl-connected';box.style.margin='0';
- var label=document.createElement('p');label.textContent=venueLoadError?'Venue service unavailable. No substitute listings are shown.':('Showing '+venues.length+' of '+venueTotal+' matching directory records. Hours and availability are not confirmed.');box.appendChild(label);
+ var label=document.createElement('p');label.textContent=venueLoadError?'Venue service unavailable. No substitute listings are shown.':('Showing '+venues.length+' of '+venueTotal+' matching places.');box.appendChild(label);
  if(venueMore||venueLoadError){var b=document.createElement('button');b.type='button';b.textContent=venueLoadError?'Retry':'Load more venues';b.onclick=function(){b.disabled=true;loadVenues(function(){applyAll();},!venueLoadError);};box.appendChild(b);}
  c.appendChild(box);
 }
@@ -221,13 +222,16 @@ function selectVenue(id){
     document.getElementById('slCardImg').src = mapImg;
     document.getElementById('slCardImg').alt = mapImg.includes('placeholder-') ? 'Venue photo unavailable' : v.name;
     document.getElementById('slCardName').textContent = v.name;
-    document.getElementById('slCardRating').innerHTML = v.rating == null ? 'Not yet verified' : '★ '+v.rating;
+    document.getElementById('slCardRating').innerHTML = (v.rating_source === 'member_rankings' && Number(v.rating) > 0) ? '★ '+v.rating : '';
     // Phase 6D: removed 'N here' label — backend does not currently provide live presence counts; see TODO when /api/venues/:id/presence ships
     var people = document.getElementById('slCardPeople');
     if(people) people.textContent = '';
     document.getElementById('slCardDist').textContent = v.dist;
-    document.getElementById('slCardType').textContent = v.type;
+    document.getElementById('slCardType').textContent = v.type || 'Bar';
     w.classList.add('visible');
+    w.dataset.slVenueId = id;
+    window.venues = venues;
+    if(window.SLMapPopupPremium && typeof window.SLMapPopupPremium.upgrade === 'function') window.SLMapPopupPremium.upgrade(v, { nightlife: true });
 
     // Energy bar
     var buzz = v._rawBuzz || v.people || 0;

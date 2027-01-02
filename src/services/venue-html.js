@@ -88,7 +88,7 @@ function renderVenuePage(venue) {
   // Tab titles keep the venue name first and use a pipe separator: "<Venue name> | SceneLink".
   const title = `${venue.name} | SceneLink`;
   const description = [venue.name, venue.cuisine || venue.category || venue.type, where].filter(Boolean).join(' · ')
-    + '. Hours, price, and contact details are shown only as stored, and each field is marked verified or unverified.';
+    + '. Hours, price, and contact details are shown when SceneLink has them.';
   const addressEvidence = reviewed(venue, 'address');
   const phoneEvidence = reviewed(venue, 'phone');
   const hoursEvidence = reviewed(venue, 'hours_display') || reviewed(venue, 'hours_json');
@@ -221,25 +221,23 @@ function renderVenuePage(venue) {
 ${siteChrome.header.replace('/js/sl-header-boot.js', '/js/sl-header-boot.js?v=' + ASSET_TAG)}
 <a id="slvBackMap" class="slv-back slv-back--bar" href="/map" hidden>← Back to map</a>
 <main>
-<p class="slv-eyebrow">Boston venue directory${ownerBadgeHtml}</p>
+<p class="slv-eyebrow">${esc(where || 'Boston')}${ownerBadgeHtml}</p>
 <h1>${esc(venue.name)}</h1>
 <p class="slv-meta">${[venue.type, venue.cuisine, where].filter(Boolean).map(part => `<span>${esc(part)}</span>`).join('') || '<span>Boston</span>'}</p>
-${venue.id ? `<div class="slv-actions sl-place-actions sl-place-actions--sheet" data-sl-venue-id="${esc(venue.id)}"><a class="sl-place-primary" data-sl-action="plan" data-sl-venue-id="${esc(venue.id)}" href="${esc('/plan-with-friends?venue_id=' + encodeURIComponent(venue.id))}">Plan with friends</a>${reservation ? `<a class="sl-place-book" href="${esc(reservation)}" target="_blank" rel="noopener noreferrer">${esc(bookLabel(reservation))} ↗</a>` : ''}<div class="sl-place-icons"><button type="button" class="sl-place-icon" data-sl-action="save" data-sl-venue-id="${esc(venue.id)}" data-sl-venue-name="${esc(venue.name)}" data-sl-venue-slug="${esc(venue.slug)}" aria-pressed="false" aria-label="${esc('Save ' + venue.name)}">♡</button><button type="button" class="sl-place-icon" data-sl-action="share" data-sl-venue-id="${esc(venue.id)}" data-sl-venue-name="${esc(venue.name)}" data-sl-venue-slug="${esc(venue.slug)}" aria-label="${esc('Share ' + venue.name)}">↗</button>${directionsHref ? `<a class="sl-place-icon" data-sl-directions data-lat="${located ? esc(lat) : ''}" data-lng="${located ? esc(lng) : ''}" data-name="${esc(venue.name)}" data-address="${esc(fullAddress)}" href="${esc(directionsHref)}" target="_blank" rel="noopener noreferrer" aria-label="${esc('Directions to ' + venue.name)}">➤</a>` : ''}${venue.phone ? `<a class="sl-place-icon" href="${esc('tel:' + String(venue.phone).replace(/[^0-9+]/g, ''))}" aria-label="${esc('Call ' + venue.name)}">☎</a>` : ''}</div></div>` : ''}
-${imageUrl ? `<figure class="slv-hero" data-sl-venue-hero data-venue-name="${esc(venue.name)}" data-venue-type="${esc(venue.type || venue.category || 'Boston spot')}" data-venue-where="${esc(where)}"><img src="${esc(imageUrl)}" alt="${esc(alt)}">${credit ? `<figcaption>${credit}</figcaption>` : ''}</figure>` : '<p class="slv-nophoto">No verified photo is stored for this venue yet.</p>'}
+${venue.id ? `<div class="slv-actions sl-place-actions sl-place-actions--sheet" data-sl-venue-id="${esc(venue.id)}"><a class="sl-place-primary" data-sl-action="plan" data-sl-venue-id="${esc(venue.id)}" href="${esc('/plan-with-friends?venue_id=' + encodeURIComponent(venue.id))}">Plan with friends</a>${reservation ? `<a class="sl-place-book" href="${esc(reservation)}" target="_blank" rel="noopener noreferrer">${esc(bookLabel(reservation))} ↗</a>` : ''}<div class="sl-place-icons"><button type="button" class="sl-place-icon" data-sl-action="save" data-sl-venue-id="${esc(venue.id)}" data-sl-venue-name="${esc(venue.name)}" data-sl-venue-slug="${esc(venue.slug)}" aria-pressed="false" aria-label="${esc('Save ' + venue.name)}">♡</button><button type="button" class="sl-place-icon" data-sl-action="share" data-sl-venue-id="${esc(venue.id)}" data-sl-venue-name="${esc(venue.name)}" data-sl-venue-slug="${esc(venue.slug)}" aria-label="${esc('Share ' + venue.name)}">↗</button>${directionsHref ? `<a class="sl-place-icon" data-sl-directions data-lat="${located ? esc(lat) : ''}" data-lng="${located ? esc(lng) : ''}" data-name="${esc(venue.name)}" data-address="${esc(fullAddress)}" href="${esc(directionsHref)}" target="_blank" rel="noopener noreferrer" aria-label="${esc('Directions to ' + venue.name)}">➤</a>` : ''}${venue.phone ? `<a class="sl-place-icon" href="${esc('tel:' + String(venue.phone).replace(/[^0-9+]/g, ''))}" aria-label="${esc('Call ' + venue.name)}">☎</a>` : ''}<button type="button" class="sl-place-icon" data-sl-more aria-expanded="false" aria-label="More actions">⋯</button></div><div class="sl-place-menu" hidden><button type="button" data-review-venue>Write a review</button>${website ? `<a href="${esc(website)}" target="_blank" rel="noopener noreferrer">Venue website ↗</a>` : ''}</div></div>` : ''}
+${imageUrl ? `<figure class="slv-hero" data-sl-venue-hero data-venue-name="${esc(venue.name)}" data-venue-type="${esc(venue.type || venue.category || 'Boston spot')}" data-venue-where="${esc(where)}"><img src="${esc(imageUrl)}" alt="${esc(alt)}">${credit ? `<figcaption>${credit}</figcaption>` : ''}</figure>` : '<p class="slv-nophoto">No photo yet for this venue.</p>'}
 ${promosHtml}
 ${galleryHtml}
 <section class="slv-details" aria-labelledby="slvDetailsTitle">
 <h2 id="slvDetailsTitle">Details</h2>
 ${factsHtml}
-<p class="slv-note">Details marked Verified match a reviewed source. Others come from public listings, so check with ${esc(venue.name)} before you go.</p>
 </section>
-${located ? `<section class="slv-map" aria-labelledby="slvMapTitle"><h2 id="slvMapTitle">Location</h2><div class="sl-minimap" data-sl-minimap data-lat="${esc(lat)}" data-lng="${esc(lng)}" data-label="${esc(venue.name)}" data-kind="venue" role="img" aria-label="${esc('Map showing ' + venue.name)}"></div><p><a href="${esc(mapLink)}">Open on the SceneLink map</a> · <a href="${esc('https://www.openstreetmap.org/?mlat=' + lat + '&mlon=' + lng + '#map=17/' + lat + '/' + lng)}" rel="noopener">OpenStreetMap</a></p></section>` : '<p class="slv-nophoto">No map location is stored for this venue.</p>'}
+${located ? `<section class="slv-map" aria-labelledby="slvMapTitle"><h2 id="slvMapTitle">Location</h2><div class="sl-minimap" data-sl-minimap data-lat="${esc(lat)}" data-lng="${esc(lng)}" data-label="${esc(venue.name)}" data-kind="venue" role="img" aria-label="${esc('Map showing ' + venue.name)}"></div><p><a href="${esc(mapLink)}">Open on the SceneLink map</a></p></section>` : ''}
 <section class="slv-cta"><div><h2>Planning a night out?</h2><p>Ask the Concierge what pairs well with ${esc(venue.name)} nearby.</p></div><button type="button" class="slv-ask" data-sl-concierge="${esc('What should I pair with ' + venue.name + ' nearby?')}">Ask Concierge</button></section>
 ${claimBarHtml}
 <section class="slv-reviews" id="slVenueReviews" data-venue-id="${esc(venue.id || '')}" aria-labelledby="slvReviewsTitle">
-<h2 id="slvReviewsTitle">Member reviews</h2>
-<p class="slv-note">Reviews come from SceneLink members. Catalog ratings are separate and are not rewritten by member reviews.</p>
-<div data-sl-venue-page-reviews><p>Loading member reviews…</p></div>
+<h2 id="slvReviewsTitle">Reviews</h2>
+<div data-sl-venue-page-reviews><p>Loading reviews…</p></div>
 </section>
 <p class="slv-links">${venue.neighborhood ? `<a class="slv-more" href="${esc('/explore?neighborhood=' + encodeURIComponent(venue.neighborhood))}">More in ${esc(venue.neighborhood)} →</a>` : ''}<a href="${esc(ORIGIN + '/explore?venue=' + encodeURIComponent(venue.id || venue.slug))}">Open the interactive listing</a></p>
 </main>
