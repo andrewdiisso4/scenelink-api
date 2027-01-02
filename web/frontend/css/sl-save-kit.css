@@ -1,6 +1,13 @@
 /* Saves, lists and sharing: toast, save-to-list sheet, share sheet, guest prompt, list covers.
    Dark SceneLink surface with the gold accent used by the header. */
 :root{--sk-bg:#14171c;--sk-bg2:#1b1f26;--sk-line:rgb(255 255 255 / 9%);--sk-text:#f3f1ea;--sk-mute:#a5a9b3;--sk-gold:#e3bc54;--sk-gold-deep:#c99a3a;--sk-on-gold:#18150d;--sk-red:#ff6b6b;--sk-radius:18px}
+/* One action row on every venue and event surface. */
+.sl-place-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.sl-place-action{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 12px;border-radius:999px;border:1px solid rgb(255 255 255 / 14%);background:#17181b;color:#f5f6f7;font:600 13px/1.1 inherit;text-decoration:none;cursor:pointer;white-space:nowrap}
+.sl-rp-card-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.sl-rp-plan,.sl-rp-share,.sl-rp-dir{display:inline-flex;align-items:center;min-height:36px;padding:0 10px;border-radius:999px;border:1px solid rgb(255 255 255 / 14%);color:#f5f6f7;font-size:12px;font-weight:650;text-decoration:none;background:#17181b;white-space:nowrap}
+.sl-place-action--plan{background:linear-gradient(180deg,#f0d37a,#d4af37);color:#17130a;border-color:transparent}
+.sl-place-action[aria-pressed="true"]{color:#e3bc54;border-color:rgb(227 188 84 / 55%)}
 /* heart toggle animation on every save button */
 [data-sl-action="save"],.sl-rp-save{transition:transform .15s ease,color .2s ease,background-color .2s ease}
 [data-sl-action="save"][aria-pressed="true"],.sl-rp-save[aria-pressed="true"]{color:var(--sk-gold)}

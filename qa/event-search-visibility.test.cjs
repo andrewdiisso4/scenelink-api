@@ -11,7 +11,7 @@ const events = require('../src/launch/events');
 const { PUBLIC_EVENT } = events;
 const { parseQuery, eventRecall, search } = require('../src/services/ai-search');
 const { queryConciergeEvents } = require('../src/services/concierge-event-search');
-const { EVENT_TODAY_SQL } = require('../src/services/event-calendar');
+const { EVENT_TODAY_SQL, EVENT_STILL_LISTED_SQL } = require('../src/services/event-calendar');
 
 const HIDDEN = ['Hidden Inactive Fixture', 'Hidden Draft Fixture', 'Hidden Pending Fixture'];
 
@@ -86,7 +86,7 @@ async function get(routes, path, query) {
 async function mapTitles(db, q) {
   const values = [];
   const bind = value => { values.push(value); return '$' + values.length; };
-  const where = [PUBLIC_EVENT(), `e.date >= ${EVENT_TODAY_SQL}`];
+  const where = [PUBLIC_EVENT(), EVENT_STILL_LISTED_SQL];
   const recall = eventRecall(parseQuery(q), bind);
   if (recall.sql) where.push(recall.sql);
   else if (recall.neighborhoodSql) where.push(recall.neighborhoodSql);

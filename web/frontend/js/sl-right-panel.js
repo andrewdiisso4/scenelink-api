@@ -56,7 +56,10 @@ function slEsc(value){return window.SLConnected.esc(value);}
                         (window.SLConnected.safeUrl(v.website)
                             ? '<button class="sl-rp-website" data-id="'+slEsc(v.id)+'" data-url="'+slEsc(window.SLConnected.safeUrl(v.website))+'"><i class="fas fa-globe"></i> Venue website (info)</button>'
                             : '') +
-                        '<button class="'+heartClass+'" data-id="'+slEsc(v.id)+'" aria-label="'+(saved?'Saved: ':'Save ')+slEsc(name)+'" aria-pressed="'+(saved?'true':'false')+'"><i class="'+heartIcon+'" aria-hidden="true"></i></button>' +
+                        '<button class="'+heartClass+'" data-sl-action="save" data-sl-venue-id="'+slEsc(v.id)+'" data-id="'+slEsc(v.id)+'" aria-label="'+(saved?'Saved: ':'Save ')+slEsc(name)+'" aria-pressed="'+(saved?'true':'false')+'"><i class="'+heartIcon+'" aria-hidden="true"></i></button>' +
+                        '<a class="sl-rp-plan" data-sl-action="plan" data-sl-venue-id="'+slEsc(v.id)+'" href="/plan-with-friends?venue_id='+encodeURIComponent(v.id)+'">Plan with friends</a>' +
+                        '<button type="button" class="sl-rp-share" data-sl-action="share" data-sl-venue-id="'+slEsc(v.id)+'" data-sl-venue-name="'+slEsc(name)+'">Share</button>' +
+                        (v.lat!=null&&v.lng!=null?'<a class="sl-rp-dir" href="https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(v.lat+','+v.lng)+'" target="_blank" rel="noopener noreferrer">Directions</a>':'') +
                     '</div>' +
                 '</div>' +
             '</div>';

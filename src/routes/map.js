@@ -16,7 +16,7 @@ const { availableVenueSQL, publicVenueImage, publicFieldEvidence, photoCreditSQL
 const { openNowStatus } = require('../services/opening-hours');
 const { PUBLIC_EVENT, publicEvent } = require('../launch/events');
 const { eventVenuePhoto, publicEventPhoto } = require('../services/event-photo');
-const { EVENT_TODAY_SQL } = require('../services/event-calendar');
+const { EVENT_TODAY_SQL, EVENT_STILL_LISTED_SQL } = require('../services/event-calendar');
 const { groupEventSlots } = require('../services/event-grouping');
 const { expand, venuePredicateSQL, bySlug } = require('../services/neighborhoods');
 const { parseQuery, textClause, eventRecall, eventWindowSQL, eventMusicSQL, trgmReady, wantsEvents, searchIndexed } = require('../services/ai-search');
@@ -138,8 +138,8 @@ router.get('/points', optionalAuth, async (req, res) => {
     const totals = await pool.query(`SELECT
         venue_counts.venues_total,
         venue_counts.venues_with_coords,
-        (SELECT count(*)::int FROM events e LEFT JOIN venues v ON v.id=e.venue_id WHERE ${PUBLIC_EVENT()} AND e.date >= ${EVENT_TODAY_SQL}) AS events_total,
-        (SELECT count(*)::int FROM events e LEFT JOIN venues v ON v.id=e.venue_id WHERE ${PUBLIC_EVENT()} AND e.date >= ${EVENT_TODAY_SQL}
+        (SELECT count(*)::int FROM events e LEFT JOIN venues v ON v.id=e.venue_id WHERE ${PUBLIC_EVENT()} AND ${EVENT_STILL_LISTED_SQL}) AS events_total,
+        (SELECT count(*)::int FROM events e LEFT JOIN venues v ON v.id=e.venue_id WHERE ${PUBLIC_EVENT()} AND ${EVENT_STILL_LISTED_SQL}
             AND COALESCE(v.lat,e.lat) IS NOT NULL AND COALESCE(v.lng,e.lng) IS NOT NULL) AS events_with_coords
       FROM (
         SELECT
@@ -208,7 +208,7 @@ router.get('/points', optionalAuth, async (req, res) => {
     if (kinds.has('event') && !openNow && !(category && category !== 'all')) {
       const values = [];
       const bind = v => { values.push(v); return '$' + values.length; };
-      const where = [PUBLIC_EVENT(), `e.date >= ${EVENT_TODAY_SQL}`];
+      const where = [PUBLIC_EVENT(), EVENT_STILL_LISTED_SQL];
       if (date) where.push(`e.date = ${bind(date)}::date`);
       else if (when === 'tonight' || when === 'today') where.push(`e.date = ${EVENT_TODAY_SQL}`);
       else if (when === 'weekend') {

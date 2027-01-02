@@ -30,6 +30,23 @@ test('Boston event date survives UTC midnight and expires at local midnight, inc
     assert.equal(EVENT_TIME_ZONE,'America/New_York');
   } finally {await db.close();}
 });
+test('same-day listings expire after the published end or three hours after start',async()=>{
+  const {EVENT_STILL_LISTED_SQL}=require('../src/services/event-calendar');
+  const db=new PGlite();
+  try{
+    await db.exec(`CREATE TABLE events(id int, date date, start_time time, end_time time)`);
+    await db.exec(`INSERT INTO events VALUES
+      (1,'2027-01-01','12:00','14:00'),
+      (2,'2027-01-01','16:00',NULL),
+      (3,'2027-01-01','22:00',NULL),
+      (4,'2027-01-02','19:00',NULL)`);
+    const sql=EVENT_STILL_LISTED_SQL
+      .replaceAll(`(CURRENT_TIMESTAMP AT TIME ZONE 'America/New_York')::date`, `'2027-01-01'::date`)
+      .replaceAll(`(CURRENT_TIMESTAMP AT TIME ZONE 'America/New_York')::time`, `'19:15'::time`);
+    const rows=(await db.query(`SELECT id FROM events e WHERE ${sql} ORDER BY id`)).rows.map(r=>r.id);
+    assert.deepEqual(rows,[3,4]);
+  } finally { await db.close(); }
+});
 test('listing, new RSVPs, concierge and admin use shared calendar; historical access remains',()=>{
   const source=p=>fs.readFileSync(path.join(__dirname,'../',p),'utf8');
   const events=source('src/launch/events.js');
@@ -37,9 +54,9 @@ test('listing, new RSVPs, concierge and admin use shared calendar; historical ac
   for(const text of [events,concierge,source('src/routes/adminEvents.js')]) {
     assert.match(text,/EVENT_TODAY_SQL/);assert.doesNotMatch(text,/CURRENT_DATE/);
   }
-  assert.match(events,/conditions\.push\(`e\.date>=\$\{EVENT_TODAY_SQL\}`\)/);
+  assert.match(events,/conditions\.push\(EVENT_STILL_LISTED_SQL\)/);
   assert.doesNotMatch(events,/include_past/);
-  assert.match(events,/upcoming\?`AND e.date>=\$\{EVENT_TODAY_SQL\}/);
+  assert.match(events,/upcoming\?`AND \$\{EVENT_STILL_LISTED_SQL\}/);
   assert.match(source('src/routes/concierge.js'),/queryConciergeEvents\(pool, intent/);
   assert.match(concierge,/EVENT_TODAY_SQL/);
   const history=events.split("router.get('/events/rsvps/mine'")[1].split("router.get('/events/follows/mine'")[0];

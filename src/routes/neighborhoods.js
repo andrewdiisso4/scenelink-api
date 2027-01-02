@@ -16,7 +16,7 @@ const {visibleDiscoveryVenueSQL, visibleDiscoveryHotSQL, discoverySchema} = requ
 const {uniqueDiscoveryVenueSQL} = require('../services/venue-discovery-dedupe');
 const {isOpenAt} = require('../services/opening-hours');
 const {PUBLIC_EVENT} = require('../launch/events');
-const {EVENT_TODAY_SQL} = require('../services/event-calendar');
+const {EVENT_TODAY_SQL, EVENT_STILL_LISTED_SQL} = require('../services/event-calendar');
 const N = require('../services/neighborhoods');
 
 const router = express.Router();
@@ -256,7 +256,7 @@ async function directoryEvents(db) {
         CASE WHEN e.venue_id IS NOT NULL THEN v.name ELSE e.venue_name END AS venue_name,
         e.attraction_key, e.event_class
       FROM events e LEFT JOIN venues v ON v.id = e.venue_id
-      WHERE ${PUBLIC_EVENT()} AND e.date >= ${EVENT_TODAY_SQL}`);
+      WHERE ${PUBLIC_EVENT()} AND ${EVENT_STILL_LISTED_SQL}`);
     return result.rows.map(row => ({...row, tonight: row.tonight === true || row.tonight === 't'}));
   } catch (err) {
     if (!err || (err.code !== '42P01' && err.code !== '42703')) throw err;

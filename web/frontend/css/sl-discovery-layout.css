@@ -27,7 +27,7 @@ html[data-sl-layout="discovery-v1"] .sl-map-searchbar .sl-search-icon { position
 html[data-sl-layout="discovery-v1"] #slSearchInput { flex: 1 1 auto !important; min-width: 0 !important; width: auto !important; height: 44px !important; padding: 0 4px !important; margin: 0 !important; background: transparent !important; border: 0 !important; box-shadow: none !important; color: var(--sl-dl-text) !important; font-size: 16px !important; outline: none !important; grid-column: auto !important; }
 html[data-sl-layout="discovery-v1"] #slSearchInput::placeholder { color: #8e8e98 !important; }
 html[data-sl-layout="discovery-v1"] .sl-map-searchbar .sl-field-clear { position: static !important; flex: 0 0 auto; }
-html[data-sl-layout="discovery-v1"] .sl-map-loc-btn,
+html[data-sl-layout="discovery-v1"] .sl-map-loc-btn { display: none !important; }
 html[data-sl-layout="discovery-v1"] .sl-search-ai-btn { flex: 0 0 40px !important; width: 40px !important; height: 40px !important; min-width: 40px !important; padding: 0 !important; border-radius: 12px !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; background: rgba(255,255,255,.06) !important; border: 0 !important; color: #e8e8ee !important; grid-column: auto !important; position: static !important; transform: none !important; }
 html[data-sl-layout="discovery-v1"] .sl-search-ai-btn { color: var(--sl-dl-gold) !important; }
 html[data-sl-layout="discovery-v1"] .sl-search-ai-btn span:not([aria-hidden]),
@@ -134,10 +134,10 @@ html[data-sl-layout="discovery-v1"] .sl-dl-ev-empty a { color: var(--sl-dl-gold)
 
 /* ================= phone / tablet: bottom sheet ================= */
 @media (max-width: 1023px) {
-  html[data-sl-layout="discovery-v1"] .sl-split-layout { position: relative !important; display: block !important; flex: 1 1 auto !important; min-height: 0 !important; overflow: hidden !important; height: auto !important; }
-  html[data-sl-layout="discovery-v1"] .sl-map-area { position: absolute !important; inset: 0 !important; width: auto !important; height: auto !important; }
-  html[data-sl-layout="discovery-v1"] #slMapCanvas { position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; }
-  html[data-sl-layout="discovery-v1"] .sl-map-toolbar { position: absolute !important; top: 10px !important; left: 10px !important; right: 10px !important; width: auto !important; max-width: none !important; z-index: 1000 !important; transform: none !important; }
+  html[data-sl-layout="discovery-v1"] .sl-split-layout { position: relative !important; display: flex !important; flex-direction: column !important; flex: 1 1 auto !important; min-height: 0 !important; overflow: hidden !important; height: auto !important; }
+  html[data-sl-layout="discovery-v1"] .sl-map-area { position: relative !important; inset: auto !important; display: flex !important; flex-direction: column !important; width: auto !important; height: auto !important; flex: 1 1 auto !important; min-height: 280px !important; }
+  html[data-sl-layout="discovery-v1"] #slMapCanvas { position: relative !important; inset: auto !important; order: 2 !important; flex: 1 1 auto !important; width: 100% !important; height: auto !important; min-height: 220px !important; }
+  html[data-sl-layout="discovery-v1"] .sl-map-toolbar { position: relative !important; order: 1 !important; top: auto !important; left: auto !important; right: auto !important; width: auto !important; max-width: none !important; z-index: 1000 !important; transform: none !important; padding: 10px 10px 8px !important; background: #0b0b0e !important; flex: none !important; }
   html[data-sl-layout="discovery-v1"] .sl-map-searchbar { height: 50px !important; min-height: 50px !important; padding-left: 12px !important; }
   html[data-sl-layout="discovery-v1"] .sl-map-search-btn { display: none !important; }
   html[data-sl-layout="discovery-v1"] .sl-chip-btn { box-shadow: 0 4px 14px rgba(0,0,0,.35) !important; background: #17171c !important; }
@@ -182,7 +182,8 @@ html[data-sl-layout="discovery-v1"] .sl-dl-hidden { display: none !important; }
   html[data-sl-layout="discovery-v1"] .sl-map-area > .sl-map-toolbar { visibility: hidden !important; }
 }
 @media (max-width: 1023px) {
-  html[data-sl-layout="discovery-v1"] .sl-map-ctrls { top: 120px !important; bottom: auto !important; }
+  html[data-sl-layout="discovery-v1"] .sl-map-ctrls { top: 12px !important; bottom: auto !important; }
+  html[data-sl-layout="discovery-v1"] .sl-nightlife-app .sl-map-area { min-height: 360px !important; }
 }
 
 /* compact selected-venue preview: no big empty "image unavailable" box */

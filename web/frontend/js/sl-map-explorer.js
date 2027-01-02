@@ -637,7 +637,7 @@
       : [CAT_LABEL[p.category] || 'Venue', openLabel(p)].join(' · ');
     var place = p.kind === 'event' ? [p.venue_name, p.venue_neighborhood].filter(Boolean).join(' · ') : [p.cuisine, p.neighborhood].filter(Boolean).join(' · ');
     var details = p.kind === 'venue' ? withReturn(p.url) : (p.url || '');
-    var planUrl = p.kind === 'venue' && p.id ? '/plan-with-friends?venue_id=' + encodeURIComponent(p.id) : (p.kind === 'event' && p.id ? '/plan-with-friends?event_id=' + encodeURIComponent(p.id) : '');
+    var planUrl = p.id && (p.kind === 'venue' || p.venue_id) ? '/plan-with-friends?venue_id=' + encodeURIComponent(p.kind === 'venue' ? p.id : p.venue_id) + (p.kind === 'event' && p.id ? '&event_id=' + encodeURIComponent(p.id) : '') : '';
     var directions = Number.isFinite(p.lat) && Number.isFinite(p.lng) ? 'https://www.openstreetmap.org/?mlat=' + encodeURIComponent(p.lat) + '&mlon=' + encodeURIComponent(p.lng) + '#map=17/' + p.lat + '/' + p.lng : '';
     var ask = p.kind === 'event'
       ? 'Where should I eat or drink before ' + p.title + (p.venue_name ? ' at ' + p.venue_name : '') + '?'
@@ -653,7 +653,8 @@
       (place ? '<p class="slm-meta">' + esc(place) + '</p>' : '') + times +
       '<p class="slm-actions">' + (details ? '<a class="slm-preview-details" href="' + esc(details) + '">Full details</a>' : '') +
       (p.kind === 'venue' ? saveButton(p) : '') +
-      (planUrl ? '<a class="slm-action-pill" href="' + esc(planUrl) + '">Plan a night</a>' : '') +
+      (planUrl ? '<a class="slm-action-pill" data-sl-action="plan" data-sl-venue-id="' + esc(p.kind === 'venue' ? p.id : p.venue_id) + '"' + (p.kind === 'event' ? ' data-sl-event-id="' + esc(p.id) + '"' : '') + ' href="' + esc(planUrl) + '">Plan with friends</a>' : '') +
+      (p.kind === 'venue' && p.id ? '<button type="button" class="slm-action-pill" data-sl-action="share" data-sl-venue-id="' + esc(p.id) + '" data-sl-venue-name="' + esc(p.name || '') + '">Share</button>' : '') +
       (directions ? '<a class="slm-action-pill" href="' + esc(directions) + '" target="_blank" rel="noopener">Directions</a>' : '') +
       '<button type="button" data-sl-concierge="' + esc(ask) + '">Ask Concierge</button></p></div>';
   }

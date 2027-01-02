@@ -146,22 +146,32 @@
         '<p class="slt-meta">' + meta + '</p>' + (facts.length ? '<p class="slt-facts">' + facts.join('') + '</p>' : '') +
         (p && p.credit ? '<p class="slt-credit">' + p.credit + '</p>' : '') +
         '<div class="slt-actions">' +
-          '<button type="button" class="slt-icon-btn" data-sl-action="save" data-sl-venue-id="' + esc(v.id) + '" aria-pressed="false" aria-label="Save ' + esc(v.name) + '"><i class="fa-regular fa-heart" aria-hidden="true"></i></button>' +
-          '<button type="button" class="slt-btn" data-sl-action="plan" data-sl-venue-id="' + esc(v.id) + '"><i class="fa-solid fa-plus" aria-hidden="true"></i>Add to plan</button>' +
+          (window.SLVenueActions && window.SLVenueActions.bar ? window.SLVenueActions.bar(v) : '<button type="button" class="slt-icon-btn" data-sl-action="save" data-sl-venue-id="' + esc(v.id) + '" aria-pressed="false" aria-label="Save ' + esc(v.name) + '"><i class="fa-regular fa-heart" aria-hidden="true"></i></button><button type="button" class="slt-btn" data-sl-action="plan" data-sl-venue-id="' + esc(v.id) + '"><i class="fa-solid fa-plus" aria-hidden="true"></i>Add to plan</button>') +
           '<a class="slt-btn slt-btn--ghost" href="' + esc(href) + '">Details</a>' +
         '</div></div></article>';
+  }
+  function eventPhoto(e) {
+    var photo = (e && (e.hero_photo || e.provider_photo || e.venue_photo)) || null;
+    var url = photo && photo.url ? String(photo.url) : '';
+    if (!url || /placeholder-|stock|unsplash|pexels/i.test(url)) return '';
+    if (url.charAt(0) === '/' || /^https:\/\//.test(url)) return url;
+    return '';
   }
   function eventCard(e) {
     var st = toMin(e.start_time), cat = String(e.category || '').replace(/^\w/, function (c) { return c.toUpperCase(); });
     var where = [e.venue_name, hoodOf(e) && !/^boston$/i.test(hoodOf(e)) ? hoodOf(e) : ''].filter(Boolean).map(esc).join(' · ');
     var tickets = e.booking && e.booking.status === 'external_link' && e.booking.url ? e.booking.url : e.event_url;
     var safeT = /^https:\/\//.test(String(tickets || '')) ? tickets : '';
+    var photo = eventPhoto(e);
+    var when = photo
+      ? '<div class="slt-when slt-when--photo"><img src="' + esc(photo) + '" alt="" loading="lazy" decoding="async" width="148" height="148" onerror="this.remove();this.parentNode.classList.remove(\'slt-when--photo\')"><span class="slt-when-time">' + (st != null ? esc(clock(st).replace(' ', '\u00a0')) : 'Today') + '</span>' + (cat ? '<span class="slt-when-cat">' + esc(cat) + '</span>' : '') + '</div>'
+      : '<div class="slt-when"><span class="slt-when-time">' + (st != null ? esc(clock(st).replace(' ', '\u00a0')) : 'Today') + '</span>' + (cat ? '<span class="slt-when-cat">' + esc(cat) + '</span>' : '') + '</div>';
     return '<article class="slt-event">' +
-      '<div class="slt-when"><span class="slt-when-time">' + (st != null ? esc(clock(st).replace(' ', '\u00a0')) : 'Today') + '</span>' + (cat ? '<span class="slt-when-cat">' + esc(cat) + '</span>' : '') + '</div>' +
+      when +
       '<div class="slt-event-body"><h3 class="slt-name">' + esc(e.title) + '</h3>' + (where ? '<p class="slt-meta"><i class="fa-solid fa-location-dot" aria-hidden="true"></i>' + where + '</p>' : '') +
       '<div class="slt-actions">' +
         (safeT ? '<a class="slt-btn slt-btn--gold" href="' + esc(safeT) + '" target="_blank" rel="noopener noreferrer sponsored">Tickets<span class="slt-sr"> for ' + esc(e.title) + ' (opens the seller’s site)</span><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>' : '') +
-        (e.venue_id ? '<button type="button" class="slt-btn" data-sl-action="plan" data-sl-venue-id="' + esc(e.venue_id) + '"' + (e.id ? ' data-sl-event-id="' + esc(e.id) + '"' : '') + '><i class="fa-solid fa-plus" aria-hidden="true"></i>Add to plan</button>' : (e.id ? '<a class="slt-btn" href="/plan-with-friends?event_id=' + esc(e.id) + '">Add to plan</a>' : '')) +
+        (e.venue_id && window.SLVenueActions && window.SLVenueActions.bar ? window.SLVenueActions.bar({ id: e.venue_id, name: e.venue_name || e.title, slug: e.venue_slug, lat: e.lat || e.venue_lat, lng: e.lng || e.venue_lng, event_id: e.id, event_url: safeT, reservation_url: e.reservation_url }) : (e.venue_id ? '<button type="button" class="slt-btn" data-sl-action="plan" data-sl-venue-id="' + esc(e.venue_id) + '" data-sl-event-id="' + esc(e.id) + '"><i class="fa-solid fa-plus" aria-hidden="true"></i>Plan with friends</button>' : '')) +
       '</div></div></article>';
   }
   function emptyHtml(icon, title, text, action) {

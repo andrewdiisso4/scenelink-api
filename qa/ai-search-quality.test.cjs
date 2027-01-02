@@ -37,7 +37,7 @@ test('live does not match alive, typos find cocktail bars, and food queries skip
     )`);
     await db.exec(`CREATE TABLE events (
       id uuid PRIMARY KEY, title text, description text, category text, venue_id uuid, venue_name text,
-      venue_neighborhood text, date date, start_time text, is_active boolean, source text, source_url text,
+      venue_neighborhood text, date date, start_time text, end_time text, is_active boolean, source text, source_url text,
       source_review_status text, source_reviewed_at timestamptz, event_url text
     )`);
     await db.exec('CREATE TABLE users (id uuid PRIMARY KEY, is_active boolean, is_suspended boolean, is_private boolean)');
