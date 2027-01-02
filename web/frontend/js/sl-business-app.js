@@ -755,15 +755,19 @@
 
     function injectAddVenueButton(u, existingCount) {
         // Allow pro (3) and enterprise (99). Starter tier gets upgrade prompt.
-        if ($('bdAddVenueBtn')) return;
         var switcher = $('bdVenueSwitcher');
         if (!switcher) return;
-        var btn = document.createElement('button');
-        btn.id = 'bdAddVenueBtn';
-        btn.className = 'bd-b bd-b-o';
-        btn.style.cssText = 'padding:6px 12px;font-size:12px;margin-left:auto;';
-        btn.innerHTML = '<i class="fas fa-plus"></i> Add Venue';
-        switcher.appendChild(btn);
+        var btn = $('bdAddVenueBtn');
+        if (!btn) {
+            btn = document.createElement('button');
+            btn.id = 'bdAddVenueBtn';
+            btn.className = 'bd-b bd-b-o';
+            btn.setAttribute('aria-label', 'Add venue');
+            btn.innerHTML = '<i class="fas fa-plus"></i>';
+            switcher.querySelector('.bd-location-controls')?.appendChild(btn);
+        }
+        if (btn.dataset.bound === '1') return;
+        btn.dataset.bound = '1';
         btn.addEventListener('click', function () {
             var plan = planCaps((u && u.tier) || 'starter');
             var maxAllowed = plan.venues;

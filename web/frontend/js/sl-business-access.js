@@ -106,6 +106,7 @@
       status.textContent = '';
       window.SLBizDashboard(user);
       window.SLBizApp.showAccount(user);
+      try { window.dispatchEvent(new Event('sl-auth-changed')); } catch (_) {}
     } catch (error) {
       if (!current()) return;
       hideDashboard();

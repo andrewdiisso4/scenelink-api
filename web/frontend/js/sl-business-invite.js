@@ -6,9 +6,15 @@
   const actions = document.getElementById('inviteActions');
   const token = new URLSearchParams(location.search).get('token') || '';
   const next = '/business/invite?token=' + encodeURIComponent(token);
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
   function consumerToken() {
     try { return localStorage.getItem('sl_jwt_token') || ''; } catch (_) { return ''; }
+  }
+
+  function roleLabel(role) {
+    const value = String(role || '');
+    return value ? value.charAt(0).toUpperCase() + value.slice(1) : 'teammate';
   }
 
   async function preview() {
@@ -47,8 +53,15 @@
     }
     try {
       const invite = await preview();
-      lead.innerHTML = 'You were invited as <strong class="gold">' + invite.role + '</strong> for the venues below. Sign in with <strong>' + invite.email + '</strong> to accept.';
-      venues.innerHTML = (invite.venues || []).map(venue => '<li>' + venue.name + (venue.neighborhood ? ' · ' + venue.neighborhood : '') + '</li>').join('');
+      const who = invite.invited_by || 'A venue owner';
+      lead.innerHTML = esc(who) + ' invited you as <strong style="color:#D4AF37">' + esc(roleLabel(invite.role)) + '</strong>. Sign in with <strong>' + esc(invite.email) + '</strong> to accept.';
+      venues.innerHTML = (invite.venues || []).map(venue => {
+        const area = venue.neighborhood || venue.city || 'Boston';
+        const photo = venue.image_url && /^(https:\/\/|\/)/.test(venue.image_url)
+          ? '<img src="' + esc(venue.image_url) + '" alt="">'
+          : '<span class="invite-initial" aria-hidden="true">' + esc(String(venue.name || 'V').charAt(0).toUpperCase()) + '</span>';
+        return '<li class="invite-venue">' + photo + '<div><strong>' + esc(venue.name) + '</strong><span>' + esc(area) + '</span></div></li>';
+      }).join('');
       if (!consumerToken()) {
         actions.innerHTML = '<a class="btn btn-gold" href="/login?next=' + encodeURIComponent(next) + '">Sign in to accept</a>' +
           '<a class="btn btn-out" href="/signup?next=' + encodeURIComponent(next) + '">Create an account</a>';

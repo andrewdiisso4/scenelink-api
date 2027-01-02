@@ -478,32 +478,54 @@
         @media(prefers-reduced-motion:reduce) { .bz-login-ov.active,.bz-login-m { animation:none } }
         #bizAccessStatus:empty { display:none }
         .bz-login-m :focus-visible { outline:2px solid var(--gold); outline-offset:3px }
-        .bd-team-grid { display:grid; gap:16px; }
-        .bd-team-row { display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; padding:12px 0; border-bottom:1px solid rgba(255,255,255,.06); }
+        .bd-team-head { display:flex; justify-content:space-between; gap:12px; align-items:flex-start; flex-wrap:wrap; margin-bottom:14px }
+        .bd-team-row { display:flex; gap:12px; align-items:center; padding:12px 0; border-bottom:1px solid rgba(255,255,255,.06); }
         .bd-team-row:last-child { border-bottom:0 }
-        .bd-team-role { color:var(--gold); font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em }
+        .bd-team-avatar { width:40px; height:40px; border-radius:50%; display:grid; place-items:center; background:rgba(212,175,55,.16); color:var(--gold); font-weight:700; flex:none }
+        .bd-team-copy { flex:1; min-width:0 }
+        .bd-team-copy strong { display:block; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+        .bd-team-copy span { display:block; color:var(--dim); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+        .bd-team-pill { font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:#111; background:var(--gold); border-radius:999px; padding:4px 8px }
+        .bd-team-you { color:var(--gold); font-size:12px; font-weight:700 }
+        .bd-team-menu { position:relative }
+        .bd-team-menu summary { list-style:none; min-width:44px; min-height:44px; display:grid; place-items:center; cursor:pointer; color:#fff; border:1px solid rgba(255,255,255,.12); border-radius:10px }
+        .bd-team-menu summary::-webkit-details-marker { display:none }
+        .bd-team-menu-pop { position:absolute; right:0; top:48px; z-index:3; min-width:180px; background:#161616; border:1px solid rgba(212,175,55,.2); border-radius:12px; padding:8px; display:grid; gap:6px }
+        .bd-team-menu-pop button, .bd-team-menu-pop select { width:100%; min-height:40px }
         .bd-team-form { display:grid; gap:10px; }
         .bd-team-form label { font-size:13px; color:var(--dim); font-weight:600 }
         .bd-team-venues { display:grid; gap:8px; }
         .bd-team-venues label { display:flex; gap:8px; align-items:center; color:#fff; font-weight:500 }
         .bd-team-audit { font-size:12px; color:var(--dim); display:grid; gap:8px }
-        @media (min-width:900px) { .bd-team-grid { grid-template-columns:1.2fr .8fr; } }
-        @media (max-width:430px) { .bd-team-row { align-items:flex-start; } .bd-team-row .bd-b { width:100%; } }
+        .bd-team-roles { display:grid; gap:6px; margin:0 0 14px; color:var(--dim); font-size:13px; line-height:1.45 }
+        #bdTeamInviteCard[hidden] { display:none }
+        @media (max-width:700px) {
+            #bdTeamInviteCard { position:fixed; inset:auto 0 0 0; z-index:20; margin:0; border-radius:16px 16px 0 0; max-height:85vh; overflow:auto }
+        }
+        @media (max-width:430px) {
+            .bd-team-row { flex-wrap:wrap; }
+            .bd-team-copy { flex:1 1 160px; }
+            .bd-team-pill { order:4; margin-left:52px; }
+            .bd-team-menu, .bd-team-you { margin-left:auto; }
+        }
 
         .bd-location {
-            display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:14px 24px;align-items:end;
-            margin:0 0 16px;padding:18px;border:1px solid #424951;border-radius:18px;
-            background:linear-gradient(125deg,#28251c,#1a2026 65%);color:#f5f6f7
+            display:grid;grid-template-columns:minmax(0,1fr);gap:8px;
+            margin:0 0 16px;padding:12px 14px;border:1px solid rgba(212,175,55,.18);border-radius:14px;
+            background:#141414;color:#f5f6f7
         }
         .bd-location[hidden], .bd-location-notice[hidden], .bd-location-status:empty {display:none}
-        .bd-location-copy h2 {font-size:1.15rem;line-height:1.3;margin:4px 0}
-        .bd-location-kicker {color:#f2d17b;font-size:.75rem;font-weight:750;letter-spacing:.1em;text-transform:uppercase}
-        .bd-location-copy > p:last-child,.bd-location-status,.bd-location-notice p {color:#c3cbd3;font-size:.88rem;margin:0;line-height:1.5}
-        .bd-location-controls {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end}
-        .bd-location-controls label {display:block;font-size:.8rem;font-weight:650;margin:0 0 5px}
-        .bd-location-controls select {width:100%;min-width:0;height:48px;text-overflow:ellipsis}
-        .bd-location-controls button {min-height:48px;justify-content:center;white-space:nowrap}
-        .bd-location-controls button:disabled {cursor:not-allowed;opacity:.5}
+        .bd-location-copy {display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+        .bd-location-copy h2 {font-size:.95rem;line-height:1.3;margin:0;color:#fff}
+        .bd-location-kicker {display:none}
+        .bd-location-copy > p:last-child,.bd-location-status,.bd-location-notice p {color:#c3cbd3;font-size:.82rem;margin:0;line-height:1.5}
+        .bd-location-controls {display:flex;gap:8px;align-items:center}
+        .bd-location-controls label {position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+        .bd-location-controls select {flex:1;min-width:0;height:44px;text-overflow:ellipsis}
+        .bd-location-controls button {min-height:44px;justify-content:center;white-space:nowrap}
+        #bdSwitchLocation {background:linear-gradient(135deg,#D4AF37,#f5d670);color:#000;border:0;font-weight:700;padding:0 14px;border-radius:10px}
+        #bdSwitchLocation:disabled {display:none}
+        #bdAddVenueBtn {min-width:44px;padding:0 12px}
         .bd-location-notice,.bd-location-status {grid-column:1/-1}
         .bd-location-notice {padding:12px 14px;border:1px solid #8b733f;border-radius:12px;background:#302a1b}
         .bd-location-notice > div {display:flex;flex-wrap:wrap;gap:8px;margin-top:9px}
@@ -671,17 +693,17 @@
 
             <section id="bdVenueSwitcher" class="bd-location" aria-labelledby="bdLocationHeading" hidden>
                 <div class="bd-location-copy">
-                    <p class="bd-location-kicker">Business dashboard</p>
-                    <h2 id="bdLocationHeading">Manage locations</h2>
+                    <h2 id="bdLocationHeading">Location</h2>
                     <p id="bdCurrentLocation"></p>
                 </div>
                 <div class="bd-location-controls">
-                    <div><label for="bdVenueSelect">Choose a location</label>
+                    <div style="flex:1;min-width:0"><label for="bdVenueSelect">Choose a location</label>
                         <select class="bd-form-select" id="bdVenueSelect" aria-describedby="bdCurrentLocation">
                             <option value="">Loading locations…</option>
                         </select>
                     </div>
                     <button class="bz-btn bz-btn-gold" id="bdSwitchLocation" type="button" disabled>Open location</button>
+                    <button class="bd-b bd-b-o" id="bdAddVenueBtn" type="button" aria-label="Add venue"><i class="fas fa-plus"></i></button>
                 </div>
                 <div id="bdSwitchConfirmation" class="bd-location-notice" hidden>
                     <p>There are unsaved listing edits. Keep editing, or discard your draft after the switch is confirmed.</p>
@@ -958,32 +980,40 @@
             </div>
 
             <div class="bd-panel" id="panel-team">
-                <div class="bd-team-grid">
-                    <section class="bd-card" aria-labelledby="bdTeamHeading">
-                        <h3 id="bdTeamHeading" style="margin:0 0 8px;color:var(--gold);font-size:16px;">Venue team</h3>
-                        <p id="bdTeamLead" style="color:var(--dim);font-size:13px;line-height:1.5;margin:0 0 16px;">Owners can invite managers and staff. Access is checked on the server for every dashboard action.</p>
-                        <div id="bdTeamMembers" class="bd-team-list">Loading team…</div>
-                    </section>
-                    <section class="bd-card" id="bdTeamInviteCard" aria-labelledby="bdTeamInviteHeading">
-                        <h3 id="bdTeamInviteHeading" style="margin:0 0 12px;color:var(--gold);font-size:16px;">Invite a teammate</h3>
-                        <form id="bdTeamInviteForm" class="bd-team-form">
-                            <label for="bdTeamEmail">Email</label>
-                            <input class="bd-form-input" id="bdTeamEmail" type="email" required maxlength="254" autocomplete="email" placeholder="manager@venue.com">
-                            <label for="bdTeamRole">Role</label>
-                            <select class="bd-form-select" id="bdTeamRole">
-                                <option value="manager">Manager</option>
-                                <option value="staff">Staff</option>
-                                <option value="owner">Owner</option>
-                            </select>
-                            <div>
-                                <div style="font-size:13px;color:var(--dim);font-weight:600;margin-bottom:8px;">Venues</div>
-                                <div id="bdTeamVenueChoices" class="bd-team-venues"></div>
-                            </div>
-                            <button class="bz-btn bz-btn-gold" type="submit" id="bdTeamInviteBtn">Send invite</button>
-                            <p id="bdTeamInviteStatus" role="status" style="color:var(--dim);font-size:13px;margin:0;"></p>
-                        </form>
-                    </section>
-                </div>
+                <section class="bd-card" aria-labelledby="bdTeamHeading">
+                    <div class="bd-team-head">
+                        <div>
+                            <h3 id="bdTeamHeading" style="margin:0 0 8px;color:var(--gold);font-size:16px;">Venue team</h3>
+                            <p class="bd-team-roles" id="bdTeamLead">Owners manage the team and billing. Managers edit the listing, photos, events, and promotions. Staff post events, reply to reviews, and read analytics.</p>
+                        </div>
+                        <button class="bz-btn bz-btn-gold" type="button" id="bdTeamInviteOpen">Invite teammate</button>
+                    </div>
+                    <div id="bdTeamMembers" class="bd-team-list">Loading team…</div>
+                </section>
+                <section class="bd-card" style="margin-top:16px;" aria-labelledby="bdTeamPendingHeading">
+                    <h3 id="bdTeamPendingHeading" style="margin:0 0 12px;color:var(--gold);font-size:16px;">Pending invites</h3>
+                    <div id="bdTeamInvites">No pending invites.</div>
+                </section>
+                <section class="bd-card" id="bdTeamInviteCard" hidden aria-labelledby="bdTeamInviteHeading">
+                    <h3 id="bdTeamInviteHeading" style="margin:0 0 12px;color:var(--gold);font-size:16px;">Invite a teammate</h3>
+                    <form id="bdTeamInviteForm" class="bd-team-form">
+                        <label for="bdTeamEmail">Email</label>
+                        <input class="bd-form-input" id="bdTeamEmail" type="email" required maxlength="254" autocomplete="email" placeholder="manager@venue.com">
+                        <label for="bdTeamRole">Role</label>
+                        <select class="bd-form-select" id="bdTeamRole">
+                            <option value="manager">Manager</option>
+                            <option value="staff">Staff</option>
+                            <option value="owner">Owner</option>
+                        </select>
+                        <div>
+                            <div style="font-size:13px;color:var(--dim);font-weight:600;margin-bottom:8px;">Venues</div>
+                            <div id="bdTeamVenueChoices" class="bd-team-venues"></div>
+                        </div>
+                        <button class="bz-btn bz-btn-gold" type="submit" id="bdTeamInviteBtn">Send invite</button>
+                        <button class="bd-b bd-b-o" type="button" id="bdTeamInviteClose">Cancel</button>
+                        <p id="bdTeamInviteStatus" role="status" style="color:var(--dim);font-size:13px;margin:0;"></p>
+                    </form>
+                </section>
                 <section class="bd-card" style="margin-top:16px;" aria-labelledby="bdTeamAuditHeading">
                     <h3 id="bdTeamAuditHeading" style="margin:0 0 12px;color:var(--gold);font-size:16px;">Team audit log</h3>
                     <div id="bdTeamAudit" class="bd-team-audit">No team changes yet.</div>

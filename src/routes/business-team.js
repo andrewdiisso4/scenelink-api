@@ -82,6 +82,44 @@ router.post('/team/invites', H.noStore, operatorAuth.requireOperator, operatorAu
   });
 }));
 
+router.post('/team/invites/:id/resend', H.noStore, operatorAuth.requireOperator, operatorAuth.requireBusiness, H.wrap(async (req, res) => {
+  const venueId = H.id((req.body && req.body.venue_id) || req.query.venue_id, 'venue_id');
+  await team.requireVenuePermission(pool, req.operator, venueId, 'team.manage');
+  const token = require('node:crypto').randomBytes(32).toString('hex');
+  const updated = await pool.query(
+    `UPDATE venue_team_invites i SET token_hash=$1, expires_at=NOW() + INTERVAL '7 days'
+       FROM venue_team_invite_venues iv
+      WHERE i.id=$2 AND iv.invite_id=i.id AND iv.venue_id=$3
+        AND i.accepted_at IS NULL AND i.revoked_at IS NULL
+      RETURNING i.id, i.email, i.role, i.expires_at`,
+    [team.hashToken(token), H.id(req.params.id, 'invite'), venueId]
+  );
+  if (!updated.rows.length) throw new H.HttpError(404, 'Invite not found');
+  const acceptUrl = `${appBase()}/business/invite?token=${token}`;
+  let email_sent = false;
+  if (mailer.isReady()) {
+    try {
+      const venues = await pool.query(
+        `SELECT v.name FROM venue_team_invite_venues iv JOIN venues v ON v.id=iv.venue_id WHERE iv.invite_id=$1`,
+        [updated.rows[0].id]
+      );
+      const sent = await mailer.sendMail({
+        to: updated.rows[0].email,
+        privateLog: true,
+        ...inviteEmail({venueNames: venues.rows.map(row => row.name), role: updated.rows[0].role, acceptUrl}),
+      });
+      email_sent = sent && sent.ok === true;
+    } catch (_) {
+      console.error('[business/team] invite-resend-mail-failed');
+    }
+  }
+  await team.audit(pool, {
+    venueId, operator: req.operator, action: 'invite.resent', targetEmail: updated.rows[0].email,
+    details: {invite_id: updated.rows[0].id},
+  });
+  res.json({ok: true, invite: updated.rows[0], email_sent, accept_url: acceptUrl});
+}));
+
 router.post('/team/invites/:id/revoke', H.noStore, operatorAuth.requireOperator, operatorAuth.requireBusiness, H.wrap(async (req, res) => {
   const venueId = H.id((req.body && req.body.venue_id) || req.query.venue_id, 'venue_id');
   const result = await H.transaction(pool, db => team.revokeInvite(db, {

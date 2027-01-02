@@ -125,18 +125,31 @@
   }
 
   // ---------- auth ----------
+  function businessPage() {
+    try { return /^\/(business|developers)(?:\/|$)/.test(location.pathname) || /(business|developers)\.html$/.test(location.pathname); } catch (_) { return false; }
+  }
+  function businessToken() {
+    try { return businessPage() ? (localStorage.getItem('sl_biz_token') || '') : ''; } catch (_) { return ''; }
+  }
   function token() {
     try {
+      if (businessToken()) return businessToken();
       if (window.SLAuth && typeof SLAuth.getToken === 'function') return SLAuth.getToken() || '';
       return localStorage.getItem('sl_jwt_token') || localStorage.getItem('sl_auth_token') || '';
     } catch (_) { return ''; }
   }
   function authed() {
+    if (businessToken()) return true;
     try { if (window.SLAuth && typeof SLAuth.isAuthed === 'function') return !!SLAuth.isAuthed(); } catch (_) {}
     return !!token();
   }
   function user() {
     try {
+      if (businessToken()) {
+        var biz = window.SLBizAccess && typeof SLBizAccess.user === 'function' ? SLBizAccess.user() : null;
+        if (biz) return { display_name: biz.venue_name || biz.email || 'Business account', email: biz.email, role: 'business', username: '' };
+        return { display_name: 'Business account', role: 'business' };
+      }
       if (window.SLAuth && typeof SLAuth.user === 'function') { var u = SLAuth.user(); if (u) return u.user || u; }
       var raw = localStorage.getItem('sl_user_cache') || localStorage.getItem('sl_user');
       if (raw) { var p = JSON.parse(raw); return (p && (p.user || p)) || null; }
@@ -164,7 +177,8 @@
     if (key === lastKey) return;
     lastKey = key;
     $$('[data-slh-signin]', header).forEach(function (el) { el.hidden = on; });
-    $$('[data-slh-account], [data-slh-bell]', header).forEach(function (el) { el.hidden = !on; });
+    $$('[data-slh-account]', header).forEach(function (el) { el.hidden = !on; });
+    $$('[data-slh-bell]', header).forEach(function (el) { el.hidden = !on || !!businessToken() && !(localStorage.getItem('sl_jwt_token') || localStorage.getItem('sl_auth_token')); });
     $$('[data-slh-member]').forEach(function (el) { el.hidden = !on; });
     $$('[data-slh-guest]').forEach(function (el) { el.hidden = on; });
     $$('[data-slh-admin]').forEach(function (el) { el.hidden = !isAdmin; });
@@ -181,7 +195,7 @@
   function logout() {
     var done = function () { try { window.dispatchEvent(new CustomEvent('sl:logout')); } catch (_) {} location.href = '/'; };
     if (window.SLAuth && typeof SLAuth.logout === 'function') { Promise.resolve(SLAuth.logout()).catch(function () {}).then(done); return; }
-    try { ['sl_auth_token', 'sl_jwt_token', 'sl_user', 'sl_user_cache'].forEach(function (k) { localStorage.removeItem(k); }); } catch (_) {}
+    try { ['sl_auth_token', 'sl_jwt_token', 'sl_user', 'sl_user_cache', 'sl_biz_token'].forEach(function (k) { localStorage.removeItem(k); }); } catch (_) {}
     done();
   }
 
@@ -353,7 +367,7 @@
     ['sl-auth-changed', 'sl-auth-change', 'sl-auth-ready', 'sl:logout'].forEach(function (t) {
       window.addEventListener(t, renderAuth); doc.addEventListener(t, renderAuth);
     });
-    window.addEventListener('storage', function (e) { if (!e.key || /^sl_(jwt_token|auth_token|user|user_cache)$/.test(e.key)) renderAuth(); });
+    window.addEventListener('storage', function (e) { if (!e.key || /^sl_(jwt_token|auth_token|user|user_cache|biz_token)$/.test(e.key)) renderAuth(); });
     window.addEventListener('pageshow', function () { closeDrawer(false); renderAuth(); });
   }
 

@@ -98,6 +98,7 @@ test('team invites, roles, and venue isolation are enforced on the server', asyn
   assert.equal(preview.status, 200);
   assert.equal(preview.data.role, 'manager');
   assert.equal(preview.data.venues.length, 2);
+  assert.equal(preview.data.invited_by, 'Harbor Room');
 
   assert.equal((await api('/team/invites/accept', {method: 'POST', token: strangerToken, body: {token: managerInviteToken}})).status, 403);
   const accepted = await api('/team/invites/accept', {method: 'POST', token: managerToken, body: {token: managerInviteToken}});

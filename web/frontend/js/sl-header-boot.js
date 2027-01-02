@@ -4,6 +4,8 @@
 (function () {
   try {
     var h = document.getElementById('slHeader');
-    if (h && (localStorage.getItem('sl_jwt_token') || localStorage.getItem('sl_auth_token'))) h.setAttribute('data-slh-auth', 'in');
+    var businessPage = /^\/(business|developers)(?:\/|$)/.test(location.pathname) || /(business|developers)\.html$/.test(location.pathname);
+    var signedIn = localStorage.getItem('sl_jwt_token') || localStorage.getItem('sl_auth_token') || (businessPage && localStorage.getItem('sl_biz_token'));
+    if (h && signedIn) h.setAttribute('data-slh-auth', 'in');
   } catch (e) {}
 })();

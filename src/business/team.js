@@ -225,16 +225,31 @@ async function previewInvite(db, token) {
     throw new H.HttpError(400, 'Invalid or expired invite link');
   }
   const venues = await db.query(
-    `SELECT v.id, v.name, v.neighborhood, v.city
+    `SELECT v.id, v.name, v.neighborhood, v.city, v.image_url, v.cover_image_url
        FROM venue_team_invite_venues iv JOIN venues v ON v.id=iv.venue_id
       WHERE iv.invite_id=$1 ORDER BY v.name`,
+    [invite.id]
+  );
+  const inviter = await db.query(
+    `SELECT COALESCE(u.display_name, b.owner_name, b.venue_name, 'A venue owner') AS name
+       FROM venue_team_invites i
+       LEFT JOIN users u ON u.id=i.invited_by_user_id
+       LEFT JOIN business_users b ON b.id=i.invited_by_business_user_id
+      WHERE i.id=$1`,
     [invite.id]
   );
   return {
     email: invite.email,
     role: invite.role,
     expires_at: invite.expires_at,
-    venues: venues.rows,
+    invited_by: inviter.rows[0] ? inviter.rows[0].name : 'A venue owner',
+    venues: venues.rows.map(row => ({
+      id: row.id,
+      name: row.name,
+      neighborhood: row.neighborhood,
+      city: row.city,
+      image_url: row.cover_image_url || row.image_url || null,
+    })),
   };
 }
 
