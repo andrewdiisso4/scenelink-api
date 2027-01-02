@@ -126,7 +126,7 @@
 
   // ---------- auth ----------
   function businessPage() {
-    try { return /^\/(business|developers)(?:\/|$)/.test(location.pathname) || /(business|developers)\.html$/.test(location.pathname); } catch (_) { return false; }
+    try { return /^\/(business|business-dashboard|developers)(?:\/|$)/.test(location.pathname) || /(business|business-dashboard|developers)\.html$/.test(location.pathname); } catch (_) { return false; }
   }
   function businessToken() {
     try { return businessPage() ? (localStorage.getItem('sl_biz_token') || '') : ''; } catch (_) { return ''; }
