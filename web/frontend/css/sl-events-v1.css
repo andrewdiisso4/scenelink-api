@@ -178,7 +178,8 @@ html[data-sl-page="events"] main#slConnectedEvents { display: block; min-height:
 .sle-media-date{position:absolute;left:6px;bottom:6px;z-index:2;display:inline-flex;align-items:baseline;gap:4px;padding:3px 7px;border-radius:8px;background:rgb(11 13 16 / 82%);color:#f5f6f7;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
 .sle-media-date b{font-size:14px;color:#e3bc54}
 .sle-card:not(.sle-card--single) .sle-tags{margin-top:6px}
-.sle-card:not(.sle-card--single) .sle-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
+.sle-card:not(.sle-card--single) .sle-rsvp { flex: 1 1 100%; }
+main#slConnectedEvents.sle .sle-card:not(.sle-card--single) .sle-rsvp button { flex: 1 1 0; min-height: 44px !important; height: auto !important; }
 .sle-rsvp-fold{position:relative}
 .sle-rsvp-fold>summary{list-style:none;display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:7px 14px;border-radius:999px;border:1px solid #3a434d;background:#161b21;color:#f5f6f7;font-weight:700;font-size:14px;cursor:pointer}
 .sle-rsvp-fold>summary::-webkit-details-marker{display:none}
