@@ -12,9 +12,11 @@
 -- re-checked at apply time; drift skips that pair. Claimed rows are never changed.
 -- Canonical is the listing discovery already shows today.
 --
--- Rollback (after backup):
---   UPDATE venues SET duplicate_of = NULL, duplicate_review = '{}'::jsonb, updated_at = NOW()
---   WHERE duplicate_review->>'rule' = 'reviewed_osm_openstreetmap_twin_20261230';
+-- Numbered 064 because main already has 059 and PR #209 claims 060-063.
+-- Idempotent: a pair is written only while duplicate_of is NULL and the review
+-- status is neither reviewed_duplicate nor rolled_back.
+-- Rollback (after backup), sticky across reboot:
+--   see docs/rollback/064_reviewed_osm_duplicates_20261230.sql
 
 ALTER TABLE venues ADD COLUMN IF NOT EXISTS duplicate_of UUID;
 ALTER TABLE venues ADD COLUMN IF NOT EXISTS duplicate_review JSONB NOT NULL DEFAULT '{}';
@@ -52,12 +54,20 @@ FROM (VALUES
   ('2d5fcd57-ceab-4a66-9611-0ef41d7cb09d', '64e348e2-56f2-4b7a-bc15-00ce300b6e3e', 'South End Buttery', '314 Shawmut Avenue', 'Boston', 'https://www.southendbuttery.com/'),
   ('0163b5b0-5f0a-45bb-a590-72c5bd1209ba', 'e77fa1bd-7c65-43da-9f4f-053957433141', 'Yankee Lobster Eatery', '300 Northern Avenue', 'Boston', 'https://yankeelobstercompany.com/contact/'),
   ('73eb408c-c96b-47b5-8420-3c6fada36c83', '5ab7c86f-0246-4105-9ece-22b754022da7', 'Bonne Chance Cafè', '77 Canal Street', 'Boston', 'https://www.bonnechancecafe77.com/'),
-  ('8c2d6994-6c47-47d8-8084-2b9c71a093ad', '3350af2a-cdf9-4c68-9973-3783ffeb9f97', 'Brown Sugar Cafe', '1033 Commonwealth Avenue', 'Boston', 'https://www.brownsugarcafe.com/')
+  ('8c2d6994-6c47-47d8-8084-2b9c71a093ad', '3350af2a-cdf9-4c68-9973-3783ffeb9f97', 'Brown Sugar Cafe', '1033 Commonwealth Avenue', 'Boston', 'https://www.brownsugarcafe.com/'),
+  ('6608db67-406d-4846-b385-d737c53df483', '5cb65b33-ab37-4613-b5a3-8fea4922f2a0', 'City Tap', '10 Boston Wharf Road', 'Boston', 'https://scenelink.app/api/venues/city-tap-10740410605'),
+  ('b7bf31c4-e6b8-4b38-ad81-235895da2359', '940a8ef5-1397-4920-b0ee-602485878398', 'Model Cafe', '7 North Beacon Street', 'Boston', 'https://scenelink.app/api/venues/model-cafe-qsz83'),
+  ('7acd4ae0-0fab-4b19-950b-51b8b067722c', '3cd0aeb4-6924-4d36-96c5-25c434059e47', 'Mother Anna''s', '211 Hanover Street', 'Boston', 'https://scenelink.app/api/venues/mother-annas-5016219823'),
+  ('9505afc9-bae9-4713-8175-0bcb805e8f2b', '937b1ef6-dfa3-4a63-bec3-368c220b6f98', 'Rhett''s', 'Commonwealth Avenue', 'Boston', 'https://scenelink.app/api/venues/rhetts-svtpl'),
+  ('b7a60271-4283-4309-aeff-3581c7c793be', '765400a8-89c7-4e25-8be2-e38f41eedaf5', 'The Grand Boston', '29 Northern Avenue', 'Boston', 'https://scenelink.app/api/venues/the-grand-boston-yxlmi'),
+  ('de81660b-5822-469d-b3ed-310052f60893', '9fb5b042-2da8-4da0-ab02-54f6fd8cac9d', 'Roxanne''s', '6B Beacon Street', 'Boston', 'https://scenelink.app/api/venues/roxannes-4867297121'),
+  ('3e4d308e-3140-4912-b61d-2a12400fcc40', '3d3cbc42-0348-4360-b35a-f48ca6868362', 'Vintage Lounge', '80 Broad Street', 'Boston', 'https://scenelink.app/api/venues/vintage-lounge-1495859294')
 ) AS d(alias_id, canonical_id, name, address, city, source_url)
 JOIN venues canon ON canon.id::text = d.canonical_id
 WHERE alias.id::text = d.alias_id
   AND alias.id <> canon.id
   AND alias.duplicate_of IS NULL
+  AND COALESCE(alias.duplicate_review->>'status','') NOT IN ('reviewed_duplicate','rolled_back')
   AND canon.duplicate_of IS NULL
   AND alias.is_claimed IS NOT TRUE
   AND canon.is_claimed IS NOT TRUE

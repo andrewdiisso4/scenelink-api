@@ -2,12 +2,24 @@
 -- address. Each fill uses one City of Boston active food license whose name matches
 -- and whose coordinates are within 80 m of the stored pin. Nothing is deleted.
 -- REQUIRES a verified backup before production apply.
--- Other agents may also add migrations numbered 059 or 060.
--- Rollback: UPDATE venues SET address = NULL WHERE id IN (...) AND address equals the filled value.
+-- Numbered 068 because main already has 059 and PR #209 claims 060-063.
+-- Idempotent: fills only an empty address. Sticky rollback records status rolled_back
+-- in field_provenance so a reboot does not fill the address again.
+-- Rollback: docs/rollback/068_fill_boston_license_addresses_20261230.sql
 -- This migration writes only the empty address; it does not invent hours or pins.
 
 UPDATE venues v SET
   address = d.address,
+  field_provenance = COALESCE(v.field_provenance, '{}'::jsonb) || jsonb_build_object(
+    'address_fill', jsonb_build_object(
+      'status', 'reviewed',
+      'rule', 'boston_license_address_fill_20261230',
+      'value', d.address,
+      'previous', v.address,
+      'source_url', 'https://data.boston.gov/dataset/active-food-establishment-licenses',
+      'observed_at', '2026-12-30'
+    )
+  ),
   updated_at = NOW()
 FROM (VALUES
   ('01db1b70-0823-4734-8aa5-2ec44dc97376', '89 Charles', '89 Charles', 'Boston'),
@@ -32,5 +44,6 @@ WHERE v.id::text = d.id
   AND v.name = d.name
   AND v.city = d.city
   AND NULLIF(btrim(COALESCE(v.address, '')), '') IS NULL
+  AND COALESCE(v.field_provenance->'address_fill'->>'status','') <> 'rolled_back'
   AND v.is_claimed IS NOT TRUE
   AND v.hidden_at IS NULL;

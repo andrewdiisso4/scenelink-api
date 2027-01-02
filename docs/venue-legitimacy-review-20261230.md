@@ -28,7 +28,7 @@ A dead, parked, or hijacked website is not treated as a closed venue. Safe handl
 
 ## Confirmed duplicates prepared for suppression (20)
 
-These are one legacy `osm` row and one `openstreetmap` row for the same OSM node, same stored name, address and city, neither claimed. Discovery already shows one of the two. Migration `059` records the reviewed `duplicate_of` link so the sitemap and discovery stay on one listing. Alias IDs and old URLs stay readable. Saved references are not rewritten.
+These are one legacy `osm` row and one `openstreetmap` row for the same OSM node, same stored name, address and city, neither claimed. Discovery already shows one of the two. Migration `064` records the reviewed `duplicate_of` link so the sitemap and discovery stay on one listing. Alias IDs and old URLs stay readable. Saved references are not rewritten.
 
 Canonical is the listing discovery already shows.
 
@@ -55,32 +55,30 @@ Canonical is the listing discovery already shows.
 
 Yankee Lobster operator page lists both ZIP 02127 and 02210. Street address matches. ZIP can be corrected later; it does not split the branch.
 
-## Held for Andrew — no automatic change
+## Hold decisions — 2 Jan 2027
 
-### Claimed
-- **The Broadway**, 726 E Broadway. Claimed curated row `the-broadway-5j295q` has no coordinates. Unclaimed overture twin `the-broadway-boston-6cbb48` still appears beside it in search. Operator page confirms 726 E Broadway. Boston license lists The Broadway Restaurant at 732 Broadway. Do not auto-change a claimed venue.
+### Left unchanged
+- **The Broadway**, 726 E Broadway. Claimed row `the-broadway-5j295q` was not edited. Operator page still lists 726 E Broadway. The unclaimed twin `the-broadway-boston-6cbb48` stays listed because the claimed row has no coordinates, and hiding the twin would remove the only mapped pin. Owner data was not altered.
+- **The Well**, stored `1-1A State Street`. Operator page says 212 Washington Street. Live Boston license search on 2 Jan 2027 found The Well only at 78 Tremont and 62 William C Kelly, not at State Street or 212 Washington. Address was not changed. Other Well branches were not combined.
+- **Ciao Roma** was already listed as `ciao-roma-boston-ee0846`. No new venue was inserted.
 
-### Tenant change
-- **Gennaro's** `gennaros-rh5bl` and `gennaros-1712229694` at 5 North Square. Operator site is now Ciao Roma. SceneLink already lists `ciao-roma-boston-ee0846`. Boston license: Ciao Roma, 5 North, Active. Gennaro license search: 0. Do not move reviews, photos or history onto Ciao Roma. Separate guarded hide of the old tenant only after Andrew confirms.
+### Hidden
+- **Gennaro's**, both rows at 5 North Square. Boston Restaurant Talk, 9 Apr 2021, says the space previously housed Gennaro's and is now Ciao Roma. Ciao Roma's site lists 5 North Sq. Boston active food license on 2 Jan 2027: Ciao Roma, 5 North, Active. Gennaro license search: 0. Reviews and history were not moved onto Ciao Roma.
+- **B&G Oysters**, 550 Tremont St. Universal Hub, 12 Feb 2026, reports the liquor license transfer after the restaurant shut. Patch, 2 Sep 2026, calls 550 Tremont the former home of B&G Oysters. The operator overview page is stale and still lists B&G; that page was not treated as proof the restaurant is open. The Shell Bar was not added; Patch says it is scheduled for spring 2027.
+- **Stetson West Residence Hall**, 10 Forsyth St. Northeastern housing identifies it as a residence hall. Outtakes and Social House dining rows stay listed.
 
-### Address conflict
-- **The Well**, stored 1-1A State Street. Operator State Street page says 212 Washington Street. Boston licenses show The Well at 78 Tremont and East Boston, not State Street. Do not combine other Well branches.
+### Website
+- **Blu**, 4 Avery Street. On 2 Jan 2027 `https://www.blurestaurant.com/` still mixed restaurant copy with gambling spam. Boston active license: Blu, 4 Avery. Migration 069 clears that stored host only. The public API already returned no website for either Blu row. The venue stays listed.
 
-### Weaker duplicate evidence
-Hold these. Same stored name is not enough when pins are far apart, websites differ, or current operation was not confirmed.
+### Duplicate pairs resolved
+City Tap, Model Cafe, Mother Anna's, Rhett's, The Grand Boston, Roxanne's, and Vintage Lounge are osm / openstreetmap twins with the same stored name, address, and pin. Migration 064 suppresses the alias and keeps the listing discovery already shows. Vintage Lounge's stored address stays 80 Broad Street; the twin merge does not rewrite it.
 
-- Pokemoto Somerville, The Port Cafe, Sand Bar Revere Beach, Singh's Roti Shop, Taco Loco Somerville, Koshari Mama, Dhaba Punjabi, The Pearl
-- City Tap, Model Cafe, Mother Anna's, Rhett's (BU dining URL returned 404), The Grand Boston, Roxanne's
-- Vintage Lounge: stored 80 Broad Street; operator site says 72 Broad Street
-- Starbucks Terminal C Gate 10 vs Gate 28 — distinct stores
-- Abbott's Frozen Custard Needham, Unos Braintree, Taqueria Tapatio, The House of Kebab
-- Cafe Angelinos, Viko's Pizza, Little Pecan Bistro, Legal Sea Foods Downtown Crossing, Irie Jamaican — same stored address but pins hundreds of metres to kilometres apart; one pin is likely wrong
-
-Discovery still shows both rows for The Broadway, Cafe Angelinos, Viko's, Little Pecan and Legal Sea Foods because the read-time deduper requires nearby pins or a missing coordinate on one side.
+### Still held
+Pokemoto Somerville (113 m), The Port Cafe (140 m), Sand Bar Revere Beach (421 m), Singh's Roti Shop (526 m), Taco Loco Somerville (names and pins differ), Koshari Mama (619 m), Dhaba Punjabi (1.1 km), Cafe Angelinos (domain expired; pins 2.2 km apart), Little Pecan Bistro (two Boston streets numbered 296 Washington), Legal Sea Foods Downtown Crossing (names differ; pins 8.4 km apart). The Pearl South Bay rows are hidden as closed, not merged.
 
 ## Closed or replaced — hide prepared (2)
 
-Migration `060` hides these from discovery. Rows stay. Claimed rows are skipped.
+Migration `065` hides these from discovery. Rows stay. Claimed rows are skipped.
 
 - ArcLight Cinema, 60 Causeway Street, `arclight-cinema-boston-pfxw5`. Boston.com 14 Apr 2021: will not reopen. Boston Globe 16 Nov 2023: AMC Causeway 13 opened in that space. AMC Causeway is not currently a separate SceneLink listing.
 - Via Lago (Closed), 1845 Massachusetts Avenue, Lexington, `via-lago-closed-lexington-12ba5d`. Lexington Observer 14 May 2025: closing end of May 2025.
@@ -107,23 +105,32 @@ This review could not open production PostgreSQL. Foreign-key counts from the 29
 
 Do not apply on production without a verified backup.
 
-## Additional confirmed hides (migration 061)
+Before any production deploy of this PR:
+
+1. Take a verified backup or confirm a PITR restore point for the production database.
+2. Record the backup id and time in the deploy notes.
+3. Only then deploy the backend so migrations 064 through 069 can run.
+4. If a rollback is required, run the matching file in `docs/rollback/` and keep the sticky markers so a reboot does not reapply the change.
+
+Main already contains `059_event_follows_reminders.sql`. PR #209 claims 060 through 063. This PR uses 064 through 069.
+
+## Additional confirmed hides (migration 066)
 
 - Sweet Cheeks Q and Fool’s Errand — Boston.com and NBC Boston
 - The Pearl, both South Bay rows at 20b District Ave — Boston.com and Boston Globe. The Pearl Boston Landing stays listed
 - The Butcher Shop, Drink, Sportello — operator page marks them permanently closed; Axios reported the 2024 closures
 - Boston Chops South End — Eater Boston January 2026 and the earlier Boston 25 report that both locations closed
 
-B&G Oysters stays visible. Universal Hub reported the 2024 flood closure, but the operator overview page still presents B&G as a current restaurant.
+B&G Oysters is now hidden; see the 2 Jan 2027 hold decisions.
 
-## Additional duplicate suppression (migration 062)
+## Additional duplicate suppression (migration 067)
 
 - Viko’s Pizza & Grill — keep `vikos-pizza-and-grill-boston-140273` (Census pin within 23 m of 855 River St). Alias `vikos-pizza-and-grill-boston-6cdef4` is 2.2 km away. Operator site confirms 855 River St.
 - Irie Jamaican Style Restaurant — keep `irie-jamaican-style-restaurant-boston-f0087d` (Census pin within 7 m of 1450 Dorchester Ave). Alias pin is 891 m away.
 
 Still held: Cafe Angelinos (domain expired; one pin matches Census), Little Pecan (two different Boston streets numbered 296 Washington), Legal Sea Foods (names differ; downtown pin matches the official 558 Washington St location).
 
-## Address fills (migration 063)
+## Address fills (migration 068)
 
 17 Boston rows with an empty address received the street from one active food license within 80 m: 89 Charles, Annie’s Bakery and Cafe, Applebee’s, Charles Playhouse, Gong Cha, Honeygrow, International House of Pancakes, Joey Bats Cafe, Kung Fu Tea, Melting Sun, Squeeze Juice Co, Sweet BoBa, Tbaar, Tea-Do, The Daily Catch, Urban Wild, Vivi Bubble Tea. The other 53 no-address rows stay unchanged, including a false Finch / Bulfinch match that was rejected.
 
@@ -131,29 +138,15 @@ Still held: Cafe Angelinos (domain expired; one pin matches Census), Little Peca
 
 A favorite stays on the alias venue id. `GET /api/favorites` now also returns `canonical_id` and `canonical_slug` for a reviewed alias. The canonical page treats that favorite as saved, and unsaving from the canonical page deletes the alias favorite. The stored favorite row is not rewritten.
 
-## Migration number risk
+## Migration numbers
 
-Other agents may add migrations numbered 059 or 060. This branch already uses 059 and 060. Later files on this branch are 061, 062, and 063. If another branch lands a different 059 or 060 first, startup will skip or conflict on the filename and this branch must be renumbered before deploy.
+This branch was rebased onto Launch v12 (`df7d561`). Cleanup migrations are:
 
-After backend deploy, migrations 059 through 063 run at startup if identity still matches.
+- `064_reviewed_osm_duplicates_20261230.sql`
+- `065_hide_closed_venues_20261230.sql`
+- `066_hide_confirmed_closed_20261230.sql`
+- `067_reviewed_pin_duplicates_20261230.sql`
+- `068_fill_boston_license_addresses_20261230.sql`
+- `069_clear_blu_spam_website_20270102.sql`
 
-Rollback duplicates:
-
-```sql
-UPDATE venues
-SET duplicate_of = NULL, duplicate_review = '{}'::jsonb, updated_at = NOW()
-WHERE duplicate_review->>'rule' = 'reviewed_osm_openstreetmap_twin_20261230';
-```
-
-Rollback hides:
-
-```sql
-UPDATE venues
-SET hidden_at = NULL
-WHERE id IN (
-  'c086e243-8196-4d18-8075-aa5d1c5f433a',
-  'f798afee-6020-40ce-b334-ae40fa582d10'
-);
-```
-
-Keep `hidden_reason` so a reboot does not hide them again.
+Each has a matching rollback in `docs/rollback/`. `qa/venue-identity-rollback.test.cjs` applies each migration, rolls it back, and reapplies it to confirm the rollback stays in place.

@@ -2,10 +2,9 @@
 -- whose pins were kilometres apart. Census geocoder confirmed which pin matches
 -- the stored street address. Nothing is deleted. Alias IDs stay readable.
 -- REQUIRES a verified backup before production apply.
--- Other agents may also add migrations numbered 059 or 060.
--- Rollback:
---   UPDATE venues SET duplicate_of = NULL, duplicate_review = '{}'::jsonb
---   WHERE duplicate_review->>'rule' = 'reviewed_far_pin_twin_20261230';
+-- Numbered 067 because main already has 059 and PR #209 claims 060-063.
+-- Idempotent and sticky: skips rows already reviewed or rolled back.
+-- Rollback: docs/rollback/067_reviewed_pin_duplicates_20261230.sql
 
 UPDATE venues alias SET
   duplicate_of = canon.id,
@@ -31,6 +30,7 @@ JOIN venues canon ON canon.id::text = d.canonical_id
 WHERE alias.id::text = d.alias_id
   AND alias.id <> canon.id
   AND alias.duplicate_of IS NULL
+  AND COALESCE(alias.duplicate_review->>'status','') NOT IN ('reviewed_duplicate','rolled_back')
   AND canon.duplicate_of IS NULL
   AND alias.is_claimed IS NOT TRUE
   AND canon.is_claimed IS NOT TRUE

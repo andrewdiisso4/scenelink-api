@@ -2,9 +2,11 @@
 -- is permanently closed or was replaced. Nothing is deleted.
 -- REQUIRES a verified backup / PITR restore point BEFORE this migration is applied
 -- on production. Do not merge or deploy until that backup is confirmed.
+-- Numbered 065 because main already has 059 and PR #209 claims 060-063.
 -- Sticky: only hides while hidden_at and hidden_reason are both NULL. To un-hide,
 -- set hidden_at = NULL and keep hidden_reason; reboots will not hide it again.
 -- Claimed venues are never changed.
+-- Rollback: docs/rollback/065_hide_closed_venues_20261230.sql
 
 UPDATE venues v SET
   hidden_at = now(),
