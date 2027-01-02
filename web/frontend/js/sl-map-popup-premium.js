@@ -280,31 +280,9 @@
         if (planBtn) {
             planBtn.addEventListener('click', function (e) {
                 e.preventDefault(); e.stopPropagation();
-                if (!requireAuthOrPrompt('plan your night')) return;
-                if (window.SLState && typeof window.SLState.addToPlan === 'function' && typeof window.SLState.isInPlan === 'function') {
-                    if (window.SLState.isInPlan(v.id)) {
-                        toast(v.name + ' is already in your plan');
-                    } else {
-                        try { window.SLState.addToPlan(v); } catch (_) {}
-                        toast('📅 Added to tonight\'s plan');
-                        planBtn.classList.add('saved');
-                        planBtn.innerHTML = '<i class="fas fa-calendar-plus"></i> In Plan';
-                    }
-                } else {
-                    try {
-                        var plan = JSON.parse(localStorage.getItem('tp-plan-v2') || '[]');
-                        if (!plan.find(function (p) { return p.id === v.id; })) {
-                            plan.push({ id: v.id, name: v.name, type: v.type || '' });
-                            localStorage.setItem('tp-plan-v2', JSON.stringify(plan));
-                            toast('📅 Added to tonight\'s plan');
-                            planBtn.classList.add('saved');
-                            planBtn.innerHTML = '<i class="fas fa-calendar-plus"></i> In Plan';
-                        } else {
-                            toast(v.name + ' is already in your plan');
-                        }
-                        window.dispatchEvent(new Event('sl-lists-changed'));
-                    } catch (_) {}
-                }
+                planBtn.setAttribute('data-sl-action', 'plan');
+                planBtn.setAttribute('data-sl-venue-id', v.id);
+                window.location.href = '/plan-with-friends?venue_id=' + encodeURIComponent(v.id);
             });
         }
 

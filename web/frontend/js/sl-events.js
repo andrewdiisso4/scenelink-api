@@ -110,7 +110,7 @@
         (venue?'<p class="sle-venue"><i class="fas fa-location-dot" aria-hidden="true"></i> '+E(venue)+'</p>':'')+
         '<div class="sle-tags"><span class="sle-tag sle-tag--'+E(k)+'">'+E(catLabel(k))+'</span>'+(ev.price?'<span class="sle-tag sle-tag--soft">'+E(ev.price)+'</span>':'')+(count>0?'<span class="sle-tag sle-tag--soft">'+count+' going on SceneLink</span>':'')+(ev.my_rsvp?'<span class="sle-tag sle-tag--mine">Your RSVP: '+E(statuses[ev.my_rsvp]||ev.my_rsvp)+(ev.my_rsvp_audience==='public'?' · public':'')+'</span>':'')+'</div>'+
         extra+
-        '<div class="sle-actions">'+times+ticket+rsvp+'<button type="button" class="sle-share-btn" data-share-event="'+E(ev.id)+'" data-share-title="'+E(group.title)+'" aria-label="Share '+E(group.title)+'"><span aria-hidden="true">↗</span> Share</button>'+(single?'':'<a class="sle-more" href="/events/'+enc(ev.id)+'" aria-label="Details for '+E(group.title)+'">Details</a>')+'</div>'+
+        '<div class="sle-actions">'+times+ticket+rsvp+'<button type="button" class="sle-share-btn" data-share-event="'+E(ev.id)+'" data-share-title="'+E(group.title)+'" aria-label="Share '+E(group.title)+'"><span aria-hidden="true">↗</span> Share</button>'+(ev.venue_id?'<a class="sle-more" data-sl-action="plan" data-sl-venue-id="'+E(ev.venue_id)+'" data-sl-event-id="'+E(ev.id)+'" href="/plan-with-friends?venue_id='+enc(ev.venue_id)+'&event_id='+enc(ev.id)+'">Plan with friends</a>':'')+(single?'':'<a class="sle-more" href="/events/'+enc(ev.id)+'" aria-label="Details for '+E(group.title)+'">Details</a>')+'</div>'+
       '</div></article>';
   }
   function noteHtml(){

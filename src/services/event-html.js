@@ -243,7 +243,7 @@ function actionLinks(event) {
   follow.push('<button type="button" class="sle-menu-link" data-sle-remind>Remind me</button>');
   return '<div class="sle-actions-extra" aria-label="Calendar, directions, and planning">' +
     menu('Add to calendar', calendar) + menu('Get there', there) +
-    '<a class="sle-btn sl-press" href="/plan-with-friends?event_id=' + encodeURIComponent(event.id) + '">Plan with friends</a>' +
+    '<a class="sle-btn sl-press" href="' + esc(event.venue_id ? '/plan-with-friends?venue_id=' + encodeURIComponent(event.venue_id) + (event.id ? '&event_id=' + encodeURIComponent(event.id) : '') : '/plan-with-friends') + '">Plan with friends</a>' +
     '</div><div class="sle-retain" aria-label="Reminders and follows">' + follow.join('') + '</div>';
 }
 

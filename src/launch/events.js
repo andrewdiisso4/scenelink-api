@@ -3,7 +3,7 @@
 // provider request, or provider confirmation is created by these endpoints.
 const H=require('./shared');
 const {parseQuery, eventRecall, eventWindowSQL, eventMusicSQL, searchIndexed}=require('../services/ai-search');
-const {EVENT_TODAY_SQL}=require('../services/event-calendar');
+const {EVENT_TODAY_SQL,EVENT_STILL_LISTED_SQL}=require('../services/event-calendar');
 const {groupEventSlots, collapseRecurring}=require('../services/event-grouping');
 const {safePublicHttps,availableVenueSQL}=require('../services/venue-helpers');
 const {applyReviewedEventCoords}=require('../services/event-venue-coords');
@@ -69,7 +69,7 @@ async function serialize(db,eventId,userId) {
 }
 async function event(db,eventId,{lock=false,upcoming=false}={}) {
   const r=await db.query(`SELECT e.id,e.date FROM events e LEFT JOIN venues v ON v.id=e.venue_id
-    WHERE e.id=$1 AND ${PUBLIC_EVENT()} ${upcoming?`AND e.date>=${EVENT_TODAY_SQL}`:''} ${lock?'FOR UPDATE OF e':''}`,[eventId]);
+    WHERE e.id=$1 AND ${PUBLIC_EVENT()} ${upcoming?`AND ${EVENT_STILL_LISTED_SQL}`:''} ${lock?'FOR UPDATE OF e':''}`,[eventId]);
   if(!r.rows.length)throw new H.HttpError(404,'Event unavailable');
   return r.rows[0];
 }
@@ -80,7 +80,7 @@ function install({router,pool,auth,write}) {
     const values=[req.user?.id||null],conditions=[PUBLIC_EVENT()];
     const add=x=>{values.push(x);return '$'+values.length;};
     // Public lists never include ended listings, even if a client asks for them.
-    conditions.push(`e.date>=${EVENT_TODAY_SQL}`);
+    conditions.push(EVENT_STILL_LISTED_SQL);
     if(req.query.date)conditions.push('e.date='+add(calendarDate(req.query.date))+'::date');
     if(req.query.venue_id)conditions.push('e.venue_id='+add(H.id(req.query.venue_id,'venue'))+'::uuid');
     if(req.query.category&&req.query.category!=='all')conditions.push('e.category ILIKE '+add('%'+H.like(H.text(req.query.category,'category',100))+'%'));
@@ -158,7 +158,7 @@ function install({router,pool,auth,write}) {
   router.get('/events/:eventId/calendar.ics',auth.optionalAuth,H.wrap(async(req,res)=>{
     const eventId=H.id(req.params.eventId,'event');
     const r=await pool.query(`SELECT ${EVENT_COLUMNS} FROM events e LEFT JOIN venues v ON v.id=e.venue_id
-      WHERE e.id=$1 AND ${PUBLIC_EVENT()} AND e.date>=${EVENT_TODAY_SQL}`,[eventId]);
+      WHERE e.id=$1 AND ${PUBLIC_EVENT()} AND ${EVENT_STILL_LISTED_SQL}`,[eventId]);
     if(!r.rows.length)throw new H.HttpError(404,'Event unavailable');
     const ics=buildEventIcs(publicEvent(r.rows[0]));
     if(!ics)throw new H.HttpError(404,'Event unavailable');
@@ -169,7 +169,7 @@ function install({router,pool,auth,write}) {
   router.get('/events/:eventId/nearby',auth.optionalAuth,H.noStore,H.wrap(async(req,res)=>{
     const eventId=H.id(req.params.eventId,'event');
     const r=await pool.query(`SELECT ${EVENT_COLUMNS} FROM events e LEFT JOIN venues v ON v.id=e.venue_id
-      WHERE e.id=$1 AND ${PUBLIC_EVENT()} AND e.date>=${EVENT_TODAY_SQL}`,[eventId]);
+      WHERE e.id=$1 AND ${PUBLIC_EVENT()} AND ${EVENT_STILL_LISTED_SQL}`,[eventId]);
     if(!r.rows.length)throw new H.HttpError(404,'Event unavailable');
     const event=publicEvent(r.rows[0]);
     const box=nearbyBox(event);
@@ -193,7 +193,8 @@ function install({router,pool,auth,write}) {
     if(!r.rows.length)throw new H.HttpError(404,'Event unavailable');
     const one=publicEvent(r.rows[0]);
     const today=(await pool.query(`SELECT to_char(${EVENT_TODAY_SQL},'YYYY-MM-DD') AS day`)).rows[0].day;
-    one.ended=String(one.date||'')<today;
+    const still=(await pool.query(`SELECT ${EVENT_STILL_LISTED_SQL} AS listed FROM events e WHERE e.id=$1`,[eventId])).rows[0];
+    one.ended=String(one.date||'')<today || !(still && still.listed);
     one.friends_going=[];
     if(req.user?.id){
       const friends=await pool.query(`SELECT u.id,u.username,u.display_name,u.avatar_url

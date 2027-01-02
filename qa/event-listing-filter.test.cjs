@@ -41,7 +41,7 @@ test('PUBLIC_EVENT SQL hides placeholder rows and keeps ordinary titles', async 
   try {
     await db.exec(`CREATE TABLE venues (id uuid PRIMARY KEY, is_active boolean DEFAULT true, business_status text)`);
     await db.exec(`CREATE TABLE events (
-      id uuid PRIMARY KEY, title text, date date, is_active boolean, source text, source_url text,
+      id uuid PRIMARY KEY, title text, date date, start_time text, end_time text, is_active boolean, source text, source_url text,
       source_review_status text, source_reviewed_at timestamptz, venue_id uuid, event_class text
     )`);
     const reviewed = `true, 'ticketmaster', 'https://www.ticketmaster.com/event/x', 'reviewed', now()`;

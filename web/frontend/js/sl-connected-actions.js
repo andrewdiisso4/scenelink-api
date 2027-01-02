@@ -104,9 +104,26 @@
  // ---------- guest prompt that resumes after sign-in ----------
  function setPending(p){try{localStorage.setItem(PENDING,JSON.stringify({...p,at:Date.now()}));}catch(_){}}
  function takePending(){try{const p=JSON.parse(localStorage.getItem(PENDING)||'null');localStorage.removeItem(PENDING);if(p&&Date.now()-p.at<30*60*1000)return p;}catch(_){}return null;}
+ function planHref(id,eventId){let href='/plan-with-friends?venue_id='+enc(id);if(eventId&&UUID.test(eventId))href+='&event_id='+enc(eventId);return href;}
+ function directionsHref(lat,lng,name,address){const located=Number.isFinite(+lat)&&Number.isFinite(+lng);const q=located?(lat+','+lng):[name,address].filter(Boolean).join(' ');return q?'https://www.google.com/maps/search/?api=1&query='+enc(q):'';}
+ function bookHref(url){if(typeof url!=='string'||!/^https:\/\//.test(url))return '';try{const u=new URL(url);if(/opentable\.com$/i.test(u.hostname)&&/^\/s\/?$/.test(u.pathname))return '';if(/resy\.com$/i.test(u.hostname)&&/\/search/.test(u.pathname))return '';return u.href;}catch(_){return '';}}
+ function bar(item){
+  const v=item||{},id=v.id||v.venue_id;if(!id)return '';
+  const name=v.name||v.venue_name||'';
+  const dirs=directionsHref(v.lat,v.lng,name,v.address);
+  const book=bookHref(v.reservation_url);
+  const tickets=v.event_id?bookHref(v.event_url||(v.booking&&v.booking.status==='external_link'&&v.booking.url)):'';
+  return '<div class="sl-place-actions" data-sl-venue-id="'+E(id)+'">'+
+   '<button type="button" class="sl-place-action" data-sl-action="save" data-sl-venue-id="'+E(id)+'" data-sl-venue-name="'+E(name)+'"'+(v.slug?' data-sl-venue-slug="'+E(v.slug)+'"':'')+' aria-pressed="false"><span class="sl-btn-label">Save</span></button>'+
+   '<a class="sl-place-action sl-place-action--plan" data-sl-action="plan" data-sl-venue-id="'+E(id)+'"'+(v.event_id?' data-sl-event-id="'+E(v.event_id)+'"':'')+' href="'+E(planHref(id,v.event_id))+'">Plan with friends</a>'+
+   '<button type="button" class="sl-place-action" data-sl-action="share" data-sl-venue-id="'+E(id)+'" data-sl-venue-name="'+E(name)+'"'+(v.slug?' data-sl-venue-slug="'+E(v.slug)+'"':'')+'>Share</button>'+
+   (tickets?'<a class="sl-place-action" href="'+E(tickets)+'" target="_blank" rel="noopener noreferrer sponsored">Tickets</a>':book?'<a class="sl-place-action" href="'+E(book)+'" target="_blank" rel="noopener noreferrer">Book</a>':'')+
+   (dirs?'<a class="sl-place-action" href="'+E(dirs)+'" target="_blank" rel="noopener noreferrer">Directions</a>':'')+
+   '</div>';
+ }
  function guestPrompt(action,id,opener,extra){
-  const meta=action==='share-list'?{name:extra&&extra.title}:metaFrom(id,opener);setPending({action,id,name:meta.name||'',path:location.pathname+location.search,...(extra||{})});
-  const copy=action==='save'?['Save '+(meta.name||'this place'),'Create a free SceneLink account to keep your favorite spots in one place — on every device.']:action==='add-to-list'?['Build your lists','Sign in to save '+(meta.name||'this place')+' to a list you can share with friends.']:['Share with friends','Sign in to send this to your SceneLink friends. You can still copy the link.'];
+  const meta=action==='share-list'?{name:extra&&extra.title}:metaFrom(id,opener);setPending({action,id,name:meta.name||'',path:location.pathname+location.search,event_id:extra&&extra.event_id,...(extra||{})});
+  const copy=action==='save'?['Save '+(meta.name||'this place'),'Create a free SceneLink account to keep your favorite spots in one place — on every device.']:action==='add-to-list'?['Build your lists','Sign in to save '+(meta.name||'this place')+' to a list you can share with friends.']:action==='plan'?['Plan with friends','Sign in to start a plan with '+(meta.name||'this place')+'. You’ll come back to this plan after you sign in.']:['Share with friends','Sign in to send this to your SceneLink friends. You can still copy the link.'];
   const body='<div class="sl-sk-guest"><div class="sl-sk-guest-icon" aria-hidden="true">'+(action==='save'?'♥':action==='add-to-list'?'＋':'↗')+'</div><h2 id="slSheetTitle">'+E(copy[0])+'</h2><p>'+E(copy[1])+'</p><div class="sl-sk-guest-actions"><button type="button" class="sl-sk-primary" data-guest="signup">Create free account</button><button type="button" class="sl-sk-ghost" data-guest="login">Sign in</button></div><p class="sl-sk-fine">We’ll finish this for you right after you sign in.</p></div>';
   const m=openSheet(body,opener,'sl-sk-sheet--guest');
   m.querySelectorAll('[data-guest]').forEach(b=>b.onclick=()=>{const tab=b.dataset.guest;closeSheet(true);if(window.SLAuthUI&&window.SLAuthUI.open)window.SLAuthUI.open(tab==='signup'?'signup':'login',opener);else location.href='/'+(tab==='signup'?'signup':'login')+'.html?next='+enc(location.pathname+location.search);});
@@ -118,6 +135,7 @@
   else if(p.action==='add-to-list')addToList(p.id);
   else if(p.action==='share-venue')share('venue',p.id,null,{title:p.name});
   else if(p.action==='share-list')share('list',p.id,null,{title:p.name});
+  else if(p.action==='plan')location.href=planHref(p.id,p.event_id);
  }
  // ---------- sheet shell ----------
  function closeSheet(keepFocus){if(!sheet)return;const m=sheet;sheet=null;m.classList.remove('sl-open');m.remove();document.body.style.overflow=sheetOverflow||'';if(!keepFocus&&sheetFocus&&sheetFocus.isConnected)try{sheetFocus.focus();}catch(_){}}
@@ -227,10 +245,10 @@
  }
  // ---------- wiring ----------
  function authChanged(){const next=C.token();if(next===session)return;session=next;epoch++;loadSerial++;favorites=null;cached=next?readCache():null;inflight.clear();closeSheet(true);hideToast();window._slSavedVenues={};const st=document.getElementById('slVenueActionStatus');if(st)st.textContent='';if(!next)writeCache();syncButtons();refresh().then(()=>{if(C.token()===next)resumePending();});}
- window.SLVenueActions={save,setFavorite:commit,addToList,share,refresh:()=>refresh(),syncButtons,isSaved:id=>favorites?favorites.has(id):undefined,toast};
+ window.SLVenueActions={save,setFavorite:commit,addToList,share,refresh:()=>refresh(),syncButtons,isSaved:id=>favorites?favorites.has(id):undefined,toast,bar,planHref,directionsHref};
  document.addEventListener('click',e=>{const b=e.target.closest('[data-sl-action="save"],[data-sl-action="plan"],[data-sl-action="add-to-list"],[data-sl-action="share"],.sl-rp-save');if(!b)return;
   if(b.dataset.slAction==='share'){const kind=b.dataset.slShareKind==='list'?'list':'venue',sid=kind==='list'?b.dataset.slListId:idFor(b);if(!sid)return;e.preventDefault();e.stopImmediatePropagation();share(kind,sid,b,{title:b.dataset.slShareTitle});return;}
-  const id=idFor(b);if(!id)return;e.preventDefault();e.stopImmediatePropagation();if(b.dataset.slAction==='plan'){const eventId=b.dataset.slEventId;window.location.href='/plan-with-friends?venue_id='+enc(id)+(eventId?'&event_id='+enc(eventId):'');}else if(b.dataset.slAction==='add-to-list')addToList(id,b);else save(id,b);},true);
+  const id=idFor(b);if(!id)return;e.preventDefault();e.stopImmediatePropagation();if(b.dataset.slAction==='plan'){if(!C.token()){guestPrompt('plan',id,b,{event_id:b.dataset.slEventId});return;}window.location.href=planHref(id,b.dataset.slEventId);}else if(b.dataset.slAction==='add-to-list')addToList(id,b);else save(id,b);},true);
  ['sl-auth-change','sl-auth-changed','sl-auth-ready'].forEach(type=>{window.addEventListener(type,authChanged);document.addEventListener(type,authChanged);});
  window.addEventListener('storage',e=>{if(e.key===null||e.key==='sl_jwt_token')authChanged();});
  try{if(window.BroadcastChannel){channel=new BroadcastChannel('sl-saves');channel.onmessage=ev=>{if(ev.data&&ev.data.t===hash(C.token()))refresh();};}}catch(_){channel=null;}

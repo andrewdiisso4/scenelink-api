@@ -250,7 +250,7 @@ function install({router,pool,auth}) {
 // Upcoming public events for the sitewide search: one card per time-slot series.
 async function searchEvents(pool,queryOrPattern,limit) {
   const {PUBLIC_EVENT,EVENT_COLUMNS,publicEvent}=require('./events');
-  const {EVENT_TODAY_SQL}=require('../services/event-calendar');
+  const {EVENT_STILL_LISTED_SQL}=require('../services/event-calendar');
   const {groupEventSlots}=require('../services/event-grouping');
   const raw=String(queryOrPattern||'');
   const q=raw.replace(/^%+|%+$/g,'');
@@ -268,7 +268,7 @@ async function searchEvents(pool,queryOrPattern,limit) {
   const musicSql=eventMusicSQL(parsed);
   if(musicSql) extra+=' AND '+musicSql;
   const r=await pool.query(`SELECT ${EVENT_COLUMNS} FROM events e LEFT JOIN venues v ON v.id=e.venue_id
-    WHERE ${PUBLIC_EVENT()} AND e.date>=${EVENT_TODAY_SQL}${extra}
+    WHERE ${PUBLIC_EVENT()} AND ${EVENT_STILL_LISTED_SQL}${extra}
     ORDER BY e.date,e.start_time NULLS LAST,e.id LIMIT 300`,values);
   return groupEventSlots(r.rows.map(publicEvent)).slice(0,limit).map(x=>({id:x.id,title:x.title,category:x.category,date:x.date,
     start_time:x.start_time,venue_name:x.venue_name,venue_neighborhood:x.venue_neighborhood,grouped:x.grouped,slot_count:x.slot_count,
