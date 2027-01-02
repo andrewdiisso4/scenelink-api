@@ -217,6 +217,11 @@ ${factsHtml}
 ${located ? `<section class="slv-map" aria-labelledby="slvMapTitle"><h2 id="slvMapTitle">Location</h2><div class="sl-minimap" data-sl-minimap data-lat="${esc(lat)}" data-lng="${esc(lng)}" data-label="${esc(venue.name)}" data-kind="venue" role="img" aria-label="${esc('Map showing ' + venue.name)}"></div><p><a href="${esc(mapLink)}">Open on the SceneLink map</a> · <a href="${esc('https://www.openstreetmap.org/?mlat=' + lat + '&mlon=' + lng + '#map=17/' + lat + '/' + lng)}" rel="noopener">OpenStreetMap</a></p></section>` : '<p class="slv-nophoto">No map location is stored for this venue.</p>'}
 <section class="slv-cta"><div><h2>Planning a night out?</h2><p>Ask the Concierge what pairs well with ${esc(venue.name)} nearby.</p></div><button type="button" class="slv-ask" data-sl-concierge="${esc('What should I pair with ' + venue.name + ' nearby?')}">Ask Concierge</button></section>
 ${claimBarHtml}
+<section class="slv-reviews" id="slVenueReviews" data-venue-id="${esc(venue.id || '')}" aria-labelledby="slvReviewsTitle">
+<h2 id="slvReviewsTitle">Member reviews</h2>
+<p class="slv-note">Reviews come from SceneLink members. Catalog ratings are separate and are not rewritten by member reviews.</p>
+<div data-sl-venue-page-reviews><p>Loading member reviews…</p></div>
+</section>
 <p class="slv-links">${venue.neighborhood ? `<a class="slv-more" href="${esc('/explore?neighborhood=' + encodeURIComponent(venue.neighborhood))}">More in ${esc(venue.neighborhood)} →</a>` : ''}<a href="${esc(ORIGIN + '/explore?venue=' + encodeURIComponent(venue.id || venue.slug))}">Open the interactive listing</a></p>
 </main>
 ${siteChrome.footer}
@@ -226,6 +231,8 @@ ${siteChrome.footer}
 <script src="/js/sl-auth-ui.js?v=${ASSET_TAG}" defer></script>
 <script src="/js/sl-connected-api.js?v=${ASSET_TAG}" defer></script>
 <script src="/js/sl-connected-actions.js?v=${ASSET_TAG}" defer></script>
+<script src="/js/sl-review-modal.js?v=${ASSET_TAG}" defer></script>
+<script src="/js/sl-venue-page-reviews.js?v=${ASSET_TAG}" defer></script>
 <script src="/js/sl-global-discovery.js?v=${ASSET_TAG}" defer></script>
 <script src="/js/sl-newsletter-form.js?v=${ASSET_TAG}" defer></script>
 <script src="/js/sl-footer.js?v=${ASSET_TAG}" defer></script>

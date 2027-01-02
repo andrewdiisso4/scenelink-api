@@ -171,6 +171,7 @@ test('event stop chip links to /events/:id, one-tap Event RSVP writes to /events
   assert.equal(h.el('[data-act="event-rsvp"][data-event="' + EV + '"][data-status="going"]').getAttribute('aria-pressed'), 'true');
 
   // Switch to Event RSVPs tab and confirm synced event appears and can be removed
+  await h.click('[data-act="back-to-plans"]');
   await h.click('[data-act="switch-tab"][data-tab="rsvps"]');
   assert.match(h.el('#slPlanContent').textContent, /Late Night Quartet/);
   assert.equal(h.el('.slp-ev-title').getAttribute('href'), '/events/' + EV);
@@ -181,17 +182,17 @@ test('event stop chip links to /events/:id, one-tap Event RSVP writes to /events
 
 test('selected venue banner and stops render high-contrast outbound Reserve buttons and track booking clicks', async (t) => {
   const h = await setup(t);
-  const bannerBtn = h.el('.slp-selected-banner a.slp-reserve-btn');
+  const bannerBtn = h.el('.slp-hero-action a.slp-reserve-btn');
   assert(bannerBtn, 'Selected venue banner should show Reserve button');
   assert.equal(bannerBtn.getAttribute('href'), 'https://resy.com/cities/bos/fictional-oyster');
   assert.equal(bannerBtn.getAttribute('target'), '_blank');
   assert.equal(bannerBtn.getAttribute('rel'), 'noopener noreferrer');
-  assert.match(bannerBtn.textContent, /Reserve · Resy/);
+  assert.match(bannerBtn.textContent, /Book on Resy/);
 
   const stopBtns = h.all('.slp-stop a.slp-reserve-btn');
   assert.equal(stopBtns.length, 2);
   assert.equal(stopBtns[1].getAttribute('href'), 'https://www.opentable.com/r/fictional-jazz');
-  assert.match(stopBtns[1].textContent, /Reserve · OpenTable/);
+  assert.match(stopBtns[1].textContent, /Book on OpenTable/);
 
   // Clicking fires booking_click analytics
   stopBtns[0].addEventListener('click', (e) => e.preventDefault());

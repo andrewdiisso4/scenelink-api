@@ -183,14 +183,43 @@ function publicPhoto(row) {
 function venueHasDisplayablePhoto(row) {
   return publicPhoto(row).has_real_photo;
 }
+function providerFromUrl(url) {
+  if (!url) return null;
+  const host = new URL(url).hostname.toLowerCase().replace(/\.$/, '');
+  const matches = domain => host === domain || host.endsWith('.' + domain);
+  if (matches('opentable.com')) return 'OpenTable';
+  if (matches('resy.com')) return 'Resy';
+  if (matches('exploretock.com') || matches('tock.com')) return 'Tock';
+  if (matches('sevenrooms.com')) return 'SevenRooms';
+  return 'External site';
+}
+function prefillBookingUrl(url, { party, date, time } = {}) {
+  if (!url) return null;
+  let parsed;
+  try { parsed = new URL(url); } catch (_) { return url; }
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+  const matches = domain => host === domain || host.endsWith('.' + domain);
+  const partySize = Number.isInteger(party) && party >= 1 && party <= 99 ? String(party) : null;
+  const day = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null;
+  const clock = typeof time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : null;
+  if (partySize) {
+    if (matches('opentable.com') && !parsed.searchParams.has('covers')) parsed.searchParams.set('covers', partySize);
+    if (matches('resy.com') && !parsed.searchParams.has('seats')) parsed.searchParams.set('seats', partySize);
+    if ((matches('exploretock.com') || matches('tock.com')) && !parsed.searchParams.has('size')) parsed.searchParams.set('size', partySize);
+    if (matches('sevenrooms.com') && !parsed.searchParams.has('party_size')) parsed.searchParams.set('party_size', partySize);
+  }
+  if (day) {
+    if (matches('resy.com') && !parsed.searchParams.has('date')) parsed.searchParams.set('date', day);
+    if ((matches('exploretock.com') || matches('tock.com')) && !parsed.searchParams.has('date')) parsed.searchParams.set('date', day);
+    if (matches('sevenrooms.com') && !parsed.searchParams.has('date')) parsed.searchParams.set('date', day);
+    if (matches('opentable.com') && clock && !parsed.searchParams.has('dateTime')) parsed.searchParams.set('dateTime', day + 'T' + clock);
+  }
+  if (clock && (matches('exploretock.com') || matches('tock.com')) && !parsed.searchParams.has('time')) parsed.searchParams.set('time', clock);
+  return parsed.href;
+}
 function bookingLink(row = {}) {
   const url = ['reservation_url','opentable_url','resy_url'].map(key => safePublicHttps(row[key])).find(Boolean) || null;
-  let provider = null;
-  if (url) {
-    const host = new URL(url).hostname.toLowerCase().replace(/\.$/, '');
-    const matches = domain => host === domain || host.endsWith('.' + domain);
-    provider = matches('opentable.com') ? 'OpenTable' : matches('resy.com') ? 'Resy' : 'External site';
-  }
+  const provider = url ? providerFromUrl(url) : null;
   return {status:url ? 'external_link' : 'not_available',url,provider,
     requires_external_confirmation:true,reservation_confirmed:false};
 }
@@ -506,7 +535,7 @@ async function upsertVenue(pool, v, opts = {}) {
 }
 
 module.exports = {
-  safePublicHttps, publicVenueImage, displayableImageUrl, publicPhoto, applyAdminPhoto, creditedPhotoFor, licensedPhotoFor, googlePhotoUrl, photoCreditSQL, licensedPhotoIds, venueHasDisplayablePhoto, bookingLink, publicFieldEvidence, publicVenue, savedVenue, availableVenueSQL,
+  safePublicHttps, publicVenueImage, displayableImageUrl, publicPhoto, applyAdminPhoto, creditedPhotoFor, licensedPhotoFor, googlePhotoUrl, photoCreditSQL, licensedPhotoIds, venueHasDisplayablePhoto, bookingLink, prefillBookingUrl, providerFromUrl, publicFieldEvidence, publicVenue, savedVenue, availableVenueSQL,
   slugify, uniqueSlug, toBool, toNum, parseVibeTags,
   normalizeCsvRow, validateVenue, computeQuality, upsertVenue, inferType
 };
