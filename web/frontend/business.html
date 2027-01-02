@@ -725,7 +725,14 @@
             </div>
         </aside>
         <div class="bd-c">
-            <button class="bd-menu-btn" type="button" id="bdMenuBtn" aria-controls="bdSide" aria-expanded="false">Menu</button>
+            <div class="bd-mobile-bar">
+                <button class="bd-mobile-venue" type="button" id="bdMobileVenue" aria-controls="bdSide" aria-expanded="false">
+                    <span class="bd-mobile-thumb" id="bdMobileThumb" aria-hidden="true"></span>
+                    <span id="bdMobileName">Your venue</span>
+                    <i class="fas fa-chevron-down" aria-hidden="true"></i>
+                </button>
+                <button class="bd-menu-btn" type="button" id="bdMenuBtn" aria-controls="bdSide" aria-expanded="false" aria-label="Open menu"><i class="fas fa-bars" aria-hidden="true"></i></button>
+            </div>
 
             <!-- OVERVIEW PANEL -->
             <div class="bd-panel active" id="panel-overview">
@@ -738,17 +745,19 @@
                         <span id="bdVTier" hidden><span id="bdTierName">Free</span></span>
                     </div>
                     <div class="bd-page-actions">
-                        <a class="bd-b bd-b-g" id="bdViewListing" hidden href="/explore">View public page</a>
-                        <button class="bd-b bd-b-g" type="button" id="bdShareListing">Share</button>
-                        <button class="bd-b bd-b-o" type="button" id="bdEditListingBtn">Edit listing</button>
+                        <a class="bd-b bd-b-g" id="bdViewListing" hidden href="/explore">View page</a>
+                        <button class="bd-b bd-b-o bd-icon-action" type="button" id="bdShareListing" aria-label="Share"><i class="fas fa-share-nodes" aria-hidden="true"></i><span class="bd-action-label">Share</span></button>
+                        <button class="bd-b bd-b-o bd-icon-action" type="button" id="bdEditListingBtn" aria-label="Edit listing"><i class="fas fa-pen" aria-hidden="true"></i><span class="bd-action-label">Edit listing</span></button>
                     </div>
                 </header>
                 <div class="bd-overview-layout">
                     <div class="bd-overview-main">
                         <section class="bd-kpis" id="bdKpiRow" aria-label="Last 30 days"></section>
-                        <p class="bd-trend-empty" id="bdKpiNote" hidden>Plan adds are not tracked yet, so that card is not shown.</p>
                         <section class="bd-card" aria-labelledby="bdTrendTitle">
-                            <h3 id="bdTrendTitle">Views and saves · last 30 days</h3>
+                            <div class="bd-card-head">
+                                <h3 id="bdTrendTitle">Views and saves · last 30 days</h3>
+                                <div class="bd-legend" aria-hidden="true"><span><i class="bd-swatch bd-swatch-views"></i>Views</span><span><i class="bd-swatch bd-swatch-saves"></i>Saves</span></div>
+                            </div>
                             <div id="bdTrendChart" class="bd-trend" role="img" aria-label="Daily views and saves"></div>
                             <p id="bdTrendEmpty" class="bd-trend-empty" hidden>No views or saves recorded in the last 30 days.</p>
                         </section>

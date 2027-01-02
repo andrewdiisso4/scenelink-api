@@ -78,8 +78,11 @@ test('overview KPI cards use the analytics payload and do not invent plan adds',
   assert.match(text, /Same as previous 30 days/);
   assert.match(text, /Check-ins/);
   assert.match(text, /Website clicks/);
-  assert.equal(w.document.getElementById('bdKpiNote').hidden, false);
+  assert.equal(w.document.getElementById('bdKpiNote'), null);
   assert.doesNotMatch(text, /Plans with your venue/);
+  assert.doesNotMatch(w.document.body.textContent, /Plan adds are not tracked/);
+  assert.match(w.document.getElementById('bdPreviewMeta').textContent, /^Cafe · Fenway$/);
+  assert.match(w.document.getElementById('bdShareUrl').value, /\/venues\/fixture-cafe$/);
   assert.match(w.document.getElementById('bdGreeting').textContent, /^Good (morning|afternoon|evening), Elena$/);
   assert.match(w.document.getElementById('bdStrengthScore').textContent, /%/);
 });

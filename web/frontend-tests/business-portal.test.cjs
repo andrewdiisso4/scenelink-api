@@ -70,10 +70,10 @@ test('approved login verifies the business session, opens the owned venue and re
     assert(h.calls.slice(meAfterLogin).every(c=>c.token==='Bearer owner-token'));
     assert(h.el('bizDashboard').classList.contains('active'));
     assert.equal(h.el('bdEditHours').value,owner.venue.hours_display);
-    assert.equal(h.el('bdViewListing').getAttribute('href'),'/explore?venue=venue-fixture');
+    assert.equal(h.el('bdViewListing').getAttribute('href'),'https://scenelink.app/explore?venue=venue-fixture');
     const slugged={...owner,venue:{...owner.venue,slug:'fixture-cafe'}};
     const linked=await mount(t,{storage:{sl_biz_token:'fixture'},handle:c=>c.path==='/api/business/me'?reply({user:slugged}):undefined});
-    assert.equal(linked.el('bdViewListing').getAttribute('href'),'/venues/fixture-cafe');
+    assert.equal(linked.el('bdViewListing').getAttribute('href'),'https://scenelink.app/venues/fixture-cafe');
     assert.deepEqual(['bdStatViews','bdStatSaves','bdStatPlans','bdStatClicks'].map(id=>h.el(id).textContent),['12','0','3','2']);
     h.w.setAnalyticsRange(null,'quarter'); await tick();
     assert(h.calls.some(c=>c.path.endsWith('/analytics?days=90')));

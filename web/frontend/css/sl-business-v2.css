@@ -80,7 +80,17 @@ html[data-sl-design] body #bizDashboard #bdReviewSort{min-height:36px!important;
 #bizDashboard.bz-dash{padding-top:0}
 #bizDashboard .bd-shell{display:block}
 #bizDashboard .bd-side{display:none}
-#bizDashboard .bd-menu-btn{display:inline-flex;margin:12px 12px 0;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--b2-line-2);background:var(--b2-surface);color:var(--b2-text)}
+#bizDashboard .bd-mobile-bar{display:none}
+#bizDashboard .bd-menu-btn{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:12px;border:1px solid var(--b2-line-2);background:var(--b2-surface);color:var(--b2-text)}
+#bizDashboard .bd-legend{display:flex;gap:12px;color:var(--b2-muted);font-size:12px;font-weight:650}
+#bizDashboard .bd-swatch{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+#bizDashboard .bd-swatch-views{background:#e2c25b}
+#bizDashboard .bd-swatch-saves{background:#8ab4ff}
+#bizDashboard .bd-team-preview{display:flex;align-items:center;gap:10px;margin:0 0 8px}
+#bizDashboard .bd-team-preview strong{display:block;font-size:14px}
+#bizDashboard .bd-team-preview small{color:var(--b2-muted);text-transform:capitalize}
+#bizDashboard .bd-mobile-thumb{width:36px;height:36px;border-radius:10px;overflow:hidden;background:#2a2416;flex:none}
+#bizDashboard .bd-mobile-thumb img{width:100%;height:100%;object-fit:cover;display:block}
 #bizDashboard .bd-c{max-width:none;padding:16px 16px 108px}
 #bizDashboard .bd-pagehead{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;margin:0 0 18px}
 #bizDashboard .bd-kicker{margin:0 0 4px;color:var(--b2-muted);font-size:14px}
@@ -113,7 +123,7 @@ html[data-sl-design] body #bizDashboard .bd-b-g,#bizDashboard #bdShareListing,#b
 #bizDashboard .bd-share-row{display:flex;gap:8px;margin:6px 0 12px}
 #bizDashboard #bdShareQr{display:block;background:#fff;border-radius:8px;padding:6px}
 #bizDashboard .bd-trend{min-height:140px}
-#bizDashboard .bd-trend svg{width:100%;height:140px;display:block}
+#bizDashboard .bd-trend svg{width:100%;height:168px;display:block}
 #bizDashboard .bd-trend-empty{color:var(--b2-muted);margin:8px 0 0}
 #bizDashboard .bd-side-nav{display:flex;flex-direction:column;gap:4px}
 #bizDashboard .bd-side-nav .bd-tab,#bizDashboard .bd-side-link{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;color:var(--b2-muted);padding:10px 12px;border-radius:10px;font-weight:650;text-decoration:none;cursor:pointer}
@@ -122,14 +132,21 @@ html[data-sl-design] body #bizDashboard .bd-b-g,#bizDashboard #bdShareListing,#b
 @media(min-width:1024px){
  #bizDashboard .bd-shell{display:grid;grid-template-columns:248px minmax(0,1fr);min-height:calc(100vh - 64px)}
  #bizDashboard .bd-side{display:flex;flex-direction:column;position:sticky;top:64px;height:calc(100vh - 64px);padding:16px 12px;border-right:1px solid var(--b2-line);background:#101014;overflow:auto}
- #bizDashboard .bd-menu-btn{display:none}
+ #bizDashboard .bd-mobile-bar,#bizDashboard .bd-menu-btn{display:none}
  #bizDashboard .bd-c{padding:20px 24px 40px}
  #bizDashboard .bd-location{display:block!important;margin:0 0 12px;padding:12px!important}
 }
 @media(max-width:1023px){
  #bizDashboard .bd-side.bd-side-open{display:flex;flex-direction:column;position:fixed;z-index:40;top:64px;left:0;bottom:0;width:min(320px,88vw);padding:16px;background:#101014;border-right:1px solid var(--b2-line);overflow:auto}
  #bizDashboard .bd-lower,#bizDashboard .bd-kpis{grid-template-columns:1fr 1fr}
+ #bizDashboard .bd-mobile-bar{display:flex;align-items:center;gap:8px;width:100%;padding:10px 12px 0;box-sizing:border-box}
+ #bizDashboard .bd-mobile-venue{flex:1;min-width:0;display:flex;align-items:center;gap:10px;min-height:48px;padding:4px 10px;border-radius:14px;border:1px solid var(--b2-line);background:var(--b2-surface);color:var(--b2-text);font-weight:700}
+ #bizDashboard .bd-mobile-venue span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  #bizDashboard .bd-pagehead{flex-direction:column}
+ #bizDashboard .bd-page-actions{width:100%;flex-wrap:nowrap}
+ #bizDashboard .bd-page-actions .bd-b-g{flex:1 1 auto;justify-content:center}
+ #bizDashboard .bd-icon-action{width:44px;min-width:44px;padding:0!important;justify-content:center}
+ #bizDashboard .bd-icon-action .bd-action-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
  #bizDashboard .bd-rail{order:3}
 }
 @media(max-width:700px){

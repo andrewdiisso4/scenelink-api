@@ -157,9 +157,11 @@
         view.hidden = !user.venue_id || user.venue?.is_active !== true;
         if (!view.hidden) {
             var slug = user.venue && user.venue.slug;
+            const host = location.hostname;
+            const origin = (host === 'localhost' || host === '127.0.0.1') ? location.origin : 'https://scenelink.app';
             view.href = slug
-                ? '/venues/' + encodeURIComponent(slug)
-                : '/explore?venue=' + encodeURIComponent(user.venue_id);
+                ? origin + '/venues/' + encodeURIComponent(slug)
+                : origin + '/explore?venue=' + encodeURIComponent(user.venue_id);
         }
         loadReport(30, true);
         loadReviews();

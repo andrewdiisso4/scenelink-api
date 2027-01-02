@@ -70,9 +70,17 @@
     const first = String(name || '').trim().split(/\s+/)[0];
     return first ? hello + ', ' + first : hello;
   }
+  function publicOrigin() {
+    const host = location.hostname;
+    if (host === 'localhost' || host === '127.0.0.1') return location.origin;
+    return 'https://scenelink.app';
+  }
   function publicUrl(venue) {
     if (!venue) return '';
-    return venue.slug ? location.origin + '/venues/' + encodeURIComponent(venue.slug) : location.origin + '/explore?venue=' + encodeURIComponent(venue.id);
+    return venue.slug ? publicOrigin() + '/venues/' + encodeURIComponent(venue.slug) : publicOrigin() + '/explore?venue=' + encodeURIComponent(venue.id);
+  }
+  function titleCase(value) {
+    return String(value || '').replace(/\b\w/g, ch => ch.toUpperCase());
   }
 
   api.renderActivity = function (data) {
@@ -90,8 +98,6 @@
         : changeLabel(card.value, card.previous);
       return '<article class="bd-kpi"><span>' + esc(card.label) + '</span><strong>' + Number(card.value).toLocaleString() + '</strong><small>' + esc(caption) + '</small></article>';
     }).join('');
-    const note = $('bdKpiNote');
-    if (note) note.hidden = !!overview.plans_tracked;
     const series = Array.isArray(overview.series) ? overview.series : [];
     const chart = $('bdTrendChart');
     const empty = $('bdTrendEmpty');
@@ -99,19 +105,28 @@
     if (empty) empty.hidden = peak > 0;
     if (!chart) return;
     if (!peak) { chart.innerHTML = ''; return; }
-    const w = 640, h = 140, pad = 8;
+    const w = 640, h = 168, pad = 8, labelH = 22;
     const x = i => pad + (i * (w - pad * 2) / Math.max(1, series.length - 1));
     const y = v => h - pad - ((v / peak) * (h - pad * 2));
     const line = key => series.map((point, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(point[key] || 0).toFixed(1)).join(' ');
     const barW = Math.max(2, (w - pad * 2) / series.length - 2);
     const bars = series.map((point, i) => {
       const x0 = pad + i * ((w - pad * 2) / series.length);
-      const vh = ((point.views || 0) / peak) * (h - pad * 2);
-      const sh = ((point.saves || 0) / peak) * (h - pad * 2);
-      return '<rect x="' + x0.toFixed(1) + '" y="' + (h - pad - vh).toFixed(1) + '" width="' + (barW * 0.55).toFixed(1) + '" height="' + vh.toFixed(1) + '" fill="#e2c25b"/>' +
-        '<rect x="' + (x0 + barW * 0.55).toFixed(1) + '" y="' + (h - pad - sh).toFixed(1) + '" width="' + (barW * 0.4).toFixed(1) + '" height="' + sh.toFixed(1) + '" fill="#8ab4ff"/>';
+      const vh = ((point.views || 0) / peak) * (h - pad - labelH);
+      const sh = ((point.saves || 0) / peak) * (h - pad - labelH);
+      return '<rect x="' + x0.toFixed(1) + '" y="' + (h - labelH - vh).toFixed(1) + '" width="' + (barW * 0.55).toFixed(1) + '" height="' + vh.toFixed(1) + '" fill="#e2c25b"/>' +
+        '<rect x="' + (x0 + barW * 0.55).toFixed(1) + '" y="' + (h - labelH - sh).toFixed(1) + '" width="' + (barW * 0.4).toFixed(1) + '" height="' + sh.toFixed(1) + '" fill="#8ab4ff"/>';
     }).join('');
-    chart.innerHTML = '<svg viewBox="0 0 ' + w + ' ' + h + '" aria-hidden="true">' + bars + '</svg><p class="bd-trend-empty">Gold is views. Blue is saves.</p>';
+    const labelAt = index => {
+      const point = series[index] || {};
+      const text = index === series.length - 1 ? 'Today' : new Date(point.date + 'T12:00:00').toLocaleDateString('en-US', {month:'short', day:'numeric'});
+      const x0 = pad + index * ((w - pad * 2) / series.length);
+      const anchor = index === 0 ? 'start' : index === series.length - 1 ? 'end' : 'middle';
+      const x = index === 0 ? pad : index === series.length - 1 ? w - pad : x0;
+      return '<text x="' + x.toFixed(1) + '" y="' + (h - 4) + '" text-anchor="' + anchor + '" fill="#a1a1aa" font-size="11">' + text + '</text>';
+    };
+    const mid = Math.floor((series.length - 1) / 2);
+    chart.innerHTML = '<svg viewBox="0 0 ' + w + ' ' + h + '" aria-hidden="true">' + bars + labelAt(0) + labelAt(mid) + labelAt(series.length - 1) + '</svg>';
   };
 
   function renderStrength() {
@@ -141,7 +156,14 @@
     if ($('bdSettingsPlan')) $('bdSettingsPlan').textContent = 'Current plan: ' + ((account.entitlements && account.entitlements.label) || 'Free') + '.';
     const venue = account.venue || {};
     if ($('bdPreviewName')) $('bdPreviewName').textContent = venue.name || account.venueName || 'Your Venue';
-    if ($('bdPreviewMeta')) $('bdPreviewMeta').textContent = [venue.type, venue.neighborhood || venue.city].filter(Boolean).join(' · ');
+    if ($('bdPreviewMeta')) $('bdPreviewMeta').textContent = [titleCase(venue.type), venue.neighborhood || venue.city].filter(Boolean).join(' · ');
+    if ($('bdMobileName')) $('bdMobileName').textContent = venue.name || account.venueName || 'Your venue';
+    const thumb = $('bdMobileThumb');
+    const photo = venue.display_photo && venue.display_photo.url ? venue.display_photo.url : (venue.cover_image_url || venue.image_url || '');
+    if (thumb) {
+      thumb.replaceChildren();
+      if (photo && /^(https:\/\/|\/)/.test(photo)) { const img = document.createElement('img'); img.src = photo; img.alt = ''; thumb.appendChild(img); }
+    }
     const url = venue.is_active ? publicUrl(venue) : '';
     if ($('bdShareUrl')) $('bdShareUrl').value = url;
     const canvas = $('bdShareQr');
@@ -193,7 +215,10 @@
       const teamHost = $('bdOverviewTeam');
       if (teamHost) {
         const members = team.members || [];
-        teamHost.innerHTML = members.length ? members.slice(0, 4).map(member => '<span class="bd-team-avatar" title="' + esc(member.display_name || member.email) + '">' + esc(String(member.display_name || member.email || 'S').charAt(0).toUpperCase()) + '</span>').join(' ') : '<p>No teammates yet.</p>';
+        teamHost.innerHTML = members.length ? members.slice(0, 4).map(member => {
+          const name = member.display_name || member.email || 'Teammate';
+          return '<div class="bd-team-preview"><span class="bd-team-avatar" aria-hidden="true">' + esc(String(name).charAt(0).toUpperCase()) + '</span><span><strong>' + esc(name) + '</strong><small>' + esc(member.role || 'member') + '</small></span></div>';
+        }).join('') : '<p>No teammates yet.</p>';
       }
     } catch (_) { renderStrength(); }
   };
@@ -211,16 +236,22 @@
       try { await navigator.clipboard.writeText(url); copy.textContent = 'Copied'; }
       catch (_) { $('bdShareUrl').select(); }
     });
-    const menu = $('bdMenuBtn');
-    if (menu) menu.addEventListener('click', () => {
+    const toggleMenu = () => {
       const side = $('bdSide');
+      const menu = $('bdMenuBtn');
+      const venueBtn = $('bdMobileVenue');
       const open = !side.classList.contains('bd-side-open');
       side.classList.toggle('bd-side-open', open);
-      menu.setAttribute('aria-expanded', String(open));
-    });
+      if (menu) menu.setAttribute('aria-expanded', String(open));
+      if (venueBtn) venueBtn.setAttribute('aria-expanded', String(open));
+    };
+    if ($('bdMenuBtn')) $('bdMenuBtn').addEventListener('click', toggleMenu);
+    if ($('bdMobileVenue')) $('bdMobileVenue').addEventListener('click', toggleMenu);
     document.querySelectorAll('.bd-tab').forEach(tab => tab.addEventListener('click', () => {
       const side = $('bdSide');
       if (side) side.classList.remove('bd-side-open');
+      if ($('bdMenuBtn')) $('bdMenuBtn').setAttribute('aria-expanded', 'false');
+      if ($('bdMobileVenue')) $('bdMobileVenue').setAttribute('aria-expanded', 'false');
     }));
   };
 })(typeof window !== 'undefined' ? window : global);
