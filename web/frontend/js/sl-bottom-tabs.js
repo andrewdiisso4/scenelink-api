@@ -11,10 +11,10 @@
 
   var TABS = [
     { href: '/',                      icon: 'home',          label: 'Home',      match: ['/', '/index.html'] },
-    { href: '/tonight.html',          icon: 'fire',          label: 'Tonight',   match: ['/tonight.html','/tonight-v2.html'] },
-    { href: '/explore.html',          icon: 'compass',       label: 'Explore',   match: ['/explore.html','/nightlife.html','/events.html'] },
-    { href: '/plan-with-friends.html',icon: 'calendar-alt',  label: 'Plans',     match: ['/plan-with-friends.html','/my-lists.html'] },
-    { href: '/profile.html',          icon: 'user',          label: 'You',       match: ['/profile.html','/social-feed.html','/messages.html'] }
+    { href: '/tonight',               icon: 'fire',          label: 'Tonight',   match: ['/tonight','/tonight.html','/tonight-v2.html'] },
+    { href: '/explore',               icon: 'compass',       label: 'Explore',   match: ['/explore','/explore.html','/nightlife','/nightlife.html','/events','/events.html'] },
+    { href: '/plan-with-friends',     icon: 'calendar-alt',  label: 'Plans',     match: ['/plan-with-friends','/plan-with-friends.html','/my-lists','/my-lists.html'] },
+    { href: '/profile',               icon: 'user',          label: 'You',       match: ['/profile','/profile.html','/social-feed','/social-feed.html','/messages','/messages.html'] }
   ];
 
   function injectStyle() {

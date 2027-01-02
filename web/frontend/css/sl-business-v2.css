@@ -5,10 +5,14 @@
 #bizDashboard .bd-top{margin-bottom:16px;flex-wrap:nowrap}
 #bizDashboard .bd-top h2{font-size:24px;font-weight:750;letter-spacing:-.02em;gap:10px}
 #bizDashboard .bd-top h2 i{font-size:18px}
-html[data-sl-design] body #bizDashboard #bdLogout{min-height:40px!important;padding:0 14px!important;border-radius:999px!important;font-size:13px!important;background:var(--b2-surface)!important;border:1px solid var(--b2-line-2)!important;color:var(--b2-muted)!important;white-space:nowrap}
-@media(max-width:600px){#bizDashboard .bd-c{padding:12px 12px 96px}#bizDashboard .bd-top h2{font-size:20px}html[data-sl-design] body #bizDashboard #bdLogout{font-size:0!important;width:40px;padding:0!important;justify-content:center}html[data-sl-design] body #bizDashboard #bdLogout i{font-size:14px}}
+html[data-sl-design] body #bizDashboard #bdLogout{min-height:40px!important;padding:0 14px!important;border-radius:999px!important;font-size:13px!important;background:var(--b2-surface)!important;border:1px solid var(--b2-line-2)!important;color:var(--b2-text)!important;white-space:nowrap}
+#bizDashboard .bd-back-row{margin:0 0 8px}
+#bizDashboard .bd-back{color:var(--b2-gold);font-size:14px;font-weight:650;text-decoration:none}
+@media(max-width:600px){#bizDashboard .bd-c{padding:12px 12px 96px}#bizDashboard .bd-top h2{font-size:20px}html[data-sl-design] body #bizDashboard #bdLogout{font-size:13px!important;width:auto;padding:0 12px!important}}
 /* Tabs: underline, sticky, scrollable */
-#bizDashboard .bd-tabs{position:sticky;top:64px;z-index:20;display:flex;gap:4px;padding:0 4px;margin:0 0 20px;border-radius:0;background:rgba(11,11,13,.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--b2-line);overflow-x:auto;scrollbar-width:none}
+#bizDashboard .bd-tabs-wrap{position:sticky;top:64px;z-index:20;margin:0 0 20px}
+#bizDashboard .bd-tabs-wrap::after{content:"";position:absolute;top:0;right:0;bottom:1px;width:36px;pointer-events:none;background:linear-gradient(90deg,rgba(11,11,13,0),rgba(11,11,13,.96))}
+#bizDashboard .bd-tabs{position:relative;top:auto;display:flex;gap:4px;padding:0 28px 0 4px;margin:0;border-radius:0;background:rgba(11,11,13,.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--b2-line);overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 #bizDashboard .bd-tabs::-webkit-scrollbar{display:none}
 html[data-sl-design] body #bizDashboard .bd-tab{flex:none;min-height:48px!important;padding:0 14px!important;border:0!important;border-radius:0!important;background:none!important;color:var(--b2-muted)!important;font-size:14px!important;font-weight:650!important;box-shadow:inset 0 -2px 0 transparent!important;white-space:nowrap}
 html[data-sl-design] body #bizDashboard .bd-tab:hover{color:var(--b2-text)!important}
@@ -24,12 +28,12 @@ html[data-sl-design] body #bizDashboard .bd-tab.active{color:var(--b2-text)!impo
 #bizDashboard .bd-venue-n{font-size:22px;font-weight:750;letter-spacing:-.01em}
 #bizDashboard .bd-venue-m{font-size:14px;color:var(--b2-muted);text-transform:capitalize}
 #bizDashboard .bd-venue-r{font-size:13px!important;color:var(--b2-muted)!important;font-weight:600;margin-top:6px}
-#bizDashboard .bd-venue-tier{margin-top:8px;border-radius:999px;padding:3px 10px;font-size:12px}
-#bizDashboard .bd-venue-credit{display:block;margin-top:6px;font-size:11px;color:var(--b2-dim)}
+#bizDashboard .bd-venue-tier{display:none}
+#bizDashboard .bd-venue-credit{position:absolute;right:8px;bottom:8px;margin:0;padding:3px 7px;border-radius:999px;background:rgba(8,8,10,.72);font-size:11px;color:#f5f5f7;line-height:1.2}
 html[data-sl-design] body #bizDashboard .bd-venue :is(a.bd-b,button.bd-b){min-height:40px!important;padding:0 16px!important;border-radius:999px!important;font-size:13.5px!important;display:inline-flex;align-items:center;gap:6px}
 @media(max-width:600px){
  #bizDashboard .bd-venue{flex-direction:column;align-items:stretch;padding:0!important;overflow:hidden;gap:0;text-align:left!important}
- #bizDashboard .bd-venue-ic{width:100%;height:168px;border-radius:0}
+ #bizDashboard .bd-venue-ic{width:100%;height:112px;border-radius:0}
  #bizDashboard .bd-venue>div:last-child{padding:16px}
  #bizDashboard .bd-venue>div:last-child>div[style*="display:flex"]{justify-content:flex-start!important}
 }
@@ -39,7 +43,11 @@ html[data-sl-design] body #bizDashboard .bd-venue :is(a.bd-b,button.bd-b){min-he
 #bizDashboard .bd-grid>div>span{display:block;font-size:12.5px;color:var(--b2-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #bizDashboard .bd-grid .bd-card-v{font-size:28px;font-weight:750;margin:6px 0 0}
 @media(max-width:700px){#bizDashboard .bd-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#bizDashboard #bdStatGrid[hidden],#bizDashboard #bdStatsEmpty[hidden]{display:none!important}
+#bizDashboard .bd-stats-empty{padding:8px 0 4px}
+#bizDashboard .bd-stats-empty p{margin:0 0 12px;color:var(--b2-muted);font-size:14px;line-height:1.45}
 #bizDashboard #bdStatsStatus,#bizDashboard #bdAnalEmpty{font-size:13px;color:var(--b2-dim);margin:4px 0 10px}
+body:has(#bizDashboard.active) :is(.slc-dock-btn,.sl-concierge-launcher,.sl-concierge-fab,.sl-concierge-fab-v5){display:none!important}
 html[data-sl-design] body #bizDashboard #bdStatsRetry{min-height:36px!important;padding:0 14px!important;border-radius:999px!important;font-size:13px!important;background:none!important;border:1px solid var(--b2-line-2)!important;color:var(--b2-muted)!important}
 /* Forms */
 #bizDashboard .bd-form-label{font-size:13px;color:var(--b2-muted);font-weight:600}

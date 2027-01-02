@@ -102,19 +102,38 @@
             else { var fi = document.createElement('i'); fi.className = 'fas fa-store'; fi.setAttribute('aria-hidden','true'); ic.appendChild(fi); }
         }
         var cr = document.getElementById('bdVCredit');
-        if (!cr && $('bdVTier')) { cr = document.createElement('small'); cr.id = 'bdVCredit'; cr.className = 'bd-venue-credit'; $('bdVTier').insertAdjacentElement('afterend', cr); }
-        if (cr) { cr.textContent = ph && ph.credit ? ph.credit : ''; cr.hidden = !(ph && ph.credit); }
+        if (!cr && ic) { cr = document.createElement('small'); cr.id = 'bdVCredit'; cr.className = 'bd-venue-credit'; ic.appendChild(cr); }
+        if (cr) {
+            var credit = ph && ph.credit ? String(ph.credit) : '';
+            if (/wikimedia/i.test(credit)) credit = 'Photo: Wikimedia Commons';
+            else if (/flickr/i.test(credit)) credit = 'Photo: Flickr';
+            cr.textContent = credit;
+            cr.hidden = !credit;
+        }
         setText('bdVName', v.name || 'Your Venue');
         var meta = [v.type, v.neighborhood].filter(Boolean).join(' · ');
         if (meta) setText('bdVMeta', meta);
         var rEl = $('bdVRating');
-        if (rEl) {
-            if (v.is_active !== true && v.needs_manual_review === true) {
-                rEl.textContent = 'Pending review · Not publicly visible';
-            } else {
-                rEl.textContent = v.is_active === true ? 'Active listing' : (v.is_active === false ? 'Inactive listing' : 'Linked listing');
-            }
+        if (rEl) rEl.textContent = listingStatus(v, operator.tier);
+        var tierEl = $('bdVTier');
+        if (tierEl) tierEl.hidden = true;
+    }
+
+    function planLabel(tier) {
+        var label = 'Free';
+        if (window.SLEntitlements && typeof SLEntitlements.label === 'function') label = SLEntitlements.label(tier) || label;
+        else {
+            var map = {starter:'Free',free:'Free',pro:'Business',professional:'Business',business:'Business',enterprise:'Hospitality Group',group:'Hospitality Group'};
+            label = map[String(tier || '').toLowerCase()] || 'Free';
         }
+        return /plan$/i.test(label) ? label : label + ' plan';
+    }
+    function listingStatus(v, tier) {
+        var plan = planLabel(tier);
+        if (v && v.is_active !== true && v.needs_manual_review === true) return 'Pending review · Not publicly visible · ' + plan;
+        if (v && v.is_active === true) return 'Listed · ' + plan;
+        if (v && v.is_active === false) return 'Not listed · ' + plan;
+        return 'Linked listing · ' + plan;
     }
 
     function showAccount(user) {
@@ -160,6 +179,10 @@
         const current = () => token === getToken() && venueId === operator.venue_id &&
             (overview || sequence === reportGeneration);
         ids.forEach(id => setText(id, '—'));
+        if (overview) {
+            if ($('bdStatGrid')) $('bdStatGrid').hidden = false;
+            if ($('bdStatsEmpty')) $('bdStatsEmpty').hidden = true;
+        }
         status.style.display = 'block';
         status.textContent = venueId ? 'Loading recorded activity…' : 'A linked venue is needed for reporting.';
         if (!venueId || !token) return;
@@ -178,9 +201,20 @@
                 metric.previousElementSibling.textContent = labels[key];
                 metric.textContent = data.counts[key].toLocaleString();
             });
-            status.textContent = data.total === 0 ? 'No activity recorded in this period.' : '';
+            const empty = overview && data.total === 0;
+            const grid = $('bdStatGrid');
+            const emptyBox = $('bdStatsEmpty');
+            if (grid) grid.hidden = empty;
+            if (emptyBox) emptyBox.hidden = !empty;
+            status.textContent = empty ? '' : (data.total === 0 ? 'No activity recorded in this period.' : '');
         } catch (_) {
-            if (current()) status.textContent = 'Activity is unavailable. Retry to check again.';
+            if (current()) {
+                if (overview) {
+                    if ($('bdStatGrid')) $('bdStatGrid').hidden = false;
+                    if ($('bdStatsEmpty')) $('bdStatsEmpty').hidden = true;
+                }
+                status.textContent = 'Activity is unavailable. Retry to check again.';
+            }
         }
     }
     window.setAnalyticsRange = function(button, range) {
@@ -935,6 +969,23 @@
         var eventsTab = document.querySelector('.bd-tab[data-panel="events"]');
         if (eventsTab) eventsTab.addEventListener('click', function () { if (getToken()) loadEvents(); });
         $('bdLogout').addEventListener('click', access.logout);
+        const shareListing = $('bdShareListing');
+        if (shareListing) shareListing.addEventListener('click', async function () {
+            const view = $('bdViewListing');
+            const href = view && !view.hidden ? view.href : '';
+            const status = $('bdStatsStatus');
+            if (!href) { if (status) status.textContent = 'Your listing is not public yet.'; return; }
+            const url = new URL(href, location.origin).href;
+            try {
+                if (navigator.share) await navigator.share({ title: ($('bdVName') || {}).textContent || 'SceneLink listing', url });
+                else {
+                    await navigator.clipboard.writeText(url);
+                    if (status) status.textContent = 'Listing link copied.';
+                }
+            } catch (_) {
+                if (status) status.textContent = 'Could not share the listing. Copy the link from View Listing.';
+            }
+        });
         $('bdVenueSelect').addEventListener('change', () => {
             $('bdSwitchConfirmation').hidden = true;
             setText('bdSwitchStatus','');

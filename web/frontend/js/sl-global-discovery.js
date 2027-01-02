@@ -62,6 +62,7 @@
   // neighborhoods, pages where the loader came later).
   function ensureDock() {
     if (/\/(?:admin|offline|404)(?:\.html)?\/?$/.test(location.pathname)) return;
+    if (/^\/(?:business(?:-dashboard|\/dashboard|\/login|\/team)?|for-business|pricing|claim)\/?$/.test(location.pathname)) return;
     if ($('.sl-concierge-launcher') || $('.slc-dock-btn')) return;
     var btn = document.createElement('button');
     btn.type = 'button';

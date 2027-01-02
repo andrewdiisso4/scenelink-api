@@ -162,8 +162,23 @@ test('current collector metrics supply their own labels and a legacy response ca
             counts:{save:0,checkin:0,review_post:0,booking_click:0}}):undefined});
     assert.equal(h.el('bdStatViews').previousElementSibling.textContent,'Saves');
     assert.equal(h.el('bdStatClicks').previousElementSibling.textContent,'Booking-link clicks');
-    assert.equal(h.el('bdStatViews').textContent,'0');older=true;h.el('bdStatsRetry').click();await tick();
+    assert.equal(h.el('bdStatViews').textContent,'0');
+    assert.equal(h.el('bdStatsEmpty').hidden,false);
+    assert.match(h.el('bdStatsEmpty').textContent,/No activity yet/);
+    assert.equal(h.el('bdStatGrid').hidden,true);
+    older=true;h.el('bdStatsRetry').click();await tick();
     assert.equal(h.el('bdStatViews').textContent,'—');assert.match(h.el('bdStatsStatus').textContent,/unavailable/);
+    assert.equal(h.el('bdStatsEmpty').hidden,true);
+});
+
+test('dashboard overview uses one listing status, a labeled sign out, and a way back to the site',async t=>{
+    const h=await mount(t,{storage:{sl_biz_token:'fixture'},url:'/business-dashboard'});
+    assert.equal(h.el('bdLogout').textContent.trim(),'Sign out');
+    assert.equal(h.w.document.querySelector('.bd-back').getAttribute('href'),'/');
+    assert.equal(h.w.document.querySelector('.slh-logo').getAttribute('href'),'/');
+    assert.match(h.el('bdVRating').textContent,/Listed · Free plan/);
+    assert.doesNotMatch(h.el('bdVRating').textContent,/Active listing/);
+    assert.equal(h.el('bdVTier').hidden,true);
 });
 
 test('a new listing is confirmed as pending, stays editable and has no public listing link',async t=>{

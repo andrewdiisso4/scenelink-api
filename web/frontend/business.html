@@ -684,10 +684,11 @@
     <!-- DASHBOARD -->
     <div class="bz-dash" id="bizDashboard">
         <div class="bd-c">
+            <p class="bd-back-row"><a class="bd-back" href="/">‹ Back to SceneLink</a></p>
             <div class="bd-top">
                 <h2><i class="fas fa-chart-line" style="color:var(--gold)"></i> Business Dashboard</h2>
                 <div class="bd-top-btns">
-                    <button class="bd-b bd-b-o" id="bdLogout"><i class="fas fa-sign-out-alt"></i> Sign Out</button>
+                    <button class="bd-b bd-b-o" id="bdLogout" type="button">Sign out</button>
                 </div>
             </div>
 
@@ -712,7 +713,8 @@
                 </div>
                 <p id="bdSwitchStatus" class="bd-location-status" role="status"></p>
             </section>
-            <div class="bd-tabs">
+            <div class="bd-tabs-wrap">
+            <div class="bd-tabs" role="tablist" aria-label="Dashboard sections">
                 <button class="bd-tab active" data-panel="overview">Overview</button>
                 <button class="bd-tab" data-panel="listing">Edit Listing</button>
                 <button class="bd-tab" data-panel="photos">Photos</button>
@@ -723,6 +725,7 @@
                 <button class="bd-tab" data-panel="enterprise" id="bdEnterpriseTab"><i class="fas fa-building"></i> Multi-Venue</button>
                 <button class="bd-tab" data-panel="team" id="bdTeamTab"><i class="fas fa-users"></i> Team</button>
             </div>
+            </div>
 
             <!-- OVERVIEW PANEL -->
             <div class="bd-panel active" id="panel-overview">
@@ -731,8 +734,8 @@
                     <div style="flex:1">
                         <div class="bd-venue-n" id="bdVName">Your Venue</div>
                         <div class="bd-venue-m" id="bdVMeta">—</div>
-                        <div class="bd-venue-r" id="bdVRating" style="color:rgba(255,255,255,0.5);font-size:13px;"><i class="fas fa-info-circle"></i> Sign in with your business account to see live stats</div>
-                        <div class="bd-venue-tier" id="bdVTier"><i class="fas fa-crown"></i> <span id="bdTierName">Free</span></div>
+                        <div class="bd-venue-r" id="bdVRating">Sign in with your business account to see live stats</div>
+                        <div class="bd-venue-tier" id="bdVTier" hidden><span id="bdTierName">Free</span></div>
                         <div style="display:flex;gap:8px;margin-top:12px;">
                             <a class='bd-b bd-b-g' id='bdViewListing' hidden href='/explore' style='font-size:12px;padding:7px 14px;text-decoration:none;border-radius:8px;'><i class="fas fa-eye"></i> View Listing</a>
                             <button class="bd-b" style="font-size:12px;padding:7px 14px;background:rgba(212,175,55,0.1);border:1.5px solid rgba(212,175,55,0.3);color:var(--gold);" onclick="document.querySelector('[data-panel=listing]').click()"><i class="fas fa-edit"></i> Edit Listing</button>
@@ -741,11 +744,15 @@
                 </div>
                 <section class="bd-card" aria-labelledby="bdStatTitle">
                     <h3 id="bdStatTitle">Listing activity · last 30 days</h3>
-                    <div class="bd-grid">
+                    <div class="bd-grid" id="bdStatGrid">
                         <div><span>Listing views</span><p class="bd-card-v" id="bdStatViews">—</p></div>
                         <div><span>Saves</span><p class="bd-card-v" id="bdStatSaves">—</p></div>
                         <div><span>Plan adds</span><p class="bd-card-v" id="bdStatPlans">—</p></div>
                         <div><span>Website clicks</span><p class="bd-card-v" id="bdStatClicks">—</p></div>
+                    </div>
+                    <div id="bdStatsEmpty" class="bd-stats-empty" hidden>
+                        <p>No activity yet — share your listing to get your first saves</p>
+                        <button class="bd-b bd-b-g" type="button" id="bdShareListing">Share listing</button>
                     </div>
                     <p id="bdStatsStatus" role="status"></p><button class="bd-b bd-b-o" type="button" id="bdStatsRetry">Refresh activity</button>
                 </section>
@@ -1222,6 +1229,7 @@
                 document.querySelectorAll('.bd-tab').forEach(function(t){t.classList.remove('active');});
                 document.querySelectorAll('.bd-panel').forEach(function(p){p.classList.remove('active');});
                 this.classList.add('active');
+                if (this.scrollIntoView) this.scrollIntoView({inline:'center',block:'nearest',behavior:'smooth'});
                 var panel=document.getElementById('panel-'+this.dataset.panel);
                 if(panel) panel.classList.add('active');
             });
